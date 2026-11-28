@@ -31,6 +31,7 @@ import { parseMetarClouds } from '@open-vfr/shared/fetchWx'
 import { tafChangeSoon } from '@open-vfr/shared/parseTaf'
 import { deriveWxDisplay } from '../utils/deriveWxDisplay'
 import { computeRunwayWind } from '@open-vfr/shared/runwayWind'
+import { RunwayWindPanel } from './RunwayWindPanel'
 import { Section, FR_BADGE } from './AerodromeBriefShared'
 import { WindCompassGauge, WindSpeedGauge } from './WindGauges'
 import Svg, { Path } from 'react-native-svg'
@@ -60,6 +61,8 @@ interface RunwayLite {
 
 interface Props {
   icao:         string
+  /** Selected aircraft's maximum demonstrated crosswind (kt), for the runway wind panel. */
+  maxCrosswindKts?: number
   lat?:         number
   lng?:         number
   elevationFt?: number
@@ -80,7 +83,7 @@ interface Props {
   wxSourceName: string | null
 }
 
-export default function AerodromeWxSection({ icao, lat, lng, elevationFt, runways, wx, ambientWx, wxSource, onSourceChange, wxLoading, wxSourceName }: Props) {
+export default function AerodromeWxSection({ icao, maxCrosswindKts, lat, lng, elevationFt, runways, wx, ambientWx, wxSource, onSourceChange, wxLoading, wxSourceName }: Props) {
   const styles = useThemedStyles(makeStyles)
   const daStyles = useThemedStyles(makeDaStyles)
   const wxStyles = useThemedStyles(makeWxStyles)
@@ -228,6 +231,9 @@ export default function AerodromeWxSection({ icao, lat, lng, elevationFt, runway
             {metar && (
               <>
                 {runwayPicker}
+                {compassRunway && (
+                  <RunwayWindPanel thresholds={compassRunway.thresholds ?? []} wind={effectiveWind} maxCrosswindKts={maxCrosswindKts} />
+                )}
 
                 <View style={wxStyles.gaugeRow}>
                   <WindCompassGauge
@@ -311,6 +317,9 @@ export default function AerodromeWxSection({ icao, lat, lng, elevationFt, runway
                 </View>
 
                 {runwayPicker}
+                {compassRunway && (
+                  <RunwayWindPanel thresholds={compassRunway.thresholds ?? []} wind={effectiveWind} maxCrosswindKts={maxCrosswindKts} />
+                )}
 
                 <View style={wxStyles.gaugeRow}>
                   <WindCompassGauge

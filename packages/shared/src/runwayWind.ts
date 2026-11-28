@@ -13,7 +13,12 @@
  * Convention:
  *   headwindKt > 0 → headwind at that end (favourable for takeoff/landing)
  *   headwindKt < 0 → tailwind at that end
- *   crosswindKt     → magnitude only (≥ 0); side doesn't change the limit check
+ *   crosswindKt     → magnitude only (≥ 0); `crossFrom` says which side it comes from
+ *   gust*Kt         → the same components at the gust speed (null without a gust)
+ *
+ * Wind direction (METAR, Open-Meteo) is TRUE, so the components use the
+ * runway's TRUE bearing when known (windBearing); the magnetic one was
+ * compared before, off by the local variation (about 5 deg in Skane).
  */
 
 import { classifyCrosswindSeverity, type CrosswindSeverity } from './windRelative'
@@ -50,6 +55,12 @@ export interface RunwayWindEnd {
   /** Null when wind or this end's bearing is unknown. */
   headwindKt: number | null
   crosswindKt: number | null
+  /** Side the crosswind comes from, seen from the aircraft on this end; null without one. */
+  crossFrom: 'left' | 'right' | null
+  /** Components at the gust speed; null without a reported gust. */
+  gustHeadwindKt: number | null
+  gustCrosswindKt: number | null
+  /** Severity of the larger of the steady and the gust crosswind. */
   crosswindSeverity: CrosswindSeverity | null
   /** True on the end(s) with the highest headwind component for this runway. */
   favored: boolean
@@ -61,6 +72,12 @@ export interface RunwayWindEnd {
  * wind is calm/variable/unknown, so callers can render the runway plainly
  * rather than special-casing "no wind" themselves.
  */
+/** Bearing to compare a TRUE wind direction with: the true bearing, else the (non-placeholder) magnetic one. */
+export function windBearing(t: RunwayThresholdInput): number | null {
+  if (t.true_brg != null) return t.true_brg
+  return effectiveMagBrg(t.mag_brg, null)
+}
+
 export function computeRunwayWind(
   thresholds: RunwayThresholdInput[],
   wind: ParsedWind | null,
@@ -71,32 +88,48 @@ export function computeRunwayWind(
       magBrgDeg: effectiveMagBrg(t.mag_brg, t.true_brg),
       headwindKt: null,
       crosswindKt: null,
+      crossFrom: null,
+      gustHeadwindKt: null,
+      gustCrosswindKt: null,
       crosswindSeverity: null,
       favored: false,
     }))
   }
 
   const ends: RunwayWindEnd[] = thresholds.map((t) => {
-    const brg = effectiveMagBrg(t.mag_brg, t.true_brg)
+    const magBrg = effectiveMagBrg(t.mag_brg, t.true_brg)
+    const brg = windBearing(t)
     if (brg == null) {
       return {
         designator: t.designator,
-        magBrgDeg: null,
+        magBrgDeg: magBrg,
         headwindKt: null,
         crosswindKt: null,
+        crossFrom: null,
+        gustHeadwindKt: null,
+        gustCrosswindKt: null,
         crosswindSeverity: null,
         favored: false,
       }
     }
     const diffRad = (wind.dirDeg! - brg) * Math.PI / 180
-    const headwindKt = Math.round(wind.speedKt * Math.cos(diffRad))
-    const crosswindKt = Math.round(Math.abs(wind.speedKt * Math.sin(diffRad)))
+    const cos = Math.cos(diffRad)
+    const sin = Math.sin(diffRad)
+    const headwindKt = Math.round(wind.speedKt * cos) + 0
+    const crosswindKt = Math.round(Math.abs(wind.speedKt * sin))
+    const gust = wind.gustKt != null && wind.gustKt > wind.speedKt ? wind.gustKt : null
+    const gustHeadwindKt = gust != null ? Math.round(gust * cos) + 0 : null
+    const gustCrosswindKt = gust != null ? Math.round(Math.abs(gust * sin)) : null
     return {
       designator: t.designator,
-      magBrgDeg: brg,
+      magBrgDeg: magBrg,
       headwindKt,
       crosswindKt,
-      crosswindSeverity: classifyCrosswindSeverity(crosswindKt),
+      // Wind direction clockwise of the runway heading = from the right.
+      crossFrom: crosswindKt === 0 ? null : sin > 0 ? 'right' : 'left',
+      gustHeadwindKt,
+      gustCrosswindKt,
+      crosswindSeverity: classifyCrosswindSeverity(Math.max(crosswindKt, gustCrosswindKt ?? 0)),
       favored: false,
     }
   })
@@ -109,6 +142,39 @@ export function computeRunwayWind(
     }
   }
   return ends
+}
+
+/**
+ * Crosswind against the aircraft's maximum demonstrated crosswind: 'over' at
+ * or above it, 'near' from 80 % of it, else 'ok'. Null without a limit (the
+ * UI then colours by crosswindSeverity). Uses the gust crosswind when there is one.
+ */
+export type CrosswindLimitStatus = 'ok' | 'near' | 'over'
+export function crosswindLimitStatus(end: RunwayWindEnd, limitKt: number | null | undefined): CrosswindLimitStatus | null {
+  if (!limitKt || limitKt <= 0 || end.crosswindKt == null) return null
+  const xw = Math.max(end.crosswindKt, end.gustCrosswindKt ?? 0)
+  if (xw >= limitKt) return 'over'
+  if (xw >= 0.8 * limitKt) return 'near'
+  return 'ok'
+}
+
+/**
+ * One-line summary of an end's components for compact lists, e.g.
+ * "8 kt head · 9 kt cross from right · gusts 13 / 15". Null without wind.
+ */
+export function fmtRunwayWindShort(e: RunwayWindEnd): string | null {
+  if (e.headwindKt == null || e.crosswindKt == null) return null
+  const along = e.headwindKt >= 0 ? `${e.headwindKt} kt head` : `${-e.headwindKt} kt tail`
+  const cross = e.crosswindKt > 0 ? `${e.crosswindKt} kt cross from ${e.crossFrom}` : 'no cross'
+  const gust = e.gustCrosswindKt != null && e.gustHeadwindKt != null
+    ? ` · gusts ${e.gustHeadwindKt >= 0 ? e.gustHeadwindKt : `${-e.gustHeadwindKt} tail`} / ${e.gustCrosswindKt}`
+    : ''
+  return `${along} · ${cross}${gust}`
+}
+
+/** The ends of one runway in display order: the favoured (most headwind) end first. */
+export function runwayEndsFavoredFirst(ends: RunwayWindEnd[]): RunwayWindEnd[] {
+  return [...ends].sort((a, b) => Number(b.favored) - Number(a.favored))
 }
 
 // ── Map-level highlight (favored runway end pops on the map itself) ────────

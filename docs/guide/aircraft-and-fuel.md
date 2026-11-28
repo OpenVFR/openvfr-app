@@ -78,7 +78,8 @@ All speeds are indicated airspeed (IAS) in knots, fuel is in litres.
   0 means no limit.
 - **Paved only:** only asphalt or concrete runways.
 - **Max crosswind** (kt): the maximum demonstrated crosswind from the POH,
-  used by the pre-flight crosswind check. 0 means not set.
+  used by the pre-flight crosswind check and to colour the crosswind on the
+  aerodrome card's Weather tab. 0 means not set.
 - **T/O dist 50 ft** and **LDG dist 50 ft** (m): the POH's take-off
   distance over a 50 ft obstacle and landing distance from 50 ft, at
   maximum mass, sea level, standard temperature, on a paved dry runway.

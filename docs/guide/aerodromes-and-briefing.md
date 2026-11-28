@@ -39,8 +39,12 @@ Tap an aerodrome on the map. The card has three tabs.
   [Weather and NOTAMs](./weather-and-notams.md)), the TAF as an
   hour-by-hour timeline, a cloud profile, and wind gauges: a compass with a
   runway drawn across it, and a speed dial.
-- Pick a runway to see the headwind and crosswind components. The longest
-  runway is shown by default.
+- Pick a runway to see its wind components, one line per runway end with
+  the end most into the wind first: headwind or tailwind, crosswind and the
+  side it comes from, and the components in the gusts. With an aircraft
+  selected that has a **Max crosswind**, the crosswind is coloured against
+  it (green within, amber from 80 %, red at or above). The longest runway
+  is shown by default. The Info tab lists the same per runway end.
 
 ![Native app: the aerodrome card, Weather tab, with METAR, wind compass and speed dial](./images/native-aerodrome-weather.png)
 

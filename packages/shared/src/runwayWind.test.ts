@@ -131,3 +131,76 @@ describe('buildRunwayWindHighlight chosen end', () => {
     expect(buildRunwayWindHighlight('ESTT', [], null).color).toBe('#ffffff')
   })
 })
+
+import { crosswindLimitStatus, runwayEndsFavoredFirst, windBearing } from './runwayWind'
+
+describe('runway wind: true bearing, gusts, side, aircraft limit', () => {
+  // ESMS 17/35: magnetic 169/349, true 173/353 (variation ~4 deg E).
+  const rwy17_35 = [
+    { designator: '17', mag_brg: 169, true_brg: 173 },
+    { designator: '35', mag_brg: 349, true_brg: 353 },
+  ]
+
+  it('compares the (true) wind with the true runway bearing', () => {
+    expect(windBearing(rwy17_35[0])).toBe(173)
+    // Wind straight down the true runway: no crosswind (the magnetic bearing would give ~1 kt).
+    const [e17] = computeRunwayWind(rwy17_35, wind(173, 20))
+    expect(e17.crosswindKt).toBe(0)
+    expect(e17.headwindKt).toBe(20)
+  })
+
+  it('falls back to a real magnetic bearing without a true one', () => {
+    expect(windBearing({ designator: '09', mag_brg: 90, true_brg: null })).toBe(90)
+    expect(windBearing({ designator: '09', mag_brg: 0, true_brg: null })).toBeNull()
+  })
+
+  it('says which side the crosswind comes from', () => {
+    const [e17, e35] = computeRunwayWind(rwy17_35, wind(263, 10))  // 90 deg right of 173
+    expect(e17.crossFrom).toBe('right')
+    expect(e35.crossFrom).toBe('left')
+    expect(e17.crosswindKt).toBe(10)
+  })
+
+  it('adds the gust components and rates severity by the gust crosswind', () => {
+    const [e17] = computeRunwayWind(rwy17_35, wind(233, 10, 20))  // 60 deg off
+    expect(e17.crosswindKt).toBe(9)
+    expect(e17.gustCrosswindKt).toBe(17)
+    expect(e17.gustHeadwindKt).toBe(10)
+    expect(e17.crosswindSeverity).toBe('strong')   // 17 kt gust crosswind, 9 kt steady alone would be 'moderate'
+  })
+
+  it('no gust components without a gust', () => {
+    const [e17] = computeRunwayWind(rwy17_35, wind(233, 10))
+    expect(e17.gustCrosswindKt).toBeNull()
+    expect(e17.gustHeadwindKt).toBeNull()
+  })
+
+  it('rates the crosswind against the aircraft limit (gust counts)', () => {
+    const [e17] = computeRunwayWind(rwy17_35, wind(233, 10, 20))
+    expect(crosswindLimitStatus(e17, 15)).toBe('over')
+    expect(crosswindLimitStatus(e17, 20)).toBe('near')
+    expect(crosswindLimitStatus(e17, 30)).toBe('ok')
+    expect(crosswindLimitStatus(e17, 0)).toBeNull()
+    expect(crosswindLimitStatus(e17, undefined)).toBeNull()
+  })
+
+  it('lists the favoured end first', () => {
+    const ends = computeRunwayWind(rwy17_35, wind(353, 10))
+    expect(runwayEndsFavoredFirst(ends).map((e) => e.designator)).toEqual(['35', '17'])
+  })
+})
+
+import { fmtRunwayWindShort } from './runwayWind'
+describe('fmtRunwayWindShort', () => {
+  const rwy = [{ designator: '17', mag_brg: 169, true_brg: 173 }, { designator: '35', mag_brg: 349, true_brg: 353 }]
+  it('head, cross with side, gusts', () => {
+    const [e17, e35] = computeRunwayWind(rwy, wind(233, 10, 20))
+    expect(fmtRunwayWindShort(e17)).toBe('5 kt head · 9 kt cross from right · gusts 10 / 17')
+    expect(fmtRunwayWindShort(e35)).toBe('5 kt tail · 9 kt cross from left · gusts 10 tail / 17')
+  })
+  it('no cross / no wind', () => {
+    const [e17] = computeRunwayWind(rwy, wind(173, 12))
+    expect(fmtRunwayWindShort(e17)).toBe('12 kt head · no cross')
+    expect(fmtRunwayWindShort(computeRunwayWind(rwy, null)[0])).toBeNull()
+  })
+})

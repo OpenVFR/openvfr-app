@@ -2519,6 +2519,7 @@ function MapScreenForCountry() {
 
       <AerodromePopup
         feature={aerodromeFeature}
+        maxCrosswindKts={aircraftProfile?.maxCrosswindKts}
         onClose={() => setAerodromeFeature(null)}
         onRunwayWind={handleRunwayWind}
         regionalNotams={regionalNotamsAll}

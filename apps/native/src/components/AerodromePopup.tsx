@@ -25,7 +25,7 @@ import {
   View, Text, ScrollView, TouchableOpacity, Pressable, Platform,
 } from 'react-native'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { computeRunwayWind, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
+import { computeRunwayWind, fmtRunwayWindShort, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import { sunriseSunset, fmtSunTime } from '@open-vfr/shared/sunCalc'
 import { aerodromeClosure, closureLabel } from '@open-vfr/shared/aerodromeClosure'
 import { computeAtcStatus, anyNotamAtcRelated, anyNotamHoursChangeRelated } from '@open-vfr/shared/atcStatus'
@@ -172,6 +172,8 @@ export interface AerodromeFeatureProps {
 
 interface Props {
   feature: AerodromeFeatureProps | null
+  /** Selected aircraft's maximum demonstrated crosswind (kt); 0 / undefined = not set. */
+  maxCrosswindKts?: number
   onClose: () => void
   /**
    * Reports the current wind-derived per-end favored/severity state so
@@ -195,7 +197,7 @@ interface Props {
   routeAction?: { short: string; label: string; icon: 'add' | 'planeFilled'; onPress: () => void }
 }
 
-export function AerodromePopup({ feature, onClose, onRunwayWind, regionalNotams, routeWaypoints, routeAction }: Props) {
+export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind, regionalNotams, routeWaypoints, routeAction }: Props) {
   const scaledTheme = useScaledTheme()
   const styles = useThemedStyles(makeStyles)
   const runwayStyles = useThemedStyles(makeRunwayStyles)
@@ -443,7 +445,7 @@ export function AerodromePopup({ feature, onClose, onRunwayWind, regionalNotams,
                             {windEnds.map((e) => e.headwindKt != null && (
                               <Text key={e.designator} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
                                 style={[runwayStyles.windTxt, { color: xwindColor(e.crosswindSeverity) }]}>
-                                {e.designator}: {e.headwindKt >= 0 ? `${e.headwindKt}kt HW` : `${-e.headwindKt}kt TW`} · {e.crosswindKt}kt XW
+                                {e.designator}: {fmtRunwayWindShort(e)}
                               </Text>
                             ))}
                           </View>
@@ -508,6 +510,7 @@ export function AerodromePopup({ feature, onClose, onRunwayWind, regionalNotams,
           {activeTab === 'wx' && (
             <AerodromeWxSection
               icao={feature.icao}
+              maxCrosswindKts={maxCrosswindKts}
               lat={feature.lat}
               lng={feature.lng}
               elevationFt={feature.elevation_ft}
@@ -825,17 +828,15 @@ function makeRunwayStyles(theme: ScaledTheme) {
     marginLeft: theme.space2,
     flexShrink: 1,
   },
-  // The two ends of a runway are two equal columns on ONE line. Each end's text stays whole (it shrinks a little on a narrow
-  // screen or a large UI scale, never breaks mid-item), so the row looks the same for every runway.
+  // One line per runway end ("17: 8 kt head · 9 kt cross from right · gusts 13 / 15"); it shrinks a
+  // little on a narrow screen or a large UI scale rather than breaking mid-item.
   windRow: {
-    flexDirection: 'row',
-    columnGap:     16,
-    marginTop:     theme.space1,
+    marginTop: theme.space1,
+    gap:       2,
   },
   windTxt: {
-    flex: 1,
-    fontSize: theme.textXs,
-    fontWeight: '600',
+    fontSize: theme.textSm,
+    fontWeight: '700',
   },
 } as const
 }

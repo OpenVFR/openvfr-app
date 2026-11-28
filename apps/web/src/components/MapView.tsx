@@ -5203,6 +5203,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     onRunwayWind: handleRunwayWind,
     regionalNotams: regionalNotamsAll,
     routeWaypoints,
+    maxCrosswindKts: selectedAircraftProfile?.maxCrosswindKts,
     onShowNotamOnMap: handleShowNotamOnMap,
     // The route button on a feature: start / extend the route on the ground
     // (map clicks on features then keep extending it); in flight, fly there.

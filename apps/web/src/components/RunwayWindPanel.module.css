@@ -1,0 +1,75 @@
+/* Runway wind components (headwind / crosswind per end), big enough to read in flight. */
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+
+.rowFavored { border-color: var(--accent-green); }
+
+.desig {
+  min-width: 40px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.desigFavored {
+  background: var(--accent-green);
+  border-color: var(--accent-green);
+  color: #08210f;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  min-width: 90px;
+}
+
+.value {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.unit { font-size: 12px; font-weight: 600; }
+
+.label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.sub {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.limit { font-weight: 700; }
+
+.ok     { color: var(--status-ok); }
+.warn   { color: var(--status-warn); }
+.danger { color: var(--status-danger); }

@@ -25,6 +25,8 @@ interface Props {
   onRunwayWind?: (icao: string, ends: RunwayWindEnd[]) => void
   regionalNotams?: NotamItem[]
   routeWaypoints: RouteWaypoint[]
+  /** Selected aircraft's maximum demonstrated crosswind (kt), for the aerodrome runway wind panel. */
+  maxCrosswindKts?: number
   onShowNotamOnMap?: (notam: NotamItem) => void
   /** The one route action for a point, used by every card kind: start / add
    *  on the ground, Direct to / Take shortcut in flight.
@@ -49,7 +51,7 @@ interface Props {
  * never moves. Closed with its own close button or Esc.
  */
 function FeatureCard({
-  info, onClose, isHome, authed, onSetHome, onRunwayWind, regionalNotams, routeWaypoints,
+  info, onClose, isHome, authed, onSetHome, onRunwayWind, regionalNotams, routeWaypoints, maxCrosswindKts,
   onShowNotamOnMap, routeActionFor, onSaveHereUserWaypoint, onTrackPoint,
 }: Props) {
   // Keyboard / screen reader: the card takes focus when it opens from the
@@ -82,6 +84,7 @@ function FeatureCard({
             onRunwayWind={onRunwayWind}
             regionalNotams={regionalNotams}
             routeWaypoints={routeWaypoints}
+            maxCrosswindKts={maxCrosswindKts}
             onShowNotamOnMap={onShowNotamOnMap}
             routeAction={routeActionFor({ lng: info.lng, lat: info.lat, name: info.props.icao }, false)}
           />

@@ -10,7 +10,8 @@ import { fetchWxResolved, decodeMetar, parseMetarWind, parseMetarClouds, type Wx
 import { fetchAmbientWx, type AmbientWx } from '@open-vfr/shared/fetchWind'
 import { parseTaf, tafChangeSoon, type TafPeriod } from '@open-vfr/shared/parseTaf'
 import { distanceNm } from '@open-vfr/shared/routeCalc'
-import { computeRunwayWind, effectiveMagBrg, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
+import { computeRunwayWind, effectiveMagBrg, fmtRunwayWindShort, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
+import RunwayWindPanel from './RunwayWindPanel'
 import { WindCompassGauge, WindSpeedGauge, type RunwayHeading } from './WindGauges'
 import { visTone, ceilingTone, windTone, fmtVis, fmtWind, fmtObsAge, metarNarrative } from '@open-vfr/shared/wxFormat'
 import TafTimeline from './TafTimeline'
@@ -139,6 +140,8 @@ export interface AerodromeFeatureProps {
 
 interface Props {
   props: AerodromeFeatureProps
+  /** Selected aircraft's maximum demonstrated crosswind (kt); 0 / undefined = not set. */
+  maxCrosswindKts?: number
   /** WGS84 coordinates of the aerodrome (from feature geometry) */
   lng: number
   lat: number
@@ -338,7 +341,7 @@ function uniqueContacts(contacts: Contact[]): Contact[] {
 
 export default function AerodromePopup({
   props: p, lng, lat, isHome, authed, onSetHome, onClose, onRunwayWind, forcedTab, routeAction,
-  regionalNotams, routeWaypoints, onShowNotamOnMap,
+  regionalNotams, routeWaypoints, onShowNotamOnMap, maxCrosswindKts,
 }: Props) {
   const fuelList = p.fuel ?? []
   const hasFuel = fuelList.length > 0
@@ -805,7 +808,7 @@ export default function AerodromePopup({
                                 className={`${css.rwyDesig} ${e.crosswindSeverity ? css[`rwyDesig${e.crosswindSeverity === 'strong' ? 'Strong' : e.crosswindSeverity === 'moderate' ? 'Moderate' : 'Calm'}`] : ''} ${e.favored ? css.rwyDesigFavored : ''}`}
                                 title={
                                   e.headwindKt != null
-                                    ? `${e.headwindKt >= 0 ? `${e.headwindKt}kt headwind` : `${-e.headwindKt}kt tailwind`} · ${e.crosswindKt}kt crosswind`
+                                    ? fmtRunwayWindShort(e) ?? undefined
                                     : undefined
                                 }
                                 aerodrome={adId}
@@ -825,7 +828,7 @@ export default function AerodromePopup({
                         <div className={css.rwyWindRow}>
                           {windEnds.map((e) => e.headwindKt != null && (
                             <span key={e.designator}>
-                              {e.designator}: {e.headwindKt >= 0 ? `${e.headwindKt}kt HW` : `${-e.headwindKt}kt TW`} · {e.crosswindKt}kt XW
+                              {e.designator}: {fmtRunwayWindShort(e)}
                             </span>
                           ))}
                         </div>
@@ -1062,6 +1065,9 @@ export default function AerodromePopup({
                           })}
                         </div>
                       )}
+                      {compassRunway && (
+                        <RunwayWindPanel thresholds={compassRunway.thresholds} wind={effectiveWind} maxCrosswindKts={maxCrosswindKts} />
+                      )}
 
                       {/* Graphical wind-direction/runway compass + speed dial,
                           driven by this METAR's own wind (see effectiveWind). */}
@@ -1215,6 +1221,9 @@ export default function AerodromePopup({
                             )
                           })}
                         </div>
+                      )}
+                      {compassRunway && (
+                        <RunwayWindPanel thresholds={compassRunway.thresholds} wind={effectiveWind} maxCrosswindKts={maxCrosswindKts} />
                       )}
 
                       <div className={css.gaugeRow}>
