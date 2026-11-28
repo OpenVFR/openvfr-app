@@ -126,6 +126,7 @@
     "./baroAltitude": "./src/baroAltitude.ts",
     "./baroKalman": "./src/baroKalman.ts",
     "./phoneVario": "./src/phoneVario.ts",
+    "./phoneTextSegments": "./src/phoneTextSegments.ts",
     "./fieldQnh": "./src/fieldQnh.ts",
     "./qnhResolve": "./src/qnhResolve.ts",
     "./blueflyVario": "./src/blueflyVario.ts",

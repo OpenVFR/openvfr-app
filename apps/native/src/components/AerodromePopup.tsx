@@ -13,6 +13,7 @@
  */
 
 import { pprBadge, pprExplain, pprModeOf } from '@open-vfr/shared/pprMode'
+import { splitPhoneNumbers } from '@open-vfr/shared/phoneTextSegments'
 import React, { useEffect, useState } from 'react'
 import { aerodromeFuelLabel } from '@open-vfr/shared/fuelTypes'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
@@ -374,7 +375,13 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
                 </View>
               )}
               {(feature.ppr_remarks ?? []).map((r, i) => (
-                <Text key={i} style={styles.remark}>{r}</Text>
+                <Text key={i} style={styles.remark}>
+                  {/* Phone numbers in the remark are tappable (the PPR phone, like EasyVFR's PPRTELNR). */}
+                  {splitPhoneNumbers(r).map((s, j) =>
+                    s.kind === 'phone'
+                      ? <Text key={j} style={styles.phoneLink} onPress={() => openExternal(`tel:${s.tel}`, 'the phone app', s.text)}>{s.text}</Text>
+                      : <Text key={j}>{s.text}</Text>)}
+                </Text>
               ))}
 
               {/* Sunrise / Sunset */}
@@ -673,6 +680,10 @@ function makeStyles(theme: ScaledTheme) {
   remark: {
     color:    theme.textMuted,
     fontSize: theme.textXs,
+  },
+  phoneLink: {
+    color: theme.accentBlue,
+    textDecorationLine: 'underline',
   },
   value: {
     color:    theme.textPrimary,

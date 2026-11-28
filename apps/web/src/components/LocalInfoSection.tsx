@@ -11,6 +11,7 @@ import {
   type LocalInfo, type RuleGroup,
 } from '@open-vfr/shared/aerodromeDetails'
 import { useCircuitNotes, useLocalInfo } from '../utils/aerodromeDetails'
+import PhoneText from './PhoneText'
 import css from './LocalInfoSection.module.css'
 
 interface Props {
@@ -69,7 +70,7 @@ function RuleGroups({ groups, onlyKey }: { groups: RuleGroup[]; onlyKey?: boolea
         return (
           <div key={g.id} className={css.ruleGroup}>
             <div className={css.ruleGroupTitle}>{g.title}</div>
-            <ul className={css.list}>{shown.map((l, i) => <li key={i} className={l.key && !onlyKey ? css.keyRule : undefined}>{l.text}</li>)}</ul>
+            <ul className={css.list}>{shown.map((l, i) => <li key={i} className={l.key && !onlyKey ? css.keyRule : undefined}><PhoneText text={l.text} /></li>)}</ul>
           </div>
         )
       })}
@@ -121,7 +122,7 @@ function Content({ info, notes }: { info: LocalInfo; notes: string[] }) {
           preview={info.localRuleGroups ? <RuleGroups groups={info.localRuleGroups} onlyKey /> : undefined}>
           {info.localRuleGroups
             ? <RuleGroups groups={info.localRuleGroups} />
-            : <ul className={css.list}>{info.localRules.map((r, i) => <li key={i}>{r}</li>)}</ul>}
+            : <ul className={css.list}>{info.localRules.map((r, i) => <li key={i}><PhoneText text={r} /></li>)}</ul>}
         </Block>
       )}
       {info.hoursRemarks.length > 0 && (

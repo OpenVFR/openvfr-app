@@ -12,6 +12,7 @@ import { parseTaf, tafChangeSoon, type TafPeriod } from '@open-vfr/shared/parseT
 import { distanceNm } from '@open-vfr/shared/routeCalc'
 import { computeRunwayWind, effectiveMagBrg, fmtRunwayWindShort, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import RunwayWindPanel from './RunwayWindPanel'
+import PhoneText from './PhoneText'
 import { WindCompassGauge, WindSpeedGauge, type RunwayHeading } from './WindGauges'
 import { visTone, ceilingTone, windTone, fmtVis, fmtWind, fmtObsAge, metarNarrative } from '@open-vfr/shared/wxFormat'
 import TafTimeline from './TafTimeline'
@@ -564,6 +565,24 @@ export default function AerodromePopup({
   // see effectiveMagBrg's doc comment for why mag_brg can't be read
   // directly (0 placeholder).
   const longestRunway = [...runways].sort((a, b) => (b.length_m ?? 0) - (a.length_m ?? 0))[0]
+
+  // One-glance header summary (EasyVFR-style): the primary voice frequency and
+  // the longest runway's dimensions/surface. Both repeat in full further down;
+  // this is the "do I need to look further" line.
+  const headerGlance = (() => {
+    const order = ['TWR', 'AFIS', 'RADIO', 'RDO', 'INFO', 'FIS', 'APP']
+    const prim = [...freqs].sort((a, b) => {
+      const r = (s: string) => { const i = order.indexOf(s); return i < 0 ? order.length : i }
+      return r(a.service) - r(b.service)
+    })[0]
+    const parts: string[] = []
+    if (prim && order.includes(prim.service)) parts.push(`${serviceLabel(prim.service)} ${prim.freq_mhz.toFixed(3)}`)
+    if (longestRunway?.length_m != null) {
+      const dims = longestRunway.width_m ? `${longestRunway.length_m}×${longestRunway.width_m} m` : `${longestRunway.length_m} m`
+      parts.push([surfaceLabel(longestRunway.surface), dims].filter(Boolean).join(' '))
+    }
+    return parts.join(' · ') || null
+  })()
   const compassRunway = selectedRunwayDesig != null
     ? runways.find((r) => r.designator === selectedRunwayDesig) ?? longestRunway
     : longestRunway
@@ -655,8 +674,12 @@ export default function AerodromePopup({
           <div className={css.icao}>{adId || '—'}</div>
           <div className={css.nameLine}>
             <div className={css.name}>{p.name}</div>
-            {p.elevation_ft != null && (
-              <div className={css.elev}>{p.elevation_ft} ft AMSL</div>
+            {(p.elevation_ft != null || headerGlance) && (
+              <div className={css.elev}>
+                {p.elevation_ft != null && `${p.elevation_ft} ft AMSL`}
+                {p.elevation_ft != null && headerGlance && ' · '}
+                {headerGlance}
+              </div>
             )}
             <div className={css.badges}>
               {p.type === 'HP' && <span className={css.badge}>Heliport</span>}
@@ -891,7 +914,7 @@ export default function AerodromePopup({
               <div className={css.section}>
                 <div className={css.sectionTitle}>PPR / Restrictions</div>
                 {remarks.map((r, i) => (
-                  <div key={i} className={css.remark}>{r}</div>
+                  <div key={i} className={css.remark}><PhoneText text={r} /></div>
                 ))}
               </div>
             )}
