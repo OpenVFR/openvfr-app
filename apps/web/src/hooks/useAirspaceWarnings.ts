@@ -38,7 +38,7 @@ import type { GpsPosition } from '../utils/gpsTypes'
 import { altitudeForLimit, effectiveLimitFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
 import { pointInPolygon } from '@open-vfr/shared/airspaceGeometry'
 import { lookaheadPath, accuracyRing } from '@open-vfr/shared/lookahead'
-import { dropCoveredSubAreas } from '@open-vfr/shared/subAreas'
+import { collapseSubAreas } from '@open-vfr/shared/subAreas'
 import { loadCountryGeojson } from '@open-vfr/shared/countryData'
 import { useActiveCountries } from '../utils/countryData'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
@@ -166,8 +166,9 @@ export function useAirspaceWarnings(
           if (!cls && !type) continue
           arr.push({ key: `${name}::${cls}::${lower_ft}-${upper_ft}`, name, cls, type, lower, upper, lower_ft, upper_ft, geometry: g })
         }
-        // Parent + lettered sub-areas (ESR121 / ESR121B) are one hazard: warn once.
-        setFeatures(dropCoveredSubAreas(arr))
+        // Parent + lettered sub-areas (ESR121 / ESR121B) and adjoining siblings
+        // (ESR121A + ESR121B) are one hazard: warn once. Merged areas are renamed.
+        setFeatures(collapseSubAreas(arr).map(f => ({ ...f, key: `${f.name}::${f.cls}::${f.lower_ft}-${f.upper_ft}` })))
       })
       .catch(() => { /* silently ignore offline */ })
   }, [countriesKey])

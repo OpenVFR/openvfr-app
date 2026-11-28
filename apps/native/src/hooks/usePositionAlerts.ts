@@ -47,7 +47,7 @@ import { useMefGrids } from './useMefGrids'
 import type { RouteWaypoint } from '@open-vfr/shared/types'
 import { pointInPolygon } from '@open-vfr/shared/airspaceGeometry'
 import { lookaheadPath, accuracyRing } from '@open-vfr/shared/lookahead'
-import { dropCoveredSubAreas } from '@open-vfr/shared/subAreas'
+import { collapseSubAreas } from '@open-vfr/shared/subAreas'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 import { createTileDerived, useTileDerived } from '../utils/tileDerived'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
@@ -146,9 +146,9 @@ const loadAirspace = createTileDerived('airspace', (fc): AirspaceFeature[] => {
       geometry: g as AirspaceFeature['geometry'],
     })
   }
-  // Parent + lettered sub-areas (ESR121 / ESR121B) are one hazard: warn once.
-  const deduped = dropCoveredSubAreas(arr)
-  return deduped
+  // Parent + lettered sub-areas (ESR121 / ESR121B) and adjoining siblings
+  // (ESR121A + ESR121B) are one hazard: warn once. Merged areas are renamed.
+  return collapseSubAreas(arr).map(f => ({ ...f, key: `${f.name}::${f.cls}::${f.lower_ft}-${f.upper_ft}` }))
 })
 
 const loadAerodromeFeatures = createTileDerived('aerodromes', (fc): AerodromeFeature[] => {
