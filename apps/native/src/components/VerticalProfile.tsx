@@ -519,31 +519,64 @@ type BackdropProps = {
 }
 const RadarBackdrop = React.memo(function RadarBackdrop(P: BackdropProps) {
   const { profile, terrainPts, corridorFill, terrainPath, weatherMarks, obstacleMarks, poiMarks, xOf, yOf, yMin, yMax, plotW, plotH, plotBottom, totalNm, yTicks, xTicks } = P
+  // react-native-svg (iOS) caches gradient/clipPath brushes by id and does not
+  // reliably repaint consumers when a def's content changes (Stops, a clip's
+  // path) or when Defs mount/unmount inside a loop. In the look-ahead chart the
+  // scale and airspace change on every heading step, which left the sky/ground
+  // painted with a stale or cross-wired gradient until the next big re-render
+  // (seen on iPad: HDG tap in the simulator turned the background into terrain
+  // colours until the next turn). Every render therefore registers its defs
+  // under fresh ids, and all per-band clips live in the one top-level Defs.
+  const revRef = useRef(0)
+  const rev = ++revRef.current
+  const skyId = `sky-${rev}`
+  const terrainGradId = `terrainGrad-${rev}`
+  const cloudGradId = `cloudGrad-${rev}`
+  const cloudGradConvectiveId = `cloudGradConvective-${rev}`
+  // Airspace outline shapes, computed up front so their clip paths can be
+  // registered in the single Defs block below instead of per-band Defs.
+  const airspaceShapes = airspaceOutlines(profile.airspaceBands, yMax).map((shape) => ({
+    shape,
+    fillD: shape.loops.map((loop) => 'M' + loop.map(([nm, ft]) => `${xOf(nm)},${yOf(ft)}`).join(' L') + ' Z').join(' '),
+    lineD: shape.segments.map(([x1, y1, x2, y2]) => `M${xOf(x1)},${yOf(y1)} L${xOf(x2)},${yOf(y2)}`).join(' '),
+    innerD: (shape.innerFloors ?? []).map(([x1, y1, x2, y2]) => `M${xOf(x1)},${yOf(y1)} L${xOf(x2)},${yOf(y2)}`).join(' '),
+  }))
   return (
     <>
         <Defs>
-          <LinearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <LinearGradient id={skyId} x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0%"   stopColor={SKY_TOP} stopOpacity={1} />
             <Stop offset="100%" stopColor={SKY_BOTTOM} stopOpacity={1} />
           </LinearGradient>
           {/* Ground colour by elevation across the plot (a colour always means the same altitude). */}
-          <LinearGradient id="terrainGrad" gradientUnits="userSpaceOnUse" x1="0" y1={MARGIN_T} x2="0" y2={plotBottom}>
+          <LinearGradient id={terrainGradId} gradientUnits="userSpaceOnUse" x1="0" y1={MARGIN_T} x2="0" y2={plotBottom}>
             {terrainGradientStops(yMin, yMax).map((st, i) => (
               <Stop key={i} offset={`${st.offset.toFixed(1)}%`} stopColor={st.color} stopOpacity={1} />
             ))}
           </LinearGradient>
-          <LinearGradient id="cloudGrad" x1="0" y1="0" x2="0" y2="1">
+          <LinearGradient id={cloudGradId} x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0%"   stopColor={CLOUD_COLORS.fillTop}    stopOpacity={CLOUD_COLORS.fillTopOpacity} />
             <Stop offset="100%" stopColor={CLOUD_COLORS.fillBottom} stopOpacity={CLOUD_COLORS.fillBottomOpacity} />
           </LinearGradient>
-          <LinearGradient id="cloudGradConvective" x1="0" y1="0" x2="0" y2="1">
+          <LinearGradient id={cloudGradConvectiveId} x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0%"   stopColor={CLOUD_COLORS.convectiveFillTop}    stopOpacity={CLOUD_COLORS.fillTopOpacity} />
             <Stop offset="100%" stopColor={CLOUD_COLORS.convectiveFillBottom} stopOpacity={CLOUD_COLORS.fillBottomOpacity} />
           </LinearGradient>
+          {/* Airspace clips: in the one Defs block, never mounted/unmounted per band. */}
+          {airspaceShapes.map((s, i) => (
+            <ClipPath key={`ac-${i}`} id={`airspace-clip-${rev}-${i}`}><Path d={s.fillD} fillRule="evenodd" /></ClipPath>
+          ))}
+          {airspaceShapes.map((s, i) => (s.innerD !== '' ? (
+            <ClipPath key={`ic-${i}`} id={`inner-clip-${rev}-${i}`}>
+              {(s.shape.innerFloors ?? []).map(([x1, y1, x2], k) => (
+                <Rect key={k} x={xOf(x1)} y={yOf(y1) - 20} width={xOf(x2) - xOf(x1)} height={20} />
+              ))}
+            </ClipPath>
+          ) : null))}
         </Defs>
 
         {/* Sky: mid-tone gradient over the plot so dark and light symbols both stand out */}
-        <Rect x={MARGIN_L} y={MARGIN_T} width={plotW} height={plotH} fill="url(#sky)" />
+        <Rect x={MARGIN_L} y={MARGIN_T} width={plotW} height={plotH} fill={`url(#${skyId})`} />
 
         {/* Grid: every 1000 ft (and the axis floor), and every distance tick */}
         {yTicks.filter((ft) => ft % 1000 === 0 || ft === yMin).map((ft, i) => (
@@ -563,23 +596,12 @@ const RadarBackdrop = React.memo(function RadarBackdrop(P: BackdropProps) {
             tops are clamped to yMax -- it only scales to planned altitude and
             terrain, not airspace ceilings, and one FL660 CTA must not blow the
             scale out or draw through the wind-arrow/waypoint-name row. */}
-        {airspaceOutlines(profile.airspaceBands, yMax).map((shape, i) => {
-          const fillD = shape.loops
-            .map((loop) => 'M' + loop.map(([nm, ft]) => `${xOf(nm)},${yOf(ft)}`).join(' L') + ' Z')
-            .join(' ')
-          const lineD = shape.segments
-            .map(([x1, y1, x2, y2]) => `M${xOf(x1)},${yOf(y1)} L${xOf(x2)},${yOf(y2)}`)
-            .join(' ')
-          const innerD = (shape.innerFloors ?? [])
-            .map(([x1, y1, x2, y2]) => `M${xOf(x1)},${yOf(y1)} L${xOf(x2)},${yOf(y2)}`)
-            .join(' ')
-          return (
+        {airspaceShapes.map(({ shape, fillD, lineD, innerD }, i) => (
             <G key={`band-${i}`}>
               {/* Faint interior so the sky shows through; the edge band and a dark-edged border carry the shape. */}
               <Path d={fillD} fill={shape.fill} fillOpacity={0.4} fillRule="evenodd" />
-              {/* Wide band hugging the inside of the edges: stroke clipped to the area */}
-              <Defs><ClipPath id={`airspace-clip-${i}`}><Path d={fillD} fillRule="evenodd" /></ClipPath></Defs>
-              <Path d={lineD} fill="none" stroke={shape.border} strokeOpacity={0.55} strokeWidth={12} clipPath={`url(#airspace-clip-${i})`} />
+              {/* Wide band hugging the inside of the edges: stroke clipped to the area (clip registered in the top Defs) */}
+              <Path d={lineD} fill="none" stroke={shape.border} strokeOpacity={0.55} strokeWidth={12} clipPath={`url(#airspace-clip-${rev}-${i})`} />
               {/* Dark outline under the border: separates it from a sky of any hue. */}
               <Path d={lineD} fill="none" stroke="rgba(0,0,0,0.75)" strokeWidth={3.5} strokeLinecap="square" />
               <Path d={lineD} fill="none" stroke={shape.border} strokeWidth={1.5} strokeLinecap="square" />
@@ -587,28 +609,20 @@ const RadarBackdrop = React.memo(function RadarBackdrop(P: BackdropProps) {
                   (wide inner band only above the floor, and a solid border). */}
               {innerD !== '' && (
                 <>
-                  <Defs>
-                    <ClipPath id={`inner-clip-${i}`}>
-                      {(shape.innerFloors ?? []).map(([x1, y1, x2], k) => (
-                        <Rect key={k} x={xOf(x1)} y={yOf(y1) - 20} width={xOf(x2) - xOf(x1)} height={20} />
-                      ))}
-                    </ClipPath>
-                  </Defs>
-                  <Path d={innerD} fill="none" stroke={shape.border} strokeOpacity={0.55} strokeWidth={12} clipPath={`url(#inner-clip-${i})`} />
+                  <Path d={innerD} fill="none" stroke={shape.border} strokeOpacity={0.55} strokeWidth={12} clipPath={`url(#inner-clip-${rev}-${i})`} />
                   <Path d={innerD} fill="none" stroke="rgba(0,0,0,0.75)" strokeWidth={3.5} strokeLinecap="square" />
                   <Path d={innerD} fill="none" stroke={shape.border} strokeWidth={1.5} strokeLinecap="square" />
                 </>
               )}
             </G>
-          )
-        })}
+        ))}
 
         {/* ── Terrain relief shadow + fill + outline ─────────── */}
         {corridorFill !== '' && (
           <Path d={corridorFill} fill={CORRIDOR_FILL} stroke={CORRIDOR_OUTLINE} strokeWidth={CORRIDOR_OUTLINE_WIDTH} />
         )}
         <Path d={terrainPath.shadow} fill="rgba(0,0,0,0.28)" />
-        <Path d={terrainPath.fill} fill="url(#terrainGrad)" />
+        <Path d={terrainPath.fill} fill={`url(#${terrainGradId})`} />
         <Path d={terrainPath.outline} fill="none" stroke={GROUND_OUTLINE} strokeWidth={1.5} />
 
         {/* Weather: one cloud glyph per METAR/TAF cloud group
@@ -646,7 +660,7 @@ const RadarBackdrop = React.memo(function RadarBackdrop(P: BackdropProps) {
               const accent = c.type === 'CB' ? CLOUD_COLORS.cb : c.type === 'TCU' ? CLOUD_COLORS.tcu : null
               cloudLayerPaths(x1, x2, yb, c, i * 7 + j, yb - plotTop).forEach((d, k) => shapes.push(
                 <Path key={`cloud-${i}-${j}-${k}`} d={d} opacity={opacity}
-                  fill={accent ? 'url(#cloudGradConvective)' : 'url(#cloudGrad)'}
+                  fill={accent ? `url(#${cloudGradConvectiveId})` : `url(#${cloudGradId})`}
                   stroke={accent ?? CLOUD_COLORS.stroke} strokeWidth={accent ? 1.25 : 0.75} />,
               ))
               const text = cloudLayerLabel(c) + (j === 0 ? ` ${cloudReportIcao(m.station)}` : '')
@@ -757,28 +771,31 @@ const ProfileAStatic = React.memo(function ProfileAStatic({
   yMin,
   yOf,
 }: any) {
+  // Clip id carries the plot size: react-native-svg (iOS) caches clip brushes
+  // by id and does not repaint consumers when only the Rect inside changes.
+  const planClipId = `plan-clip-${plotW}x${plotH}`
   return (
     <>
                 {/* ── Planned altitude line (dark outline under it), clipped to the plot ── */}
-                <Defs><ClipPath id="plan-clip"><Rect x={MARGIN_L} y={MARGIN_T} width={plotW} height={plotH + 4} /></ClipPath></Defs>
+                <Defs><ClipPath id={planClipId}><Rect x={MARGIN_L} y={MARGIN_T} width={plotW} height={plotH + 4} /></ClipPath></Defs>
                 {/* Flight log: ground speed on its own scale (0 at the plot bottom), under the altitude line. */}
                 {flownDraw && showSpeed && flownDraw.speed !== '' && (
-                  <Path d={flownDraw.speed} clipPath="url(#plan-clip)" fill="none" stroke={FLOWN_SPEED_COLOR} strokeWidth={1.5} strokeDasharray="5,3" opacity={0.85} />
+                  <Path d={flownDraw.speed} clipPath={`url(#${planClipId})`} fill="none" stroke={FLOWN_SPEED_COLOR} strokeWidth={1.5} strokeDasharray="5,3" opacity={0.85} />
                 )}
                 {/* Flight log: the planned level (route stored with the log), faint and dashed. */}
                 {flownPlannedPath ? (
-                  <Path d={flownPlannedPath} clipPath="url(#plan-clip)" fill="none" stroke={PLAN_COLOR} strokeOpacity={0.55} strokeWidth={2} strokeDasharray="7,4" />
+                  <Path d={flownPlannedPath} clipPath={`url(#${planClipId})`} fill="none" stroke={PLAN_COLOR} strokeOpacity={0.55} strokeWidth={2} strokeDasharray="7,4" />
                 ) : null}
                 {/* Flight log: the recorded altitude instead of a plan. */}
                 {flownDraw && flownDraw.runs !== '' && (
                   <>
-                    <Path d={flownDraw.runs} clipPath="url(#plan-clip)" fill="none" stroke="rgba(0,0,0,0.7)" strokeWidth={5} strokeLinejoin="round" />
-                    <Path d={flownDraw.runs} clipPath="url(#plan-clip)" fill="none" stroke={FLOWN_COLOR} strokeWidth={2.75} strokeLinejoin="round" />
+                    <Path d={flownDraw.runs} clipPath={`url(#${planClipId})`} fill="none" stroke="rgba(0,0,0,0.7)" strokeWidth={5} strokeLinejoin="round" />
+                    <Path d={flownDraw.runs} clipPath={`url(#${planClipId})`} fill="none" stroke={FLOWN_COLOR} strokeWidth={2.75} strokeLinejoin="round" />
                   </>
                 )}
                 {!logMode && (<>
-                <Path d={plannedPath} clipPath="url(#plan-clip)" fill="none" stroke="rgba(0,0,0,0.7)" strokeWidth={5} strokeLinejoin="round" opacity={dragging ? 0.18 : 1} />
-                <Path d={plannedPath} clipPath="url(#plan-clip)" fill="none" stroke={PLAN_COLOR} strokeWidth={2.75} strokeLinejoin="round" opacity={dragging ? 0.18 : 1} />
+                <Path d={plannedPath} clipPath={`url(#${planClipId})`} fill="none" stroke="rgba(0,0,0,0.7)" strokeWidth={5} strokeLinejoin="round" opacity={dragging ? 0.18 : 1} />
+                <Path d={plannedPath} clipPath={`url(#${planClipId})`} fill="none" stroke={PLAN_COLOR} strokeWidth={2.75} strokeLinejoin="round" opacity={dragging ? 0.18 : 1} />
                 {/* Turn points: white dots with a dark rim where one leg ends and the next begins. */}
                 {!dragging && legSpanList.slice(1).map((sp: any, i: any) => {
                   const alt = plannedAltAt(sp.fromNm)
