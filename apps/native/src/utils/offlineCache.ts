@@ -351,17 +351,25 @@ export async function downloadAssets(
 export async function loadAssetJson(key: string): Promise<unknown | null> {
   const asset = OFFLINE_ASSETS.find(a => a.key === key)
   if (!asset) return null
-  const f = new File(getCacheDir(), asset.fileName)
-  if (f.exists && (f.size ?? 0) > 0) {
-    try { return JSON.parse(f.textSync()) } catch {
-      // A damaged copy must not stay: isCached() would keep calling it complete and it would never be downloaded again.
-      try { f.delete() } catch { /* nothing more to do */ }
-    }
-  }
+  const local = readCachedAssetJson(key)
+  if (local != null) return local
   try {
     const r = await fetch(await remoteUrlForReady(asset.fileName))
     return r.ok ? await r.json() : null
   } catch { return null }
+}
+
+/** The downloaded copy of a JSON asset (offline download), parsed; null when there is none. Local only, no network. */
+export function readCachedAssetJson(key: string): unknown | null {
+  const asset = OFFLINE_ASSETS.find(a => a.key === key)
+  if (!asset) return null
+  const f = new File(getCacheDir(), asset.fileName)
+  if (!f.exists || (f.size ?? 0) === 0) return null
+  try { return JSON.parse(f.textSync()) } catch {
+    // A damaged copy must not stay: isCached() would keep calling it complete and it would never be downloaded again.
+    try { f.delete() } catch { /* nothing more to do */ }
+    return null
+  }
 }
 
 /** Downloads every asset (required + optional) — original all-in behaviour, kept for back-compat call sites. */

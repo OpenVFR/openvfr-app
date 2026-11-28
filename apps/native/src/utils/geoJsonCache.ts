@@ -6,6 +6,7 @@
 import { onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { fetchWithRetry } from '@open-vfr/shared/fetchWithRetry'
 import { TILE_BASE, tileFileUrl, tileUrlReady, type TileKey } from '../config'
+import { readCachedAssetJson } from './offlineCache'
 
 // ---------------------------------------------------------------------------
 // Module-level GeoJSON cache — fetch + JSON.parse each file exactly once per
@@ -41,9 +42,25 @@ onTileManifestChanged(() => {
   for (const url of [..._geoJsonCache.keys()]) if (isOutdatedTileUrl(url)) _geoJsonCache.delete(url)
 })
 
-/** One of the active country's data files by its versioned URL (waits for the manifest, see tileUrlReady). */
+/** One of the active country's data files by its versioned URL (waits for the manifest, see tileUrlReady).
+ *  Offline, the downloaded copy (Settings > offline data) is used, see loadTileGeoJsonAt. */
 export async function loadTileGeoJson(key: TileKey): Promise<GeoJSON.FeatureCollection> {
-  return loadGeoJsonOnce(await tileUrlReady(key))
+  return loadTileGeoJsonAt(key, await tileUrlReady(key))
+}
+
+/**
+ * `url` (the versioned URL of tile file `key`) from the network, or the downloaded offline copy
+ * of that file when the network load fails. Before this the JS-side readers (airspace alerts,
+ * the airspace tap lookup, the vertical profile) only ever fetched: in flight without mobile data
+ * they had nothing unless the file was fetched before take-off, while the map itself drew from the
+ * download. The network still goes first, so a current file wins over an older download.
+ */
+export function loadTileGeoJsonAt(key: TileKey, url: string): Promise<GeoJSON.FeatureCollection> {
+  return loadGeoJsonOnce(url).catch((err: unknown) => {
+    const local = readCachedAssetJson(key) as GeoJSON.FeatureCollection | null
+    if (local && Array.isArray(local.features)) return local
+    throw err
+  })
 }
 
 export function loadGeoJsonOnce(url: string): Promise<GeoJSON.FeatureCollection> {

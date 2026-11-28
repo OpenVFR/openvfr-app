@@ -52,6 +52,7 @@ import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { NotificationCenter } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { tileUrlReady, fetchTile } from '../config'
+import { loadTileGeoJson } from '../utils/geoJsonCache'
 import { localInfo } from '@open-vfr/shared/aerodromeDetails'
 import { setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { parseMapLink, hasMapLink } from '@open-vfr/shared/deepLink'
@@ -1235,7 +1236,10 @@ function MapScreenForCountry() {
     // Independent of the altitude-ceiling filter and per-class layer toggles —
     // those only control what's drawn on the map, not what's reported here.
     // Always query the full dataset directly.
-    const airspaces = await queryAirspaceAtPoint(tapLng, tapLat, await tileUrlReady('airspace'))
+    // Through loadTileGeoJson: the same parsed copy the alerts use, and the downloaded file when offline
+    // (a plain fetch here found nothing in flight without mobile data).
+    const airspaceUrl = await tileUrlReady('airspace')
+    const airspaces = await queryAirspaceAtPoint(tapLng, tapLat, { key: airspaceUrl, load: () => loadTileGeoJson('airspace') })
     // NOTAMs naming a tapped charted area by designator (their circle is
     // hidden, see notamAirspaceMatches) -- attached as sibling cards, same as
     // web's AirspacePopup shows them inline on the airspace.

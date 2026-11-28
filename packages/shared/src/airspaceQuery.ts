@@ -47,7 +47,10 @@ async function load(source: string | DatasetSource): Promise<void> {
       : await source.load()
     _cache = data.features
   } catch {
+    // Nothing this tap; the next tap loads again. A failed load used to stay as an empty
+    // list for the whole session (one tap without network, and no airspace was ever found again).
     _cache = []
+    _fetchPromise = null
   }
 }
 

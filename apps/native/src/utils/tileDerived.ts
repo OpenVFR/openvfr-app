@@ -14,14 +14,14 @@
  */
 import { useEffect, useState } from 'react'
 import { tileUrlReady, onTileDataChange, type TileKey } from '../config'
-import { loadGeoJsonOnce } from './geoJsonCache'
+import { loadTileGeoJsonAt } from './geoJsonCache'
 
 export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T): () => Promise<T> {
   let cur: { url: string; p: Promise<T> } | null = null
   return async () => {
     const url = await tileUrlReady(key)
     if (!cur || cur.url !== url) {
-      const mine = { url, p: loadGeoJsonOnce(url).then(derive) }
+      const mine = { url, p: loadTileGeoJsonAt(key, url).then(derive) }
       cur = mine
       mine.p.catch(() => { if (cur === mine) cur = null })        // a failed load is retried next time
     }

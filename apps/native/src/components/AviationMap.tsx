@@ -525,6 +525,15 @@ function buildSnapCandidates(hits: Feature[]): SnapCandidate[] {
 /** Empty data for always-mounted sources. */
 const EMPTY_FC: FeatureCollection = { type: 'FeatureCollection', features: [] }
 const SNAP_PX = 20
+/** Obstacle and landmark symbols are small and dense (wind farms): a tap only opens one ON its
+ *  symbol. With the general SNAP_PX box, a tap anywhere over a wind farm area opened an obstacle,
+ *  and the airspace under the finger could not be reached. Same half-size as web's point hit box. */
+const SMALL_SYMBOL_TAP_PX = 10
+const SMALL_SYMBOL_LAYERS = ['obstacles-circle', 'landmarks-circle']
+const TAP_POINT_LAYERS = SNAP_LAYERS.filter(l => !SMALL_SYMBOL_LAYERS.includes(l))
+/** An obstacle or landmark feature (openaip-obstacles / osm-landmarks: a `kind` and a height, no ICAO code). */
+const isSmallSymbolFeature = (p: Record<string, unknown> | null | undefined) =>
+  !!p && typeof p.kind === 'string' && p.height_m !== undefined && p.icao === undefined && p.notamId === undefined
 /** Only aerodrome features carry `runways` (same test as MapScreen's isAerodrome). */
 const RUNWAY_END_TAP_PX = 22        // a finger is wider than the number: the touch box round a runway number
 const AERODROME_TAP_PROPS = (p: Record<string, unknown>) => p.runways !== undefined
@@ -3381,10 +3390,12 @@ export const AviationMap = React.memo(function AviationMap({
         (trafficStore?.get().features.length ?? 0) > 0 ? map.queryRenderedFeatures(boxOf(TRAFFIC_TAP_PX), { layers: ['traffic-symbols'] }) : none,
         routeTaps ? map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: ['route-pts-circle'] }) : none,
         routeTaps && onLegPress && waypoints.length >= 2 ? map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: ['route-legs-hit'] }) : none,
-        map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: SNAP_LAYERS }),
+        map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: TAP_POINT_LAYERS }),
+        map.queryRenderedFeatures(boxOf(SMALL_SYMBOL_TAP_PX), { layers: SMALL_SYMBOL_LAYERS }),
         // a runway number on the map: tapping it chooses that runway end (see below)
         planningMode ? none : map.queryRenderedFeatures(boxOf(RUNWAY_END_TAP_PX), { layers: ['runway-threshold-label'] }).catch(() => [] as Feature[]),      // fail soft: a missing layer must not break the other taps
-      ]).then(([trafficHits, ptHits, legHits, pointHits, endHits]) => {
+      ]).then(([trafficHits, ptHits, legHits, bigPointHits, smallPointHits, endHits]) => {
+        const pointHits = [...bigPointHits, ...smallPointHits]
         if (trafficHits.length > 0 && onFeatureTap) { onFeatureTap([trafficHits[0] as Feature], [ll[0], ll[1]]); return }
         // A runway end tapped on the map: only that end's circuits are drawn (a loop flown both ways then shows its direction for it). Tapping the same end
         // again shows all circuits; the banner on the map (MapScreen) ends it too.
@@ -3409,10 +3420,13 @@ export const AviationMap = React.memo(function AviationMap({
           }),
           ll[0], ll[1],
         )
-        if (points.length === 0) { dispatchFeatures(fromPress); return }
+        // The press payload's own obstacles / landmarks were hit with the renderer's wider tolerance:
+        // the small-box query above already holds the ones really under the finger.
+        const pressed = fromPress.filter(f => f.geometry?.type !== 'Point' || !isSmallSymbolFeature(f.properties))
+        if (points.length === 0) { dispatchFeatures(pressed); return }
         // Keep a NOTAM cluster tap (dispatchFeatures) when it is what the press hit first.
-        const cluster = fromPress[0]?.properties?.cluster_id !== undefined ? [fromPress[0]!] : []
-        const rest = fromPress.filter(f => f.geometry?.type !== 'Point' || f.properties?.notamId)
+        const cluster = pressed[0]?.properties?.cluster_id !== undefined ? [pressed[0]!] : []
+        const rest = pressed.filter(f => f.geometry?.type !== 'Point' || f.properties?.notamId)
         dispatchFeatures([...cluster, ...points, ...rest])
       }).catch(() => dispatchFeatures(fromPress))
     },
