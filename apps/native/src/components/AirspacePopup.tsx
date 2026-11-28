@@ -11,8 +11,8 @@ import {
   View, Text, TouchableOpacity, StyleSheet,
 } from 'react-native'
 import Svg, { Path, Rect, Line } from 'react-native-svg'
-import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, GLIDING_SECTOR_TYPE, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { theme, useActiveThemeName, useThemedStyles, type ScaledTheme } from '../styles/theme'
+import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, GLIDING_SECTOR_TYPE, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { extractDesignators } from '@open-vfr/shared/notamDesignator'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
@@ -94,6 +94,18 @@ interface Props {
 }
 
 const NOTAM_COLOR = '#e64980'
+
+/** Class/type chip: the class colour as a solid background with white or
+ *  dark text (airspaceBadgeColors), readable on every theme in flight. */
+function Chip({ color, label }: { color: string; label: string }) {
+  const styles = useThemedStyles(makeStyles)
+  const { bg, fg } = airspaceBadgeColors(color)
+  return (
+    <View style={[styles.badge, { backgroundColor: bg, borderColor: bg }]}>
+      <Text style={[styles.badgeTxt, { color: fg }]}>{label}</Text>
+    </View>
+  )
+}
 
 // ── colour map ────────────────────────────────────────────────────────────────
 // class C needs the type (CTR vs TMA) to pick the right shade — a flat
@@ -187,6 +199,10 @@ function PolygonThumb({ coords, strokeColor, fillColor, active }: {
   active:      boolean
 }) {
   const thumbStyles = useThemedStyles(makeThumbStyles)
+  // Opaque, and lightened on dark sheets: the plain class colour (dark blue
+  // for TMA/CTA) all but vanished on the dark sheet.
+  const dark = useActiveThemeName() !== 'light'
+  const stroke = airspaceOutlineColor(strokeColor, dark)
   const d = coords ? coordsToPath(coords) : ''
   return (
     <View style={[thumbStyles.wrap, active && thumbStyles.active]}>
@@ -195,8 +211,8 @@ function PolygonThumb({ coords, strokeColor, fillColor, active }: {
           <Path
             d={d}
             fill={fillColor}
-            stroke={strokeColor}
-            strokeWidth={active ? 2.5 : 1.5}
+            stroke={stroke}
+            strokeWidth={active ? 3 : 2}
             vectorEffect="non-scaling-stroke"
           />
         ) : (
@@ -204,8 +220,8 @@ function PolygonThumb({ coords, strokeColor, fillColor, active }: {
           <Path
             d={`M${MARG},${MARG}L${VB-MARG},${MARG}L${VB-MARG},${VB-MARG}L${MARG},${VB-MARG}Z`}
             fill={fillColor}
-            stroke={strokeColor}
-            strokeWidth={1.5}
+            stroke={stroke}
+            strokeWidth={2}
           />
         )}
       </Svg>
@@ -250,6 +266,7 @@ function diagramY(ft: number, maxFt: number): number {
 
 function AltitudeStrip({ list, height }: { list: AirspaceFeatureProps[]; height: number }) {
   const stripStyles = useThemedStyles(makeStripStyles)
+  const dark = useActiveThemeName() !== 'light'
   const withAlt = list.filter(f => f.upper_ft != null && f.lower_ft != null)
   if (withAlt.length === 0 || height <= 0) return null
   const maxFt  = diagramMaxFt(withAlt)
@@ -257,29 +274,36 @@ function AltitudeStrip({ list, height }: { list: AirspaceFeatureProps[]; height:
   const topLabel = hasUnl ? 'UNL' : `${withAlt.reduce((m, f) => Math.max(m, f.upper_ft ?? 0), 0)} ft`
   // Reserve space for the top/bottom text labels so the SVG rail doesn't
   // overlap them — mirrors web's stripWrap flex column (label/svg/label).
-  const svgH = Math.max(20, height - 28)
+  const svgH = Math.max(20, height - stripStyles.label.fontSize * 2 - 16)
 
   return (
     <View style={[stripStyles.wrap, { height }]}>
       <Text style={stripStyles.label} numberOfLines={1}>{topLabel}</Text>
       <Svg viewBox="0 0 12 100" width={12} height={svgH} preserveAspectRatio="none">
-        <Rect x={4} y={0} width={4} height={100} fill="rgba(255,255,255,0.07)" rx={1.5} />
+        <Rect x={3} y={0} width={6} height={100} fill="rgba(128,128,128,0.15)" rx={1.5} />
         {withAlt.map((f, i) => {
           const topY = diagramY(f.upper_ft ?? 0, maxFt)
           const botY = diagramY(f.lower_ft ?? 0, maxFt)
           return (
             <Rect
               key={i}
-              x={4}
+              x={3}
               y={topY}
-              width={4}
+              width={6}
               height={Math.max(botY - topY, 1.5)}
-              fill={classBorderColor(f.class ?? '', f.type)}
-              opacity={0.9}
+              fill={airspaceOutlineColor(classBorderColor(f.class ?? '', f.type), dark)}
             />
           )
         })}
-        <Line x1={2} y1={100} x2={10} y2={100} stroke="rgba(255,255,255,0.2)" strokeWidth={1} />
+        {/* A gap in the sheet colour at every layer boundary, so stacked layers
+            of the same class (MALMÖ A / E / SUECIA) read as separate pieces. */}
+        {withAlt.flatMap((f, i) => [f.upper_ft ?? 0, f.lower_ft ?? 0].map((ft, j) => (
+          ft > 0 && ft < maxFt
+            ? <Line key={`${i}-${j}`} x1={0} x2={12} y1={diagramY(ft, maxFt)} y2={diagramY(ft, maxFt)}
+                stroke={theme.surfaceSheet} strokeWidth={3} vectorEffect="non-scaling-stroke" />
+            : null
+        )))}
+        <Line x1={1} y1={100} x2={11} y2={100} stroke={theme.textMuted} strokeWidth={1} vectorEffect="non-scaling-stroke" />
       </Svg>
       <Text style={stripStyles.label}>SFC</Text>
     </View>
@@ -289,15 +313,16 @@ function AltitudeStrip({ list, height }: { list: AirspaceFeatureProps[]; height:
 function makeStripStyles(theme: ScaledTheme) {
  return {
   wrap: {
-    width: 28,
+    width: theme.scale(40),
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: theme.space1,
     flexShrink: 0,
   },
   label: {
-    color: theme.textFaint,
-    fontSize: 8,
+    color: theme.textSecondary,
+    fontSize: theme.textXs,
+    fontWeight: '700',
   },
 } as const
 }
@@ -313,9 +338,9 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 }
 function makeDetailStyles(theme: ScaledTheme) {
  return {
-  row:   { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
-  label: { color: theme.textMuted,   fontSize: theme.textXs },
-  value: { color: theme.textPrimary, fontSize: theme.textXs, fontWeight: '600' },
+  row:   { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: theme.scale(4) },
+  label: { color: theme.textSecondary, fontSize: theme.textMd },
+  value: { color: theme.textPrimary,   fontSize: theme.textMd, fontWeight: '700' },
 } as const
 }
 
@@ -440,25 +465,17 @@ export function AirspacePopup({ features, regionalNotams = [], onClose }: Props)
                   />
                   <View style={styles.info}>
                     <View style={styles.badges}>
-                      <View style={[styles.badge, { borderColor: NOTAM_COLOR }]}>
-                        <Text style={[styles.badgeTxt, { color: NOTAM_COLOR }]}>NOTAM</Text>
-                      </View>
-                      {group.length > 1 && (
-                        <View style={[styles.badge, { borderColor: NOTAM_COLOR }]}>
-                          <Text style={[styles.badgeTxt, { color: NOTAM_COLOR }]}>{group.length}</Text>
-                        </View>
-                      )}
+                      <Chip color={NOTAM_COLOR} label="NOTAM" />
+                      {group.length > 1 && <Chip color={NOTAM_COLOR} label={String(group.length)} />}
                       {validity.state !== 'unknown' && (
                         <View style={[styles.badge, { borderColor: validityColor }]}>
                           <Text style={[styles.badgeTxt, { color: validityColor }]}>{validity.label.toUpperCase()}</Text>
                         </View>
                       )}
                       {(n.effective || n.expires) && (
-                        <View style={styles.altBadge}>
-                          <Text style={styles.altTxt} numberOfLines={1}>
-                            {fmtNotamDate(n.effective) ?? '—'} – {fmtNotamDate(n.expires) ?? '—'}
-                          </Text>
-                        </View>
+                        <Text style={styles.dateTxt} numberOfLines={1}>
+                          {fmtNotamDate(n.effective) ?? '—'} – {fmtNotamDate(n.expires) ?? '—'}
+                        </Text>
                       )}
                     </View>
                     <Text style={styles.name} numberOfLines={1}>
@@ -507,25 +524,13 @@ export function AirspacePopup({ features, regionalNotams = [], onClose }: Props)
                   />
 
                   <View style={styles.info}>
-                    <Text style={styles.name} numberOfLines={1}>{f.name}</Text>
+                    <Text style={styles.name} numberOfLines={2}>{f.name}</Text>
+                    {/* Altitude first and biggest: the one thing a pilot
+                        needs from this row at a glance. */}
                     <View style={styles.badges}>
-                      {f.type && (
-                        <View style={[styles.badge, { borderColor: color }]}>
-                          <Text style={[styles.badgeTxt, { color }]}>
-                            {TYPE_LABEL[f.type] ?? f.type}
-                          </Text>
-                        </View>
-                      )}
-                      {cls && (
-                        <View style={[styles.badge, { borderColor: color }]}>
-                          <Text style={[styles.badgeTxt, { color }]}>
-                            {CLASS_LABEL[cls] ?? cls}
-                          </Text>
-                        </View>
-                      )}
-                      <View style={styles.altBadge}>
-                        <Text style={styles.altTxt}>{altBadge(f)}</Text>
-                      </View>
+                      <Text style={styles.altTxt}>{altBadge(f)}</Text>
+                      {f.type && <Chip color={color} label={TYPE_LABEL[f.type] ?? f.type} />}
+                      {cls && <Chip color={color} label={CLASS_LABEL[cls] ?? cls} />}
                     </View>
                   </View>
 
@@ -599,10 +604,10 @@ function makeStyles(theme: ScaledTheme) {
     borderBottomWidth: 1,
     borderBottomColor: theme.borderSubtle,
   },
-  countTxt: { color: theme.textPrimary, fontSize: theme.textMd, fontWeight: '700' },
-  timeTxt:  { color: theme.textMuted,   fontSize: theme.textXs, marginTop: 2 },
-  closeBtn: { padding: theme.space2 },
-  closeTxt: { color: theme.textMuted, fontSize: theme.textMd },
+  countTxt: { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' },
+  timeTxt:  { color: theme.textSecondary, fontSize: theme.textSm, marginTop: 2 },
+  closeBtn: { padding: theme.space3, minWidth: theme.scale(44), minHeight: theme.scale(44), alignItems: 'center', justifyContent: 'center' },
+  closeTxt: { color: theme.textSecondary, fontSize: theme.textXl },
   list:     { paddingBottom: theme.space4 },
   listRow:  { flexDirection: 'row' },
   // alignSelf: flex-start -- the rows column must keep its natural height;
@@ -614,31 +619,26 @@ function makeStyles(theme: ScaledTheme) {
   row: {
     flexDirection:     'row',
     alignItems:        'center',
+    minHeight:         theme.scale(64),
     paddingVertical:   theme.space3,
     paddingHorizontal: theme.space4,
     gap:               theme.space3,
   },
-  info:   { flex: 1, gap: 4 },
-  name:   { color: theme.textPrimary, fontSize: theme.textSm, fontWeight: '600' },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  info:   { flex: 1, gap: theme.scale(4) },
+  name:   { color: theme.textPrimary, fontSize: theme.textMd, fontWeight: '700' },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.space2 },
 
   badge: {
     borderWidth: 1, borderRadius: 4,
-    paddingHorizontal: 4, paddingVertical: 1,
+    paddingHorizontal: theme.scale(6), paddingVertical: theme.scale(2),
   },
-  badgeTxt: { fontSize: 10, fontWeight: '700' },
+  badgeTxt: { fontSize: theme.textSm, fontWeight: '700' },
 
-  altBadge: {
-    borderWidth:       1,
-    borderColor:       'rgb(184,212,245)',
-    borderRadius:      4,
-    paddingHorizontal: 4,
-    paddingVertical:   1,
-    backgroundColor:   'rgba(220,240,255,0.12)',
-  },
-  altTxt: { fontSize: 10, fontWeight: '500', color: theme.textSecondary },
+  // Altitude range: the most prominent text of the row.
+  altTxt:  { fontSize: theme.textXl, fontWeight: '800', color: theme.textPrimary, fontVariant: ['tabular-nums'] },
+  dateTxt: { fontSize: theme.textSm, fontWeight: '600', color: theme.textSecondary },
 
-  chevron:     { color: theme.textMuted, fontSize: 20 },
+  chevron:     { color: theme.textSecondary, fontSize: theme.scale(28), paddingHorizontal: theme.space1 },
   chevronOpen: { transform: [{ rotate: '90deg' }] },
 
   expandedContent: {
@@ -651,8 +651,8 @@ function makeStyles(theme: ScaledTheme) {
     gap:        2,
   },
   sectionLabel: {
-    color:      theme.textMuted,
-    fontSize:   theme.textXs,
+    color:      theme.textSecondary,
+    fontSize:   theme.textSm,
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing:  0.5,
@@ -665,30 +665,30 @@ function makeStyles(theme: ScaledTheme) {
   },
   freqVal: {
     color:      theme.accentBlue,
-    fontSize:   theme.textSm,
+    fontSize:   theme.textLg,
     fontWeight: '700',
-    minWidth:   60,
+    minWidth:   theme.scale(76),
   },
   freqCs: {
     color:    theme.textSecondary,
-    fontSize: theme.textXs,
+    fontSize: theme.textMd,
     flexShrink: 1,
   },
   remarksText: {
     color:      theme.textSecondary,
-    fontSize:   theme.textXs,
-    lineHeight: 16,
+    fontSize:   theme.textSm,
+    lineHeight: theme.scale(18),
   },
   fisHint: {
-    color:      theme.textFaint,
-    fontSize:   theme.textXs,
+    color:      theme.textMuted,
+    fontSize:   theme.textSm,
     fontStyle:  'italic',
-    lineHeight: 16,
+    lineHeight: theme.scale(18),
   },
   notamText: {
     color:      theme.textSecondary,
-    fontSize:   theme.textXs,
-    lineHeight: 16,
+    fontSize:   theme.textSm,
+    lineHeight: theme.scale(18),
     marginTop:  2,
   },
 } as const

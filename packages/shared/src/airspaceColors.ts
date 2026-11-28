@@ -129,3 +129,46 @@ export function controlledStyle(cls: string, type: string): ControlledStyle {
     default:  return { border: A.gBorder, fill: A.gFill, mapFill: A.transparent, band: 0, width: 1 }
   }
 }
+
+function relLuminance(r: number, g: number, b: number): number {
+  const lin = (v: number) => {
+    const s = v / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/** WCAG contrast ratio of two relative luminances. */
+function contrastRatio(l1: number, l2: number): number {
+  const [hi, lo] = l1 > l2 ? [l1, l2] : [l2, l1]
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/**
+ * Colours for a class/type chip in the airspace popup: the class colour as an
+ * opaque background with white or near-black text, whichever contrasts more.
+ * Readable on every UI theme (a solid chip does not depend on the sheet behind
+ * it), unlike the old class-colour text on a dark sheet: the TMA/CTA blue was
+ * unreadable there in flight.
+ */
+export function airspaceBadgeColors(color: string): { bg: string; fg: string } {
+  const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/)
+  if (!m) return { bg: color, fg: '#ffffff' }
+  const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const l = relLuminance(r, g, b)
+  const fg = contrastRatio(l, 1) >= contrastRatio(l, relLuminance(17, 17, 17)) ? '#ffffff' : '#111111'
+  return { bg: `rgb(${r}, ${g}, ${b})`, fg }
+}
+
+/**
+ * Outline colour for a small airspace shape (popup thumbnail) on the sheet:
+ * the class colour made opaque and, on a dark sheet, lightened toward white
+ * so dark blues stay visible. Light sheets keep the plain opaque colour.
+ */
+export function airspaceOutlineColor(color: string, darkSheet: boolean): string {
+  const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/)
+  if (!m) return color
+  const mix = darkSheet ? 0.4 : 0
+  const ch = (v: string) => Math.round(Number(v) + (255 - Number(v)) * mix)
+  return `rgb(${ch(m[1])}, ${ch(m[2])}, ${ch(m[3])})`
+}

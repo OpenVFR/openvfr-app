@@ -1183,8 +1183,13 @@ function MapScreenForCountry() {
         if (p.kind === 'wind_turbine' || p.kind === 'tower' || p.kind === 'chimney' ||
             p.elevation_ft != null && !p.icao) {
           setFeatureInfo({
-            kind: 'obstacle', name: String(p.name ?? p.kind ?? 'Obstacle'), lngLat: [lng, lat],
-            subtitle: String(p.kind ?? 'Obstacle').replace(/_/g, ' '),
+            // OSM-derived obstacles often carry name: '' -- then the kind ("Wind turbine") is the title.
+            kind: 'obstacle', lngLat: [lng, lat],
+            ...(() => {
+              const kindLabel = String(p.kind || 'obstacle').replace(/_/g, ' ')
+              const cap = kindLabel.charAt(0).toUpperCase() + kindLabel.slice(1)
+              return p.name ? { name: String(p.name), subtitle: cap } : { name: cap, subtitle: 'Obstacle' }
+            })(),
             rows: [
               p.elevation_ft != null ? { label: 'Elevation', value: `${p.elevation_ft} ft AMSL` } : null,
               // Unknown height: the estimate the MSA and the alerts use, marked as one (never "0 ft AGL").

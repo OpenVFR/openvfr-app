@@ -56,7 +56,7 @@
 
 .body {
   position: relative;
-  padding-left: 24px;
+  padding-left: 32px;
 }
 
 /* Altitude diagram — absolutely positioned so it spans the full row list height */
@@ -65,7 +65,7 @@
   left: 0;
   top: 0;
   bottom: 0;
-  width: 24px;
+  width: 32px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -75,11 +75,11 @@
 }
 
 .stripLabel {
-  font-size: 7px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   line-height: 1;
   text-align: center;
   flex-shrink: 0;
@@ -168,13 +168,14 @@
 
 .bandTop {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-bottom: 4px;
 }
 
 .typeTag {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--text-primary);
@@ -184,26 +185,22 @@
 }
 
 .classBadge {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.04em;
   border: 1px solid;
   border-radius: 4px;
   padding: 1px 6px;
 }
 
-/* Compact floor-ceiling pill, always visible (collapsed + expanded) --
-   the "only important info" companion to typeTag/classBadge. */
+/* Floor-ceiling range, always visible (collapsed + expanded) -- the most
+   prominent text of the row: it is what a pilot reads in flight. */
 .altBadge {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  font-family: 'Courier New', monospace;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  border: 1px solid var(--border-default);
-  border-radius: 4px;
-  padding: 1px 6px;
+  color: var(--text-primary);
   white-space: nowrap;
 }
 
@@ -254,8 +251,8 @@
 }
 
 .name {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
   color: var(--text-primary);
   margin-bottom: 7px;
   white-space: nowrap;
@@ -305,7 +302,7 @@
 }
 
 .freqItem {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-secondary);
 }
 
@@ -317,14 +314,23 @@
 
 .fisHint {
   margin-top: 4px;
-  font-size: 10px;
-  color: var(--text-faint);
+  font-size: 12px;
+  color: var(--text-muted);
   font-style: italic;
 }
 
 .remarks {
   margin-top: 4px;
-  font-size: 10px;
-  color: var(--text-muted);
+  font-size: 12px;
+  color: var(--text-secondary);
   line-height: 1.4;
+}
+
+/* NOTAM validity window (dates) in the NOTAM row header. */
+.dateBadge {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }

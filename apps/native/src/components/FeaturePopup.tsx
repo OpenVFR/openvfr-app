@@ -48,10 +48,22 @@ export function FeaturePopup({ feature, onClose, onAddToRoute, addLabel = '+ Add
     <NativeSheet
       isPresented
       onDismiss={onClose}
-      title={`${icon} ${feature.name}`}
       testID="feature-sheet"
+      header={(
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <Text style={styles.icon}>{icon}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name} numberOfLines={2}>{feature.name || feature.subtitle}</Text>
+              {feature.name && feature.subtitle ? <Text style={styles.subtitle}>{feature.subtitle}</Text> : null}
+            </View>
+          </View>
+          <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close" testID="feature-sheet-close">
+            <Text style={styles.closeTxt}>✕</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     >
-      <Text style={[styles.subtitle, { paddingHorizontal: 16, paddingTop: 8 }]}>{feature.subtitle}</Text>
       <View style={styles.body}>
         {feature.rows.map((r, i) => (
           <View key={i} style={styles.row}>
@@ -83,25 +95,31 @@ function makeStyles(theme: ScaledTheme) {
     borderTopWidth: 1, borderColor: theme.borderDefault,
   },
   header: {
-    flexDirection: 'row' as const, alignItems: 'flex-start' as const, justifyContent: 'space-between' as const,
-    padding: theme.space4, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
+    flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const,
+    paddingHorizontal: theme.space4, paddingVertical: theme.space3, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
   },
   headerLeft: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: theme.space2, flex: 1 },
-  icon:     { fontSize: theme.scale(20) },
-  name:     { color: theme.textPrimary, fontSize: theme.textMd, fontWeight: '700' as const },
-  subtitle: { color: theme.textMuted, fontSize: theme.textXs, marginTop: theme.scale(2) },
-  closeBtn: { padding: theme.space2 },
-  closeTxt: { color: theme.textMuted, fontSize: theme.textMd },
+  icon:     { fontSize: theme.scale(24) },
+  name:     { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' as const },
+  subtitle: { color: theme.textSecondary, fontSize: theme.textMd, marginTop: theme.scale(2), textTransform: 'capitalize' as const },
+  closeBtn: {
+    minWidth: theme.scale(44), minHeight: theme.scale(44),
+    alignItems: 'center' as const, justifyContent: 'center' as const,
+  },
+  closeTxt: { color: theme.textSecondary, fontSize: theme.textXl },
   body:     { padding: theme.space4, gap: theme.space1 },
   row: {
-    flexDirection: 'row' as const, justifyContent: 'space-between' as const, paddingVertical: theme.scale(3),
+    flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'baseline' as const,
+    paddingVertical: theme.scale(6), borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
   },
-  rowLabel: { color: theme.textMuted, fontSize: theme.textSm },
-  rowValue: { color: theme.textPrimary, fontSize: theme.textSm, fontWeight: '500' as const },
+  // In flight the numbers (height, elevation, frequency) are what matters:
+  // big, bold, full-contrast values; labels one step down.
+  rowLabel: { color: theme.textSecondary, fontSize: theme.textMd },
+  rowValue: { color: theme.textPrimary, fontSize: theme.textXl, fontWeight: '800' as const, fontVariant: ['tabular-nums' as const] },
   addBtn: {
-    marginTop: theme.space2, backgroundColor: theme.accentBlue,
-    borderRadius: theme.radiusSm, padding: theme.space2, alignItems: 'center' as const,
+    marginTop: theme.space3, backgroundColor: theme.accentBlue, minHeight: theme.scale(48), justifyContent: 'center' as const,
+    borderRadius: theme.radiusSm, padding: theme.space3, alignItems: 'center' as const,
   },
-  addBtnTxt: { color: '#fff', fontSize: theme.textSm, fontWeight: '600' as const },
+  addBtnTxt: { color: '#fff', fontSize: theme.textMd, fontWeight: '700' as const },
  }
 }

@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
 import { scrollIntoContainer } from '../utils/scrollIntoContainer'
 import css from './AirspacePopup.module.css'
-import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, GLIDING_SECTOR_TYPE, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, GLIDING_SECTOR_TYPE, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { extractDesignators } from '@open-vfr/shared/notamDesignator'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
@@ -183,6 +183,14 @@ function withAlpha(color: string, alpha: number): string {
   return `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${alpha})`
 }
 
+/** Class chip: the class colour as a solid background with white or dark
+ *  text (airspaceBadgeColors) -- class-colour text on the dark panel (the
+ *  TMA/CTA blue) was unreadable in flight. */
+function chipStyle(color: string): CSSProperties {
+  const { bg, fg } = airspaceBadgeColors(color)
+  return { color: fg, background: bg, borderColor: bg }
+}
+
 function bandColor(cls: string, type?: string): string {
   if ((CONTROLLED_CLASSES as readonly string[]).includes(cls)) return controlledStyle(cls, type ?? '').border
   switch (cls) {
@@ -259,19 +267,27 @@ function coordsToPath(ring: number[][]): string {
   return `M${pts.join('L')}Z`
 }
 
+/** Dark UI theme (dark / high-contrast): <html data-theme>, set by useTheme. */
+function isDarkTheme(): boolean {
+  return typeof document === 'undefined' || document.documentElement.dataset.theme !== 'light'
+}
+
 function PolygonThumb({ coords, strokeColor, fillColor }: {
   coords?:     number[][]
   strokeColor: string
   fillColor:   string
 }) {
   const d = coords ? coordsToPath(coords) : ''
+  // Opaque, and lightened on dark panels: the plain class colour (dark blue
+  // for TMA/CTA) all but vanished there.
+  const stroke = airspaceOutlineColor(strokeColor, isDarkTheme())
   return (
     <svg className={css.polyThumb} viewBox={`0 0 ${THUMB_VB} ${THUMB_VB}`} aria-hidden="true">
       {d ? (
-        <path d={d} fill={fillColor} stroke={strokeColor} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        <path d={d} fill={fillColor} stroke={stroke} strokeWidth={2} vectorEffect="non-scaling-stroke" />
       ) : (
         <rect x={THUMB_MARG} y={THUMB_MARG} width={THUMB_VB - 2 * THUMB_MARG} height={THUMB_VB - 2 * THUMB_MARG}
-          fill={fillColor} stroke={strokeColor} strokeWidth={1.5} />
+          fill={fillColor} stroke={stroke} strokeWidth={2} />
       )}
     </svg>
   )
@@ -446,7 +462,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
             aria-hidden="true"
           >
             {/* Background rail */}
-            <rect x="4" y="0" width="4" height="100" fill="var(--border-subtle)" rx="1.5" />
+            <rect x="3" y="0" width="6" height="100" fill="var(--border-subtle)" rx="1.5" />
             {/* Airspace bands */}
             {sorted.map((f, i) => {
               const topY = svgY(f.upper_ft, maxFt)
@@ -454,15 +470,22 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
               return (
                 <rect
                   key={i}
-                  x="4"
+                  x="3"
                   y={topY}
-                  width="4"
+                  width="6"
                   height={Math.max(botY - topY, 1.5)}
-                  fill={bandColor(f.class, f.type)}
-                  opacity="0.9"
+                  fill={airspaceOutlineColor(bandColor(f.class, f.type), isDarkTheme())}
                 />
               )
             })}
+            {/* A gap in the panel colour at every layer boundary, so stacked
+                layers of the same class read as separate pieces. */}
+            {sorted.flatMap((f, i) => [f.upper_ft, f.lower_ft].map((ft, j) => (
+              ft > 0 && ft < maxFt
+                ? <line key={`${i}-${j}`} x1="0" x2="12" y1={svgY(ft, maxFt)} y2={svgY(ft, maxFt)}
+                    stroke="var(--surface-elevated)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+                : null
+            )))}
             {/* SFC tick */}
             <line x1="2" y1="100" x2="10" y2="100" stroke="var(--border-default)" strokeWidth="1" />
           </svg>
@@ -511,7 +534,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                       <div className={css.bandTop}>
                         <span className={css.typeTag} style={{ color: '#e64980', borderColor: 'rgba(230,73,128,0.4)' }}>NOTAM</span>
                         {group.length > 1 && (
-                          <span className={css.classBadge} style={{ color: notamColor, background: withAlpha(notamColor, 0.13), borderColor: withAlpha(notamColor, 0.33) }}>
+                          <span className={css.classBadge} style={chipStyle(notamColor)}>
                             {group.length}
                           </span>
                         )}
@@ -519,7 +542,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                           <span className={`${css.validity} ${VALIDITY_CLASS[validity.state]}`}>{validity.label}</span>
                         )}
                         {(n.effective || n.expires) && (
-                          <span className={css.altBadge}>
+                          <span className={css.dateBadge}>
                             {fmtNotamDate(n.effective) ?? '—'} – {fmtNotamDate(n.expires) ?? '—'}
                           </span>
                         )}
@@ -581,14 +604,13 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                 {/* Type tag + class badge + altitude badge -- always visible,
                     even collapsed: this is the "only important info" line. */}
                 <div className={css.bandTop}>
+                  {/* Altitude first and biggest: the one thing a pilot
+                      needs from this row at a glance. */}
+                  <span className={css.altBadge}>{f.lower} – {isUnl ? 'UNL' : f.upper}</span>
                   <span className={css.typeTag}>{typeText}</span>
-                  <span
-                    className={css.classBadge}
-                    style={{ color: c, background: withAlpha(c, 0.13), borderColor: withAlpha(c, 0.33) }}
-                  >
+                  <span className={css.classBadge} style={chipStyle(c)}>
                     {CLASS_LABEL[f.class] ?? f.class}
                   </span>
-                  <span className={css.altBadge}>{f.lower} – {isUnl ? 'UNL' : f.upper}</span>
                   {hasDetail && (
                     <button
                       type="button"
