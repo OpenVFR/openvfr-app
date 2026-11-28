@@ -64,7 +64,7 @@ export interface PreflightWarning {
 
 const RESTRICTED_CLASSES = new Set(['R', 'TRA'])
 const ZONE_NAMES = ['ATZ', 'RMZ', 'TMZ']
-const ACTIVITY_CLASSES = new Set(['GLDR', 'MODEL'])
+const ACTIVITY_CLASSES = new Set(['GLDR', 'MODEL', 'NRA', 'LFA'])
 const RED_CATEGORIES = new Set<AirspaceCategory>(['restricted', 'classA'])
 
 /** Airspace worth checking: ICAO classes A-F, restricted, zones, glider/model. Plain class G / FIR is not. */

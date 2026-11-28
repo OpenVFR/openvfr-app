@@ -348,8 +348,8 @@ export interface FlownBand {
   lower_ft: number; upper_ft: number; entryNm: number; exitNm: number
 }
 
-/** Airspace kinds that do not count for a log: uncontrolled (G), model-flying and glider areas. */
-const NOT_LOGGED_AIRSPACE = new Set(['G', 'MODEL', 'GLDR'])
+/** Airspace kinds that do not count for a log: uncontrolled (G), model-flying, glider, nature-reserve and low-flying areas. */
+const NOT_LOGGED_AIRSPACE = new Set(['G', 'MODEL', 'GLDR', 'NRA', 'LFA'])
 
 /**
  * Airspace the aircraft was in at `distNm` / `altFt` (class G, model-flying and

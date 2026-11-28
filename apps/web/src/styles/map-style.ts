@@ -248,6 +248,9 @@ const RED_STYLE = ['any', ['==', ['get', 'class'], 'R'], DANGER] as unknown as E
 // Glider areas (glider sites and the federation's soaring sectors) and model-flying areas: two layers, two switches.
 const GLIDER_FILTER = ['==', ['get', 'class'], 'GLDR'] as unknown as FilterSpecification
 const MODEL_FILTER = ['==', ['get', 'class'], 'MODEL'] as unknown as FilterSpecification
+// Nature reserves (NRA, Germany: keep 2000 ft AGL) and military low-flying areas (LFA): advisory areas, a switch each.
+const NRA_FILTER = ['==', ['get', 'class'], 'NRA'] as unknown as FilterSpecification
+const LFA_FILTER = ['==', ['get', 'class'], 'LFA'] as unknown as FilterSpecification
 const RESTRICTED_ONLY_FILTER = ['in', ['get', 'class'], ['literal', ['R', 'TRA']]] as unknown as FilterSpecification
 const DANGER_FILTER = DANGER as unknown as FilterSpecification
 const RESTRICTED_FILTER = ['any', ['in', ['get', 'class'], ['literal', ['R', 'TRA']]], DANGER] as unknown as FilterSpecification
@@ -342,6 +345,8 @@ export const AIRSPACE_BORDER_WIDTHS: { id: string; vector: number | ExpressionSp
   { id: 'airspace-border-danger',     vector: 1.8,  sat: 2.5 },
   { id: 'airspace-border-glider',     vector: 1.0,  sat: 1.5 },
   { id: 'airspace-border-model',      vector: 1.0,  sat: 1.5 },
+  { id: 'airspace-border-nra',        vector: 1.0,  sat: 1.5 },
+  { id: 'airspace-border-lfa',        vector: 1.0,  sat: 1.5 },
 ]
 
 // Aviation label layers whose text-halo is boosted for readability over satellite imagery.
@@ -415,6 +420,14 @@ export const AIRSPACE_BASE_FILTERS: Readonly<Record<string, FilterSpecification>
   'airspace-inset-model': MODEL_FILTER,
   'airspace-border-model': MODEL_FILTER,
   'airspace-label-model': MODEL_FILTER,
+  'airspace-fill-nra': NRA_FILTER,
+  'airspace-inset-nra': NRA_FILTER,
+  'airspace-border-nra': NRA_FILTER,
+  'airspace-label-nra': NRA_FILTER,
+  'airspace-fill-lfa': LFA_FILTER,
+  'airspace-inset-lfa': LFA_FILTER,
+  'airspace-border-lfa': LFA_FILTER,
+  'airspace-label-lfa': LFA_FILTER,
 }
 
 // Default ceiling in feet. FL095 (9500 ft) sits below most CTA lower limits,
@@ -490,6 +503,24 @@ export const LAYER_GROUPS: LayerGroup[] = [
     label: 'Model flying areas',
     cssClass: 'groupModel',
     layerIds: ['airspace-fill-model', 'airspace-inset-model', 'airspace-border-model', 'airspace-label-model'],
+    defaultOn: false,
+    section: 'Airspace',
+  },
+  {
+    id: 'nra',
+    // NRA = nature reserves with a minimum height to keep (Germany: 2000 ft AGL)
+    label: 'Nature reserves',
+    cssClass: 'groupNra',
+    layerIds: ['airspace-fill-nra', 'airspace-inset-nra', 'airspace-border-nra', 'airspace-label-nra'],
+    defaultOn: false,
+    section: 'Airspace',
+  },
+  {
+    id: 'lfa',
+    // LFA = military low-flying areas
+    label: 'Low-flying areas',
+    cssClass: 'groupLfa',
+    layerIds: ['airspace-fill-lfa', 'airspace-inset-lfa', 'airspace-border-lfa', 'airspace-label-lfa'],
     defaultOn: false,
     section: 'Airspace',
   },
@@ -1411,6 +1442,8 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       // ── Layer 7: Glider areas (GLDR) and model flying areas (MODEL), one switch each — default off ──────────
       ...activityLayers('glider', GLIDER_FILTER, AC.gldrFill, AC.gldrBorder),
       ...activityLayers('model', MODEL_FILTER, AC.modelFill, AC.modelBorder),
+      ...activityLayers('nra', NRA_FILTER, AC.nraFill, AC.nraBorder),
+      ...activityLayers('lfa', LFA_FILTER, AC.lfaFill, AC.lfaBorder),
 
       // Landmarks (14, 14b) are defined here, below the navaids, reporting points, aerodromes and obstacles: a church that is also a reporting
       // point must not cover its triangle.

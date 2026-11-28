@@ -151,6 +151,8 @@ const TYPE_LABEL: Record<string, string> = {
   GLDR:  'Glider',
   [GLIDING_SECTOR_TYPE]: 'Gliding sector',
   MODEL: 'Model',
+  NRA:   'Nature reserve',
+  LFA:   'Low-flying area',
   RMZ:   'RMZ',
   ATZ:   'ATZ',
   TMZ:   'TMZ',
@@ -168,6 +170,8 @@ const CLASS_LABEL: Record<string, string> = {
   TRA:   'TRA',
   GLDR:  'Activity',
   MODEL: 'Activity',
+  NRA:   'Advisory',
+  LFA:   'Military',
 }
 
 /** Re-express an rgba()/rgb() colour string with a different alpha — used for
@@ -189,6 +193,8 @@ function bandColor(cls: string, type?: string): string {
     case 'TRA':   return AC.traBorder
     case 'GLDR':  return AC.gldrBorder
     case 'MODEL': return AC.modelBorder
+    case 'NRA':   return AC.nraBorder
+    case 'LFA':   return AC.lfaBorder
     default:      return AC.gBorder
   }
 }

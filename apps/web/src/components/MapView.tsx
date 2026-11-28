@@ -289,6 +289,8 @@ const AIRSPACE_FILL_LAYERS = [
   'airspace-fill-restricted',
   'airspace-fill-glider',
   'airspace-fill-model',
+  'airspace-fill-nra',
+  'airspace-fill-lfa',
 ]
 
 // Airspace edge layers (inset band, border, boundary label) -- a click

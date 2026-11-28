@@ -139,6 +139,10 @@ export type AviationMapProps = {
   showRestricted?: boolean
   showGlider?:     boolean
   showModel?:      boolean
+  /** Nature reserves (class NRA) */
+  showNra?:        boolean
+  /** Military low-flying areas (class LFA) */
+  showLfa?:        boolean
   showAerodromes?: boolean
   showNavaids?:    boolean
   /** Mandatory reporting points (web's 'Mandatory reporting points'). */
@@ -1253,6 +1257,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   runwaysData,
   showGlider,
   showModel,
+  showNra,
+  showLfa,
   showAerodromes,
   showClassCtma,
   showClassCtr,
@@ -1290,7 +1296,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   const filterZones      = mkFilter(['in', ['get', 'type'], ['literal', [...ZONE_TYPES]]])
   const filterRestricted = mkFilter(['any', ['in', ['get', 'class'], ['literal', ['R', 'TRA']]], isDanger])
   const filterRed        = mkFilter(['any', ['==', ['get', 'class'], 'R'], isDanger])
-  const filterActivity   = mkFilter(['in', ['get', 'class'], ['literal', ['GLDR', 'MODEL']]])
+  const filterActivity   = mkFilter(['in', ['get', 'class'], ['literal', ['GLDR', 'MODEL', 'NRA', 'LFA']]])
 
   // One static-colour layer set per airspace sub-class. iOS aborts at style
   // load when a colour property carries a data-driven expression on a GeoJSON
@@ -1333,6 +1339,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     { k: 'tra',   f: subClass(filterRestricted, 'TRA'),                 col: AC.traBorder,   show: showRestricted, p: AS_PARAMS.r },
     { k: 'gldr',  f: subClass(filterActivity, 'GLDR'),                  col: AC.gldrBorder,  show: showGlider,     p: AS_PARAMS.act },
     { k: 'model', f: subClass(filterActivity, 'MODEL'),                 col: AC.modelBorder, show: showModel,      p: AS_PARAMS.act },
+    { k: 'nra',   f: subClass(filterActivity, 'NRA'),                   col: AC.nraBorder,   show: !!showNra,      p: AS_PARAMS.act },
+    { k: 'lfa',   f: subClass(filterActivity, 'LFA'),                   col: AC.lfaBorder,   show: !!showLfa,      p: AS_PARAMS.act },
   ]
 
   return (
@@ -1614,6 +1622,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
           <Layer id="as-fill-tra" type="fill" filter={['all', filterRestricted, ['==', ['get', 'class'], 'TRA']] as any} paint={{ 'fill-color': AC.traFill, 'fill-opacity': 1 }} layout={{ visibility: showRestricted ? 'visible' : 'none' }} />
           <Layer id="as-fill-gldr" type="fill" filter={['all', filterActivity, ['==', ['get', 'class'], 'GLDR']] as any} paint={{ 'fill-color': AC.gldrFill, 'fill-opacity': 1 }} layout={{ visibility: showGlider ? 'visible' : 'none' }} />
           <Layer id="as-fill-model" type="fill" filter={['all', filterActivity, ['==', ['get', 'class'], 'MODEL']] as any} paint={{ 'fill-color': AC.modelFill, 'fill-opacity': 1 }} layout={{ visibility: showModel ? 'visible' : 'none' }} />
+          <Layer id="as-fill-nra" type="fill" filter={['all', filterActivity, ['==', ['get', 'class'], 'NRA']] as any} paint={{ 'fill-color': AC.nraFill, 'fill-opacity': 1 }} layout={{ visibility: showNra ? 'visible' : 'none' }} />
+          <Layer id="as-fill-lfa" type="fill" filter={['all', filterActivity, ['==', ['get', 'class'], 'LFA']] as any} paint={{ 'fill-color': AC.lfaFill, 'fill-opacity': 1 }} layout={{ visibility: showLfa ? 'visible' : 'none' }} />
           {/* Inset shading bands — wide translucent line offset INTO the polygon
               interior via positive line-offset. Source geometry is Polygon, so
               MapLibre's polygon-aware line-offset inset/outset is winding-order
@@ -2074,6 +2084,8 @@ export const AviationMap = React.memo(function AviationMap({
   showRestricted = true,
   showGlider     = false,
   showModel      = false,
+  showNra        = false,
+  showLfa        = false,
   showAerodromes = true,
   showNavaids    = true,
   showWaypoints  = true,
@@ -3682,6 +3694,8 @@ export const AviationMap = React.memo(function AviationMap({
           runwaysData={runwaysData}
           showGlider={showGlider}
           showModel={showModel}
+          showNra={showNra}
+          showLfa={showLfa}
           showAerodromes={showAerodromes}
           showClassCtma={showClassCtma}
           showClassCtr={showClassCtr}

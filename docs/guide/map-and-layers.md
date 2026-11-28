@@ -18,7 +18,7 @@ The map combines a basemap with aviation layers. Open the layer panel (the
 
 | Group | Layers |
 |---|---|
-| Airspace | CTR, TMA / CTA, RMZ / ATZ / TMZ, Restricted / danger / TRA, Glider areas / sectors, Model flying areas, Regional NOTAMs |
+| Airspace | CTR, TMA / CTA, RMZ / ATZ / TMZ, Restricted / danger / TRA, Glider areas / sectors, Model flying areas, Nature reserves, Low-flying areas, Regional NOTAMs |
 | Aerodromes | Aerodromes, Runways & taxiways, Traffic circuits |
 | Navigation | VOR, NDB, Mandatory reporting points, VFR reporting points, Holding points, Obstacles, Landmarks, Places (web) |
 | Terrain | Land use, Hillshade, Contour lines, Terrain colour |
@@ -29,11 +29,16 @@ display** sheet, on the web in the **Layers** panel, in the same sections
 (Basemap, Altitude filter, Airspace, Aerodromes, Navigation, Terrain, Live).
 
 When you first open the app, Glider areas / sectors, Model flying areas,
-Hillshade, Contour lines, Terrain colour, Air traffic and Wind arrows are off,
+Nature reserves, Low-flying areas, Hillshade, Contour lines, Terrain colour, Air traffic and Wind arrows are off,
 as are VFR reporting points;
 everything else listed above is on.
 
 **Glider areas / sectors** shows the glider sites (the small areas around a field where gliders launch) and, where the national gliding federation publishes them, its soaring sectors (Sweden: Svenska Segelflygförbundet's file, not part of the AIP, so check the current release). **Model flying areas** are a separate layer.
+
+**Nature reserves** are areas you are asked to overfly no lower than a published height (Germany: 2000 ft above ground) to
+spare the wildlife. **Low-flying areas** are military low-flying areas (Germany: 250 to 500 ft above ground). Both are
+advisory: their look-ahead alerts follow the **Nature reserves / low-flying / other** alert level (a quiet blue chip by
+default), whether the layer is shown or not.
 
 **Traffic circuits** shows the circuits (and fly-in routes) drawn on the map and **Holding points** the orbit at each holding point; both are described under
 [Local information](./aerodromes-and-briefing.md#local-information). The reporting points of an airfield's own chart or club map

@@ -1895,6 +1895,8 @@ function MapScreenForCountry() {
           showRestricted={layers.restricted}
           showGlider={layers.glider}
           showModel={layers.model}
+          showNra={layers.nra}
+          showLfa={layers.lfa}
           showAerodromes={layers.aerodromes}
           showNavaids={layers.navaids}
           showWaypoints={layers.waypoints}

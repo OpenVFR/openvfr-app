@@ -105,6 +105,8 @@
 .groupRestricted { --group-color: #e67e22; } /* orange  — R / TRA */
 .groupGlider    { --group-color: #00a050; }  /* green   — glider areas / sectors */
 .groupModel     { --group-color: #c89600; }  /* yellow  — model flying areas */
+.groupNra       { --group-color: #008787; }  /* teal    — nature reserves */
+.groupLfa       { --group-color: #6e5aa0; }  /* violet  — low-flying areas */
 .groupNavaidsVOR { --group-color: #5c4ae4; } /* indigo  — VOR navaids */
 .groupNavaidsNDB { --group-color: #c05200; } /* brown   — NDB navaids */
 .groupAerodromeCircuits { --group-color: #38bdf8; } /* sky — traffic circuits (experimental) */

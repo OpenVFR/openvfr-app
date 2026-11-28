@@ -34,6 +34,8 @@ export type LayerState = {
   restricted: boolean   // R + TRA
   glider:     boolean   // Glider areas and soaring sectors (off by default)
   model:      boolean   // Model flying areas (off by default)
+  nra:        boolean   // Nature reserves (NRA, off by default)
+  lfa:        boolean   // Military low-flying areas (LFA, off by default)
   // Point features
   aerodromes: boolean
   navaids:    boolean
@@ -80,6 +82,8 @@ export const LAYER_DEFAULTS: LayerState = {
   restricted: true,
   glider:     false,
   model:      false,
+  nra:        false,
+  lfa:        false,
   aerodromes: true,
   navaids:    true,
   waypoints:  true,
@@ -111,6 +115,8 @@ const AIRSPACE_GROUPS: Group[] = [
   { key: 'restricted', label: 'Restricted / danger / TRA', color: AC.rBorder     },
   { key: 'glider',     label: 'Glider areas / sectors', color: AC.gldrBorder  },
   { key: 'model',      label: 'Model flying areas',     color: AC.modelBorder },
+  { key: 'nra',        label: 'Nature reserves',        color: AC.nraBorder },
+  { key: 'lfa',        label: 'Low-flying areas',       color: AC.lfaBorder },
   // FIR-wide regional NOTAM circles -- grouped with airspace filters (matches
   // web's map-style.ts LAYER_GROUPS placement), not with live traffic below.
   { key: 'notamCircles', label: 'Regional NOTAMs', color: '#e64980' },

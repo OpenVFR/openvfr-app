@@ -65,6 +65,14 @@ export const AIRSPACE_COLORS = {
   modelFill:   'rgba(200, 150, 0, 0.07)',
   modelBorder: 'rgba(200, 150, 0, 0.70)',
 
+  /** Nature reserve (NRA: keep the published height above it, e.g. 2000 ft AGL in Germany) */
+  nraFill:     'rgba(0, 135, 135, 0.07)',
+  nraBorder:   'rgba(0, 135, 135, 0.70)',
+
+  /** Military low-flying area (LFA) */
+  lfaFill:     'rgba(110, 90, 160, 0.07)',
+  lfaBorder:   'rgba(110, 90, 160, 0.70)',
+
   /** Transparent — used as MapLibre expression fallback */
   transparent: 'rgba(0, 0, 0, 0)',
 } as const

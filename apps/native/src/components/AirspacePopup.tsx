@@ -109,6 +109,8 @@ function classBorderColor(cls: string, type?: string): string {
     case 'TRA':   return AC.traBorder
     case 'GLDR':  return AC.gldrBorder
     case 'MODEL': return AC.modelBorder
+    case 'NRA':   return AC.nraBorder
+    case 'LFA':   return AC.lfaBorder
     default:      return AC.gBorder
   }
 }
@@ -122,17 +124,19 @@ function classFillColor(cls: string, type?: string): string {
     case 'TRA':   return AC.traFill
     case 'GLDR':  return AC.gldrFill
     case 'MODEL': return AC.modelFill
+    case 'NRA':   return AC.nraFill
+    case 'LFA':   return AC.lfaFill
     default:      return 'rgba(128,128,128,0.1)'
   }
 }
 const CLASS_LABEL: Record<string, string> = {
   A: 'Class A', B: 'Class B', C: 'Class C', D: 'Class D', E: 'Class E', F: 'Class F', G: 'Class G',
-  R: 'Restricted', TRA: 'TRA', GLDR: 'Glider', MODEL: 'Model',
+  R: 'Restricted', TRA: 'TRA', GLDR: 'Glider', MODEL: 'Model', NRA: 'Advisory', LFA: 'Military',
 }
 const TYPE_LABEL: Record<string, string> = {
   CTR: 'CTR', TMA: 'TMA', CTA: 'CTA', FIR: 'FIR', UIR: 'UIR',
   D: 'Danger', R: 'Restricted', P: 'Prohibited',
-  TRA: 'TRA', GLDR: 'Glider', [GLIDING_SECTOR_TYPE]: 'Gliding sector', MODEL: 'Model',
+  TRA: 'TRA', GLDR: 'Glider', [GLIDING_SECTOR_TYPE]: 'Gliding sector', MODEL: 'Model', NRA: 'Nature reserve', LFA: 'Low-flying area',
 }
 
 // ── polygon → SVG path ───────────────────────────────────────────────────────

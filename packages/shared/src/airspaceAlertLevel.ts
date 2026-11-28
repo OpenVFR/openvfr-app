@@ -25,7 +25,7 @@ export const AIRSPACE_CATEGORIES: ReadonlyArray<{ key: AirspaceCategory; label: 
   { key: 'glider',     label: 'Glider areas',              canIgnore: true },
   { key: 'gliding',    label: 'Gliding sectors',           canIgnore: true },
   { key: 'model',      label: 'Model flying areas',        canIgnore: true },
-  { key: 'activity',   label: 'Other activity areas',      canIgnore: true },
+  { key: 'activity',   label: 'Nature reserves / low-flying / other', canIgnore: true },
 ]
 
 export const DEFAULT_AIRSPACE_LEVELS: AirspaceAlertLevels = {
