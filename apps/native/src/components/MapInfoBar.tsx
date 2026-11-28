@@ -9,7 +9,7 @@
  * map. Here only this small pill re-renders, and only when the rounded scale
  * actually changes.
  */
-import React, { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity } from 'react-native'
 import { computeMapScale } from '@open-vfr/shared/mapScale'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
@@ -57,14 +57,25 @@ export const MapInfoBar = forwardRef<MapInfoBarHandle, Props>(function MapInfoBa
   const lastAtRef = useRef(0)
   const lastKeyRef = useRef('')
 
+  // A throttled value is applied once the throttle window ends, so the label
+  // shows where an animation stopped (dropping it left e.g. 1:316k on screen
+  // while the map had settled at 1:350k).
+  const trailingRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (trailingRef.current) clearTimeout(trailingRef.current) }, [])
   useImperativeHandle(ref, () => ({
     setCamera: (lat, zoom) => {
       const key = `${lat.toFixed(1)},${zoom.toFixed(2)}`
-      const now = Date.now()
-      if (key === lastKeyRef.current || now - lastAtRef.current < MIN_UPDATE_MS) return
-      lastKeyRef.current = key
-      lastAtRef.current = now
-      setCam({ lat, zoom })
+      if (key === lastKeyRef.current) return
+      const apply = () => {
+        trailingRef.current = null
+        lastKeyRef.current = key
+        lastAtRef.current = Date.now()
+        setCam({ lat, zoom })
+      }
+      if (trailingRef.current) clearTimeout(trailingRef.current)
+      const wait = MIN_UPDATE_MS - (Date.now() - lastAtRef.current)
+      if (wait <= 0) apply()
+      else trailingRef.current = setTimeout(apply, wait)
     },
   }), [])
 

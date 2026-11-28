@@ -3,6 +3,8 @@ import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from '
 import { DEFAULT_MSA_MARGINS, resolveMsaMargins, type MsaMargins } from '@open-vfr/shared/msaMargins'
 import { resolveAirspaceLevels, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import { getDb } from './index'
+import type { MapOrientation } from '@open-vfr/shared/gpsTypes'
+import { CRUISE_SCALE_DEFAULT, CRUISE_SCALE_MIN, CRUISE_SCALE_MAX } from '@open-vfr/shared/followZoom'
 import { type Units, DEFAULT_UNITS } from '../utils/units'
 import { AUTO_FLY_MODES, AUTO_FLY_DEFAULT, type AutoFlyMode } from '@open-vfr/shared/autoFlyDetect'
 
@@ -257,6 +259,32 @@ export function useAutoZoom(): [boolean, (v: boolean) => void] {
 }
 
 // ---------------------------------------------------------------------------
+// useMapOrientation — north / track / course up in flying mode, kept between
+// sessions. Persisted to RxDB; defaults north.
+// ---------------------------------------------------------------------------
+const MAP_ORIENTATION_KEY = 'map_orientation'
+
+export function useMapOrientation(): [MapOrientation, (v: MapOrientation) => void] {
+  const [orientation, setOrientationState] = useState<MapOrientation>('north')
+
+  useEffect(() => {
+    getDb().then(async (db) => {
+      const doc = await db.settings.findOne(MAP_ORIENTATION_KEY).exec()
+      if (doc && (doc.value === 'north' || doc.value === 'track' || doc.value === 'course')) setOrientationState(doc.value)
+    }).catch(() => {})
+  }, [])
+
+  const setOrientation = useCallback((v: MapOrientation) => {
+    setOrientationState(v)
+    getDb().then(async (db) => {
+      await db.settings.upsert({ id: MAP_ORIENTATION_KEY, value: v })
+    }).catch(() => {})
+  }, [])
+
+  return [orientation, setOrientation]
+}
+
+// ---------------------------------------------------------------------------
 // useFlownTrail — draw the flown track (active flight log) behind the
 // aircraft in flying mode. Persisted to RxDB; defaults true. One value shared
 // by every component using the hook (Settings toggle and the map), without
@@ -292,6 +320,44 @@ export function useFlownTrail(): [boolean, (v: boolean) => void] {
   }, [])
 
   return [on, set]
+}
+
+// ---------------------------------------------------------------------------
+// useCruiseMapScale — cruise map scale 1:N, auto-zoom's widest view in flight
+// (SkyDemon's preferred map scale). Persisted to RxDB. One value shared by
+// the Settings panel and the map, like useFlownTrail.
+// ---------------------------------------------------------------------------
+const CRUISE_SCALE_KEY = 'cruise_map_scale'
+let cruiseScale = CRUISE_SCALE_DEFAULT
+let cruiseScaleLoaded = false
+const cruiseScaleListeners = new Set<(v: number) => void>()
+
+export function useCruiseMapScale(): [number, (v: number) => void] {
+  const [val, setVal] = useState<number>(cruiseScale)
+
+  useEffect(() => {
+    cruiseScaleListeners.add(setVal)
+    setVal(cruiseScale)
+    if (!cruiseScaleLoaded) {
+      cruiseScaleLoaded = true
+      getDb().then(async (db) => {
+        const doc = await db.settings.findOne(CRUISE_SCALE_KEY).exec()
+        const n = doc ? Number(doc.value) : NaN
+        if (n >= CRUISE_SCALE_MIN && n <= CRUISE_SCALE_MAX) { cruiseScale = n; cruiseScaleListeners.forEach(fn => fn(n)) }
+      }).catch(() => {})
+    }
+    return () => { cruiseScaleListeners.delete(setVal) }
+  }, [])
+
+  const set = useCallback((v: number) => {
+    cruiseScale = v
+    cruiseScaleListeners.forEach(fn => fn(v))
+    getDb().then(async (db) => {
+      await db.settings.upsert({ id: CRUISE_SCALE_KEY, value: String(v) })
+    }).catch(() => {})
+  }, [])
+
+  return [val, set]
 }
 
 // ---------------------------------------------------------------------------

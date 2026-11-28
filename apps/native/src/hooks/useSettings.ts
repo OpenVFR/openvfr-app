@@ -8,6 +8,7 @@ import { settings as db } from '../db'
 import type { Units } from '../utils/units'
 import { DEFAULT_UNITS } from '../utils/units'
 import type { ThemeName } from '../styles/theme'
+import type { MapOrientation } from '@open-vfr/shared/gpsTypes'
 import { AUTO_FLY_DEFAULT, type AutoFlyMode } from '@open-vfr/shared/autoFlyDetect'
 import { PARK_TIMEOUT_DEFAULT, type ParkTimeoutOption } from '@open-vfr/shared/parkTimeout'
 import { DEFAULT_MSA_MARGINS, type MsaMargins } from '@open-vfr/shared/msaMargins'
@@ -26,6 +27,10 @@ export type AppSettings = {
   airspaceCeilingFt: number
   trafficVertFilterFt: TrafficVertFilter
   autoZoom:     boolean
+  /** Map orientation in flying mode (compass button): kept between app starts. */
+  mapOrientation: MapOrientation
+  /** Cruise map scale 1:N: auto-zoom's widest view in flight (SkyDemon's preferred map scale). */
+  cruiseMapScale: number
   /** Takeoff / landing detection starts / stops flight mode: off, ask (prompt) or auto. */
   autoFlyMode:  AutoFlyMode
   /** Seconds on the ground after landing before the flight log closes; 0 = one log per leg. */
@@ -98,6 +103,8 @@ const DEFAULTS: AppSettings = {
   airspaceCeilingFt:   9_500,
   trafficVertFilterFt: 5000,
   autoZoom:            true,
+  mapOrientation:      'north',
+  cruiseMapScale:      350_000,
   autoFlyMode:         AUTO_FLY_DEFAULT,
   parkTimeoutSec:      PARK_TIMEOUT_DEFAULT,
   recordSimulatedFlights: false,

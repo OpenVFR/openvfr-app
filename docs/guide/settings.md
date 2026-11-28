@@ -37,6 +37,7 @@ Altitudes, speeds and other flying numbers always show the same way on every dev
 |---|---|---|---|
 | Auto flying mode | Off, Ask, Auto | Auto | See [Flying mode and alerts](./flying-and-alerts.md) |
 | Auto zoom | on, off | on | Web: toggle in the map tools menu while following |
+| Cruise map scale | 1:50k to 1:2M, in 50k steps | 1:350k | Auto zoom's widest view in flight; it zooms in from here to keep your departure or destination on screen. See [Flying mode and alerts](./flying-and-alerts.md) |
 | Log split timeout | Per leg, 1, 2, 5, 10, 30 min | 5 min | How long a log stays open after landing. See [Flight logs](./flight-logs.md) |
 | Log simulated flights | on, off | off | See [Simulators and devices](./simulators-and-devices.md) |
 | Trajectory mode | Time, Distance | Time | Forward ticks on the map and profile |

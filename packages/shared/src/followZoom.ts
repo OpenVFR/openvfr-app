@@ -9,6 +9,9 @@
  *   the aircraft AND the focus point (departure or destination) stay on screen.
  * - createFocusTracker(): picks that focus point from the flight so far and
  *   the planned route.
+ * - followOffset(): where the aircraft sits on screen (SkyDemon's MapFollower:
+ *   bottom edge in track/course up, opposite the track in north up).
+ * - zoomForScale(): the pilot's cruise map scale (1:N) as a zoom level.
  * - followCountdownSecs(): seconds left until a panned map returns to the
  *   aircraft.
  *
@@ -27,9 +30,43 @@ export const FOLLOW_HEADING_STEP_DEG = 15
 const FOLLOW_MIN_STEP_DP = (15 / 25.4) * 160
 /** Roughly 20 mm, in dp. */
 const AUTO_ZOOM_MARGIN_DP = (20 / 25.4) * 160
-/** Widest view auto-zoom uses and the closest it zooms in. */
+/** Fallback cruise zoom (no cruise scale given). */
 export const AUTO_ZOOM_PREFERRED = 11
+/** Fallback closest zoom when no latitude-based limit is given (see AUTO_ZOOM_CLOSEST_SCALE). */
 export const AUTO_ZOOM_MAX = 13
+/** In flight auto-zoom never goes closer than 1:N: SkyDemon's 1:50k, which is
+ *  measured on the real screen (about our 1:35k, see CRUISE_SCALE_DEFAULT).
+ *  Closer only adds runway and taxiway outlines and loses the circuit's
+ *  surroundings. */
+export const AUTO_ZOOM_CLOSEST_SCALE = 35_000
+/** Stopped at an aerodrome: taxi view 1:N (SkyDemon's 1:10k, about our 1:7k). */
+export const TAXI_SCALE = 7_000
+/** Stopped: below this ground speed (kt)... */
+export const STOPPED_KTS = 10
+/** ...for this long after a flight (SkyDemon: 5 s plus a terrain check; we use the altitude check below instead)... */
+export const STOPPED_CONFIRM_MS = 10_000
+/** ...with the GPS altitude steady within this (ft): a gyro hovering into the wind or a slow descent is not stopped. */
+export const STOPPED_ALT_RANGE_FT = 60
+/** "At an aerodrome": within this distance (NM) of one of its runway thresholds (SkyDemon: 1.5 NM). */
+export const AT_AERODROME_NM = 1.5
+/** Cruise map scale (1:N): the widest view auto-zoom uses, and where it returns
+ *  once the departure / destination no longer fits. SkyDemon's "preferred map
+ *  scale" (1:500k there, measured on the real screen; our 1:N label counts a
+ *  96 dpi CSS pixel, so its tablet view is about our 1:350k). */
+export const CRUISE_SCALE_DEFAULT = 350_000
+export const CRUISE_SCALE_MIN = 50_000
+export const CRUISE_SCALE_MAX = 2_000_000
+export const CRUISE_SCALE_STEP = 50_000
+/** Setting choices, CRUISE_SCALE_MIN..MAX in CRUISE_SCALE_STEP steps. */
+export const CRUISE_SCALE_OPTIONS: readonly number[] = [
+  ...Array.from({ length: 40 }, (_, i) => 50000 + i * 50000),
+]
+/** Ground speed from which the aircraft counts as airborne for the follow offset and the take-off zoom. */
+export const AIRBORNE_KTS = 30
+/** Track / course up: the aircraft sits this far (dp) above the bottom edge of the map. */
+export const FOLLOW_EDGE_DP = 48
+/** North up: the aircraft sits this fraction of the way from the centre to the edge, opposite its track. */
+export const NORTH_UP_OFFSET = 0.75
 /** Zoom step matching a 10% scale change. */
 const ZOOM_STEP = Math.log2(1 / 0.9)
 /** "At the field" radius, and the radius for having left it. */
@@ -117,13 +154,16 @@ export function chooseAutoZoom(opts: {
   viewW: number
   viewH: number
   aheadOffsetDp?: number
+  /** Sideways offset of the aircraft from the screen centre (dp, right positive). */
+  aheadOffsetXDp?: number
   preferred?: number
   max?: number
 }): AutoZoomChoice | null {
   const { pos, focus, near, bearing, viewW, viewH } = opts
   const off = opts.aheadOffsetDp ?? 0
+  const offX = opts.aheadOffsetXDp ?? 0
   const preferred = opts.preferred ?? AUTO_ZOOM_PREFERRED
-  const max = opts.max ?? AUTO_ZOOM_MAX
+  const max = opts.max ?? Math.max(preferred, zoomForScale(pos.lat, AUTO_ZOOM_CLOSEST_SCALE))
   const margin = Math.min(AUTO_ZOOM_MARGIN_DP, 0.2 * Math.min(viewW, viewH))
   const halfW = viewW / 2 - margin
   const halfH = viewH / 2 - margin
@@ -138,7 +178,8 @@ export function chooseAutoZoom(opts: {
     } else {
       const f = screenOffset(pos, focus, z, bearing)
       const fy = f.y + off
-      fits = Math.abs(f.x) <= halfW && Math.abs(fy) <= halfH
+      const fx = f.x + offX
+      fits = Math.abs(fx) <= halfW && Math.abs(fy) <= halfH
     }
     if (!fits) {
       // Wider views fit more, narrower fit less: the first miss ends the search.
@@ -206,6 +247,89 @@ export function createFocusTracker(): FocusTracker {
       return null
     },
   }
+}
+
+/**
+ * Where the aircraft sits on screen while following, as an offset (dp, x right
+ * / y down) from the centre of the usable map area, like SkyDemon:
+ *  - track / course up: at the bottom edge, one symbol size above it, so
+ *    nearly the whole map shows what lies ahead;
+ *  - north up: opposite its track on an ellipse at 75% of the way from the
+ *    centre to the edge (flying east: near the left edge).
+ * Only while airborne (`airborne` false: centred).
+ */
+export function followOffset(opts: {
+  orientation: 'north' | 'track' | 'course'
+  trackDeg: number
+  viewW: number
+  viewH: number
+  airborne: boolean
+}): { x: number; y: number } {
+  const { viewW, viewH } = opts
+  if (!opts.airborne) return { x: 0, y: 0 }
+  if (opts.orientation !== 'north') return { x: 0, y: Math.max(0, Math.round(viewH / 2 - FOLLOW_EDGE_DP)) }
+  const t = (opts.trackDeg * Math.PI) / 180
+  const x = -Math.sin(t) * NORTH_UP_OFFSET * (viewW / 2)
+  const y = Math.cos(t) * NORTH_UP_OFFSET * (viewH / 2)
+  return { x: Math.round(x) + 0, y: Math.round(y) + 0 }
+}
+
+/** Zoom level showing the map at representative-fraction scale 1:`ratio`
+ *  (same convention as the map's own 1:N label, see mapScale.ts). */
+export function zoomForScale(lat: number, ratio: number): number {
+  const cssPxM = 0.0254 / 96
+  return Math.log2((40_075_016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * ratio * cssPxM))
+}
+
+/**
+ * SkyDemon's flight situation, as far as the map needs it: tells when the
+ * aircraft has just become stopped -- on the first fix while slow (flying mode
+ * started on the ground), or after a flight once it has been below STOPPED_KTS
+ * for STOPPED_CONFIRM_MS with a steady altitude. `update` returns true only on
+ * that change; flying again (>= AIRBORNE_KTS) re-arms it.
+ */
+export interface StopTracker {
+  update(fix: { speedKts: number; altFt: number | null; nowMs: number }): boolean
+  reset(): void
+}
+
+export function createStopTracker(): StopTracker {
+  let situation: 'none' | 'stopped' | 'flying' = 'none'
+  let slowSince: number | null = null
+  let altMin = Infinity
+  let altMax = -Infinity
+  return {
+    reset() { situation = 'none'; slowSince = null },
+    update({ speedKts, altFt, nowMs }) {
+      if (speedKts >= AIRBORNE_KTS) { situation = 'flying'; slowSince = null; return false }
+      if (situation === 'none') {
+        if (speedKts < STOPPED_KTS) { situation = 'stopped'; return true }
+        return false
+      }
+      if (situation !== 'flying') return false
+      if (speedKts >= STOPPED_KTS) { slowSince = null; return false }
+      if (slowSince == null || (altFt != null && (Math.max(altMax, altFt) - Math.min(altMin, altFt) >= STOPPED_ALT_RANGE_FT))) {
+        // A new slow spell, or the altitude moved too much: count from here.
+        slowSince = nowMs
+        altMin = altMax = altFt ?? NaN
+        if (altFt == null) { altMin = Infinity; altMax = -Infinity }
+        return false
+      }
+      if (altFt != null) { altMin = Math.min(altMin, altFt); altMax = Math.max(altMax, altFt) }
+      if (nowMs - slowSince >= STOPPED_CONFIRM_MS) { situation = 'stopped'; slowSince = null; return true }
+      return false
+    },
+  }
+}
+
+/** Is `pos` within `nm` of any of `points` (e.g. runway thresholds)? */
+export function nearAnyPoint(pos: LatLng, points: readonly LatLng[], nm: number): boolean {
+  const dLat = nm / 60
+  for (const p of points) {
+    if (Math.abs(p.lat - pos.lat) > dLat) continue
+    if (distNm(pos, p) <= nm) return true
+  }
+  return false
 }
 
 /** Whole seconds left on the follow-return timer, or null when none is pending. */

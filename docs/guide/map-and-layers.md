@@ -122,7 +122,8 @@ Tap the tool again to clear it.
 
 The compass button shows where north is. In flying mode, tapping it cycles
 **North up**, **Track up**, and **Course up** (when the route has a leg).
-Off flying mode, it re-aligns a rotated map to north.
+The choice is kept for the next flight. Off flying mode, it re-aligns a
+rotated map to north.
 
 ## Open a link
 

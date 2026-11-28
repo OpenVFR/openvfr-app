@@ -42,10 +42,20 @@ While flying mode is on:
   QNH instead), vertical speed, ground speed, true track, UTC (tap for local
   time) and wind. Which gauges appear depends on your sensors: see
   [The gauges strip](#the-gauges-strip-native).
-- **Auto zoom:** zooms the map with your speed. Panning pauses it, and the
-  map returns to your aircraft after a short countdown. A **Resume** button
-  brings it back at once.
-- **Orientation:** north up, track up, or course up (tap the compass).
+- **Auto zoom:** when you start flying mode at an airfield, or once you
+  have stopped there after landing, the map zooms in to a taxi view (about
+  1:7k). After takeoff it zooms out to your **cruise map scale** (Settings,
+  default 1:350k). Near your departure or destination it zooms in as far as
+  it can while you and the airfield both stay on screen, but in the air
+  never closer than about 1:35k, so the circuit's surroundings stay in view. Zooming yourself pauses
+  auto zoom until the next takeoff or landing; **Resume** in the map tools
+  brings it back. Panning stops following, and the map returns to your
+  aircraft after a short countdown.
+- **Look ahead:** in the air the map keeps most of the screen ahead of you.
+  In track up and course up your aircraft sits at the bottom edge of the map;
+  in north up it sits towards the side you come from.
+- **Orientation:** north up, track up, or course up (tap the compass). The
+  app remembers your choice.
 - **Flown trail:** a line behind the aircraft showing where you have flown
   since takeoff, the same track the flight log records. A stretch where the
   GPS was lost is drawn dashed. It stays after landing until you stop

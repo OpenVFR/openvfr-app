@@ -95,6 +95,15 @@ if (native.autoFlyMode !== 'AUTO_FLY_DEFAULT') expectCell('Auto flying mode', 2,
 expectCell('Auto flying mode', 2, cap(constant('packages/shared/src/autoFlyDetect.ts', 'AUTO_FLY_DEFAULT').replace(/['"]/g, '')), 'default (shared)');
 expectCell('Auto zoom', 2, nativeVal('autoZoom') ? 'on' : 'off', 'default');
 expectCell('Auto zoom', 2, webDefault(/useState<boolean>\((true|false)\)/, 'autoZoom') === 'true' ? 'on' : 'off', 'default (web)');
+{
+  const FZ = 'packages/shared/src/followZoom.ts';
+  const cruiseDefault = num(constant(FZ, 'CRUISE_SCALE_DEFAULT'));
+  if (nativeVal('cruiseMapScale') !== cruiseDefault) fail(`native cruiseMapScale default ${nativeVal('cruiseMapScale')} != CRUISE_SCALE_DEFAULT ${cruiseDefault}`);
+  const k = (n) => (n >= 1e6 ? `1:${n / 1e6}M` : `1:${n / 1e3}k`);
+  expectCell('Cruise map scale', 2, k(cruiseDefault), 'default');
+  const opts = list(FZ, 'CRUISE_SCALE_OPTIONS').filter((n) => n > 0);
+  expectIncludes('Cruise map scale', `${k(opts[0])} to ${k(opts[opts.length - 1])}`, 'range');
+}
 expectCell('Log simulated flights', 2, nativeVal('recordSimulatedFlights') ? 'on' : 'off', 'default');
 expectCell('Flown trail', 2, cap(nativeVal('showFlownTrail') ? 'on' : 'off'), 'default');
 expectCell('Trajectory mode', 2, nativeVal('trajectoryMode') === 'time' ? 'Time' : 'Distance', 'default');
@@ -179,7 +188,7 @@ const covered = new Set([
   'alertSuppressOnCourse', 'msaMargins', 'airspaceCeilingFt', 'terrainColorRefAltFt', 'useInternalBarometer',
   'showAltitudeAgl', 'showQnhOnPaltGauge', 'showLocalTime', 'showFlownTrail', 'trafficVertFilterFt', 'qnhHpa', 'qnhAuto', 'varioAutoConnectId', 'units',
   // Documented in prose / not a user-facing default:
-  'homeAirfield', 'selectedAircraftId', 'alertAirspaceLevels', 'trajectoryNm', 'baroPromptSeen',
+  'homeAirfield', 'selectedAircraftId', 'alertAirspaceLevels', 'trajectoryNm', 'baroPromptSeen', 'mapOrientation', 'cruiseMapScale',
 ]);
 for (const k of Object.keys(native)) {
   if (!covered.has(k)) fail(`native setting "${k}" is not checked against docs/guide/settings.md: document it and add it to scripts/check-settings-docs.mjs`);

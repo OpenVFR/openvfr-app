@@ -26,6 +26,8 @@ import { AUTO_FLY_DEFAULT, type AutoFlyMode } from '@open-vfr/shared/autoFlyDete
 import { PARK_TIMEOUT_OPTIONS, parseParkTimeout, parkTimeoutLabel, type ParkTimeoutOption } from '@open-vfr/shared/parkTimeout'
 import { describeGpsAltitudeReference, gpsAltitudeReferenceStatus, subscribeGpsAltitudeReference } from '@open-vfr/shared/gpsAltitudeReference'
 import { MSA_CLEARANCE_RANGE_FT } from '@open-vfr/shared/msaMargins'
+import { CRUISE_SCALE_DEFAULT, CRUISE_SCALE_OPTIONS } from '@open-vfr/shared/followZoom'
+import { formatScaleRatio } from '@open-vfr/shared/mapScale'
 import { useInternalBarometer } from '../hooks/useInternalBarometer'
 import { useVarioContext } from '../context/VarioContext'
 import type { VarioState } from '@open-vfr/shared/blueflyVario'
@@ -313,6 +315,15 @@ export function SettingsScreen() {
         <RowAutoFly
           value={settings.autoFlyMode ?? AUTO_FLY_DEFAULT}
           onChange={(v) => update({ autoFlyMode: v })}
+        />
+        {/* Auto zoom's widest view in flight; it zooms in from here to keep
+            the departure / destination on screen. */}
+        <RowStep
+          label="Cruise map scale"
+          value={settings.cruiseMapScale ?? CRUISE_SCALE_DEFAULT}
+          options={[...CRUISE_SCALE_OPTIONS]}
+          format={formatScaleRatio}
+          onChange={(v) => update({ cruiseMapScale: v })}
         />
         <RowParkTimeout
           value={parseParkTimeout(settings.parkTimeoutSec)}

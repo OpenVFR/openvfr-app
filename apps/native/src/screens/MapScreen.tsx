@@ -318,7 +318,9 @@ function MapScreenForCountry() {
   // Best accuracy at 1 Hz with a foreground service only while a GPS flight is on (see @open-vfr/shared/gpsPolicy).
   React.useEffect(() => { setGpsFlying(flying) }, [flying, setGpsFlying])
   const [followGps, setFollowGps]     = useState(false)
-  const [mapOrientation, setMapOrientation] = useState<MapOrientation>('north')
+  // Kept in settings so the pilot's choice survives an app restart.
+  const mapOrientation: MapOrientation = settings.mapOrientation ?? 'north'
+  const setMapOrientation = (o: MapOrientation) => update({ mapOrientation: o })
   // Map-layer toggle visibility. Persisted to AsyncStorage under the same
   // 'ovfr:layerVisibility' key web's useLayerVisibility (src/db/useSettings.ts)
   // uses -- previously a plain useState(LAYER_DEFAULTS) with NO persistence
@@ -1587,7 +1589,9 @@ function MapScreenForCountry() {
       bearingStore={bearingStore}
       orientation={mapOrientation}
       canToggle={flyingActive}
-      onResetNorth={() => { setMapOrientation('north'); setResetNorthNonce((n) => n + 1) }}
+      // Off flying mode this only turns the map back to north: the saved
+      // flying orientation stays as it is.
+      onResetNorth={() => { if (flyingActive) setMapOrientation('north'); setResetNorthNonce((n) => n + 1) }}
       onNextOrientation={() => {
         if (mapOrientation === 'north') setMapOrientation('track')
         else if (mapOrientation === 'track' && waypoints.length >= 2) setMapOrientation('course')
@@ -1610,9 +1614,9 @@ function MapScreenForCountry() {
           onSelect: () => setShowModePicker(true) },
       ...(toolFlying ? [{ id: 'autozoom', label: settings.autoZoom && autoZoomPaused ? 'Resume' : 'Auto zoom',
         description: settings.autoZoom && autoZoomPaused
-          ? 'Your own zoom paused auto zoom. Tap to resume it.'
+          ? 'Your own zoom paused auto zoom until the next takeoff or landing. Tap to resume it.'
           : settings.autoZoom
-            ? 'Zooms in as far as it can while you and your departure or destination both stay on screen. Zooming yourself pauses it. Tap to turn off.'
+            ? 'Cruises at your cruise map scale (Settings) and zooms in as far as it can while you and your departure or destination both stay on screen. Zooming yourself pauses it. Tap to turn off.'
             : 'The map keeps your zoom level while following you. Tap to zoom automatically, keeping your departure or destination in view.',
         icon: toolIcon(IconZoomScan), active: settings.autoZoom && !autoZoomPaused, keepOpen: true,
         onSelect: () => { if (settings.autoZoom && autoZoomPaused) setAutoZoomResumeNonce((n) => n + 1); else update({ autoZoom: !settings.autoZoom }) } }] : []),
@@ -1937,6 +1941,8 @@ function MapScreenForCountry() {
           initialZoom={homeCoord ? 11 : undefined}
           autoZoom={settings.autoZoom}
           autoZoomResumeNonce={autoZoomResumeNonce}
+          cruiseMapScale={settings.cruiseMapScale}
+          flyingActive={flyingActive}
           onAutoZoomPausedChange={setAutoZoomPaused}
           trajectoryNm={settings.trajectoryNm}
           trajectoryMode={settings.trajectoryMode ?? 'time'}

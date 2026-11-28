@@ -61,7 +61,9 @@ import {
 import type { GpsPosition } from '../utils/gpsTypes'
 import type { MapOrientation } from '../utils/gpsTypes'
 import {
-  recenterNeeded, chooseAutoZoom, createFocusTracker, distNm, ownshipUpdateNeeded, AUTO_ZOOM_PREFERRED, FOLLOW_LOOKAHEAD_RATIO,
+  recenterNeeded, chooseAutoZoom, createFocusTracker, distNm, ownshipUpdateNeeded,
+  followOffset, zoomForScale, AIRBORNE_KTS, CRUISE_SCALE_DEFAULT,
+  createStopTracker, nearAnyPoint, AT_AERODROME_NM, AUTO_ZOOM_CLOSEST_SCALE, TAXI_SCALE, STOPPED_KTS,
   type FollowSnapshot,
 } from '@open-vfr/shared/followZoom'
 import type { RouteWaypoint } from '../utils/routeCalc'
@@ -72,7 +74,7 @@ import { OFFLINE_ASSETS, resolveUri, loadAssetJson } from '../utils/offlineCache
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
 import { useResilientTileData, isRemote } from '../hooks/useResilientTileData'
-import { useTileDataTick } from '../utils/tileDerived'
+import { useTileDataTick, createTileDerived, useTileDerived } from '../utils/tileDerived'
 import { parseAerodromeDetails } from '@open-vfr/shared/aerodromeDetails'
 import { ChartOverlayLayer } from './ChartOverlay'
 import { overlayGeometry } from '@open-vfr/shared/chartsIndex'
@@ -129,6 +131,8 @@ export type AviationMapProps = {
    *  moment the position source switches, without requiring the user to
    *  tap a manual recenter/follow button. */
   simActive?: boolean
+  /** Flying mode is on: a new flying session restarts the taxi-zoom situation tracking. */
+  flyingActive?: boolean
   waypoints?: RouteWaypoint[]
   airspaceCeilingFt?: number
   /** Distance unit for the scale bar. Defaults to nautical miles. */
@@ -215,6 +219,8 @@ export type AviationMapProps = {
   /** Bump to send the map back to north (compass button). */
   resetNorthNonce?: number
   autoZoom?: boolean
+  /** Cruise map scale 1:N: the widest view auto-zoom uses (setting). */
+  cruiseMapScale?: number
   /** Bump to resume auto-zoom after a manual zoom paused it. */
   autoZoomResumeNonce?: number
   /** Reports whether a manual zoom has paused auto-zoom (for the toolbar). */
@@ -1120,6 +1126,12 @@ const attributionStyles = StyleSheet.create({
 
 // Auto-zoom phase resets to idle below this ground speed (same on web).
 const AUTO_ZOOM_RESET_KTS = 15
+/** Runway thresholds as plain points: "stopped at an aerodrome" for the taxi zoom. */
+const loadThresholdPoints = createTileDerived('runwayThresholds', (fc): { lat: number; lng: number }[] =>
+  fc.features.flatMap((f) => f.geometry?.type === 'Point'
+    ? [{ lng: (f.geometry as GeoJSON.Point).coordinates[0], lat: (f.geometry as GeoJSON.Point).coordinates[1] }]
+    : []))
+const NO_POINTS: { lat: number; lng: number }[] = []
 
 /**
  * Position-independent map layers (basemap overlays + aviation data). Split out of
@@ -2075,6 +2087,7 @@ const REGION_CHANGING_MIN_MS = 120
 export const AviationMap = React.memo(function AviationMap({
   gpsPosition,
   simActive = false,
+  flyingActive = false,
   waypoints = [],
   airspaceCeilingFt = 9_500,
   distanceUnit = 'nm',
@@ -2117,6 +2130,7 @@ export const AviationMap = React.memo(function AviationMap({
   resetNorthNonce = 0,
   autoZoom = true,
   autoZoomResumeNonce = 0,
+  cruiseMapScale = CRUISE_SCALE_DEFAULT,
   onAutoZoomPausedChange,
   initialCenter,
   initialZoom,
@@ -3141,30 +3155,53 @@ export const AviationMap = React.memo(function AviationMap({
   // heading is off by 15 deg (see recenterNeeded). Each move is a short ease;
   // steps are seconds apart, so a longer ease than the old every-tick one is
   // safe (that one had to stay <= the 200 ms sim tick to avoid self-fighting).
-  const { width: viewW, height: viewH } = useWindowDimensions()
+  // The map's own size, not the window's: in flying mode the profile and the
+  // gauges take the lower half, and window-based offsets put the aircraft on
+  // the map's bottom edge with a look-ahead sized for a map twice as tall.
+  const win = useWindowDimensions()
+  const [mapSize, setMapSize] = useState<{ w: number; h: number } | null>(null)
+  const viewW = Math.round(mapSize?.w ?? win.width)
+  const viewH = Math.round(mapSize?.h ?? win.height)
   const lastFollowRef = useRef<FollowSnapshot | null>(null)
   const focusTrackerRef = useRef(createFocusTracker())
   const focusKeyRef = useRef('')
   // Anything that changes where / how the map should sit forces the next move.
   useEffect(() => { lastFollowRef.current = null }, [followGps, mapOrientation, activeWpIdx, autoZoom, viewW, viewH])
-  // Resuming auto-zoom, or turning it off and on, clears a manual-zoom pause.
-  useEffect(() => {
+  // Resuming auto-zoom, turning it off and on, or a new focus point (left the
+  // departure, new destination) clears a manual-zoom pause, like SkyDemon.
+  const clearAutoZoomPause = useCallback(() => {
     if (autoZoomPausedRef.current) { autoZoomPausedRef.current = false; onAutoZoomPausedChange?.(false) }
-    lastFollowRef.current = null
-  }, [autoZoom, autoZoomResumeNonce, onAutoZoomPausedChange])
-
-  // Fallback auto-zoom while no focus point fits (no route yet, still on the
-  // ground): idle -> 30 kts -> z13 -> 60 kts -> z11. Per flight, not per
-  // follow toggle: panning away and recentring must not re-trigger it. Resets
-  // once the aircraft is effectively stopped, which also clears a manual-zoom
-  // pause (a new flight starts with auto-zoom active).
-  const autoZoomPhaseRef = useRef<'idle' | 'takeoff' | 'cruise'>('idle')
+  }, [onAutoZoomPausedChange])
   useEffect(() => {
-    if (gpsPosition && gpsPosition.speedKts < AUTO_ZOOM_RESET_KTS) {
-      autoZoomPhaseRef.current = 'idle'
-      if (autoZoomPausedRef.current) { autoZoomPausedRef.current = false; onAutoZoomPausedChange?.(false) }
+    clearAutoZoomPause()
+    lastFollowRef.current = null
+  }, [autoZoom, autoZoomResumeNonce, cruiseMapScale, clearAutoZoomPause])
+
+  // Per flight (SkyDemon's flight situation): stopped -> airborne is the
+  // take-off, which also clears a manual-zoom pause, and so does stopping.
+  // `autoFitRef`: the last move zoomed to fit the departure / destination;
+  // once that no longer fits, the map goes back to the cruise scale.
+  const airborneRef = useRef(false)
+  // Taxi zoom (SkyDemon): on becoming stopped at an aerodrome, once.
+  const stopTrackerRef = useRef(createStopTracker())
+  const thresholdPoints = useTileDerived(loadThresholdPoints) ?? NO_POINTS
+  const thresholdPointsRef = useRef(thresholdPoints); thresholdPointsRef.current = thresholdPoints
+  const taxiPendingRef = useRef(false)
+  useEffect(() => { if (flyingActive) { stopTrackerRef.current.reset(); taxiPendingRef.current = false } }, [flyingActive])
+  const autoFitRef = useRef(false)
+  const takeoffPendingRef = useRef(false)
+  useEffect(() => {
+    if (!gpsPosition) return
+    if (gpsPosition.speedKts < AUTO_ZOOM_RESET_KTS && airborneRef.current) {
+      airborneRef.current = false
+      autoFitRef.current = false
+      clearAutoZoomPause()
+    } else if (gpsPosition.speedKts >= AIRBORNE_KTS && !airborneRef.current) {
+      airborneRef.current = true
+      takeoffPendingRef.current = true
+      clearAutoZoomPause()
     }
-  }, [gpsPosition, onAutoZoomPausedChange])
+  }, [gpsPosition, clearAutoZoomPause])
 
   useEffect(() => {
     if (!followGps || !gpsPosition) return
@@ -3178,53 +3215,85 @@ export const AviationMap = React.memo(function AviationMap({
       : mapOrientation === 'course' ? legBearing
       : 0
     const pos = { lat: gpsPosition.lat, lng: gpsPosition.lng }
-    // Track-/course-up keep the aircraft in the lower part of the screen so
-    // most of the map shows what lies ahead (north-up keeps it centred).
-    const aheadPx = mapOrientation === 'north' ? 0 : Math.round(viewH * FOLLOW_LOOKAHEAD_RATIO)
+    const spd = gpsPosition.speedKts
+    // Usable map area: the map view minus what it bleeds under (status bar /
+    // gesture bar). The aircraft sits relative to that area's centre.
+    const usableH = Math.max(1, viewH - bleedTop - bleedBottom)
+    const usableShiftY = (bleedTop - bleedBottom) / 2
+    const offset = followOffset({ orientation: mapOrientation, trackDeg: gpsPosition.trackDeg, viewW, viewH: usableH, airborne: airborneRef.current })
 
-    // Destination-aware auto-zoom: as close as possible with the aircraft and
-    // the departure / destination both on screen.
+    // Auto-zoom (SkyDemon's MapFollower): from the cruise scale, zoom in as far
+    // as the departure / destination still fits. Once it no longer fits, back to
+    // the cruise scale; at take-off with nothing to fit, the cruise scale too.
+    // Otherwise the pilot's zoom stays.
+    const cruiseZoom = zoomForScale(pos.lat, cruiseMapScale)
     let zoom: number | undefined
     let centre: [number, number] = [pos.lng, pos.lat]
-    if (autoZoom && !autoZoomPausedRef.current) {
-      const focus = focusTrackerRef.current.update({ pos, speedKts: gpsPosition.speedKts, route: wps, parkedKts: AUTO_ZOOM_RESET_KTS })
-      if (focus) {
-        focusKeyRef.current = focus.key
-        const near = distNm(pos, focus.focus) <= focus.nearNm
-        const choice = gpsPosition.speedKts >= AUTO_ZOOM_RESET_KTS
-          ? chooseAutoZoom({ pos, focus: focus.focus, near, bearing: heading, viewW, viewH, aheadOffsetDp: aheadPx })
-          : null
-        if (choice) {
-          zoom = choice.zoom
-          if (choice.centre) centre = [choice.centre.lng, choice.centre.lat]
-        }
+    // The tracker sees every fix (parked ones record the departure).
+    const focus = autoZoom ? focusTrackerRef.current.update({ pos, speedKts: spd, route: wps, parkedKts: AUTO_ZOOM_RESET_KTS }) : null
+    if (focus && focus.key !== focusKeyRef.current) {
+      focusKeyRef.current = focus.key
+      clearAutoZoomPause()
+    }
+    if (autoZoom && !autoZoomPausedRef.current && spd >= AUTO_ZOOM_RESET_KTS) {
+      const choice = focus ? chooseAutoZoom({
+        pos, focus: focus.focus, near: distNm(pos, focus.focus) <= focus.nearNm, bearing: heading,
+        viewW, viewH: usableH, aheadOffsetDp: offset.y, aheadOffsetXDp: offset.x, preferred: cruiseZoom,
+      }) : null
+      if (choice) {
+        zoom = choice.zoom
+        if (choice.centre) centre = [choice.centre.lng, choice.centre.lat]
+        autoFitRef.current = true
+      } else if (autoFitRef.current || takeoffPendingRef.current) {
+        zoom = cruiseZoom
+        autoFitRef.current = false
       }
-      if (zoom == null) {
-        // No focus yet, or nothing fits: the speed phases (take-off close, cruise wide).
-        const spd = gpsPosition.speedKts
-        const phase = autoZoomPhaseRef.current
-        if (phase === 'idle' && spd >= 30) { autoZoomPhaseRef.current = 'takeoff'; zoom = 13 }
-        else if (phase === 'takeoff' && spd >= 60) { autoZoomPhaseRef.current = 'cruise'; zoom = 11 }
-        else if (focus && phase === 'cruise') zoom = AUTO_ZOOM_PREFERRED
+      takeoffPendingRef.current = false
+    }
+    // Just stopped (flying mode started on the ground, or landed) at an
+    // aerodrome while the map is wider than the closest flight scale: taxi
+    // view, once. Waits for the runway thresholds while still stopped (right
+    // after start-up they may not be loaded yet).
+    if (stopTrackerRef.current.update({ speedKts: spd, altFt: gpsPosition.noAlt ? null : gpsPosition.altFt, nowMs: Date.now() })) taxiPendingRef.current = true
+    if (spd >= STOPPED_KTS) taxiPendingRef.current = false
+    if (taxiPendingRef.current && thresholdPointsRef.current.length > 0) {
+      taxiPendingRef.current = false
+      if (autoZoom && camStateRef.current.zoom < zoomForScale(pos.lat, AUTO_ZOOM_CLOSEST_SCALE)
+          && nearAnyPoint(pos, thresholdPointsRef.current, AT_AERODROME_NM)) {
+        zoom = zoomForScale(pos.lat, TAXI_SCALE)
       }
     }
 
+    // North up: the offset follows the track, so a turn re-places the map
+    // like a heading change does in track up.
+    const orientKey = mapOrientation === 'north' && airborneRef.current ? gpsPosition.trackDeg : heading
     const curZoom = camStateRef.current.zoom
     const zoomChange = zoom != null && Math.abs(zoom - curZoom) > 0.08
-    if (!zoomChange && !recenterNeeded({ last: lastFollowRef.current, pos, targetBearing: heading, zoom: curZoom, viewW, viewH })) return
-    lastFollowRef.current = { lat: pos.lat, lng: pos.lng, bearing: heading }
+    if (!zoomChange && !recenterNeeded({ last: lastFollowRef.current, pos, targetBearing: orientKey, zoom: curZoom, viewW, viewH })) return
+    lastFollowRef.current = { lat: pos.lat, lng: pos.lng, bearing: orientKey }
     // Centre on the aircraft (or, near the field, between aircraft and field),
     // NOT camStateRef.current: that is only updated asynchronously by the map's
     // own region events, so right after re-enabling follow it is still the
     // stale panned-to location and fought the recentre.
+    // Padding on one side shifts the camera centre by half of it: put the
+    // aircraft (or the aircraft-field midpoint) at its spot in the usable area.
+    const isMid = centre[0] !== pos.lng || centre[1] !== pos.lat
+    const tx = isMid ? 0 : offset.x
+    const ty = usableShiftY + (isMid ? 0 : offset.y)
+    const pad = {
+      top:    Math.max(0, ty) * 2,
+      bottom: Math.max(0, -ty) * 2,
+      left:   Math.max(0, tx) * 2,
+      right:  Math.max(0, -tx) * 2,
+    }
     cameraRef.current?.easeTo({
       center:   centre,
       bearing:  heading,
       ...(zoomChange ? { zoom } : null),
-      padding:  { top: aheadPx * 2, right: 0, bottom: 0, left: 0 },
+      padding:  pad,
       duration: zoomChange ? 1200 : 450,
     })
-  }, [followGps, gpsPosition, mapOrientation, activeWpIdx, autoZoom, viewW, viewH, onAutoZoomPausedChange])
+  }, [followGps, gpsPosition, mapOrientation, activeWpIdx, autoZoom, cruiseMapScale, viewW, viewH, bleedTop, bleedBottom, clearAutoZoomPause])
 
   // Compass button: send the map back to north.
   useEffect(() => {
@@ -3629,6 +3698,10 @@ export const AviationMap = React.memo(function AviationMap({
   return (
     <View
       style={[StyleSheet.absoluteFill, { top: -bleedTop, bottom: -bleedBottom }]}
+      onLayout={(e) => {
+        const { width: w, height: h } = e.nativeEvent.layout
+        setMapSize((prev) => (prev && Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }))
+      }}
     >
       {mapMountable && (
       <Map

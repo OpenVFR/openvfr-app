@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   recenterNeeded, chooseAutoZoom, createFocusTracker, followCountdownSecs, screenOffset, metersPerDp,
-  distNm, angleDiff, AUTO_ZOOM_PREFERRED, AUTO_ZOOM_MAX,
+  distNm, angleDiff, AUTO_ZOOM_PREFERRED,
 } from './followZoom'
 
 const P = (lat: number, lng: number) => ({ lat, lng })
@@ -61,10 +61,11 @@ describe('recenterNeeded', () => {
 
 describe('chooseAutoZoom', () => {
   const view = { viewW: 400, viewH: 800, bearing: 0 }
-  it('zooms to the maximum when the focus is next to the aircraft', () => {
+  it('zooms in to the closest scale (our 1:35k) when the focus is next to the aircraft', () => {
     const r = chooseAutoZoom({ ...view, pos: A, focus: north(A, 0.2), near: true })
     expect(r).not.toBeNull()
-    expect(r!.zoom).toBeGreaterThan(AUTO_ZOOM_MAX - 0.2)
+    expect(r!.zoom).toBeGreaterThan(zoomForScale(A.lat, 35_000) - 0.2)
+    expect(r!.zoom).toBeLessThanOrEqual(zoomForScale(A.lat, 35_000) + 1e-9)
     expect(r!.centre).not.toBeNull()
   })
   it('zooms out as the focus gets farther, never below the preferred zoom', () => {
@@ -169,4 +170,75 @@ describe('ownshipUpdateNeeded', () => {
     expect(ownshipUpdateNeeded({ ...a, speedKts: 3 }, { ...a, speedKts: 6 }, 11)).toBe(true)
   })
   it('ignores jitter in track below 2 degrees', () => expect(ownshipUpdateNeeded(a, { ...a, trackDeg: 91 }, 11)).toBe(false))
+})
+
+import { followOffset, zoomForScale, FOLLOW_EDGE_DP } from './followZoom'
+import { computeMapScale } from './mapScale'
+
+describe('follow offset (SkyDemon)', () => {
+  const view = { viewW: 600, viewH: 1000 }
+  it('track up: aircraft at the bottom edge', () => {
+    expect(followOffset({ ...view, orientation: 'track', trackDeg: 90, airborne: true })).toEqual({ x: 0, y: 500 - FOLLOW_EDGE_DP })
+  })
+  it('course up: also at the bottom edge', () => {
+    expect(followOffset({ ...view, orientation: 'course', trackDeg: 30, airborne: true }).x).toBe(0)
+  })
+  it('north up flying east: near the left edge', () => {
+    expect(followOffset({ ...view, orientation: 'north', trackDeg: 90, airborne: true })).toEqual({ x: -225, y: 0 })
+  })
+  it('north up flying north: low on the screen', () => {
+    expect(followOffset({ ...view, orientation: 'north', trackDeg: 0, airborne: true })).toEqual({ x: 0, y: 375 })
+  })
+  it('centred on the ground', () => {
+    expect(followOffset({ ...view, orientation: 'track', trackDeg: 0, airborne: false })).toEqual({ x: 0, y: 0 })
+  })
+})
+
+describe('zoomForScale', () => {
+  it('round-trips with the map scale label', () => {
+    const z = zoomForScale(55.6, 350_000)
+    expect(computeMapScale(55.6, z, true, 100).ratio).toBe('1:350k')
+  })
+  it('a wider scale is a lower zoom', () => {
+    expect(zoomForScale(55, 500_000)).toBeLessThan(zoomForScale(55, 250_000))
+  })
+})
+
+import { createStopTracker, nearAnyPoint, STOPPED_CONFIRM_MS } from './followZoom'
+
+describe('stop tracker (SkyDemon flight situation)', () => {
+  it('first slow fix counts as stopped (flying mode started on the ground)', () => {
+    const t = createStopTracker()
+    expect(t.update({ speedKts: 0, altFt: 100, nowMs: 0 })).toBe(true)
+    expect(t.update({ speedKts: 0, altFt: 100, nowMs: 1000 })).toBe(false)
+  })
+  it('after a flight: slow with a steady altitude for the confirm time', () => {
+    const t = createStopTracker()
+    t.update({ speedKts: 80, altFt: 1000, nowMs: 0 })
+    let fired = false
+    for (let s = 1; s <= 12; s++) fired = t.update({ speedKts: 3, altFt: 100 + (s % 2) * 10, nowMs: s * 1000 }) || fired
+    expect(fired).toBe(true)
+  })
+  it('a slow hover with a changing altitude is not stopped', () => {
+    const t = createStopTracker()
+    t.update({ speedKts: 80, altFt: 1000, nowMs: 0 })
+    let fired = false
+    for (let s = 1; s <= 30; s++) fired = t.update({ speedKts: 5, altFt: 1000 - s * 15, nowMs: s * 1000 }) || fired
+    expect(fired).toBe(false)
+  })
+  it('fires once until flying again', () => {
+    const t = createStopTracker()
+    t.update({ speedKts: 80, altFt: 0, nowMs: 0 })
+    let n = 0
+    for (let s = 1; s <= 40; s++) if (t.update({ speedKts: 0, altFt: 0, nowMs: s * 1000 })) n++
+    expect(n).toBe(1)
+    t.update({ speedKts: 80, altFt: 0, nowMs: 50_000 })
+    for (let s = 51; s <= 51 + STOPPED_CONFIRM_MS / 1000 + 1; s++) if (t.update({ speedKts: 0, altFt: 0, nowMs: s * 1000 })) n++
+    expect(n).toBe(2)
+  })
+  it('nearAnyPoint', () => {
+    const p = { lat: 55.6, lng: 13.2 }
+    expect(nearAnyPoint(p, [{ lat: 55.62, lng: 13.2 }], 1.5)).toBe(true)
+    expect(nearAnyPoint(p, [{ lat: 55.65, lng: 13.2 }], 1.5)).toBe(false)
+  })
 })

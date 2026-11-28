@@ -27,7 +27,9 @@ function GpsAltitudeReferenceRow() {
     </div>
   )
 }
-import { useMsaMargins, useAlertBanners, useFlownTrail } from '../db/useSettings'
+import { useMsaMargins, useAlertBanners, useFlownTrail, useCruiseMapScale } from '../db/useSettings'
+import { CRUISE_SCALE_OPTIONS } from '@open-vfr/shared/followZoom'
+import { formatScaleRatio } from '@open-vfr/shared/mapScale'
 import { useIsAdmin } from '../utils/adminAccess'
 import { useUnreviewedPreference } from '../utils/unreviewedCurated'
 import { AIRSPACE_CATEGORIES, type AlertLevel } from '@open-vfr/shared/airspaceAlertLevel'
@@ -140,6 +142,8 @@ function MsaMarginsSettings() {
 
 export default function SettingsPanel({ units, onUnitsChange, countries, selectedCountries, onSelectedCountriesChange, theme, onThemeChange, trajectoryMode, onTrajectoryModeChange, airspaceWarnLookahead, onAirspaceWarnLookaheadChange, airspaceWarnVerticalFt, onAirspaceWarnVerticalFtChange, parkTimeout, onParkTimeoutChange, recordSimulatedFlights, onRecordSimulatedFlightsChange, autoFlyMode, onAutoFlyModeChange, inFlight, onClose, manifest, isOnline = true, checking = false, onRefresh }: Props) {
   const [flownTrail, setFlownTrail] = useFlownTrail()
+  const [cruiseScale, setCruiseScale] = useCruiseMapScale()
+  const cruiseIdx = Math.max(0, CRUISE_SCALE_OPTIONS.indexOf(cruiseScale))
   const isAdmin = useIsAdmin()
   const [unreviewed, setUnreviewed] = useUnreviewedPreference()
   return (
@@ -305,6 +309,19 @@ export default function SettingsPanel({ units, onUnitsChange, countries, selecte
               title={title}
             >{label}</button>
           ))}
+        </div>
+      </div>
+
+      <div className={css.section}>
+        <span className={css.label}>Cruise map scale</span>
+        <div className={css.options}>
+          <button className={css.opt} aria-label="Wider" title="Wider view"
+            onClick={() => setCruiseScale(CRUISE_SCALE_OPTIONS[Math.min(CRUISE_SCALE_OPTIONS.length - 1, cruiseIdx + 1)])}>−</button>
+          <span className={`${css.opt} ${css.optActive}`} title="Auto zoom's widest view in flight; it zooms in from here to keep your departure or destination on screen">
+            {formatScaleRatio(cruiseScale)}
+          </span>
+          <button className={css.opt} aria-label="Closer" title="Closer view"
+            onClick={() => setCruiseScale(CRUISE_SCALE_OPTIONS[Math.max(0, cruiseIdx - 1)])}>+</button>
         </div>
       </div>
 
