@@ -41,6 +41,12 @@ const TICK_MS  = 200        // 5 Hz — position advance + target-steering only
 /** Position emitted at this rate, like a real GPS fix (1 Hz). Emitting every physics
  *  tick re-rendered the whole map screen 5x a second and saturated the JS thread. */
 const EMIT_MS  = 1000
+/** Manual steps (HDG/SPEED/ALT +/-, advance, teleport) emit at once, but at most
+ *  this often: a held stepper repeats every 60 ms, and a position every 60 ms
+ *  re-rendered the whole map screen ~16x a second -- React then reported
+ *  "Maximum update depth exceeded" (its effects never caught up) after ~20 s
+ *  of holding. The last step is always emitted (trailing). */
+export const STEP_EMIT_MIN_MS = 250
 const TICK_S   = TICK_MS / 1000
 const TURN_DEG_S  = 3       // turn rate °/s — target-steering only
 const MAX_SPEED_KTS = 300
@@ -65,6 +71,8 @@ type State = {
 export class SimFlightEngine {
   private state: State | null = null
   private sinceEmitMs = 0
+  private lastEmitAt = -Infinity
+  private pendingEmit: ReturnType<typeof setTimeout> | null = null
   private intervalId: ReturnType<typeof setInterval> | null = null
   private onUpdate: (pos: GpsPosition) => void
   private onTargetChange?: (hasTarget: boolean) => void
@@ -100,6 +108,7 @@ export class SimFlightEngine {
   }
 
   stop(): void {
+    if (this.pendingEmit !== null) { clearTimeout(this.pendingEmit); this.pendingEmit = null }
     if (this.intervalId !== null) {
       clearInterval(this.intervalId)
       this.intervalId = null
@@ -112,7 +121,7 @@ export class SimFlightEngine {
     const s = this.state
     if (!s) return
     s.trackDeg = (s.trackDeg + dir * HDG_STEP_DEG + 360) % 360
-    this.emit()
+    this.emitSoon()
   }
 
   /** Immediate discrete speed step (±SPEED_STEP_KTS) — primary SPEED control. */
@@ -120,7 +129,7 @@ export class SimFlightEngine {
     const s = this.state
     if (!s) return
     s.speedKts = Math.max(0, Math.min(MAX_SPEED_KTS, s.speedKts + dir * SPEED_STEP_KTS))
-    this.emit()
+    this.emitSoon()
   }
 
   /** Immediate discrete altitude step (±ALT_STEP_FT) — primary ALT control. */
@@ -128,7 +137,7 @@ export class SimFlightEngine {
     const s = this.state
     if (!s) return
     s.altFt = Math.max(0, Math.min(MAX_ALT_FT, s.altFt + dir * ALT_STEP_FT))
-    this.emit()
+    this.emitSoon()
   }
 
   /** Click/tap-to-navigate: steer toward a point, overrides manual turn
@@ -152,7 +161,7 @@ export class SimFlightEngine {
     if (!this.state) return
     this.state.lat = lat
     this.state.lng = lng
-    this.emit()
+    this.emitSoon()
   }
 
   /** Advance immediately by `nm` along the current track (web's 'Q' key). */
@@ -161,7 +170,7 @@ export class SimFlightEngine {
     const { lat, lng } = advancePosition(this.state.lat, this.state.lng, this.state.trackDeg, nm)
     this.state.lat = lat
     this.state.lng = lng
-    this.emit()
+    this.emitSoon()
   }
 
   private tick(): void {
@@ -199,9 +208,20 @@ export class SimFlightEngine {
     }
   }
 
+  /** Emit now, or -- within STEP_EMIT_MIN_MS of the last emit -- once that time is up. */
+  private emitSoon(): void {
+    const wait = STEP_EMIT_MIN_MS - (Date.now() - this.lastEmitAt)
+    if (wait <= 0) { this.emit(); return }
+    if (this.pendingEmit === null) {
+      this.pendingEmit = setTimeout(() => { this.pendingEmit = null; this.emit() }, wait)
+    }
+  }
+
   private emit(): void {
     const s = this.state
     if (!s) return
+    if (this.pendingEmit !== null) { clearTimeout(this.pendingEmit); this.pendingEmit = null }
+    this.lastEmitAt = Date.now()
     this.sinceEmitMs = 0
     this.onUpdate({
       lat: s.lat,
