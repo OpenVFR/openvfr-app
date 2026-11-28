@@ -169,6 +169,6 @@ export function airspaceOutlineColor(color: string, darkSheet: boolean): string 
   const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/)
   if (!m) return color
   const mix = darkSheet ? 0.4 : 0
-  const ch = (v: string) => Math.round(Number(v) + (255 - Number(v)) * mix)
+  const ch = (v: string | undefined) => Math.round(Number(v) + (255 - Number(v)) * mix)
   return `rgb(${ch(m[1])}, ${ch(m[2])}, ${ch(m[3])})`
 }
