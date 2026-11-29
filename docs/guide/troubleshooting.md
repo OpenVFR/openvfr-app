@@ -13,6 +13,7 @@ sidebar:
 - On native, check **Settings → Offline data**: a download that was
   interrupted can leave incomplete data. Update the offline data again.
 - Check that the correct **country** is active.
+- On the web app, a note at the top of the map says "Map data is slow to load, retrying…" while a map file is slow to arrive, or "Some map data could not be loaded" when every attempt failed. The app tries again by itself (and at once when your connection returns); **Retry** in the note does it now. The note is not shown offline.
 
 ## Airspace or aerodromes look out of date
 

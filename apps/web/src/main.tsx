@@ -3,8 +3,10 @@ import './utils/trustedTypes'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import * as maplibregl from 'maplibre-gl'
-import { Protocol } from 'pmtiles'
-import { loadTileManifest, enableTileManifestPersistence } from '@open-vfr/shared/tileManifest'
+import { Protocol, PMTiles } from 'pmtiles'
+import { loadTileManifest, enableTileManifestPersistence, versionedTileUrl, waitForTileManifest } from '@open-vfr/shared/tileManifest'
+import { getActiveCountries, onActiveCountriesChange, countryArchiveFile } from '@open-vfr/shared/countryData'
+import { retryPmtiles, warmPmtilesArchives } from './utils/pmtilesRetry'
 // Imported for their side effect first: they register the caches restored below.
 import '@open-vfr/shared/fetchWind'
 import '@open-vfr/shared/windForecast'
@@ -72,16 +74,33 @@ function pmtilesArchiveKey(url: string): string {
 // subsequent request for that archive fails forever, and the basemap never
 // appears until a full reload creates a fresh Protocol/cache. Wrap the
 // protocol so a failed request evicts the poisoned PMTiles instance and
-// retries once, self-healing the transient case instead of requiring a
-// manual refresh.
-maplibregl.addProtocol('pmtiles', async (params, abortController) => {
-  try {
-    return await protocol.tile(params, abortController)
-  } catch (err) {
-    protocol.tiles.delete(pmtilesArchiveKey(params.url))
-    return protocol.tile(params, abortController)
-  }
-})
+// tries again (after 0.4 s, 1.5 s and 4 s: utils/pmtilesRetry.ts), which also
+// feeds the "map data is slow / unavailable" notice (MapDataNotice.tsx).
+maplibregl.addProtocol('pmtiles', (params, abortController) =>
+  retryPmtiles(() => protocol.tile(params, abortController), {
+    archive: pmtilesArchiveKey(params.url),
+    signal: abortController.signal,
+    evict: () => { protocol.tiles.delete(pmtilesArchiveKey(params.url)) },
+  }),
+)
+
+// Read the header and root directory of the active countries' vector archives as soon as they are known, so the first
+// tile does not wait for them (the basemap is read from object storage, not the edge cache: docs/self-hosting.md).
+// Skipped on a metered or offline connection; failures are ignored (the first tile request does the same work).
+function warmActiveCountries(): void {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+  if (saveData) return
+  const countries = getActiveCountries()
+  if (countries.length === 0) return
+  void waitForTileManifest(TILES_BASE_URL).then(() => {
+    const urls = countries.flatMap(cc =>
+      (['basemap', 'landuse'] as const).map(kind => versionedTileUrl(TILES_BASE_URL, countryArchiveFile(cc, kind))))
+    return warmPmtilesArchives(protocol, urls, url => new PMTiles(url))
+  }).catch(() => { /* warm-up is best effort */ })
+}
+warmActiveCountries()
+onActiveCountriesChange(warmActiveCountries)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

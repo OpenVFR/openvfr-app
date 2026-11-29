@@ -90,6 +90,7 @@ import type { WhatsHereItem, RouteAction } from './WhatsHerePopup'
 import SnapPicker, { type SnapCandidate } from './SnapPicker'
 import RouteEditBanner from './RouteEditBanner'
 import UnreviewedBanner from './UnreviewedBanner'
+import MapDataNotice from './MapDataNotice'
 import VirtualRadar from './VirtualRadar'
 import VrResizeGrip from './VrResizeGrip'
 import RulerSummaryStrip from './RulerSummaryStrip'
@@ -5275,6 +5276,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
         )}
         <div ref={containerRef} className={css.map} />
         <UnreviewedBanner />
+        <MapDataNotice map={mapReady ? mapRef.current : null} />
         {chartsEnabled && mapReady && <ChartOverlay map={mapRef.current} />}
         {mapReady && <AerodromeDetailsLayer map={mapRef.current} circuitsVisible={visibility['aerodromeCircuits'] ?? true}
           holdingsVisible={visibility['waypointsHold'] ?? true} reportingPointsVisible={visibility['waypointsRP'] ?? false} />}
