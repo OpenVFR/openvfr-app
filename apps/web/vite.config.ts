@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
-import { addTileKey, parseTileKey } from '../../packages/shared/src/tileKey'
+import { addTileKey, parseTileKey } from '../../packages/shared/src/tileKey.ts'
 
 // Vite only exposes .env.local as import.meta.env (client-side) — it does NOT
 // populate process.env for this config file itself. Without loadEnv() here,
