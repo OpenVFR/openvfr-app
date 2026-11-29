@@ -10,6 +10,8 @@
 import React from 'react'
 import { View, type StyleProp, type ViewStyle } from 'react-native'
 import IconAlertTriangle from '@tabler/icons-react-native/IconAlertTriangle'
+import IconVolume from '@tabler/icons-react-native/IconVolume'
+import IconVolumeOff from '@tabler/icons-react-native/IconVolumeOff'
 import IconMessageReport from '@tabler/icons-react-native/IconMessageReport'
 import IconArrowBackUp from '@tabler/icons-react-native/IconArrowBackUp'
 import IconArrowDown from '@tabler/icons-react-native/IconArrowDown'
@@ -89,6 +91,8 @@ const ICONS = {
   chevronUp: IconChevronUp,
   circle: IconCircle,
   close: IconX,
+  volume: IconVolume,
+  volumeOff: IconVolumeOff,
   closeCircle: IconCircleX,
   closeCircleFilled: IconCircleXFilled,
   cloudDone: IconCloudCheck,

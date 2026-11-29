@@ -48,6 +48,7 @@ import type { RouteWaypoint } from '@open-vfr/shared/types'
 import { pointInPolygon } from '@open-vfr/shared/airspaceGeometry'
 import { lookaheadPath, accuracyRing } from '@open-vfr/shared/lookahead'
 import { collapseSubAreas } from '@open-vfr/shared/subAreas'
+import { airspaceKeysOnRoute } from '@open-vfr/shared/voiceAlerts'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 import { createTileDerived, useTileDerived } from '../utils/tileDerived'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
@@ -515,3 +516,25 @@ export function usePositionAlerts(
     dismissAirspace, dismissObstruction, dismissAirfield, clearAllNotifications,
   }
 }
+
+/**
+ * Keys of the airspaces the planned route flies through at its planned levels
+ * (@open-vfr/shared/voiceAlerts airspaceKeysOnRoute), for keeping voice alerts
+ * quiet about airspace the pilot planned. Same airspace data and keys as the
+ * alerts above. Only computed while `enabled` (voice alerts on in flight,
+ * where the route cannot be edited), so a route edit costs nothing.
+ */
+export function useRouteAirspaceKeys(
+  waypoints: RouteWaypoint[],
+  legAltFt: readonly number[],
+  enabled: boolean,
+): ReadonlySet<string> {
+  const features = useTileDerived(loadAirspace, enabled)
+  const altSig = legAltFt.join(',')
+  return useMemo(
+    () => (enabled && features ? airspaceKeysOnRoute(features, waypoints, legAltFt) : NO_ROUTE_KEYS),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [enabled, features, waypoints, altSig],
+  )
+}
+const NO_ROUTE_KEYS: ReadonlySet<string> = new Set()

@@ -12,6 +12,7 @@ import type { MapOrientation } from '@open-vfr/shared/gpsTypes'
 import { AUTO_FLY_DEFAULT, type AutoFlyMode } from '@open-vfr/shared/autoFlyDetect'
 import { PARK_TIMEOUT_DEFAULT, type ParkTimeoutOption } from '@open-vfr/shared/parkTimeout'
 import { DEFAULT_MSA_MARGINS, type MsaMargins } from '@open-vfr/shared/msaMargins'
+import type { VoiceLevel } from '@open-vfr/shared/voiceAlerts'
 
 /** Hide traffic more than N ft above/below own altitude (flying mode only); 0 = show all. Same options as web. */
 export const TRAFFIC_VERT_FILTER_OPTIONS: readonly number[] = [
@@ -58,6 +59,8 @@ export type AppSettings = {
   voiceAdvisories: boolean
   /** Speech voice id ('' = the best English voice on the device). */
   voiceId: string
+  /** What is spoken: red only, red and yellow, or tones only (no words). */
+  voiceLevel: VoiceLevel
   /** Look-ahead warning level per airspace category (alert / info / ignore), see shared airspaceAlertLevel */
   alertAirspaceLevels: Partial<Record<string, string>>
   /** Abeam corridor + terrain/obstacle clearance for the MSA line, below-MSA warnings and auto cruise level */
@@ -124,6 +127,7 @@ const DEFAULTS: AppSettings = {
   voiceAlerts:              false,
   voiceAdvisories:          true,
   voiceId:                  '',
+  voiceLevel:               'red-yellow',
   alertAirspaceLevels:      {},
   msaMargins:               DEFAULT_MSA_MARGINS,
   trajectoryMode:           'time',

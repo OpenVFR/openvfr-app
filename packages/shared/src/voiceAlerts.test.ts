@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   aerodromePhrase, airspaceAlertPhrase, airspaceEventPhrase, airspaceGroupPhrase, airspaceKindPhrase,
   distancePhrase, enqueuePhrase, expandForSpeech, itemsToSpeak, obstaclePhrase, relativeLevelPhrase,
-  takeNextPhrase, toneFor, waypointNotePhrase, VOICE_REPEAT_MS, VOICE_STALE_MS,
+  takeNextPhrase, toneFor, waypointNotePhrase, nearRouteEnds, airspaceKeysOnRoute, VOICE_REPEAT_MS, VOICE_STALE_MS,
   type QueuedPhrase, type SpeakableItem, type VoiceMemory,
 } from './voiceAlerts'
 
@@ -125,5 +125,46 @@ describe('queue', () => {
     expect(toneFor(p('x', 'red'))).toBe('urgent')
     expect(toneFor(p('x', 'yellow'))).toBe('caution')
     expect(toneFor(p('x', 'yellow', 'advisory'))).toBe('info')
+  })
+})
+
+describe('keeping quiet on the radio', () => {
+  const item = (key: string, severity: 'red' | 'yellow' | 'blue', cls: 'alert' | 'advisory' = 'alert'): SpeakableItem =>
+    ({ key, severity, phrase: { text: key, severity, cls } })
+
+  it('speaks only red with level red', () => {
+    const out = itemsToSpeak([item('r', 'red'), item('y', 'yellow'), item('e', 'red', 'advisory')], new Set(), new Map(), { advisories: true, level: 'red' }, 0)
+    expect(out.map(i => i.key)).toEqual(['r', 'e'])
+  })
+
+  it('speaks only red alerts near the route ends, and not them later once on screen', () => {
+    const mem: VoiceMemory = new Map()
+    const items = [item('r', 'red'), item('y', 'yellow'), item('e', 'red', 'advisory')]
+    expect(itemsToSpeak(items, new Set(), mem, { advisories: true, quiet: true }, 0).map(i => i.key)).toEqual(['r'])
+    // Leaving the quiet zone does not read out what has been on screen all along.
+    expect(itemsToSpeak(items, new Set(['r', 'y', 'e']), mem, { advisories: true }, 1000)).toHaveLength(0)
+  })
+
+  it('knows when the aircraft is near the departure or destination', () => {
+    const route = [{ lat: 55.7, lng: 13.2 }, { lat: 56.5, lng: 13.2 }]
+    expect(nearRouteEnds({ lat: 55.75, lng: 13.2 }, route)).toBe(true)    // 3 NM from departure
+    expect(nearRouteEnds({ lat: 56.1, lng: 13.2 }, route)).toBe(false)    // mid-route
+    expect(nearRouteEnds({ lat: 56.45, lng: 13.2 }, route)).toBe(true)    // 3 NM from destination
+    expect(nearRouteEnds({ lat: 55.75, lng: 13.2 }, route.slice(0, 1))).toBe(false)
+  })
+
+  it('finds the airspaces the route flies through at its planned level', () => {
+    const square = (lat: number, lng: number, d: number) => ({
+      type: 'Polygon' as const,
+      coordinates: [[[lng - d, lat - d], [lng + d, lat - d], [lng + d, lat + d], [lng - d, lat + d], [lng - d, lat - d]]],
+    })
+    const features = [
+      { key: 'ctr', lower_ft: 0, upper_ft: 2000, geometry: square(56.0, 13.2, 0.05) },
+      { key: 'tma-high', lower_ft: 4500, upper_ft: 9500, geometry: square(56.0, 13.2, 0.1) },
+      { key: 'off-route', lower_ft: 0, upper_ft: 9500, geometry: square(56.0, 14.5, 0.05) },
+    ]
+    const route = [{ lat: 55.8, lng: 13.2 }, { lat: 56.2, lng: 13.2 }]
+    expect([...airspaceKeysOnRoute(features, route, [1500])]).toEqual(['ctr'])
+    expect([...airspaceKeysOnRoute(features, route, [5500])].sort()).toEqual(['tma-high'])
   })
 })

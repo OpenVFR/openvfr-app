@@ -50,6 +50,7 @@ import { WEB_APP, SYNC_NOTE } from '@open-vfr/shared/appAvailability'
 import { useOfflineSummary } from './OfflineDataScreen'
 import { OpenVfrVoice, type VoiceInfo } from '../../modules/openvfr-voice'
 import { setVoiceId, speakSample, voiceAvailable } from '../utils/voicePlayer'
+import type { VoiceLevel } from '@open-vfr/shared/voiceAlerts'
 import * as Application from 'expo-application'
 import { listPasskeys, deletePasskey, renamePasskey, type RegisteredPasskey } from '../utils/passkeyNative'
 
@@ -428,6 +429,7 @@ export function SettingsScreen() {
         enabled={settings.voiceAlerts}
         advisories={settings.voiceAdvisories}
         voiceId={settings.voiceId}
+        level={settings.voiceLevel}
         update={update}
       />
 
@@ -1256,14 +1258,22 @@ function GpsAltitudeReferenceRow() {
  * voice list is read once when the section opens; "Test voice" plays a sample
  * in the current voice so the pilot can check the headset before departure.
  */
+const VOICE_LEVELS: { value: VoiceLevel; label: string }[] = [
+  { value: 'red', label: 'Red' },
+  { value: 'red-yellow', label: 'Red+yellow' },
+  { value: 'tones', label: 'Tones' },
+]
+
 function VoiceAlertsSection({
-  enabled, advisories, voiceId, update,
+  enabled, advisories, voiceId, level, update,
 }: {
   enabled: boolean
   advisories: boolean
   voiceId: string
-  update: (patch: { voiceAlerts?: boolean; voiceAdvisories?: boolean; voiceId?: string }) => void
+  level: VoiceLevel
+  update: (patch: { voiceAlerts?: boolean; voiceAdvisories?: boolean; voiceId?: string; voiceLevel?: VoiceLevel }) => void
 }) {
+  const styles = useThemedStyles(makeStyles)
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null)
   useEffect(() => {
     if (!OpenVfrVoice) return
@@ -1295,6 +1305,16 @@ function VoiceAlertsSection({
         value={enabled}
         onToggle={v => update({ voiceAlerts: v })}
       />
+      <View style={styles.row}>
+        <Text style={styles.rowLabel}>Speak</Text>
+        <View style={styles.segmented}>
+          {VOICE_LEVELS.map(({ value: v, label: l }) => (
+            <TouchableOpacity key={v} style={[styles.seg, level === v && styles.segActive]} onPress={() => update({ voiceLevel: v })}>
+              <Text style={[styles.segText, level === v && styles.segTextActive]}>{l}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
       <RowToggle
         label="Also advisories"
         left="Off" right="On"

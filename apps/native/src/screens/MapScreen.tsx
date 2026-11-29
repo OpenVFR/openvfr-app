@@ -103,7 +103,9 @@ function aerodromePropsFromFeature(p: Record<string, unknown>, coords: [number, 
   }
 }
 import { settings as settingsDb } from '../db'
-import { usePositionAlerts } from '../hooks/usePositionAlerts'
+import { usePositionAlerts, useRouteAirspaceKeys } from '../hooks/usePositionAlerts'
+import type { VoiceOptions } from '../hooks/useVoiceAlerts'
+import { nearRouteEnds } from '@open-vfr/shared/voiceAlerts'
 import { resolveAirspaceLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import { useSimContext }     from '../context/SimContext'
 import { useNearbyFrequencies } from '../hooks/useNearbyFrequencies'
@@ -425,12 +427,23 @@ function MapScreenForCountry() {
   // real GPS-tracked flight.
   const bestAltFt = simFlight.active ? (simFlight.position?.altFt ?? null) : altitudeSource.altFt
   const flyingActive = flying || simFlight.active
-  // Spoken alerts only while flying (or simulating) with the setting on.
-  const voiceOpts = useMemo(() => ({
-    active: settings.voiceAlerts && flyingActive,
+  // Spoken alerts only while flying (or simulating) with the setting on. Near the
+  // departure or destination (circuit, approach: most radio calls) only red is spoken,
+  // and airspace the planned route goes through is not spoken unless red.
+  const voiceActive = settings.voiceAlerts && flyingActive
+  const voiceQuiet = voiceActive && nearRouteEnds(activePosition, waypoints)
+  const voiceOpts = useMemo<VoiceOptions>(() => ({
+    active: voiceActive,
     advisories: settings.voiceAdvisories,
     voiceId: settings.voiceId,
-  }), [settings.voiceAlerts, settings.voiceAdvisories, settings.voiceId, flyingActive])
+    level: settings.voiceLevel,
+    quiet: voiceQuiet,
+  }), [voiceActive, settings.voiceAdvisories, settings.voiceId, settings.voiceLevel, voiceQuiet])
+  const plannedLegAltFt = useMemo(
+    () => waypoints.slice(1).map((_, i) => legOverrides[i]?.altFt ?? (aircraftProfile?.cruiseAltFt || 3500)),
+    [waypoints, legOverrides, aircraftProfile?.cruiseAltFt],
+  )
+  const routeAirspaceKeys = useRouteAirspaceKeys(waypoints, plannedLegAltFt, voiceActive)
   // Lets Settings lock the country picker in flight (see MapScreen wrapper).
   useEffect(() => { setFlightActive(flyingActive) }, [flyingActive])
   useEffect(() => () => setFlightActive(false), [])
@@ -2189,6 +2202,7 @@ function MapScreenForCountry() {
           controls={controlsInStrip ? 'none' : controlsRow ? 'row' : 'column'}
           maxCards={alertMaxCards}
           voice={voiceOpts}
+          routeAirspaceKeys={routeAirspaceKeys}
           ownAltFt={positionForAlerts && !positionForAlerts.noAlt ? positionForAlerts.altFt : null}
         />
 

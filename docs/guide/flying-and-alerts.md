@@ -233,6 +233,24 @@ plays.
   voice** to check the volume in your headset before departure.
 - Volume follows the media volume.
 
+**Keeping the radio clear.** The app cannot hear your radio, so it stays
+quiet where calls are most likely and lets you silence it quickly:
+
+- **Mute:** the **Voice** button under the alert stack mutes voice alerts
+  (tones too) for 10 minutes, for example before a long exchange with ATC.
+  Tap it again to unmute. The banners still show. Alerts that appear while
+  muted are not read out afterwards. The mute ends with the flight.
+- **Dismissing** an alert card also stops its phrase, or drops it if it was
+  still waiting.
+- **Near the departure and destination** (within 5 NM of the route's first
+  and last point: departure, circuit, approach) only red alerts are spoken.
+- **Airspace on your planned route** (the route flies through it at the
+  planned level) is not spoken unless it is red: you planned it and are
+  presumably talking to that unit. Climbing into an airspace above your
+  planned level is still spoken.
+- **Speak** in Settings: *Red* (only restricted, danger and prohibited areas
+  and class A), *Red+yellow* (default) or *Tones* (the tone without words).
+
 > Alerts are an aid to awareness. They can be late, missing or wrong (for
 > example when GPS accuracy is poor or data is out of date). They do not
 > replace looking out, your charts and your own judgment.

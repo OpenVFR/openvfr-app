@@ -22,6 +22,7 @@
  * lives in apps/native (hooks/useVoiceAlerts.ts, modules/openvfr-voice).
  * English only: the phrases are built here, not translated by the engine.
  */
+import { pointInPolygon } from './airspaceGeometry'
 
 export type VoiceSeverity = 'red' | 'yellow' | 'blue'
 /** Tone played before the words: urgent (red), caution (yellow), info (blue / advisories). */
@@ -187,9 +188,16 @@ export interface SpeakableItem {
   phrase?: VoicePhrase | null
 }
 
+/** red: only red alerts; red-yellow: red and yellow (default); tones: as red-yellow, but the tone only, no words. */
+export type VoiceLevel = 'red' | 'red-yellow' | 'tones'
+
 export interface VoiceFilter {
   /** Speak advisories (aerodrome nearby, entered/left, waypoint notes) as well as alerts. */
   advisories: boolean
+  /** Which severities are spoken (default red-yellow). */
+  level?: VoiceLevel
+  /** Near the departure or destination (see nearRouteEnds), where most radio calls are: red alerts only. */
+  quiet?: boolean
 }
 
 export type VoiceMemory = Map<string, { at: number; severity: VoiceSeverity }>
@@ -215,6 +223,8 @@ export function itemsToSpeak(
     if (!p) continue
     if (p.cls === 'advisory' && !filter.advisories) continue
     if (p.cls === 'alert' && p.severity === 'blue') continue
+    if (filter.level === 'red' && p.severity !== 'red') continue
+    if (filter.quiet && (p.cls === 'advisory' || p.severity !== 'red')) continue
     const last = memory.get(it.key)
     const worse = last != null && RANK[p.severity] < RANK[last.severity]
     const fresh = !prevKeys.has(it.key) && (last == null || nowMs - last.at >= VOICE_REPEAT_MS)
@@ -224,6 +234,88 @@ export function itemsToSpeak(
   }
   // Forget entries old enough that they can no longer block a repeat.
   for (const [k, v] of memory) if (nowMs - v.at > VOICE_REPEAT_MS * 2) memory.delete(k)
+  return out
+}
+
+// ── Keeping quiet on the radio ─────────────────────────────────────────────
+//
+// A phone cannot tell when the pilot is talking to ATC (the intercom audio
+// never reaches it), so voice alerts stay out of the way where radio calls
+// are most likely and what they would say is already known.
+
+/** Within this distance of the route's first or last point (circuit, approach, departure) only red alerts are spoken. */
+export const VOICE_QUIET_NM = 5
+
+const M_PER_NM = 1852
+function distNm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const dLat = (b.lat - a.lat) * 111_320
+  const dLng = (b.lng - a.lng) * 111_320 * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180)
+  return Math.hypot(dLat, dLng) / M_PER_NM
+}
+
+/** Whether `pos` is within `nm` of the first or last point of a planned route (two or more points). */
+export function nearRouteEnds(
+  pos: { lat: number; lng: number } | null,
+  waypoints: readonly { lat: number; lng: number }[],
+  nm: number = VOICE_QUIET_NM,
+): boolean {
+  if (!pos || waypoints.length < 2) return false
+  return distNm(pos, waypoints[0]!) <= nm || distNm(pos, waypoints[waypoints.length - 1]!) <= nm
+}
+
+export interface RouteAirspaceFeature {
+  key: string
+  lower_ft: number
+  upper_ft: number
+  geometry: { type: 'Polygon'; coordinates: number[][][] } | { type: 'MultiPolygon'; coordinates: number[][][][] }
+}
+
+/**
+ * Keys of the airspaces the planned route flies through at its planned
+ * levels (`legAltFt[i]` for leg i, ft AMSL), sampled every `stepNm`. The
+ * pilot planned these and is presumably talking to that unit, so their
+ * yellow warnings and entered/left notices need not be spoken. Limits are
+ * compared raw (an AGL floor at its height above ground): an airspace whose
+ * floor is above the planned level is not on the route, so a climb into it
+ * is still spoken.
+ */
+export function airspaceKeysOnRoute(
+  features: readonly RouteAirspaceFeature[],
+  waypoints: readonly { lat: number; lng: number }[],
+  legAltFt: readonly number[],
+  stepNm = 0.5,
+): Set<string> {
+  const out = new Set<string>()
+  if (waypoints.length < 2 || features.length === 0) return out
+  const boxes = features.map(f => {
+    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity
+    const rings = f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0])
+    for (const ring of rings) for (const c of ring ?? []) {
+      const lng = c[0]!, lat = c[1]!
+      if (lat < minLat) minLat = lat
+      if (lat > maxLat) maxLat = lat
+      if (lng < minLng) minLng = lng
+      if (lng > maxLng) maxLng = lng
+    }
+    return { minLat, maxLat, minLng, maxLng }
+  })
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = waypoints[i]!, b = waypoints[i + 1]!
+    const alt = legAltFt[i]
+    if (alt == null) continue
+    const n = Math.max(1, Math.ceil(distNm(a, b) / stepNm))
+    for (let k = 0; k <= n; k++) {
+      const lat = a.lat + (b.lat - a.lat) * (k / n)
+      const lng = a.lng + (b.lng - a.lng) * (k / n)
+      for (let j = 0; j < features.length; j++) {
+        const f = features[j]!
+        if (out.has(f.key) || alt < f.lower_ft || alt > f.upper_ft) continue
+        const bb = boxes[j]!
+        if (lat < bb.minLat || lat > bb.maxLat || lng < bb.minLng || lng > bb.maxLng) continue
+        if (pointInPolygon(lat, lng, f.geometry)) out.add(f.key)
+      }
+    }
+  }
   return out
 }
 

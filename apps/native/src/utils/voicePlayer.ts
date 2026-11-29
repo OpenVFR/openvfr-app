@@ -5,8 +5,12 @@
  * Order and staleness come from @open-vfr/shared/voiceAlerts. The loop runs
  * on the native module's promises only (no JS timers), so it keeps going
  * while the app is in the background, where Android does not run JS timers.
+ *
+ * Also holds the in-flight mute (map button): an expiry time, read on use,
+ * so no timer is needed for it to run out.
  */
 import { OpenVfrVoice } from '../../modules/openvfr-voice'
+import { createValueStore } from './valueStore'
 import {
   enqueuePhrase, takeNextPhrase, toneFor, type QueuedPhrase, type VoicePhrase,
 } from '@open-vfr/shared/voiceAlerts'
@@ -14,13 +18,36 @@ import {
 /** False on a build made before the module existed: voice alerts are then not offered. */
 export const voiceAvailable = OpenVfrVoice != null
 
+/** How long the map's mute button silences voice alerts. */
+export const VOICE_MUTE_MS = 10 * 60_000
+
 let queue: QueuedPhrase[] = []
 let running = false
+let playingKey: string | null = null
 let voiceId: string | null = null
+let tonesOnly = false
+
+/** Epoch ms until which voice alerts are muted (0 = not muted). */
+export const voiceMutedUntil = createValueStore(0)
+
+export function isVoiceMuted(nowMs: number = Date.now()): boolean {
+  return voiceMutedUntil.get() > nowMs
+}
+
+/** Mute for VOICE_MUTE_MS (or unmute when `on` is false); muting also stops what is playing. */
+export function setVoiceMuted(on: boolean): void {
+  voiceMutedUntil.set(on ? Date.now() + VOICE_MUTE_MS : 0)
+  if (on) stopSpeaking()
+}
 
 /** The pilot's voice choice ('' or null = the best English voice on the device). */
 export function setVoiceId(id: string | null): void {
   voiceId = id || null
+}
+
+/** Tone only, no words (Settings → Voice alerts → Speak: Tones only). */
+export function setTonesOnly(on: boolean): void {
+  tonesOnly = on
 }
 
 /** Queue a phrase for alert `key` (a newer phrase for the same key replaces a waiting one). */
@@ -30,13 +57,22 @@ export function speakPhrase(key: string, phrase: VoicePhrase): void {
   if (!running) void run()
 }
 
-/** Drop everything waiting and stop what is playing (voice alerts turned off, flight ended). */
+/** The pilot dismissed alert `key`: drop it from the queue, and cut it off if it is playing. */
+export function cancelVoice(key: string): void {
+  queue = queue.filter(q => q.key !== key)
+  if (playingKey === key) {
+    if (__DEV__) console.log(`[voice] dismissed while speaking: ${key}`)
+    OpenVfrVoice?.stop()
+  }
+}
+
+/** Drop everything waiting and stop what is playing (voice alerts turned off, flight ended, muted). */
 export function stopSpeaking(): void {
   queue = []
   OpenVfrVoice?.stop()
 }
 
-/** Play a sample at once, ahead of the queue (Settings "Test voice"). */
+/** Play a sample at once, ahead of the queue (Settings "Test voice"); ignores the mute. */
 export function speakSample(text: string): void {
   stopSpeaking()
   speakPhrase('sample', { text, severity: 'yellow', cls: 'alert' })
@@ -50,11 +86,15 @@ async function run(): Promise<void> {
       const { next, rest } = takeNextPhrase(queue, Date.now())
       queue = rest
       if (!next) break
-      if (__DEV__) console.log(`[voice] ${toneFor(next)}: ${next.text}`)
+      const text = tonesOnly && next.key !== 'sample' ? '' : next.text
+      if (__DEV__) console.log(`[voice] ${toneFor(next)}: ${text || '(tone only)'}`)
+      playingKey = next.key
       try {
-        await OpenVfrVoice.speak(next.text, toneFor(next), next.severity === 'red' && next.cls === 'alert', voiceId)
+        await OpenVfrVoice.speak(text, toneFor(next), next.severity === 'red' && next.cls === 'alert', voiceId)
       } catch (e) {
         console.warn('[voice] speak failed:', e instanceof Error ? e.message : e)
+      } finally {
+        playingKey = null
       }
     }
   } finally {

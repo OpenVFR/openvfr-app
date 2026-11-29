@@ -29,7 +29,9 @@ import { summarizeAirspaceAlerts } from '@open-vfr/shared/airspaceAlertSummary'
 import type { StableTiming } from '@open-vfr/shared/alertStability'
 import { useStableItems } from '../hooks/useStableItems'
 import { useAlertLog } from '../hooks/useAlertLog'
-import { useVoiceAlerts } from '../hooks/useVoiceAlerts'
+import { useVoiceAlerts, type VoiceOptions } from '../hooks/useVoiceAlerts'
+import { cancelVoice, setVoiceMuted, voiceMutedUntil } from '../utils/voicePlayer'
+import { useStoreValue } from '../utils/valueStore'
 import {
   aerodromePhrase, airspaceAlertPhrase, airspaceEventPhrase, airspaceGroupPhrase, obstaclePhrase, waypointNotePhrase,
   type VoicePhrase,
@@ -158,12 +160,15 @@ interface Props {
    *  short map, so the stack does not cover the profile below it). */
   maxCards?:             number
   /** Spoken alerts (Settings → Voice alerts): `active` only while flying with the setting on. */
-  voice?:                { active: boolean; advisories: boolean; voiceId: string }
+  voice?:                VoiceOptions
+  /** Keys of airspaces the planned route flies through: their yellow warnings and entered/left notices are not spoken. */
+  routeAirspaceKeys?:    ReadonlySet<string>
   /** Own altitude (ft AMSL) for the spoken aerodrome-nearby level; null when unknown. */
   ownAltFt?:             number | null
 }
 
-const VOICE_OFF = { active: false, advisories: false, voiceId: '' }
+const VOICE_OFF: VoiceOptions = { active: false, advisories: false, voiceId: '', level: 'red-yellow', quiet: false }
+const NO_KEYS: ReadonlySet<string> = new Set()
 
 const AUTO_DISMISS_MS = 30_000
 const PLANNING_NOTICE_MS = 10_000
@@ -175,8 +180,13 @@ export function NotificationCenter({
   airspaceNotifications, ceilingMsg,
   reminderNote, onDismissReminder,
   planningNotice, onDismissPlanning, topInset = 0, rightInset = 0, controls, maxCards,
-  voice = VOICE_OFF, ownAltFt = null,
+  voice = VOICE_OFF, ownAltFt = null, routeAirspaceKeys = NO_KEYS,
 }: Props) {
+  const mutedUntil = useStoreValue(voiceMutedUntil)
+  // Read at render: the stack re-renders with every fix in flight, so no timer is needed for the mute to run out.
+  const muted = mutedUntil > Date.now()
+  // Planned-route airspace: the pilot planned it and is presumably talking to that unit (red is always spoken).
+  const onRoute = (key: string, severity: Severity) => severity !== 'red' && routeAirspaceKeys.has(key)
   const styles = useThemedStyles(makeStyles)
   const scaledTheme = useScaledTheme()
   useEffect(() => {
@@ -236,7 +246,10 @@ export function NotificationCenter({
       chipTitle: airspaceSummary.title,
       short: `${airspaceSummary.count}`,
       dismissible: true,
-      phrase: airspaceGroupPhrase(airspaceSummary.count, airspaceSummary.anyInside),
+      phrase: (() => {
+        const off = yellowAlerts.filter(a => !onRoute(a.key, a.severity))
+        return off.length === 0 ? null : off.length === 1 ? airspaceAlertPhrase(off[0]!) : airspaceGroupPhrase(off.length, off.some(a => a.inside))
+      })(),
       onDismiss: () => airspaceSummary.keys.forEach(onDismissAirspace),
     })
   }
@@ -252,7 +265,7 @@ export function NotificationCenter({
       meta: `${a.lower} \u2013 ${a.upper}`,
       dismissible: true,
       onDismiss: () => onDismissAirspace(a.key),
-      phrase: airspaceAlertPhrase(a),
+      phrase: onRoute(a.key, a.severity) ? null : airspaceAlertPhrase(a),
     })
   }
 
@@ -308,7 +321,9 @@ export function NotificationCenter({
       meta: `${n.lower} \u2013 ${n.upper}`,
       dismissible: false,
       // Blue (advisory class E/F etc.) transitions are not worth a voice in the headset.
-      phrase: n.severity === 'blue' ? null : airspaceEventPhrase(n.cls, n.type, n.direction, n.severity),
+      // Notification ids start with the airspace key (see usePositionAlerts).
+      phrase: n.severity === 'blue' || (n.severity !== 'red' && [...routeAirspaceKeys].some(k => n.id.startsWith(`${k}::`)))
+        ? null : airspaceEventPhrase(n.cls, n.type, n.direction, n.severity),
     })
   }
 
@@ -346,8 +361,9 @@ export function NotificationCenter({
   // Recently shown but no longer on screen: a muted pill opens the list.
   const history = useAlertLog([...cards, ...chips])
   const [historyOpen, setHistoryOpen] = useState(false)
-  if (stable.length === 0 && history.length === 0) return null
-  const dismissOf = (item: Item) => item.onDismiss && (() => { forget(item.key); item.onDismiss?.() })
+  if (stable.length === 0 && history.length === 0 && !voice.active) return null
+  // Dismissing an alert also silences it: cut off if playing, dropped if waiting.
+  const dismissOf = (item: Item) => item.onDismiss && (() => { forget(item.key); cancelVoice(item.key); item.onDismiss?.() })
 
   return (
     <View style={[styles.container, controlsInset]} pointerEvents="box-none">
@@ -402,6 +418,19 @@ export function NotificationCenter({
       })}
       {overflow > 0 && (
         <Text style={styles.overflow}>+{overflow} more</Text>
+      )}
+      {voice.active && (
+        <TouchableOpacity
+          onPress={() => setVoiceMuted(!muted)}
+          hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
+          accessibilityLabel={muted ? 'Unmute voice alerts' : 'Mute voice alerts for 10 minutes'}
+          style={styles.voicePill}
+        >
+          <AppIcon name={muted ? 'volumeOff' : 'volume'} size={14} color={muted ? SEVERITY_ACCENT.yellow : theme.textMuted} />
+          <Text style={[styles.voiceTxt, muted && { color: SEVERITY_ACCENT.yellow }]}>
+            {muted ? `Voice muted until ${new Date(mutedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Voice'}
+          </Text>
+        </TouchableOpacity>
       )}
       {history.length > 0 && (
         <TouchableOpacity onPress={() => setHistoryOpen(o => !o)} hitSlop={{ top: 6, bottom: 6, left: 10, right: 10 }}>
@@ -572,6 +601,20 @@ function makeStyles(theme: ScaledTheme) {
     borderRadius: theme.radiusMd,
     paddingHorizontal: 10,
     paddingVertical: 3,
+  },
+  // Mute toggle for voice alerts: big enough to hit in turbulence.
+  voicePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    borderRadius: theme.radiusMd,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  voiceTxt: {
+    color:    theme.textMuted,
+    fontSize: 12,
   },
 } as const
 }

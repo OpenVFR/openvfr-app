@@ -66,6 +66,7 @@ Altitudes, speeds and other flying numbers always show the same way on every dev
 | Setting | Default |
 |---|---|
 | Speak alerts in flight | off |
+| Speak (Red, Red+yellow, Tones) | Red+yellow |
 | Also advisories (aerodrome nearby, entered / left, waypoint notes) | on |
 | Voice | Automatic (best English voice on the device) |
 | Test voice | plays a sample |
