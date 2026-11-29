@@ -1,6 +1,9 @@
 // Unit conversion helpers — internal storage is always NM + kts.
 // These helpers are used for display only.
 
+import { formatNumber } from './formatNumber'
+import { FT_PER_M } from './obstacleHeights'
+
 export type DistanceUnit = 'nm' | 'km'
 export type SpeedUnit    = 'kts' | 'kmh'
 
@@ -35,4 +38,11 @@ export function displayToKts(val: number, unit: SpeedUnit): number {
 
 export function speedLabel(unit: SpeedUnit): string {
   return unit === 'kmh' ? 'km/h' : 'kts'
+}
+
+// ── Heights / altitudes of obstacles ─────────────────────────────────────────
+/** What an obstacle popup shows for an altitude or height (given in ft): feet with the aviation units (NM), metres with the metric
+ *  ones (km). Airspace limits stay in ft: they are published that way. */
+export function heightLabel(ft: number, units: Pick<Units, 'distance'>): string {
+  return units.distance === 'km' ? `${formatNumber(Math.round(ft / FT_PER_M))} m` : `${formatNumber(Math.round(ft))} ft`
 }

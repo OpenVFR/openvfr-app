@@ -32,6 +32,39 @@ export const DEFAULT_ESTIMATED_HEIGHT_M = 60
 
 export const FT_PER_M = 3.28084
 
+/**
+ * Map label expression (MapLibre) for an obstacle: the TIP altitude first, then the height above ground, "436' (413' AGL)".
+ * The data's `elevation_ft` is the ground under the obstacle, so showing it alone ("23'" for a 126 m turbine) read as the obstacle's
+ * height. An unknown height uses the same estimate as the popups and the MSA (data estimate, else per kind), marked with "~";
+ * an unknown ground elevation leaves just the height: "413' AGL". Metric units (`unit` 'm'): "133 m (126 m AGL)". Used by web and native
+ * so both say the same thing.
+ */
+export function obstacleLabelExpression(unit: 'ft' | 'm' = 'ft'): unknown[] {
+  const known   = ['to-number', ['get', 'height_m'], 0]
+  const dataEst = ['to-number', ['get', 'height_est_m'], 0]
+  const kindEst = ['match', ['get', 'kind'], ...Object.entries(ESTIMATED_HEIGHT_M).flat(), DEFAULT_ESTIMATED_HEIGHT_M]
+  const heightM = ['case', ['>', known, 0], known, ['>', dataEst, 0], dataEst, kindEst]
+  const agl     = ['round', ['*', heightM, FT_PER_M]]
+  const elev    = ['to-number', ['get', 'elevation_ft'], 0]
+  const mark    = ['case', ['<=', known, 0], '~', '']
+  if (unit === 'm') {
+    // Metric units: metres (the height is already metres in the data; the ground elevation comes in ft).
+    const aglM = ['round', heightM]
+    return [
+      'case',
+      ['>', elev, 0],
+      ['concat', mark, ['to-string', ['round', ['+', ['/', elev, FT_PER_M], heightM]]], ' m (', ['to-string', aglM], ' m AGL)'],
+      ['concat', mark, ['to-string', aglM], ' m AGL'],
+    ]
+  }
+  return [
+    'case',
+    ['>', elev, 0],
+    ['concat', mark, ['to-string', ['round', ['+', elev, agl]]], "' (", ['to-string', agl], "' AGL)"],
+    ['concat', mark, ['to-string', agl], "' AGL"],
+  ]
+}
+
 export type EffectiveHeight = { heightM: number; estimated: boolean }
 
 /** The height to use for an obstacle/landmark: the known one, else the data's own estimate, else the per-kind estimate. */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { effectiveHeight, obstacleTipsForMsa, ESTIMATED_HEIGHT_M, FT_PER_M } from './obstacleHeights'
+import { effectiveHeight, obstacleTipsForMsa, obstacleLabelExpression, ESTIMATED_HEIGHT_M, FT_PER_M } from './obstacleHeights'
 
 describe('effectiveHeight', () => {
   it('keeps a known height', () => {
@@ -51,5 +51,21 @@ describe('limitingObstacleLabel', () => {
   it('drops a leading code and shortens long names', () => {
     expect(limitingObstacleLabel('tower', '70939S1 - Vaxtuna', 500, false)).toBe('Vaxtuna 500 ft')
     expect(limitingObstacleLabel('tower', 'A very long mast name indeed', 500, false)).toBe('A very long mast… 500 ft')
+  })
+})
+
+describe('obstacleLabelExpression', () => {
+  it('shows tip (ground + height) first, then the height AGL', () => {
+    const json = JSON.stringify(obstacleLabelExpression())
+    expect(json).toContain('["+",["to-number",["get","elevation_ft"],0],')
+    expect(json).toContain("' AGL)")
+  })
+  it('metric units: metres', () => {
+    expect(JSON.stringify(obstacleLabelExpression('m'))).toContain(' m AGL)')
+  })
+  it('marks an unknown height as an estimate and falls back to a per-kind height', () => {
+    const json = JSON.stringify(obstacleLabelExpression())
+    expect(json).toContain('"~"')
+    expect(json).toContain('"wind_turbine",200')
   })
 })
