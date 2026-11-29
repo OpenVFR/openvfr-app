@@ -1272,6 +1272,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   runwayThresholdsData,
   runwayWindExpr,
   runwaysData,
+  aeroWaysData,
   showGlider,
   showModel,
   showNra,
@@ -1664,6 +1665,43 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
           ))}
         </GeoJSONSource>
 
+
+        {/* ── OSM taxiways / aprons (under the runways, same toggle) ── */}
+        <GeoJSONSource id="osm-aeroways" data={aeroWaysData}>
+          <Layer
+            id="taxiway-line"
+            type="line"
+            minzoom={13}
+            filter={['in', ['get', 'kind'], ['literal', ['taxiway', 'apron']]] as any}
+            layout={{ visibility: showRunways ? 'visible' : 'none', 'line-cap': 'round', 'line-join': 'round' }}
+            paint={{
+              'line-color': ['match', ['get', 'kind'], 'taxiway', '#d4cc8a', '#c8c8b0'] as any,
+              'line-width': [
+                'interpolate', ['linear'], ['zoom'],
+                13, 1,
+                16, ['match', ['get', 'kind'], 'taxiway', 6, 4],
+              ] as any,
+              'line-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 0.85] as any,
+            }}
+          />
+          {/* Designator letters (A, B, Y ...) repeated along the line; text-font is required on MapLibre Native. */}
+          <Layer
+            id="taxiway-label"
+            type="symbol"
+            minzoom={14}
+            filter={['all', ['==', ['get', 'kind'], 'taxiway'], ['!=', ['get', 'name'], '']] as any}
+            layout={{
+              visibility: showRunways ? 'visible' : 'none',
+              'symbol-placement': 'line',
+              'text-field': ['get', 'name'] as any,
+              'text-font': ['Noto Sans Medium'],
+              'text-size': ['interpolate', ['linear'], ['zoom'], 14, 11, 16, 14, 18, 18] as any,
+              'text-allow-overlap': true,
+              'text-ignore-placement': true,
+            }}
+            paint={{ 'text-color': '#4a3f10', 'text-halo-color': '#fffce0', 'text-halo-width': 2 }}
+          />
+        </GeoJSONSource>
 
         {/* ── Runways ──────────────────────────────────────── */}
         <GeoJSONSource id="ofm-runways" data={runwaysData}>
@@ -2061,7 +2099,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             paint={{
               'text-color': runwayWindExpr.color as any,
               'text-halo-color': runwayWindExpr.haloColor as any,
-              'text-halo-width': 1.5,
+              'text-halo-width': 2.5,
               'text-opacity': runwayWindExpr.opacity as any,
             }}
           />
@@ -2254,6 +2292,7 @@ export const AviationMap = React.memo(function AviationMap({
   const waypointsData        = useResilientTileData(tileUrls.waypoints, manifestReady)
   const runwaysData          = useResilientTileData(tileUrls.runways, manifestReady)
   const runwayThresholdsData = useResilientTileData(tileUrls.runwayThresholds, manifestReady)
+  const aeroWaysData           = useResilientTileData(tileUrls.aeroways, manifestReady)
   const obstaclesData        = useResilientTileData(tileUrls.obstacles, manifestReady)
   const landmarksData        = useResilientTileData(tileUrls.landmarks, manifestReady)
   const detailsData          = useAerodromeDetailsData(aerodromesData, dataTick)
@@ -3781,6 +3820,7 @@ export const AviationMap = React.memo(function AviationMap({
           runwayThresholdsData={runwayThresholdsData}
           runwayWindExpr={runwayWindExpr}
           runwaysData={runwaysData}
+          aeroWaysData={aeroWaysData}
           showGlider={showGlider}
           showModel={showModel}
           showNra={showNra}

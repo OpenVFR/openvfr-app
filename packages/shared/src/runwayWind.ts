@@ -206,8 +206,12 @@ export function runwayEndsFavoredFirst(ends: RunwayWindEnd[]): RunwayWindEnd[] {
 // file has no web-only import; each caller casts to whatever expression type
 // its own MapLibre binding expects.
 
+// Big enough to read at a glance on a knee-mounted phone/tablet: 10 px at z12 up to 22 px at z17+.
+const RWY_SIZE_Z12 = 10
+const RWY_SIZE_Z16 = 18
+const RWY_SIZE_Z18 = 24
 export const RUNWAY_LABEL_DEFAULT_SIZE: unknown[] =
-  ['interpolate', ['linear'], ['zoom'], 12, 8, 16, 14]
+  ['interpolate', ['linear'], ['zoom'], 12, RWY_SIZE_Z12, 16, RWY_SIZE_Z16, 18, RWY_SIZE_Z18]
 export const RUNWAY_LABEL_DEFAULT_OPACITY: unknown[] =
   ['interpolate', ['linear'], ['zoom'], 12, 0, 13, 1]
 export const RUNWAY_LABEL_DEFAULT_COLOR = '#ffffff'
@@ -274,7 +278,7 @@ function windHighlight(
     return {
       color: pick(RUNWAY_CHOSEN_COLOR, RUNWAY_LABEL_DEFAULT_COLOR) as string,
       haloColor: pick(RUNWAY_CHOSEN_HALO, RUNWAY_LABEL_DEFAULT_HALO) as string,
-      size: chosenKey ? ['interpolate', ['linear'], ['zoom'], 12, pick(8 + 3, 8), 16, pick(14 + 3, 14)] : RUNWAY_LABEL_DEFAULT_SIZE,
+      size: chosenKey ? ['interpolate', ['linear'], ['zoom'], 12, pick(RWY_SIZE_Z12 + 3, RWY_SIZE_Z12), 16, pick(RWY_SIZE_Z16 + 3, RWY_SIZE_Z16), 18, pick(RWY_SIZE_Z18 + 3, RWY_SIZE_Z18)] : RUNWAY_LABEL_DEFAULT_SIZE,
       opacity: RUNWAY_LABEL_DEFAULT_OPACITY,
     }
   }
@@ -302,8 +306,9 @@ function windHighlight(
     color:     pick(RUNWAY_CHOSEN_COLOR, ['match', key, favoredKeys, RUNWAY_FAVORED_COLOR, RUNWAY_LABEL_DEFAULT_COLOR]) as unknown[],
     haloColor: pick(RUNWAY_CHOSEN_HALO,  ['match', key, favoredKeys, RUNWAY_FAVORED_HALO,  RUNWAY_LABEL_DEFAULT_HALO]) as unknown[],
     size: ['interpolate', ['linear'], ['zoom'],
-      12, pick(8 + 3, ['match', key, favoredKeys, 8 + 3, 8]),
-      16, pick(14 + 3, ['match', key, favoredKeys, 14 + 3, 14]),
+      12, pick(RWY_SIZE_Z12 + 3, ['match', key, favoredKeys, RWY_SIZE_Z12 + 3, RWY_SIZE_Z12]),
+      16, pick(RWY_SIZE_Z16 + 3, ['match', key, favoredKeys, RWY_SIZE_Z16 + 3, RWY_SIZE_Z16]),
+      18, pick(RWY_SIZE_Z18 + 3, ['match', key, favoredKeys, RWY_SIZE_Z18 + 3, RWY_SIZE_Z18]),
     ],
     opacity: ['interpolate', ['linear'], ['zoom'],
       12, ['*', 0, otherFactor],

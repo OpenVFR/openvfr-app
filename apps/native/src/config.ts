@@ -122,7 +122,7 @@ export const TRAFFIC_BASE: string = isStaging
  */
 const TILE_DATASETS = [
   'airspace', 'aerodromes', 'navaids', 'waypoints', 'runways',
-  'runwayThresholds', 'obstacles', 'landmarks', 'lakes',
+  'runwayThresholds', 'obstacles', 'landmarks', 'lakes', 'aeroways',
 ] as const satisfies readonly CountryDataset[]
 export type TileKey = typeof TILE_DATASETS[number]
 

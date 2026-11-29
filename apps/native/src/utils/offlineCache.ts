@@ -18,6 +18,7 @@
  *   se-runway-thresholds.geojson
  *   se-obstacles.geojson
  *   se-landmarks.geojson
+ *   se-aeroways.geojson (optional — OSM taxiways/aprons drawn under the runways)
  *   se-lakes.geojson (optional — large lakes for the glide-to-land check)
  */
 
@@ -139,6 +140,8 @@ export const OFFLINE_ASSETS: OfflineAsset[] = [
   // with the aerodromes (their curated fields are in that file), but may be absent: see `bundledWith`.
   { key: 'aerodromeDetails', label: 'Aerodrome details (circuits, areas)', required: false, bundledWith: 'aerodromes',
     get fileName() { return countryDatasetFile(activeCountry(), 'aerodromeDetails') } },
+  dataset('aeroways',         'aeroways',         'Taxiways & aprons',     false,
+    'No taxiways or aprons drawn at the aerodromes (runways are unaffected).', true),
   dataset('lakes',            'lakes',            'Large lakes (glide check)', false, undefined, true),
 ]
 

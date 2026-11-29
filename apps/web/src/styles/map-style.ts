@@ -1763,7 +1763,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
         paint: {
           'text-color': RUNWAY_LABEL_DEFAULT_COLOR,
           'text-halo-color': RUNWAY_LABEL_DEFAULT_HALO,
-          'text-halo-width': 1.5,
+          'text-halo-width': 2.5,
           'text-opacity': RUNWAY_LABEL_DEFAULT_OPACITY as ExpressionSpecification,
         },
       },
@@ -1785,14 +1785,14 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
           'symbol-placement': 'line',
           'text-field': ['get', 'name'],
           'text-font': ['Noto Sans Medium'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 14, 9, 17, 12],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 14, 11, 16, 14, 18, 18],
           'text-allow-overlap': true,
           'text-ignore-placement': true,
         },
         paint: {
-          'text-color': '#5a4e1a',
+          'text-color': '#4a3f10',
           'text-halo-color': '#fffce0',
-          'text-halo-width': 1.5,
+          'text-halo-width': 2,
         },
       },
 
