@@ -213,6 +213,22 @@ jobs:
             profile: pixel_tablet
             size: 1600x2560
             density: 320
+          # Play foldable slots (3-8 shots; each side 960-3840 px):
+          # unfolded 1:1, unfolded 4:3 (landscape) and the outer screen
+          # folded in portrait, 10:16. Sizes are forced with `wm`, so
+          # they hold whatever the AVD profile's panel is.
+          - name: foldable-unfolded-1x1
+            profile: pixel_tablet
+            size: 2160x2160
+            density: 420
+          - name: foldable-unfolded-4x3
+            profile: pixel_tablet
+            size: 2304x1728
+            density: 420
+          - name: foldable-outer-10x16
+            profile: pixel_6
+            size: 1200x1920
+            density: 420
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

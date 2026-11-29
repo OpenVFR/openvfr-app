@@ -160,6 +160,9 @@ a single platform can be tested without building both:
 | `screenshots-android-phone` | ubuntu emulator | 1080x1920 | Play phone |
 | `screenshots-android-tablet-7` | ubuntu emulator | 1200x1920 | Play 7" tablet |
 | `screenshots-android-tablet-10` | ubuntu emulator | 1600x2560 | Play 10" tablet |
+| `screenshots-android-foldable-unfolded-1x1` | ubuntu emulator | 2160x2160 | Play foldable, unfolded 1:1 |
+| `screenshots-android-foldable-unfolded-4x3` | ubuntu emulator | 2304x1728 | Play foldable, unfolded 4:3 (landscape) |
+| `screenshots-android-foldable-outer-10x16` | ubuntu emulator | 1200x1920 | Play foldable, outer screen folded, 10:16 |
 
 How it works:
 
