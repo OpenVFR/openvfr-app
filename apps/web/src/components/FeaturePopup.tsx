@@ -142,7 +142,8 @@ function PointHeader({ subject }: { subject: AirspaceSubject }) {
  *  popup, so the plain popup and the one with the airspace cannot drift apart: the plain rows, then the figures in the pilot's units. */
 function PointBody({ subject, lead, children }: { subject: AirspaceSubject; lead?: React.ReactNode; children?: React.ReactNode }) {
   const [units] = useUnits()
-  const rows = [...(subject.rows ?? []), ...obstacleFigureRows(subject.figures ?? {}, units)]
+  const holdRows = useHoldingRows(subject.holding)
+  const rows = [...(subject.rows ?? []), ...holdRows, ...obstacleFigureRows(subject.figures ?? {}, units)]
   return (
     <div className={css.body}>
       {lead}
@@ -161,28 +162,16 @@ function PointBody({ subject, lead, children }: { subject: AirspaceSubject; lead
 
 
 
-/** Orbit direction and where to hold, from the aerodrome's local information (experimental). */
-function HoldingRows({ aerodrome, name }: { aerodrome: string; name: string }) {
-  const info = useLocalInfo(aerodrome, true)
-  const h = info?.holdings.find(x => x.name.toUpperCase() === name)
-  if (!h) return null
+/** Orbit direction and where to hold, from the aerodrome's local information (experimental): rows for a holding point. */
+export function useHoldingRows(holding: { aerodrome: string; name: string } | undefined): { label: string; value: string }[] {
+  const info = useLocalInfo(holding?.aerodrome, !!holding)
+  const h = holding ? info?.holdings.find(x => x.name.toUpperCase() === holding.name) : undefined
+  if (!h) return []
   const pending = info?.provenance['holdings']?.review === 'pending'
-  return (
-    <>
-      {h.direction && (
-        <div className={css.row}>
-          <span className={css.label}>Orbit</span>
-          <span className={css.value}>{orbitLabel(h.direction)}{pending ? ' (unreviewed)' : ''}</span>
-        </div>
-      )}
-      {h.description && (
-        <div className={css.row}>
-          <span className={css.label}>Hold</span>
-          <span className={css.value}>{h.description}</span>
-        </div>
-      )}
-    </>
-  )
+  return [
+    ...(h.direction ? [{ label: 'Orbit', value: `${orbitLabel(h.direction)}${pending ? ' (unreviewed)' : ''}` }] : []),
+    ...(h.description ? [{ label: 'Hold', value: h.description }] : []),
+  ]
 }
 
 
@@ -312,11 +301,7 @@ export default function FeaturePopup({ feature: f, onClose, routeAction }: Props
         <PointBody
           subject={subject!}
           lead={f.name && f.name !== f.id ? <div className={css.name}>{f.name}</div> : undefined}
-        >
-          {f.aerodrome && /^HOLDING\s/i.test(f.name) && (
-            <HoldingRows aerodrome={f.aerodrome} name={f.name.replace(/^HOLDING\s+/i, '').toUpperCase()} />
-          )}
-        </PointBody>
+        />
       )
       break
     case 'traffic':
@@ -383,6 +368,8 @@ export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature | Nava
       kindLabel: waypointTypeLabel(f.wp_type),
       name: f.id || f.name || undefined,
       rows: f.aerodrome ? [{ label: 'Aerodrome', value: f.aerodrome }] : [],
+      // A holding point also shows its orbit and where to hold (from the aerodrome's local information).
+      holding: f.aerodrome && /^HOLDING\s/i.test(f.name) ? { aerodrome: f.aerodrome, name: f.name.replace(/^HOLDING\s+/i, '').toUpperCase() } : undefined,
     }
   }
   if (f.kind === 'obstacle') {

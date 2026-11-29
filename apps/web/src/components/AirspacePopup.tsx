@@ -15,6 +15,7 @@ import NotamBody from './NotamBody'
 import { IconX } from '@tabler/icons-react'
 import RouteActionButton, { type RouteActionProps } from './RouteActionButton'
 import { obstacleFigureRows, type ObstacleFigures } from '@open-vfr/shared/obstaclePopup'
+import { useHoldingRows } from './FeaturePopup'
 import { useUnits } from '../db/useSettings'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -309,6 +310,8 @@ export interface AirspaceSubject {
   figures?: ObstacleFigures
   /** Other plain rows (a VOR's frequency, a reporting point's aerodrome ...), before the figures. */
   rows?: { label: string; value: string }[]
+  /** A holding point: its orbit and where to hold are added to the rows (from the aerodrome's local information). */
+  holding?: { aerodrome: string; name: string }
   source?: string
 }
 
@@ -356,7 +359,8 @@ const NO_NOTAM_HITS: RegionalNotamHit[] = []
 
 export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS, subject = null, focusKey, routeAction, onClose }: Props) {
   const [units] = useUnits()
-  const subjectRows = subject ? [...(subject.rows ?? []), ...obstacleFigureRows(subject.figures ?? {}, units)] : []
+  const holdRows = useHoldingRows(subject?.holding)
+  const subjectRows = subject ? [...(subject.rows ?? []), ...holdRows, ...obstacleFigureRows(subject.figures ?? {}, units)] : []
   const now = useNow()
   const { textView } = useNotamPrefs()
   // Independently-collapsible rows -- collapsed (default) shows only the
