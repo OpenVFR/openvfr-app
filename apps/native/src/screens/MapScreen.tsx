@@ -1044,7 +1044,7 @@ function MapScreenForCountry() {
   // waypoint if a route is planned, else north. Initial speed comes from
   // the selected aircraft profile's cruise IAS, else 90 kts.
   const handleStartSim = useCallback(() => {
-    if (flying) { setFlying(false); setFollowGps(false); KeepAwake.deactivateKeepAwake() }
+    if (flying) { setFlying(false); setFollowGps(false); KeepAwake.deactivateKeepAwake().catch(() => {}) }
     // With a planned route, start at its departure and head along the first
     // leg (starting anywhere else would begin off-route, and at the departure
     // itself the bearing to waypoint 0 is undefined). Without one, fall back
@@ -1071,7 +1071,7 @@ function MapScreenForCountry() {
   const handleStopFlight = useCallback(() => {
     if (simFlight.active) simFlight.stop()
     setFlying(false); setFollowGps(false)
-    KeepAwake.deactivateKeepAwake()
+    KeepAwake.deactivateKeepAwake().catch(() => {})
   }, [simFlight])
 
   // Takeoff / landing detection from the live fix: the always-on GPS, or a
@@ -1109,7 +1109,7 @@ function MapScreenForCountry() {
       stop()
       // Flying state lives in this screen: when it unmounts (sign-out, country switch) the flight is over, and
       // the screen must be allowed to sleep again.
-      void KeepAwake.deactivateKeepAwake()
+      KeepAwake.deactivateKeepAwake().catch(() => {})
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
