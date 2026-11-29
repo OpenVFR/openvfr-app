@@ -42,9 +42,9 @@ on:
           - production
       submit:
         required: false
-        default: false
+        default: true
         type: boolean
-        description: Submit the build to TestFlight after building.
+        description: Submit the build to TestFlight after building (default on; skipped for the development profile).
 
 jobs:
   build_ios:
@@ -225,11 +225,11 @@ jobs:
           retention-days: 30
 
       - name: Write App Store Connect API key
-        if: ${{ inputs.submit == true }}
+        if: ${{ inputs.submit == true && inputs.profile != 'development' }}
         run: echo "${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}" > app-store-connect-api-key.p8
 
       - name: Inject App Store Connect IDs into eas.json (runtime only, not committed)
-        if: ${{ inputs.submit == true }}
+        if: ${{ inputs.submit == true && inputs.profile != 'development' }}
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -245,7 +245,7 @@ jobs:
           "
 
       - name: Submit to TestFlight
-        if: ${{ inputs.submit == true }}
+        if: ${{ inputs.submit == true && inputs.profile != 'development' }}
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}

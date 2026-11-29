@@ -39,9 +39,9 @@ on:
           - production
       submit:
         required: false
-        default: false
+        default: true
         type: boolean
-        description: Submit the build to the Play Store after building.
+        description: Submit the build to the Play Store after building (default on; skipped for the development profile).
       track:
         default: internal
         required: true
@@ -241,11 +241,11 @@ jobs:
           retention-days: 30
 
       - name: Write Play Store service account key
-        if: ${{ inputs.submit == true }}
+        if: ${{ inputs.submit == true && inputs.profile != 'development' }}
         run: echo '${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}' > google-service-account.json
 
       - name: Submit to Play Store
-        if: ${{ inputs.submit == true }}
+        if: ${{ inputs.submit == true && inputs.profile != 'development' }}
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}

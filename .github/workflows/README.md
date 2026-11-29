@@ -8,8 +8,9 @@ token do not trigger other workflows. No-op when the secret is unset.
 
 `build-android.yml` / `build-ios.yml` — build `apps/native` with
 `eas build --local`, uploading the `.apk`/`.aab`/`.ipa` as a GitHub Actions
-artifact, optionally submitting straight to the Play Store internal track /
-TestFlight.
+artifact and, by default (`submit` on, `track` internal; not for the
+`development` profile), submitting straight to the Play Store internal track /
+TestFlight. Untick `submit` for a build-only run.
 
 `publish-android.yml` / `publish-ios.yml` — submit an artifact from a
 previous build run (by `run_id`) without rebuilding.
