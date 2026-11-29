@@ -7,8 +7,8 @@
  */
 
 import {
-  computeRunwayWind, crosswindLimitStatus, runwayEndsFavoredFirst,
-  type RunwayThresholdInput, type RunwayWindEnd, type CrosswindLimitStatus,
+  computeRunwayWind, crosswindLimitStatus, crosswindLimitText, crosswindTone, runwayEndsFavoredFirst,
+  type RunwayThresholdInput,
 } from '@open-vfr/shared/runwayWind'
 import type { ParsedWind } from '@open-vfr/shared/fetchWx'
 import css from './RunwayWindPanel.module.css'
@@ -20,17 +20,6 @@ interface Props {
   maxCrosswindKts?: number
 }
 
-function crossTone(e: RunwayWindEnd, status: CrosswindLimitStatus | null): 'ok' | 'warn' | 'danger' {
-  if (status === 'over') return 'danger'
-  if (status === 'near') return 'warn'
-  if (status === 'ok') return 'ok'
-  if (e.crosswindSeverity === 'strong') return 'danger'
-  if (e.crosswindSeverity === 'moderate') return 'warn'
-  return 'ok'
-}
-
-const LIMIT_TEXT: Record<CrosswindLimitStatus, string> = { ok: 'within', near: 'near', over: 'over' }
-
 export default function RunwayWindPanel({ thresholds, wind, maxCrosswindKts }: Props) {
   const ends = runwayEndsFavoredFirst(computeRunwayWind(thresholds, wind)).filter((e) => e.headwindKt != null)
   if (ends.length === 0) return null
@@ -39,7 +28,7 @@ export default function RunwayWindPanel({ thresholds, wind, maxCrosswindKts }: P
       {ends.map((e) => {
         const hw = e.headwindKt!
         const status = crosswindLimitStatus(e, maxCrosswindKts)
-        const tone = crossTone(e, status)
+        const tone = crosswindTone(e, status)
         return (
           <div key={e.designator} className={`${css.row} ${e.favored ? css.rowFavored : ''}`}>
             <span className={`${css.desig} ${e.favored ? css.desigFavored : ''}`}>{e.designator}</span>
@@ -57,7 +46,7 @@ export default function RunwayWindPanel({ thresholds, wind, maxCrosswindKts }: P
                   <span>Gusts: {Math.abs(e.gustHeadwindKt)} kt {e.gustHeadwindKt < 0 ? 'tail' : 'head'} · {e.gustCrosswindKt} kt cross</span>
                 )}
                 {status && (
-                  <span className={`${css.limit} ${css[tone]}`}>{LIMIT_TEXT[status]} aircraft limit {maxCrosswindKts} kt</span>
+                  <span className={`${css.limit} ${css[tone]}`}>{crosswindLimitText(status, maxCrosswindKts!)}</span>
                 )}
               </div>
             )}

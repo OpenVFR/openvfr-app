@@ -32,7 +32,7 @@
 .desigFavored {
   background: var(--accent-green);
   border-color: var(--accent-green);
-  color: #08210f;
+  color: var(--on-accent-green);
 }
 
 .col {

@@ -10,8 +10,8 @@
 import React from 'react'
 import { View, Text } from 'react-native'
 import {
-  computeRunwayWind, crosswindLimitStatus, runwayEndsFavoredFirst,
-  type RunwayThresholdInput, type RunwayWindEnd, type CrosswindLimitStatus,
+  computeRunwayWind, crosswindLimitStatus, crosswindLimitText, crosswindTone, runwayEndsFavoredFirst,
+  type RunwayThresholdInput, type CrosswindTone,
 } from '@open-vfr/shared/runwayWind'
 import type { ParsedWind } from '@open-vfr/shared/fetchWx'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
@@ -23,16 +23,9 @@ interface Props {
   maxCrosswindKts?: number
 }
 
-function crossColor(e: RunwayWindEnd, status: CrosswindLimitStatus | null): string {
-  if (status === 'over') return theme.statusDanger
-  if (status === 'near') return theme.statusWarn
-  if (status === 'ok') return theme.statusOk
-  if (e.crosswindSeverity === 'strong') return theme.statusDanger
-  if (e.crosswindSeverity === 'moderate') return theme.statusWarn
-  return theme.statusOk
+function toneColor(tone: CrosswindTone): string {
+  return tone === 'danger' ? theme.statusDanger : tone === 'warn' ? theme.statusWarn : theme.statusOk
 }
-
-const LIMIT_TEXT: Record<CrosswindLimitStatus, string> = { ok: 'within', near: 'near', over: 'over' }
 
 export function RunwayWindPanel({ thresholds, wind, maxCrosswindKts }: Props) {
   const styles = useThemedStyles(makeStyles)
@@ -43,7 +36,7 @@ export function RunwayWindPanel({ thresholds, wind, maxCrosswindKts }: Props) {
       {ends.map((e) => {
         const hw = e.headwindKt!
         const status = crosswindLimitStatus(e, maxCrosswindKts)
-        const xColor = crossColor(e, status)
+        const xColor = toneColor(crosswindTone(e, status))
         return (
           <View key={e.designator} style={[styles.row, e.favored && styles.rowFavored]}>
             <View style={[styles.desig, e.favored && styles.desigFavored]}>
@@ -73,7 +66,7 @@ export function RunwayWindPanel({ thresholds, wind, maxCrosswindKts }: Props) {
                 {e.gustCrosswindKt != null && status ? '  ·  ' : ''}
                 {status && (
                   <Text style={{ color: xColor, fontWeight: '700' }}>
-                    {LIMIT_TEXT[status]} aircraft limit {maxCrosswindKts} kt
+                    {crosswindLimitText(status, maxCrosswindKts!)}
                   </Text>
                 )}
               </Text>
@@ -100,7 +93,7 @@ function makeStyles(t: ScaledTheme) {
     },
     desigFavored: { backgroundColor: t.accentGreen, borderColor: t.accentGreen },
     desigTxt: { color: t.textPrimary, fontSize: t.textLg, fontWeight: '800' as const },
-    desigTxtFavored: { color: '#08210f' },
+    desigTxtFavored: { color: t.onAccentGreen },
     cols: { flexDirection: 'row' as const, gap: t.space4, flex: 1 },
     col: { minWidth: t.scale(96) },
     value: { fontSize: t.textXl, fontWeight: '800' as const, fontVariant: ['tabular-nums' as const] },

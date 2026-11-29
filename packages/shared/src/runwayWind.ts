@@ -17,8 +17,7 @@
  *   gust*Kt         → the same components at the gust speed (null without a gust)
  *
  * Wind direction (METAR, Open-Meteo) is TRUE, so the components use the
- * runway's TRUE bearing when known (windBearing); the magnetic one was
- * compared before, off by the local variation (about 5 deg in Skane).
+ * runway's TRUE bearing when known (windBearing).
  */
 
 import { classifyCrosswindSeverity, type CrosswindSeverity } from './windRelative'
@@ -66,18 +65,21 @@ export interface RunwayWindEnd {
   favored: boolean
 }
 
-/**
- * Computes per-end wind components for one runway's thresholds (normally 2,
- * e.g. "09" and "27"). Returns nulled-out entries (no favoured end) when
- * wind is calm/variable/unknown, so callers can render the runway plainly
- * rather than special-casing "no wind" themselves.
- */
 /** Bearing to compare a TRUE wind direction with: the true bearing, else the (non-placeholder) magnetic one. */
 export function windBearing(t: RunwayThresholdInput): number | null {
   if (t.true_brg != null) return t.true_brg
   return effectiveMagBrg(t.mag_brg, null)
 }
 
+/** Rounded to whole knots, with -0 normalised to 0 (a pure crosswind must not read as "0 kt tail"). */
+const roundKt = (v: number): number => Math.round(v) + 0
+
+/**
+ * Computes per-end wind components for one runway's thresholds (normally 2,
+ * e.g. "09" and "27"). Returns nulled-out entries (no favoured end) when
+ * wind is calm/variable/unknown, so callers can render the runway plainly
+ * rather than special-casing "no wind" themselves.
+ */
 export function computeRunwayWind(
   thresholds: RunwayThresholdInput[],
   wind: ParsedWind | null,
@@ -115,10 +117,10 @@ export function computeRunwayWind(
     const diffRad = (wind.dirDeg! - brg) * Math.PI / 180
     const cos = Math.cos(diffRad)
     const sin = Math.sin(diffRad)
-    const headwindKt = Math.round(wind.speedKt * cos) + 0
+    const headwindKt = roundKt(wind.speedKt * cos)
     const crosswindKt = Math.round(Math.abs(wind.speedKt * sin))
     const gust = wind.gustKt != null && wind.gustKt > wind.speedKt ? wind.gustKt : null
-    const gustHeadwindKt = gust != null ? Math.round(gust * cos) + 0 : null
+    const gustHeadwindKt = gust != null ? roundKt(gust * cos) : null
     const gustCrosswindKt = gust != null ? Math.round(Math.abs(gust * sin)) : null
     return {
       designator: t.designator,
@@ -156,6 +158,23 @@ export function crosswindLimitStatus(end: RunwayWindEnd, limitKt: number | null 
   if (xw >= limitKt) return 'over'
   if (xw >= 0.8 * limitKt) return 'near'
   return 'ok'
+}
+
+/** How alarming an end's crosswind is: against the aircraft's limit when set, else by the general severity. Each platform maps it to its colour. */
+export type CrosswindTone = 'ok' | 'warn' | 'danger'
+export function crosswindTone(end: RunwayWindEnd, status: CrosswindLimitStatus | null): CrosswindTone {
+  if (status === 'over') return 'danger'
+  if (status === 'near') return 'warn'
+  if (status === 'ok') return 'ok'
+  if (end.crosswindSeverity === 'strong') return 'danger'
+  if (end.crosswindSeverity === 'moderate') return 'warn'
+  return 'ok'
+}
+
+/** Wording of a limit status, e.g. "near aircraft limit 15 kt". */
+export function crosswindLimitText(status: CrosswindLimitStatus, limitKt: number): string {
+  const word: Record<CrosswindLimitStatus, string> = { ok: 'within', near: 'near', over: 'over' }
+  return `${word[status]} aircraft limit ${limitKt} kt`
 }
 
 /**

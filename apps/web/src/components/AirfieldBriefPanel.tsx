@@ -1,4 +1,5 @@
 import { pprBadge, pprExplain, pprModeOf } from '@open-vfr/shared/pprMode'
+import { primaryFrequency } from '@open-vfr/shared/primaryFrequency'
 import type { BriefAerodrome } from '../hooks/useAirfieldBrief'
 import type { AerodromeFeatureProps } from './AerodromePopup'
 import css from './AirfieldBriefPanel.module.css'
@@ -10,17 +11,8 @@ const SURFACE_LABEL: Record<string, string> = {
   SAND: 'Sand',
 }
 
-const PRIMARY_ORDER = ['TWR', 'AFIS', 'INFO', 'APP', 'RDO', 'RADIO', 'COM']
-
 function primaryFreq(props: AerodromeFeatureProps): string | null {
-  for (const svc of PRIMARY_ORDER) {
-    const m = props.frequencies.find(f => f.service === svc && f.freq_mhz != null)
-    if (m) return m.freq_mhz!.toFixed(3)
-  }
-  if (props.frequencies.length > 0 && props.frequencies[0].freq_mhz != null) {
-    return props.frequencies[0].freq_mhz!.toFixed(3)
-  }
-  return null
+  return primaryFrequency(props.frequencies, { anyService: true })?.freq_mhz.toFixed(3) ?? null
 }
 
 interface Props {

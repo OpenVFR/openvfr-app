@@ -13,6 +13,7 @@ import { distanceNm } from '@open-vfr/shared/routeCalc'
 import { computeRunwayWind, effectiveMagBrg, fmtRunwayWindShort, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import RunwayWindPanel from './RunwayWindPanel'
 import PhoneText from './PhoneText'
+import { primaryFrequency } from '@open-vfr/shared/primaryFrequency'
 import { WindCompassGauge, WindSpeedGauge, type RunwayHeading } from './WindGauges'
 import { visTone, ceilingTone, windTone, fmtVis, fmtWind, fmtObsAge, metarNarrative } from '@open-vfr/shared/wxFormat'
 import TafTimeline from './TafTimeline'
@@ -566,23 +567,20 @@ export default function AerodromePopup({
   // directly (0 placeholder).
   const longestRunway = [...runways].sort((a, b) => (b.length_m ?? 0) - (a.length_m ?? 0))[0]
 
-  // One-glance header summary (EasyVFR-style): the primary voice frequency and
-  // the longest runway's dimensions/surface. Both repeat in full further down;
-  // this is the "do I need to look further" line.
-  const headerGlance = (() => {
-    const order = ['TWR', 'AFIS', 'RADIO', 'RDO', 'INFO', 'FIS', 'APP']
-    const prim = [...freqs].sort((a, b) => {
-      const r = (s: string) => { const i = order.indexOf(s); return i < 0 ? order.length : i }
-      return r(a.service) - r(b.service)
-    })[0]
+  // Header summary under the name: the primary voice frequency (same choice as
+  // the airfield brief, @open-vfr/shared/primaryFrequency) and the longest
+  // runway's surface and dimensions. Both are listed in full further down;
+  // this line answers the first questions without scrolling.
+  const headerGlance = useMemo(() => {
+    const prim = primaryFrequency(p.frequencies)
     const parts: string[] = []
-    if (prim && order.includes(prim.service)) parts.push(`${serviceLabel(prim.service)} ${prim.freq_mhz.toFixed(3)}`)
+    if (prim) parts.push(`${serviceLabel(prim.service)} ${prim.freq_mhz.toFixed(3)}`)
     if (longestRunway?.length_m != null) {
       const dims = longestRunway.width_m ? `${longestRunway.length_m}×${longestRunway.width_m} m` : `${longestRunway.length_m} m`
       parts.push([surfaceLabel(longestRunway.surface), dims].filter(Boolean).join(' '))
     }
     return parts.join(' · ') || null
-  })()
+  }, [p.frequencies, longestRunway])
   const compassRunway = selectedRunwayDesig != null
     ? runways.find((r) => r.designator === selectedRunwayDesig) ?? longestRunway
     : longestRunway
@@ -829,11 +827,7 @@ export default function AerodromePopup({
                               {i > 0 && <span className={css.rwySlash}>/</span>}
                               <RunwayEndChip
                                 className={`${css.rwyDesig} ${e.crosswindSeverity ? css[`rwyDesig${e.crosswindSeverity === 'strong' ? 'Strong' : e.crosswindSeverity === 'moderate' ? 'Moderate' : 'Calm'}`] : ''} ${e.favored ? css.rwyDesigFavored : ''}`}
-                                title={
-                                  e.headwindKt != null
-                                    ? fmtRunwayWindShort(e) ?? undefined
-                                    : undefined
-                                }
+                                title={fmtRunwayWindShort(e) ?? undefined}
                                 aerodrome={adId}
                                 designator={e.designator}
                               />

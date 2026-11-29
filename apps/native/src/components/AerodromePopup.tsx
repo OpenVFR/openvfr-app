@@ -376,7 +376,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
               )}
               {(feature.ppr_remarks ?? []).map((r, i) => (
                 <Text key={i} style={styles.remark}>
-                  {/* Phone numbers in the remark are tappable (the PPR phone, like EasyVFR's PPRTELNR). */}
+                  {/* Phone numbers in the remark are tappable (e.g. the number to call for PPR). */}
                   {splitPhoneNumbers(r).map((s, j) =>
                     s.kind === 'phone'
                       ? <Text key={j} style={styles.phoneLink} onPress={() => openExternal(`tel:${s.tel}`, 'the phone app', s.text)}>{s.text}</Text>
@@ -433,7 +433,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
                                     e.favored ? { backgroundColor: theme.accentGreen, borderColor: theme.accentGreen } : null,
                                     focusOn(e.designator) ? runwayStyles.desigFocused : null,
                                   ]}>
-                                  <Text style={[runwayStyles.desigTxt, e.favored ? { color: '#08210f' } : null]}>{e.designator}</Text>
+                                  <Text style={[runwayStyles.desigTxt, e.favored ? { color: theme.onAccentGreen } : null]}>{e.designator}</Text>
                                 </Pressable>
                               </React.Fragment>
                             ))}

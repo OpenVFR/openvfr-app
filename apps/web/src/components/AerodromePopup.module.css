@@ -350,7 +350,7 @@
    so "which runway to use" reads at a glance without hovering for the tooltip. */
 .rwyDesigFavored {
   background: var(--accent-green);
-  color: #08210f;
+  color: var(--on-accent-green);
   border-color: var(--accent-green);
 }
 

@@ -1,6 +1,5 @@
 /**
- * PhoneText -- a remark text with its phone numbers as tappable tel: links
- * (PPR phone in PPR remarks and local rules, like EasyVFR's PPRTELNR).
+ * PhoneText -- a remark text with its phone numbers as tel: links.
  * Plain text when there is no number.
  */
 import { splitPhoneNumbers } from '@open-vfr/shared/phoneTextSegments'

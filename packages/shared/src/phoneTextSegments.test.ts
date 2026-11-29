@@ -19,10 +19,32 @@ describe('splitPhoneNumbers', () => {
     ])
   })
 
-  it('finds a number in parentheses style', () => {
-    expect(phones('Tel +45 (0) 1234 5678')).toEqual([
-      { kind: 'phone', text: '+45 (0) 1234 5678', tel: '+45012345678' },
+  it('drops a (0) trunk prefix after the country code', () => {
+    expect(phones('Tel +46 (0)40 123 45 67')).toEqual([
+      { kind: 'phone', text: '+46 (0)40 123 45 67', tel: '+46401234567' },
     ])
+    expect(phones('Tel +45 (0) 1234 5678')).toEqual([
+      { kind: 'phone', text: '+45 (0) 1234 5678', tel: '+4512345678' },
+    ])
+  })
+
+  it('keeps a leading area-code parenthesis in the link text', () => {
+    expect(splitPhoneNumbers('Call (040) 123 45 67')).toEqual([
+      { kind: 'text', text: 'Call ' },
+      { kind: 'phone', text: '(040) 123 45 67', tel: '0401234567' },
+    ])
+  })
+
+  it('does not join an hours range with a following short number', () => {
+    expect(phones('PPR 0800-1600 1 HR before')).toEqual([])
+    expect(phones('0600-2000 24 HR PN')).toEqual([])
+    expect(phones('0700-1500 (1 HR earlier)')).toEqual([])
+  })
+
+  it('finds a number next to an hours range or after a digit run', () => {
+    expect(phones('PPR 0800-1600 040-123 45 67').map(p => p.tel)).toEqual(['0401234567'])
+    expect(phones('tel +46 40 123 45 67 (0800-1600)').map(p => p.tel)).toEqual(['+46401234567'])
+    expect(phones('1200 040-123 45 67').map(p => p.tel)).toEqual(['0401234567'])
   })
 
   it('ignores frequencies', () => {

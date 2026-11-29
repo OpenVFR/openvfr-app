@@ -210,7 +210,10 @@ export class SimFlightEngine {
 
   /** Emit now, or -- within STEP_EMIT_MIN_MS of the last emit -- once that time is up. */
   private emitSoon(): void {
-    const wait = STEP_EMIT_MIN_MS - (Date.now() - this.lastEmitAt)
+    const elapsed = Date.now() - this.lastEmitAt
+    // Date.now() is wall-clock time: a backward clock step gives a negative
+    // elapsed time, treated as expired rather than as a longer wait.
+    const wait = elapsed < 0 ? 0 : STEP_EMIT_MIN_MS - elapsed
     if (wait <= 0) { this.emit(); return }
     if (this.pendingEmit === null) {
       this.pendingEmit = setTimeout(() => { this.pendingEmit = null; this.emit() }, wait)

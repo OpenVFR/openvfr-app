@@ -41,6 +41,8 @@ export type UiThemeTokens = {
   accentMagenta: string
   accentYellow:  string
   accentGreen:   string
+  /** Text on an accentGreen fill (web's --on-accent-green). */
+  onAccentGreen: string
   accentCyan:    string
   accentOrange:  string
   accentRed:     string
@@ -92,6 +94,7 @@ export const UI_THEME_TOKENS: Record<ThemeName, UiThemeTokens> = {
     accentMagenta: '#e040fb',
     accentYellow:  '#facc15',
     accentGreen:   '#86efac',
+    onAccentGreen: '#08210f',
     accentCyan:    '#22d3ee',
     accentOrange:  '#fdba74',
     accentRed:     '#fca5a5',
@@ -138,6 +141,7 @@ export const UI_THEME_TOKENS: Record<ThemeName, UiThemeTokens> = {
     accentMagenta: '#f06fff',
     accentYellow:  '#ffe066',
     accentGreen:   '#a7f3c0',
+    onAccentGreen: '#08210f',
     accentCyan:    '#67e8f9',
     accentOrange:  '#ffcd80',
     accentRed:     '#ffbbbb',
@@ -184,6 +188,7 @@ export const UI_THEME_TOKENS: Record<ThemeName, UiThemeTokens> = {
     accentMagenta: '#c026d3',
     accentYellow:  '#ca8a04',
     accentGreen:   '#16a34a',
+    onAccentGreen: '#08210f',
     accentCyan:    '#0891b2',
     accentOrange:  '#c2410c',
     accentRed:     '#dc2626',
