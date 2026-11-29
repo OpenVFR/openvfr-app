@@ -81,6 +81,11 @@ export default defineConfig({
       // cause "Wrong magic number" errors on subsequent loads.
       devOptions: { enabled: false },
       workbox: {
+        // Workbox's runtime inside sw.js itself. Otherwise sw.js loads workbox-*.js
+        // with importScripts(<string>), which the Trusted Types CSP (public/_headers)
+        // blocks in the worker scope (no policy there): the worker still activates,
+        // but with no precache, no fetch handler and no runtime caching.
+        inlineWorkboxRuntime: true,
         // Don't precache .pmtiles archives — they are large and fetched on demand
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         // pdf.js (lazy chunk, charts viewer/overlay only) is fetched on first

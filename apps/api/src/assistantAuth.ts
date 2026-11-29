@@ -81,6 +81,10 @@ export function assistantConnectionPlugins(opts: { baseUrl: string; appOrigin: s
       // keep serving the stored client for up to 6 h since it was last validated,
       // so a brief outage at the assistant's host does not cut every pilot's
       // assistant off. Permanent failures (404, invalid document) still reject it.
+      // So a client is withdrawn by serving 404 (or an invalid document) at its
+      // client_id URL, not by taking the host down: an outage keeps the stored
+      // client valid for up to these 6 h. To cut one off at once, use the admin
+      // or account Disconnect (consents and tokens are deleted).
       metadataStaleIfError: '6h',
     }),
   ]

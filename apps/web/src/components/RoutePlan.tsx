@@ -1,7 +1,7 @@
 import { Fragment, useState, useRef, useEffect, useContext } from 'react'
 import { bearingDeg, magneticBearingDeg, distanceNm, type RouteWaypoint } from '../utils/routeCalc'
 import type { LegOverride } from '../db/index'
-import { routeToGpx, gpxToRoute } from '@open-vfr/shared/gpx'
+import { routeToGpx, gpxToRoute, gpxPoints } from '@open-vfr/shared/gpx'
 import { iasToTas } from '@open-vfr/shared/airspeed'
 import { type Units, DEFAULT_UNITS, nmToDisplay, distLabel, ktsToDisplay, displayToKts, speedLabel } from '../utils/units'
 import { useAlternate, type GlobalWind } from '../db/useSettings'
@@ -76,25 +76,16 @@ async function importGpxFile(file: File): Promise<RouteWaypoint[]> {
     }
   } catch { /* no <rte> — fall through to <wpt>/<trk> */ }
 
-  const dom = new DOMParser().parseFromString(text, 'application/xml')
-
-  // Detect parse error (browsers embed a <parsererror> element on failure).
-  if (dom.querySelector('parsererror')) throw new Error('Invalid GPX file')
-
-  const wpts   = Array.from(dom.querySelectorAll(':root > wpt'))
-  const trkpts = Array.from(dom.querySelectorAll('trk trkseg trkpt'))
-
-  const pts = wpts.length > 0 ? wpts : trkpts
+  // <wpt>, else <trk>/<trkseg>/<trkpt>. Shared string parser, not DOMParser:
+  // under the Trusted Types CSP DOMParser.parseFromString is an HTML sink.
+  const pts = gpxPoints(text)
   if (pts.length === 0) throw new Error('No waypoints found in GPX file')
 
   const lookup = await getIdentifierLookup()
   const result: RouteWaypoint[] = []
 
-  for (const pt of pts) {
-    const lat  = parseFloat(pt.getAttribute('lat') ?? '')
-    const lng  = parseFloat(pt.getAttribute('lon') ?? '')
-    const name = pt.querySelector('name')?.textContent?.trim().toUpperCase() ?? ''
-    if (isNaN(lat) || isNaN(lng)) continue
+  for (const { lat, lng, name: rawName } of pts) {
+    const name = rawName?.trim().toUpperCase() ?? ''
     const known = name ? lookup.get(name) : undefined
     result.push(known ?? { lng, lat, name: name || `${lat.toFixed(4)},${lng.toFixed(4)}` })
   }

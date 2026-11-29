@@ -59,15 +59,41 @@ function extractTag(xml: string, tag: string): string | undefined {
 /** Extract all top-level occurrences of `<tag ...>...</tag>` or self-closing `<tag .../>`. */
 function extractBlocks(xml: string, tag: string): string[] {
   const blocks: string[] = []
-  const re = new RegExp(`<${tag}\\b[^>]*(?:\\/>|>[\\s\\S]*?<\\/${tag}>)`, 'gi')
+  // Self-closing first: a greedy `[^>]*` before `/>` used to let `<trkpt .../>`
+  // run on to the next element's closing tag and swallow that point.
+  const re = new RegExp(`<${tag}\\b(?:[^>]*?\\/>|[^>]*>[\\s\\S]*?<\\/${tag}>)`, 'gi')
   let m: RegExpExecArray | null
   while ((m = re.exec(xml))) blocks.push(m[0])
   return blocks
 }
 
 function attr(block: string, name: string): string | undefined {
-  const m = block.match(new RegExp(`${name}="([^"]*)"`, 'i'))
-  return m ? xmlUnescape(m[1]) : undefined
+  // The block's own start tag only; XML allows either quote character.
+  const start = block.match(/^<[^>]*>/)?.[0] ?? block
+  const m = start.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'))
+  return m ? xmlUnescape(m[1] ?? m[2]) : undefined
+}
+
+/**
+ * The points of a GPX file without a route: its `<wpt>` elements, or when it
+ * has none, every `<trkpt>` of every track. Points without a valid lat/lon are
+ * skipped; `name` is the point's `<name>` when it has one. Throws when the text
+ * is not a GPX document. (The web app used DOMParser for this, which the
+ * Trusted Types CSP treats as an HTML sink.)
+ */
+export function gpxPoints(xml: string): { lat: number; lng: number; name?: string }[] {
+  if (!/<gpx\b/i.test(xml)) throw new Error('Invalid GPX file')
+  const wpts = extractBlocks(xml, 'wpt')
+  const pts = wpts.length > 0 ? wpts : extractBlocks(xml, 'trkpt')
+  const out: { lat: number; lng: number; name?: string }[] = []
+  for (const pt of pts) {
+    const lat = parseFloat(attr(pt, 'lat') ?? '')
+    const lng = parseFloat(attr(pt, 'lon') ?? '')
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
+    const name = extractTag(pt, 'name')
+    out.push(name ? { lat, lng, name } : { lat, lng })
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------

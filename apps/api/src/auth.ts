@@ -235,6 +235,12 @@ async function notifyAssistantConnected(ctx: Parameters<Parameters<typeof create
   }
 }
 
+// Typed as the option type (a checked annotation, not an assertion): @better-auth/mcp's
+// requireMcpAuth (1.7.25+) reads `verification.storeInDatabase` from the auth context,
+// and the narrowed literal `{ modelName }` has no property in common with that
+// (TypeScript weak-type check).
+const VERIFICATION_OPTIONS: BetterAuthOptions['verification'] = { modelName: 'ba_verification' }
+
 export const auth = betterAuth({
   secret:  SECRET,
   // The JWT plugin's own /token route would shadow nothing useful here and
@@ -395,10 +401,7 @@ export const auth = betterAuth({
     },
   },
   account:      { modelName: 'ba_account' },
-  // Widened to the option type: @better-auth/mcp's requireMcpAuth (1.7.25+) reads
-  // `verification.storeInDatabase` from the auth context, and the narrowed literal
-  // `{ modelName }` has no property in common with that (TypeScript weak-type check).
-  verification: { modelName: 'ba_verification' } as BetterAuthOptions['verification'],
+  verification: VERIFICATION_OPTIONS,
 
   plugins: [
     bearer(),   // enables Authorization: Bearer <token> for native/API clients
