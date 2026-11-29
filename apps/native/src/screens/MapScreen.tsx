@@ -34,6 +34,7 @@ import type { AirspaceFeatureProps, AirspaceSubject, RegionalNotamHit } from '..
 import { FeaturePopup }      from '../components/FeaturePopup'
 import { obstacleIcon, landmarkIcon, navaidIcon, waypointIcon } from '../utils/poiIcon'
 import type { RouteActionData } from '../components/RouteActionPill'
+import { PLACE_ICON } from '../components/PlaceSymbol'
 import { navaidSubtitle, waypointTypeLabel, navaidBaseRows } from '@open-vfr/shared/waypointLabels'
 import type { FeatureInfo }  from '../components/FeaturePopup'
 import { isTrafficFeature, trafficFeatureInfo } from '../utils/trafficInfo'
@@ -1292,7 +1293,7 @@ function MapScreenForCountry() {
         // Saved place (user waypoint): `id` is a UUID, so show its name.
         if (p.folder !== undefined && p.name) {
           await showPointWithAirspace(seq, {
-            kind: 'waypoint', name: String(p.name), lngLat: [lng, lat],
+            kind: 'waypoint', icon: PLACE_ICON, name: String(p.name), lngLat: [lng, lat],
             subtitle: p.folder ? `Saved place · ${String(p.folder)}` : 'Saved place',
             rows: [],
             canAddToRoute: true,

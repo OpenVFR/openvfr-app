@@ -3582,7 +3582,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
         // Not waited on for long: the first lookup loads the whole airspace file, and a tap must not seem dead on a slow link.
         const asp = await withTimeout(queryAirspaceAtPoint(oLng, oLat, countryDatasetSource('airspace')), AIRSPACE_LOOKUP_TIMEOUT_MS, []) as AirspaceFeature[]
         if (seq !== tapSeq) return
-        if (asp.length > 0 && (feature.kind === 'obstacle' || feature.kind === 'landmark' || feature.kind === 'navaid' || feature.kind === 'waypoint')) {
+        if (asp.length > 0 && (feature.kind === 'obstacle' || feature.kind === 'landmark' || feature.kind === 'navaid' || feature.kind === 'waypoint' || feature.kind === 'place')) {
           const withNotams = asp.map((f) => {
             const match = matchedAirspaceRef.current.find((m) => m.airspaceName === f.name)
             return match ? { ...f, notams: match.notams } : f
@@ -3668,22 +3668,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
         const uf = uwpHits[0]
         const up = uf.properties as Record<string, unknown>
         const ug = uf.geometry as { type: 'Point'; coordinates: [number, number] }
-        setActivePopup({
-          kind: 'whatshere',
-          items: [{
-            kind: 'userWaypoint',
-            id:     String(up.id     ?? ''),
-            name:   String(up.name   ?? ''),
-            folder: String(up.folder ?? ''),
-            lng: ug.coordinates[0],
-            lat: ug.coordinates[1],
-          }],
-          airspaceFeatures: [],
-          lng: ug.coordinates[0],
-          lat: ug.coordinates[1],
-          x: e.point.x,
-          y: e.point.y,
-        })
+        // A saved place opens like every other point: its name as the header, the airspace around it below, the route action in the header.
+        await openPointWithAirspace(
+          { kind: 'place', id: String(up.id ?? ''), name: String(up.name ?? ''), folder: String(up.folder ?? '') },
+          uf as unknown as maplibregl.MapGeoJSONFeature,
+          { lng: ug.coordinates[0], lat: ug.coordinates[1], name: String(up.name ?? '') },
+          e.point,
+        )
         return
       }
 

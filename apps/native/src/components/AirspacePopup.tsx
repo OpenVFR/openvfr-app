@@ -11,7 +11,7 @@ import {
   View, Text, TouchableOpacity, StyleSheet, Image, type ImageSourcePropType,
 } from 'react-native'
 import Svg, { Path, Rect, Line } from 'react-native-svg'
-import { theme, useActiveThemeName, useThemedStyles, type ScaledTheme } from '../styles/theme'
+import { theme, useActiveThemeName, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, GLIDING_SECTOR_TYPE, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { extractDesignators } from '@open-vfr/shared/notamDesignator'
@@ -22,6 +22,7 @@ import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import NotamBody from './NotamBody'
 import { NativeSheet } from './NativeSheet'
 import { RouteActionPill, type RouteActionData } from './RouteActionPill'
+import { PlaceSymbol, PLACE_ICON } from './PlaceSymbol'
 import NotamViewControls from './NotamViewControls'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { subjectVsLayer } from '@open-vfr/shared/subjectVsLayer'
@@ -387,6 +388,7 @@ function sortByLower(list: AirspaceFeatureProps[]) {
 // ── main component ────────────────────────────────────────────────────────────
 export function AirspacePopup({ features, regionalNotams = [], subject = null, routeAction, onClose }: Props) {
   const { settings } = useSettingsContext()
+  const scaledTheme = useScaledTheme()
   const subjectRows = subject ? [...(subject.rows ?? []), ...obstacleFigureRows(subject.figures ?? {}, settings.units)] : []
   // Re-render every 30 s while open so the UTC clock and NOTAM validity
   // countdowns ("Starts in 12m") stay current.
@@ -445,9 +447,11 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, r
         <View style={styles.sheetHeader}>
           {/* A tapped obstacle / landmark is the header: its symbol and name, the airspace around it below. */}
           {subject && (
-            typeof subject.icon === 'string'
-              ? <Text style={styles.subjectIcon}>{subject.icon}</Text>
-              : <Image source={subject.icon} style={styles.subjectIconImg} resizeMode="contain" />
+            subject.icon === PLACE_ICON
+              ? <PlaceSymbol size={scaledTheme.scale(32)} style={{ marginRight: scaledTheme.space3 }} />
+              : typeof subject.icon === 'string'
+                ? <Text style={styles.subjectIcon}>{subject.icon}</Text>
+                : <Image source={subject.icon} style={styles.subjectIconImg} resizeMode="contain" />
           )}
           <View style={{ flex: 1 }}>
             <Text style={styles.countTxt} numberOfLines={2}>

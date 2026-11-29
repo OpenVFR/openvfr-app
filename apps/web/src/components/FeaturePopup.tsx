@@ -81,7 +81,16 @@ export interface LocalAreaFeature extends LocalAreaInfo {
   airspace?: { class: string; name: string; lower: string; upper: string }[]
 }
 
+/** One of the pilot's saved places. */
+export interface PlaceFeature {
+  kind: 'place'
+  id: string
+  name: string
+  folder: string
+}
+
 export type PointFeature =
+  | PlaceFeature
   | NavaidFeature
   | WaypointFeature
   | ObstacleFeature
@@ -287,12 +296,13 @@ export default function FeaturePopup({ feature: f, onClose, routeAction }: Props
   let body: React.ReactNode
 
   // A navaid, reporting point, obstacle or landmark: one subject feeds the header and the body.
-  const subject = f.kind === 'navaid' || f.kind === 'waypoint' || f.kind === 'obstacle' || f.kind === 'landmark' ? pointAirspaceSubject(f) : null
+  const subject = f.kind === 'navaid' || f.kind === 'waypoint' || f.kind === 'obstacle' || f.kind === 'landmark' || f.kind === 'place' ? pointAirspaceSubject(f) : null
 
   switch (f.kind) {
     case 'navaid':
     case 'obstacle':
     case 'landmark':
+    case 'place':
       header = <PointHeader subject={subject!} />
       body   = <PointBody subject={subject!} />
       break
@@ -349,7 +359,15 @@ const LANDMARK_SYMBOL: Record<string, { url: string; color: string }> = {
 }
 
 /** The tapped obstacle / landmark as the card above the airspace layers around and above it (AirspacePopup's `subject`). */
-export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature | NavaidFeature | WaypointFeature): AirspaceSubject {
+export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature | NavaidFeature | WaypointFeature | PlaceFeature): AirspaceSubject {
+  if (f.kind === 'place') {
+    return {
+      symbol: { url: '/poi_icons/user-place.svg', color: '#facc15' },
+      kindLabel: f.folder ? `Saved place · ${f.folder}` : 'Saved place',
+      name: f.name || undefined,
+      rows: [],
+    }
+  }
   if (f.kind === 'navaid') {
     return {
       symbol: isNdbType(f.navaid_type) ? { url: '/poi_icons/nav-ndb.svg', color: NAVAID_COLORS.ndb } : { url: '/poi_icons/nav-vor.svg', color: NAVAID_COLORS.vor },

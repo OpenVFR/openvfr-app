@@ -6,9 +6,10 @@ import React from 'react'
 import { View, Text, TouchableOpacity, Image, type ImageSourcePropType } from 'react-native'
 import { NativeSheet } from './NativeSheet'
 import { RouteActionPill, type RouteActionData } from './RouteActionPill'
+import { PlaceSymbol, PLACE_ICON } from './PlaceSymbol'
 import { obstacleFigureRows, type ObstacleFigures } from '@open-vfr/shared/obstaclePopup'
 import { useSettingsContext } from '../context/SettingsContext'
-import { useThemedStyles, type ScaledTheme } from '../styles/theme'
+import { useThemedStyles, useScaledTheme, type ScaledTheme } from '../styles/theme'
 
 // 'notam' kind removed -- all NOTAM point/circle/polygon taps now render
 // through AirspacePopup's regionalNotams rows instead (see MapScreen.tsx's
@@ -19,7 +20,7 @@ export type FeatureKind = 'navaid' | 'obstacle' | 'waypoint' | 'traffic' | null
 export interface FeatureInfo {
   kind:     FeatureKind
   /** The map's own symbol for this object (obstacle / landmark kind); without it the kind's emoji. */
-  icon?:    ImageSourcePropType
+  icon?:    ImageSourcePropType | typeof PLACE_ICON
   name:     string
   /** What the route waypoint is called when it is added (the identifier of a navaid), if not `name`. */
   routeName?: string
@@ -49,6 +50,7 @@ const KIND_ICON: Record<NonNullable<FeatureKind>, string> = {
 
 export function FeaturePopup({ feature, onClose, routeAction }: Props) {
   const styles = useThemedStyles(makeStyles)
+  const scaledTheme = useScaledTheme()
   const { settings } = useSettingsContext()
   if (!feature) return null
 
@@ -62,9 +64,11 @@ export function FeaturePopup({ feature, onClose, routeAction }: Props) {
       header={(
         <View style={styles.header}>
           <View style={styles.headerLeft}>
-            {feature.icon
-              ? <Image source={feature.icon} style={styles.iconImg} resizeMode="contain" />
-              : <Text style={styles.icon}>{icon}</Text>}
+            {feature.icon === PLACE_ICON
+              ? <PlaceSymbol size={scaledTheme.scale(32)} />
+              : feature.icon
+                ? <Image source={feature.icon} style={styles.iconImg} resizeMode="contain" />
+                : <Text style={styles.icon}>{icon}</Text>}
             <View style={{ flex: 1 }}>
               <Text style={styles.name} numberOfLines={2}>{feature.name || feature.subtitle}</Text>
               {feature.name && feature.subtitle ? <Text style={styles.subtitle}>{feature.subtitle}</Text> : null}
