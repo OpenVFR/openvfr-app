@@ -130,6 +130,18 @@ for (const [label, key] of [
   ['Mute airspace warnings on planned course', 'alertSuppressOnCourse'],
 ]) expectCell(label, 1, nativeVal(key) ? 'on' : 'off', 'default');
 
+// Voice alerts (native)
+expectCell('Speak alerts in flight', 1, nativeVal('voiceAlerts') ? 'on' : 'off', 'default');
+expectCell('Also advisories (aerodrome nearby, entered / left, waypoint notes)', 1, nativeVal('voiceAdvisories') ? 'on' : 'off', 'default');
+{
+  const LEVEL_LABEL = { red: 'Red', 'red-yellow': 'Red+yellow', tones: 'Tones' };
+  const level = LEVEL_LABEL[nativeVal('voiceLevel')];
+  if (!level) fail(`native voiceLevel default "${nativeVal('voiceLevel')}" has no label in scripts/check-settings-docs.mjs`);
+  else expectCell('Speak (Red, Red+yellow, Tones)', 1, level, 'default');
+}
+if (nativeVal('voiceId') === '') expectIncludes('Voice', 'Automatic', 'default');
+else fail(`native voiceId default "${nativeVal('voiceId')}": settings.md documents Automatic ('')`);
+
 // MSA
 const abeam = objField(MSA, 'DEFAULT_MSA_MARGINS', 'abeamNm');
 const terr = objField(MSA, 'DEFAULT_MSA_MARGINS', 'terrainClearanceFt');
@@ -187,6 +199,7 @@ const covered = new Set([
   'airspaceWarnLookaheadMin', 'airspaceWarnVerticalFt', 'alertObstacles', 'alertAerodromes', 'alertAirspaceEvents',
   'alertSuppressOnCourse', 'msaMargins', 'airspaceCeilingFt', 'terrainColorRefAltFt', 'useInternalBarometer',
   'showAltitudeAgl', 'showQnhOnPaltGauge', 'showLocalTime', 'showFlownTrail', 'trafficVertFilterFt', 'qnhHpa', 'qnhAuto', 'varioAutoConnectId', 'units',
+  'voiceAlerts', 'voiceAdvisories', 'voiceLevel', 'voiceId',
   // Documented in prose / not a user-facing default:
   'homeAirfield', 'selectedAircraftId', 'alertAirspaceLevels', 'trajectoryNm', 'baroPromptSeen', 'mapOrientation', 'cruiseMapScale',
 ]);
