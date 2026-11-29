@@ -456,7 +456,7 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, o
             alongside it (mirrors web's absolutely-positioned stripWrap).
             Only reflects charted airspace (regional NOTAMs carry no
             comparable vertical-extent shape), same as web. */}
-        {subject && (
+        {subject && (subject.topFtAmsl != null || subject.rows.length > 0) && (
           <View style={styles.subject}>
             {/* Most important first: the top (what the layers are compared with), then the height, then the ground elevation. */}
             {subject.topFtAmsl != null && (

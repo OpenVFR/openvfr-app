@@ -466,7 +466,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
         <button className={css.close} onClick={onClose} aria-label="Close"><IconX size={14} aria-hidden="true" /></button>
       </div>
 
-      {subject && (
+      {subject && (subject.topFtAmsl != null || subject.rows.length > 0 || subject.source) && (
         <div className={css.subject}>
           {/* Most important first: the top (what the layers are compared with), then the height, then the ground elevation. */}
           {subject.topFtAmsl != null && (
