@@ -18,6 +18,7 @@
         "LSApplicationQueriesSchemes": [
           "itms-apps"
         ],
+        "ITSAppUsesNonExemptEncryption": false,
         "NSLocationWhenInUseUsageDescription": "OpenVFR needs GPS to show your position on the map and provide in-flight navigation.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "OpenVFR needs background GPS access to continue tracking your flight when the screen locks.",
         "UIBackgroundModes": [
