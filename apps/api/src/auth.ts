@@ -10,7 +10,7 @@
  * PostgREST can verify JWTs issued by `GET /api/auth/token`.
  */
 
-import { betterAuth } from 'better-auth'
+import { betterAuth, type BetterAuthOptions } from 'better-auth'
 import { emailOTP, admin } from 'better-auth/plugins'
 import { passkey }    from '@better-auth/passkey'
 import { parseFixedOtpAccounts } from './fixedOtpAccounts.js'
@@ -395,7 +395,10 @@ export const auth = betterAuth({
     },
   },
   account:      { modelName: 'ba_account' },
-  verification: { modelName: 'ba_verification' },
+  // Widened to the option type: @better-auth/mcp's requireMcpAuth (1.7.25+) reads
+  // `verification.storeInDatabase` from the auth context, and the narrowed literal
+  // `{ modelName }` has no property in common with that (TypeScript weak-type check).
+  verification: { modelName: 'ba_verification' } as BetterAuthOptions['verification'],
 
   plugins: [
     bearer(),   // enables Authorization: Bearer <token> for native/API clients
