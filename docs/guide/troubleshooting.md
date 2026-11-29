@@ -63,6 +63,25 @@ aircraft's **Takeoff speed**. On the web app, location must be on before
 takeoff. The start needs you about 200 ft above the highest ground nearby (300 ft of
 climb on the web app), so it comes a little after liftoff; a phone that reports no altitude never starts by itself.
 
+In the native app, automatic start only watches while the app is on the
+screen: on the ground nothing tracks in the background, to save battery.
+If you switch to another app before takeoff, flying mode starts when you
+come back. Start flying mode before you switch apps if you need it from the
+first minute.
+
+## Tracking stops when I switch to another app
+
+In flying mode the native app keeps running in the background: the GPS
+fix, the flight log and the alerts continue while another app is in front
+or the screen is off. On Android this needs the "OpenVFR — tracking
+flight" notification; if it is missing, return to OpenVFR once and the app
+starts it again. Allow notifications for OpenVFR so you can see it.
+
+Some Android phones stop background apps anyway to save battery. If
+tracking still stops, set OpenVFR's battery use to **Unrestricted** (or
+turn off battery optimisation for it) in the system settings. The name and
+place of this setting differ between phone makers.
+
 ## Altitude looks wrong
 
 GPS altitude is converted to height above mean sea level, but it is still

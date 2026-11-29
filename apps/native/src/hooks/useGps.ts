@@ -19,7 +19,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { AppState } from 'react-native'
 import {
-  addLocationErrorListener, addLocationListener, setLocationRequest, stopBackgroundLocation,
+  addLocationErrorListener, addLocationListener, ensureFlightSession, setLocationRequest, stopBackgroundLocation,
 } from '../tasks/locationTask'
 import { GPS_LOST_AFTER_MS, GPS_REQUESTS, gpsTier, isMoving, type GpsFixLike, type GpsTier } from '@open-vfr/shared/gpsPolicy'
 import type { GpsPosition } from '../utils/gpsTypes'
@@ -221,12 +221,16 @@ export function useGps(opts: { paused?: boolean } = {}): UseGpsResult {
   // The ground tiers use no foreground service, so nothing is asked of the
   // receiver while the app is in the background (a pilot who has put the tablet
   // away). Back in the foreground it counts as movement: fast tier again.
+  // During a flight, coming back is also when a foreground service that failed
+  // to start (or was stopped by the system) can be started again, so the next
+  // switch to another app does not cut the fixes and the alerts.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       const bg = state !== 'active'
       if (bg === backgroundRef.current) return
       backgroundRef.current = bg
       if (!bg) lastMovedRef.current = Date.now()
+      if (!bg && activeRef.current && tierRef.current === 'flight') void ensureFlightSession()
       void applyTier()
     })
     return () => sub.remove()

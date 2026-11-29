@@ -29,12 +29,13 @@
  * map to profiles: best = AIRBORNE, high = FITNESS on Android (DEFAULT on iOS).
  */
 
-import { Platform } from 'react-native'
+import { AppState, Platform } from 'react-native'
 import type { GpsRequestSpec } from '@open-vfr/shared/gpsPolicy'
 import * as LegacyLocation from 'expo-location'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import {
-  Location, LocationProfile, LocationUpdatesHandle, PositionWatchHandle, defineLocationTask, type Position,
+  BackgroundSessionState, Location, LocationProfile, LocationUpdatesHandle, PositionWatchHandle, defineLocationTask,
+  type Position,
 } from 'expo-location/next'
 
 export const LOCATION_TASK_NAME = 'ovfr-background-location'
@@ -64,6 +65,9 @@ function dispatch(position: Position): void {
 
 // iOS delivery (and any headless relaunch). Safe to evaluate more than once.
 defineLocationTask({ taskName: LOCATION_TASK_NAME, onPosition: dispatch })
+
+/** Wait before checking a foreground service start that failed while the app was in front. */
+const SESSION_RETRY_MS = 2_000
 
 const ANDROID_NOTIFICATION = {
   notificationTitle: 'OpenVFR \u2014 tracking flight',
@@ -202,9 +206,15 @@ async function applyRequest(spec: GpsRequestSpec): Promise<'ok' | 'foreground-de
       })
       if (spec.foregroundService) {
         // Rejects when called from the background; the options persist and the
-        // service starts the next time the app is in the foreground.
+        // service starts the next time the app is in the foreground. It also
+        // rejects in the foreground when a previous service is still stopping
+        // (a flight ended and restarted quickly) or the start was not confirmed
+        // in time: check once more shortly after, so the pilot does not have to
+        // leave and reopen the app first (ensureFlightSession is a no-op if it
+        // did start).
         await Location.ensureBackgroundSessionStarted(ANDROID_NOTIFICATION).catch((e) => {
           console.warn('[location] background session not started:', e instanceof Error ? e.message : e)
+          if (AppState.currentState === 'active') setTimeout(() => { void ensureFlightSession() }, SESSION_RETRY_MS)
         })
       }
     } else if (spec.foregroundService) {
@@ -233,4 +243,35 @@ async function applyRequest(spec: GpsRequestSpec): Promise<'ok' | 'foreground-de
 
 export function stopBackgroundLocation(): Promise<void> {
   return serial(() => stopCurrent())
+}
+
+/**
+ * Make sure the flight tier's background part is really running; call it when
+ * the app returns to the foreground during a flight. A no-op on the ground.
+ *
+ * The start in applyRequest can fail without anything retrying it: Android
+ * refuses to start the foreground service from the background, the service can
+ * take longer than the 4 s confirmation wait, a previous service can still be
+ * stopping, or the system can stop it later. Without the service the watcher is
+ * throttled as soon as the pilot switches to another app, so fixes, the flight
+ * log and the position alerts stop. Checking on return to the foreground is the
+ * earliest moment a start is allowed again, and it costs one status read.
+ */
+export function ensureFlightSession(): Promise<void> {
+  return serial(async () => {
+    if (!current?.background) return
+    try {
+      if (Platform.OS === 'android') {
+        const status = Location.getBackgroundSessionStatus()
+        if (status.state !== BackgroundSessionState.NOT_RUNNING) return
+        console.warn('[location] background session not running during a flight, restarting')
+        await Location.ensureBackgroundSessionStarted(ANDROID_NOTIFICATION)
+      } else if (handle && !(await handle.hasStarted())) {
+        console.warn('[location] background updates not running during a flight, restarting')
+        await handle.start()
+      }
+    } catch (e) {
+      console.warn('[location] could not restore the background session:', e instanceof Error ? e.message : e)
+    }
+  })
 }

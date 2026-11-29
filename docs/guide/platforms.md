@@ -80,7 +80,7 @@ Legend: **Yes** = available, **Partial** = available with differences
 | Feature | Web | Native | Note |
 |---|---|---|---|
 | Flying mode with GPS | Yes | Yes | |
-| Keeps tracking with the screen off or the app in the background | No | Yes | Native uses a background location service with a persistent notification. A browser tab can be suspended. |
+| Keeps tracking with the screen off or the app in the background | No | Yes | In flying mode, including when you switch to another app. Native uses a background location service with a persistent notification. A browser tab can be suspended. |
 | Auto start and stop from takeoff and landing | Yes | Yes | |
 | Direct to | Yes | Yes | |
 | Auto zoom while flying | Yes | Yes | |
