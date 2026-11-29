@@ -1,3 +1,5 @@
+// First: creates the Trusted Types policy before any other module touches the DOM.
+import './utils/trustedTypes'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import * as maplibregl from 'maplibre-gl'
