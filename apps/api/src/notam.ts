@@ -736,7 +736,9 @@ async function pollOnceUnguarded(): Promise<void> {
   try {
     const token = await getNmsToken()
     const params = new URLSearchParams({ classification: 'INTERNATIONAL' })
-    if (_lastPollAt) params.set('lastUpdatedDate', _lastPollAt)
+    // A little before the last poll's start: this clock is not NMS's, and a record updated just before that
+    // poll but stored just after would be skipped for good. Records are keyed by id, so re-reading is harmless.
+    if (_lastPollAt) params.set('lastUpdatedDate', new Date(Date.parse(_lastPollAt) - 2 * 60_000).toISOString())
 
     const resp = await fetch(`${NMS_API_HOST}/v1/notams?${params.toString()}`, {
       headers: {
@@ -879,12 +881,11 @@ async function pollMilitaryOnceUnguarded(): Promise<void> {
     }
 
     // Wholesale replace, not merge -- see this function's own header for why.
-    if (byId.size > 0) {
-      _cache.set(MILITARY_EU_KEY, byId)
+    if (byId.size > 0) _cache.set(MILITARY_EU_KEY, byId)
+    else _cache.delete(MILITARY_EU_KEY)
+    // A successful pull counts even when nothing in it is in scope: the 1-per-24-h cap is on the pull, and a
+    // restart that forgot an empty one would ask again and be refused (429).
     _lastMilitaryPullAt = new Date().toISOString()
-    } else {
-      _cache.delete(MILITARY_EU_KEY)
-    }
 
     pruneCache()
     warmGeometry()

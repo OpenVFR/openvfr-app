@@ -148,6 +148,18 @@ location dot, so detection only works while location is on. Native's GPS
 runs from launch, so opening the app already in the air prompts on the
 first fast fix.
 
+### When the GPS is not good
+
+- **GPS signal lost:** if no fix arrives for 10 seconds, a banner says so.
+  The aircraft and the alerts then show the last known position, not the
+  current one. In the web app a single failed or slow fix no longer ends
+  flying mode or closes the flight log; only refusing the location
+  permission does.
+- **No GPS altitude:** some devices give a position without a height. A
+  banner says so, and airspace, obstacle and airfield alerts are then judged
+  on position alone: they may show areas above or below you, and they never
+  stay silent for want of a height.
+
 ## Alerts
 
 All in-flight alerts appear in one stack at the top of the map. It is

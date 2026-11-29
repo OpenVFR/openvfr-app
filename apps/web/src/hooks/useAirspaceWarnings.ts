@@ -29,6 +29,7 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { updateClimbRate, type ClimbState } from '@open-vfr/shared/climbRate'
 import { filterDismissed } from '@open-vfr/shared/alertDismiss'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
 import { onPlannedCourse } from '@open-vfr/shared/plannedCourse'
@@ -129,7 +130,7 @@ export function useAirspaceWarnings(
   const dismissedRef = useRef<Map<string, number>>(new Map())
 
   // Previous altitude sample — used to derive climb/descent rate.
-  const prevAltRef = useRef<{ altFt: number; ts: number } | null>(null)
+  const prevAltRef = useRef<ClimbState | null>(null)
   // Airspaces the aircraft was inside last tick (vertical hysteresis).
   const insideRef  = useRef<Set<string>>(new Set())
 
@@ -198,11 +199,10 @@ export function useAirspaceWarnings(
     const hiBuf = (f: AirspaceFeature) => verticalFt + limitMarginFt(f.upper, ownAlt)
 
     // ── Derive climb rate from previous position tick ─────────────────────
-    const prev = prevAltRef.current
-    const climbRateFpm = (prev && (now - prev.ts) > 1000)
-      ? (altFt - prev.altFt) / ((now - prev.ts) / 60_000)
-      : 0
-    prevAltRef.current = { altFt, ts: now }
+    // Smoothed (a raw one-second altitude difference reads hundreds of fpm of jitter in level flight and made the
+    // "approaching floor/ceiling" alerts flap), and unmoved by effect re-runs that are not new fixes.
+    prevAltRef.current = position.noAlt === true ? null : updateClimbRate(prevAltRef.current, altFt, now)
+    const climbRateFpm = prevAltRef.current?.rateFpm ?? 0
 
     // Minimum meaningful climb/descent rate — below this treat as level.
     const VERT_THRESHOLD_FPM = 100
@@ -223,7 +223,9 @@ export function useAirspaceWarnings(
     for (const f of features) {
       const altLo = loAlt(f), altHi = hiAlt(f)
       const lowerFt = loLim(f), upperFt = hiLim(f)
-      const altInBand = insideBand(altLo, altHi, lowerFt, upperFt, insideRef.current.has(f.key))
+      // No GPS altitude: the vertical position is unknown, so never judge it (0 ft would hide every raised
+      // area). Alert on the horizontal position alone.
+      const altInBand = position.noAlt === true || insideBand(altLo, altHi, lowerFt, upperFt, insideRef.current.has(f.key))
 
       // ── Case 1: altitude inside band — check for horizontal penetration ──
       if (altInBand) {

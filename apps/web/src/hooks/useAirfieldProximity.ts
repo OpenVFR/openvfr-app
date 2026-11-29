@@ -167,7 +167,7 @@ export function useAirfieldProximity(
       if (distNm > LATERAL_NM) continue
 
       // Vertical check: within VERTICAL_FT of aerodrome elevation
-      if (Math.abs(altFt - ad.elevationFt) > VERTICAL_FT) continue
+      if (position.noAlt !== true && Math.abs(altFt - ad.elevationFt) > VERTICAL_FT) continue
 
       found.push({
         key:         ad.key,

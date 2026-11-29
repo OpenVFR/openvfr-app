@@ -12,6 +12,23 @@ interface Entry<T> {
   at: number
   timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval> | null
   fetcher: () => Promise<T>
+  intervalMs: number
+  run: () => Promise<void>
+  /** A request is out: no second one for the same key meanwhile. */
+  inFlight: boolean
+}
+
+/** A hidden browser tab polls nothing (battery, radio); it catches up on return (see below). Native has no `document`. */
+const pageHidden = (): boolean => typeof document !== 'undefined' && document.hidden
+let visibilityHooked = false
+function hookVisibility(): void {
+  if (visibilityHooked || typeof document === 'undefined') return
+  visibilityHooked = true
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return
+    // Back on screen: every poll whose data is older than its interval asks at once.
+    for (const e of entries.values()) if (!e.inFlight && Date.now() - e.at >= e.intervalMs) void e.run()
+  })
 }
 
 const entries = new Map<string, Entry<unknown>>()
@@ -35,8 +52,10 @@ export function subscribePoll<T>(
   let e = entries.get(key) as Entry<T> | undefined
   if (!e) {
     const kept = lastKnown.get(key)
-    const created: Entry<T> = { listeners: new Set(), errorListeners: new Set(), data: kept?.data as T | undefined, at: kept?.at ?? 0, timer: null, fetcher }
+    const created: Entry<T> = { listeners: new Set(), errorListeners: new Set(), data: kept?.data as T | undefined, at: kept?.at ?? 0, timer: null, fetcher, intervalMs, inFlight: false, run: async () => {} }
     const run = async () => {
+      if (pageHidden() || created.inFlight) return
+      created.inFlight = true
       const startedAt = Date.now()
       try {
         const d = await created.fetcher()
@@ -49,8 +68,12 @@ export function subscribePoll<T>(
       } catch (err) {
         console.warn(`[poll ${key.slice(0, 40)}] failed:`, err)
         if (entries.get(key) === created) created.errorListeners.forEach((l) => l(err))
+      } finally {
+        created.inFlight = false
       }
     }
+    created.run = run
+    hookVisibility()
     entries.set(key, created as Entry<unknown>)
     e = created
     // Next request one interval after the last result, however long ago the last subscriber left.
@@ -58,7 +81,8 @@ export function subscribePoll<T>(
     if (wait === 0) void run()
     created.timer = setTimeout(() => {
       void run()
-      created.timer = setInterval(() => { void run() }, intervalMs)
+      // Not when the data is newer than an interval (a catch-up run on return to the tab just fetched it).
+      created.timer = setInterval(() => { if (Date.now() - created.at >= intervalMs - 1000) void run() }, intervalMs)
     }, wait === 0 ? intervalMs : wait)
   }
   e.fetcher = fetcher

@@ -27,6 +27,9 @@
  * hooks/useGps.ts).
  */
 
+/** While flying: no GPS fix for this long = signal lost (the position on screen is the last known one). The user guide says 10 seconds. */
+export const GPS_LOST_AFTER_MS = 10_000
+
 export type GpsTier = 'flight' | 'ground-active' | 'ground-idle'
 
 export interface GpsRequestSpec {

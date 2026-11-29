@@ -243,10 +243,11 @@ export function useFlightLog(
       }
       if (s.dirty && !s.flushTimer) {
         s.flushTimer = setTimeout(() => {
+          // Always released: left set when nothing needed saving, it blocked every later flush.
+          s.flushTimer = null
           if (s.logId && s.dirty) {
-            flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
-            s.dirty      = false
-            s.flushTimer = null
+            void flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
+            s.dirty = false
           }
         }, FLUSH_INTERVAL_MS)
       }
@@ -292,10 +293,11 @@ export function useFlightLog(
 
       if (s.dirty && !s.flushTimer) {
         s.flushTimer = setTimeout(() => {
+          // Always released: left set when nothing needed saving, it blocked every later flush.
+          s.flushTimer = null
           if (s.logId && s.dirty) {
-            flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
-            s.dirty      = false
-            s.flushTimer = null
+            void flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
+            s.dirty = false
           }
         }, FLUSH_INTERVAL_MS)
       }
@@ -423,14 +425,16 @@ async function flushLog(
     const db  = await getDb()
     const doc = await db.flight_logs.findOne(id).exec()
     if (!doc) return
-    await doc.patch({
+    // incrementalPatch: applied on the newest revision. A plain patch on a copy read before a concurrent write
+    // (sync restamp, markSimulated) fails with a revision conflict and the flush was lost without a trace.
+    await doc.incrementalPatch({
       trackJson:  JSON.stringify(track),
       distanceNm,
       maxAltFt,
       updatedAt:  Date.now(),
       ...simFlag(simulated),
     })
-  } catch { /* silently swallow */ }
+  } catch (err) { console.warn('[flightLog] saving the track failed:', err) }
 }
 
 async function finishLog(
@@ -452,7 +456,7 @@ async function finishLog(
     const endedAt = trimmed !== track && trimmed.length > 0
       ? Math.max(trimmed[trimmed.length - 1].ts, doc.startedAt + 1)
       : Date.now()
-    await doc.patch({
+    await doc.incrementalPatch({
       endedAt,
       trackJson:   JSON.stringify(trimmed),
       distanceNm,
@@ -461,7 +465,7 @@ async function finishLog(
       updatedAt:   Date.now(),
       ...simFlag(simulated),
     })
-  } catch { /* silently swallow */ }
+  } catch (err) { console.warn('[flightLog] finishing the log failed:', err) }
 }
 
 /**

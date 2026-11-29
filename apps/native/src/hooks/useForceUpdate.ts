@@ -35,6 +35,7 @@ import * as Application from 'expo-application'
 import { Location } from 'expo-location/next'
 import SpInAppUpdates, { IAUUpdateKind, IAUInstallStatus, IAUAvailabilityStatus, type StatusUpdateEvent } from 'sp-react-native-in-app-updates'
 import { API_BASE } from '../config'
+import { isFlightActive } from '../utils/flightActive'
 
 /** Minimal `major.minor.patch` comparator (app.json's `version` is a plain triplet). */
 export function isOlder(current: string, minimum: string): boolean {
@@ -86,6 +87,9 @@ export function isUpdateRequired(info: VersionInfo, build: number | null = curBu
 
 /** True when the last known position says the device is moving at flying speed. */
 async function probablyFlying(): Promise<boolean> {
+  // The app knows it is flying (GPS or simulated flight on): no fix-age guess, an old fix (signal lost, screen
+  // off) must never let an update restart the app mid-flight.
+  if (isFlightActive()) return true
   try {
     // timeout 0: the last known fix, never waits for a new one. Android returns
     // it whatever its age (maxCachedAge is not applied), so check the age here.

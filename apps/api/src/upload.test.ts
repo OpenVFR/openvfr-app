@@ -109,3 +109,10 @@ test('PDF signature check', () => {
   late.set(enc('%PDF-'), 1500)
   assert.ok(!looksLikePdf(late))
 })
+
+test('readLimitedFormData: a body that is not complete within the deadline is cut off', async () => {
+  const { readLimitedFormData, BodyTimedOut } = await import('./upload.js')
+  const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array([1])) /* then nothing */ } })
+  const req = new Request('http://x/', { method: 'POST', body: stream, duplex: 'half' } as RequestInit, )
+  await assert.rejects(() => readLimitedFormData(req, 1024, 50), BodyTimedOut)
+})

@@ -47,6 +47,9 @@ export class PohGuards {
   private readonly perUser: RateLimiter
   private readonly global: RateLimiter
   private running = 0
+  /** Uploads being read (before an extraction slot is taken): each holds up to ~4x the file in memory. */
+  private uploading = 0
+  private readonly uploadingUsers = new Set<string>()
 
   constructor(readonly config: PohGuardConfig) {
     this.perUser = new RateLimiter([
@@ -92,6 +95,25 @@ export class PohGuards {
     this.running++
     let released = false
     return { allowed: true, release: () => { if (!released) { released = true; this.running-- } } }
+  }
+
+  /**
+   * A place to READ an upload, taken before the body is read: one per user, and at most twice the number of
+   * extractions in all. Without it every signed-in account could hold many 50 MB bodies in memory at once (the
+   * extraction slot is only taken after the body is read). Call the returned function once the body is parsed
+   * (or the request ends); calling it twice is harmless.
+   */
+  tryUpload(userId: string): { allowed: true; release: () => void } | Extract<GuardResult, { allowed: false }> {
+    if (this.uploadingUsers.has(userId)) {
+      return { allowed: false, status: 429, retryAfterSeconds: 10, reason: 'An upload from this account is still being processed.' }
+    }
+    if (this.uploading >= this.config.maxConcurrent * 2) {
+      return { allowed: false, status: 503, retryAfterSeconds: 30, reason: 'POH extraction is busy right now.' }
+    }
+    this.uploading++
+    this.uploadingUsers.add(userId)
+    let released = false
+    return { allowed: true, release: () => { if (!released) { released = true; this.uploading--; this.uploadingUsers.delete(userId) } } }
   }
 
   /** Charge one extraction to the user and to the global count, atomically: nothing is charged when either refuses. */

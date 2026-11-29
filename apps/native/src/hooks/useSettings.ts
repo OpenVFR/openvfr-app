@@ -3,7 +3,7 @@
  * structure as the web project's RxDB settings collection).
  */
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import { settings as db } from '../db'
 import type { Units } from '../utils/units'
 import { DEFAULT_UNITS } from '../utils/units'
@@ -29,7 +29,7 @@ export type AppSettings = {
   autoZoom:     boolean
   /** Map orientation in flying mode (compass button): kept between app starts. */
   mapOrientation: MapOrientation
-  /** Cruise map scale 1:N: auto-zoom's widest view in flight (SkyDemon's preferred map scale). */
+  /** Cruise map scale 1:N: auto-zoom's widest view in flight (the pilot's preferred map scale). */
   cruiseMapScale: number
   /** Takeoff / landing detection starts / stops flight mode: off, ask (prompt) or auto. */
   autoFlyMode:  AutoFlyMode
@@ -135,20 +135,46 @@ const DEFAULTS: AppSettings = {
 export function useSettings() {
   const [settings, setSettingsState] = useState<AppSettings>(DEFAULTS)
   const [loaded, setLoaded]          = useState(false)
+  // The newest settings, read by update() instead of the render's copy: two updates before a re-render each
+  // started from the same old object, so the second wiped the first (in state and in storage).
+  const latestRef  = useRef<AppSettings>(DEFAULTS)
+  const loadedRef  = useRef(false)
+  const queuedRef  = useRef<Partial<AppSettings>[]>([])
+  const writeChain = useRef<Promise<unknown>>(Promise.resolve())
+
+  const persist = useCallback(() => {
+    // One write at a time, each writing the newest value: order is kept and a slow write cannot land last.
+    writeChain.current = writeChain.current.catch(() => {}).then(() => db.set('app_settings', latestRef.current))
+    return writeChain.current as Promise<unknown>
+  }, [])
 
   // Load on mount
   useEffect(() => {
     db.get<AppSettings>('app_settings').then((stored) => {
-      if (stored) setSettingsState({ ...DEFAULTS, ...stored })
+      const base = stored ? { ...DEFAULTS, ...stored } : DEFAULTS
+      // Changes made before the stored copy was read go on top of it (they used to be saved over it as defaults).
+      const queued = queuedRef.current
+      queuedRef.current = []
+      latestRef.current = queued.reduce<AppSettings>((acc, p) => ({ ...acc, ...p }), base)
+      loadedRef.current = true
+      setSettingsState(latestRef.current)
       setLoaded(true)
+      if (queued.length > 0) void persist()
+    }).catch(() => {
+      // An unreadable store must not leave the app without its settings (theme, units): run on the defaults.
+      loadedRef.current = true
+      setLoaded(true)
+      // Changes made before this failed read are written now (they would otherwise be lost until another one).
+      if (queuedRef.current.length > 0) { queuedRef.current = []; void persist() }
     })
-  }, [])
+  }, [persist])
 
   const update = useCallback(async (patch: Partial<AppSettings>) => {
-    const next = { ...settings, ...patch }
-    setSettingsState(next)
-    await db.set('app_settings', next)
-  }, [settings])
+    latestRef.current = { ...latestRef.current, ...patch }
+    setSettingsState(latestRef.current)
+    if (!loadedRef.current) { queuedRef.current.push(patch); return }
+    await persist()
+  }, [persist])
 
   return { settings, update, loaded }
 }

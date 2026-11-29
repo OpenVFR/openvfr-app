@@ -96,7 +96,8 @@ export function useObstructionWarnings(position: (GpsPosition & { terrainFt?: nu
 
       // Vertical filter: only warn if aircraft is at risk altitude
       const tipFt = obstructionTipFt(obs, position.terrainFt)
-      if (tipFt == null || obstructionRiskAltFt(altFt, climbRateFpm, distNm, speedKts) > tipFt + OBSTRUCTION_VERTICAL_BUFFER_FT) continue
+      if (tipFt == null) continue
+      if (position.noAlt !== true && obstructionRiskAltFt(altFt, climbRateFpm, distNm, speedKts) > tipFt + OBSTRUCTION_VERTICAL_BUFFER_FT) continue
 
       found.push({
         key:         obs.key,

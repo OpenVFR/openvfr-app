@@ -4,7 +4,6 @@
  */
 
 import { onTileManifestChanged } from '@open-vfr/shared/tileManifest'
-import { fetchWithRetry } from '@open-vfr/shared/fetchWithRetry'
 import { TILE_BASE, tileFileUrl, tileUrlReady, type TileKey } from '../config'
 import { readCachedAssetJson } from './offlineCache'
 
@@ -63,12 +62,35 @@ export function loadTileGeoJsonAt(key: TileKey, url: string): Promise<GeoJSON.Fe
   })
 }
 
+/** Per attempt: the server must answer (headers) within this. RN fetch has no timeout of its own: a connected link
+ *  that carries no data would hold the load for the OS TCP timeout, and in flight that is no airspace alerts. */
+const HEADERS_TIMEOUT_MS = 10_000
+/** Per attempt: the whole body (1-3 MB over a slow cell link) must be in within this. Much longer than the headers
+ *  limit on purpose: a slow but working link has to be able to finish. */
+const BODY_TIMEOUT_MS = 90_000
+
+/** fetch + parse with its own timers per attempt (the headers one is dropped as soon as they arrive). */
+async function fetchGeoJsonOnce(url: string): Promise<GeoJSON.FeatureCollection> {
+  const ctrl = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => ctrl.abort(), HEADERS_TIMEOUT_MS)
+  try {
+    const res = await fetch(url, { credentials: 'include', signal: ctrl.signal })
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => ctrl.abort(), BODY_TIMEOUT_MS)
+    if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`)
+    return await res.json() as GeoJSON.FeatureCollection
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 export function loadGeoJsonOnce(url: string): Promise<GeoJSON.FeatureCollection> {
   let p = _geoJsonCache.get(url)
   if (!p) {
-    p = fetchWithRetry(url).then(r => {
-      if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`)
-      return r.json()
+    // Two attempts, each with its own timers; a failed first one is repeated after a short pause.
+    p = fetchGeoJsonOnce(url).catch(async (err) => {
+      await new Promise((r) => setTimeout(r, 800))
+      return fetchGeoJsonOnce(url).catch(() => { throw err })
     })
     p.catch(() => { if (_geoJsonCache.get(url) === p) _geoJsonCache.delete(url) })   // allow retry on next mount if it failed
     _geoJsonCache.set(url, p)

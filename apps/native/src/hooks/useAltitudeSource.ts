@@ -61,7 +61,7 @@ export function useAltitudeSource(position: GpsPosition | null): AltitudeSourceR
 
 
   return useMemo(() => pickBestAltitudeSource({
-    gpsAltFt: position ? position.altFt : null,
+    gpsAltFt: position && !position.noAlt ? position.altFt : null,
     internalBaroPressureHpa:
       settings.useInternalBarometer && internalBaro.availability === 'available'
         ? internalBaro.pressureHpa

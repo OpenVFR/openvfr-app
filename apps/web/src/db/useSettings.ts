@@ -324,7 +324,7 @@ export function useFlownTrail(): [boolean, (v: boolean) => void] {
 
 // ---------------------------------------------------------------------------
 // useCruiseMapScale — cruise map scale 1:N, auto-zoom's widest view in flight
-// (SkyDemon's preferred map scale). Persisted to RxDB. One value shared by
+// (the pilot's preferred map scale). Persisted to RxDB. One value shared by
 // the Settings panel and the map, like useFlownTrail.
 // ---------------------------------------------------------------------------
 const CRUISE_SCALE_KEY = 'cruise_map_scale'

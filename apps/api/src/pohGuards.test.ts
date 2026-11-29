@@ -140,3 +140,18 @@ test('refund gives a charge back so it no longer counts', () => {
   g.refund('u', at)
   assert.equal(g.charge('u', at + 2).allowed, true)
 })
+
+// ── reading uploads ──────────────────────────────────────────────────────────
+test('one upload is read at a time per user, and at most twice maxConcurrent overall', () => {
+  const g = new PohGuards(cfg({ maxConcurrent: 1 }))
+  const a = g.tryUpload('u1')
+  assert.equal(a.allowed, true)
+  assert.equal(g.tryUpload('u1').allowed, false)          // the same account again
+  const b = g.tryUpload('u2')
+  assert.equal(b.allowed, true)
+  const c = g.tryUpload('u3')                             // 2 = maxConcurrent * 2 already reading
+  assert.equal(c.allowed, false)
+  if (!c.allowed) assert.equal(c.status, 503)
+  if (a.allowed) { a.release(); a.release() }              // twice is harmless
+  assert.equal(g.tryUpload('u1').allowed, true)
+})

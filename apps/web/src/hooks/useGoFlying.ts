@@ -12,6 +12,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import type { GpsPosition, FlyingMode } from '../utils/gpsTypes'
 import { ellipsoidToMslM } from '@open-vfr/shared/geoid'
+import { GPS_LOST_AFTER_MS } from '@open-vfr/shared/gpsPolicy'
 import { gpsAltitudeReference } from '@open-vfr/shared/gpsAltitudeReference'
 
 // The Geolocation API reports altitude above the WGS-84 ellipsoid; on Android
@@ -42,6 +43,8 @@ type SimState = {
 export type UseGoFlyingReturn = {
   mode:     FlyingMode
   position: GpsPosition | null
+  /** Real GPS only: no fix for a while (signal lost, or a transient error). `position` is then the last known fix, not live. */
+  gpsLost:  boolean
   /** Start real GPS (falls back to sim offer on error via onGpsError callback). */
   startGps: (onError?: () => void) => void
   /** Start keyboard simulation. `initialPos` defaults to first route waypoint or Stockholm.
@@ -57,6 +60,10 @@ export type UseGoFlyingReturn = {
 export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn {
   const [mode,     setMode]     = useState<FlyingMode>('off')
   const [position, setPosition] = useState<GpsPosition | null>(null)
+  const [gpsLost,  setGpsLost]  = useState(false)
+  const lastFixAtRef = useRef(0)
+  /** Wake lock wanted (GPS flying on): re-acquired when the tab becomes visible again, released at once if it arrives after stop. */
+  const wantLockRef = useRef(false)
 
   // All sim state lives here — no React renders per-tick, only on position change
   const simRef      = useRef<SimState | null>(null)
@@ -66,6 +73,8 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
   const watchIdRef  = useRef<number | null>(null)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const wakeLockRef = useRef<WakeLockSentinel | null>(null)
+  /** The GPS-lost watchdog: its own timer, apart from the simulator's tick (`intervalRef`). */
+  const lostTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   // Stable refs to avoid stale closures in callbacks
   const modeRef       = useRef<FlyingMode>('off')
@@ -84,6 +93,8 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
       clearInterval(intervalRef.current)
       intervalRef.current = null
     }
+    if (lostTimerRef.current !== null) { clearInterval(lostTimerRef.current); lostTimerRef.current = null }
+    wantLockRef.current = false
     wakeLockRef.current?.release().catch(() => {})
     wakeLockRef.current = null
     simRef.current = null
@@ -93,28 +104,51 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
   // ── Wake Lock ─────────────────────────────────────────────────────────────
   const acquireWakeLock = useCallback(async () => {
     if (!('wakeLock' in navigator)) return
+    wantLockRef.current = true
     try {
-      wakeLockRef.current = await (navigator as Navigator & {
+      const lock = await (navigator as Navigator & {
         wakeLock: { request: (type: string) => Promise<WakeLockSentinel> }
       }).wakeLock.request('screen')
+      // stop() ran while the request was pending: nobody would ever release this one.
+      if (!wantLockRef.current) { lock.release().catch(() => {}); return }
+      wakeLockRef.current?.release().catch(() => {})
+      wakeLockRef.current = lock
     } catch { /* denied or not supported — continue without it */ }
   }, [])
+
+  // The browser drops the lock when the tab is hidden: ask again when it is back while a flight is on.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && wantLockRef.current && wakeLockRef.current?.released !== false) void acquireWakeLock()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [acquireWakeLock])
 
   // ── Stop ──────────────────────────────────────────────────────────────────
   const stop = useCallback(() => {
     doCleanup()
     setMode('off')
     setPosition(null)
+    setGpsLost(false)
   }, [doCleanup])
 
   // ── Real GPS ──────────────────────────────────────────────────────────────
   const startGps = useCallback((onError?: () => void) => {
     doCleanup()
     setMode('gps')
+    setGpsLost(false)
+    lastFixAtRef.current = Date.now()
     void acquireWakeLock()
+    // A receiver that goes quiet sends no error at all: judge by the age of the last fix.
+    lostTimerRef.current = setInterval(() => {
+      if (Date.now() - lastFixAtRef.current > GPS_LOST_AFTER_MS) setGpsLost(true)
+    }, 2000)
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        lastFixAtRef.current = Date.now()
+        setGpsLost(false)
         setPosition({
           lat:      pos.coords.latitude,
           lng:      pos.coords.longitude,
@@ -129,13 +163,18 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
           accuracy: pos.coords.accuracy,
         })
       },
-      (_err) => {
+      (err) => {
+        // A timeout or a missing fix is transient (tunnel, hangar, a moment of poor sky): the watch keeps
+        // running and delivers again, and ending the mode here would also close the flight log. Only a
+        // refused permission is final.
+        if (err.code !== 1 /* PERMISSION_DENIED */) { setGpsLost(true); return }
         doCleanup()
         setMode('off')
         setPosition(null)
+        setGpsLost(false)
         onError?.()
       },
-      { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 },
     )
     watchIdRef.current = watchId
   }, [doCleanup, acquireWakeLock])
@@ -292,5 +331,5 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
     return () => { doCleanup() }
   }, [doCleanup])
 
-  return { mode, position, startGps, startSim, stop, teleport, setSimTarget }
+  return { mode, position, gpsLost, startGps, startSim, stop, teleport, setSimTarget }
 }

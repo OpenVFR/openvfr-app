@@ -491,7 +491,7 @@ affect it.
 - **No `setAccessToken`** — removed; pass `attribution={false}` to suppress the nag
 - **`mapStyle`** replaces `styleURL`
 - **`minzoom`** replaces `minZoomLevel` on `<Layer>`
-- **`<UserLocation />`** replaces `<MapboxGL.UserLocation />`
+- **`<UserLocation />`** is not used: it animates every fix with a JS timer and holds its own location request, so the own-position dot is drawn from `useGps` (`OwnPositionDot`, see the performance rules in `AGENTS.md`)
 
 See `src/components/AviationMap.tsx` for the reference implementation.
 

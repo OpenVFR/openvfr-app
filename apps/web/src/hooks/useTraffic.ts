@@ -288,37 +288,60 @@ export function useTraffic(opts: UseTrafficOptions = {}): TrafficTarget[] {
     // Without this, the request 401s and the whole traffic layer silently
     // never appears -- indistinguishable from "server has no OpenSky
     // credentials configured" because of the graceful .catch() below.
-    fetch(`${API_BASE_URL}/api/traffic/config`, { credentials: 'include' })
-      .then(r => r.json())
-      .then((cfg: { available: boolean; ognAvailable?: boolean }) => {
-        if (destroyed) return
-        // Either feed is enough: an OGN-only server (no OpenSky credentials)
-        // still streams gliders / FLARM traffic.
-        const any = cfg.available || cfg.ognAvailable === true
-        availableRef.current = any
-        if (!any) return  // graceful silence — no traffic feed configured
+    // A failed config request (no connection at start, a 5xx) is tried again with backoff: it used to leave the
+    // layer dead until the toggle was flipped or the page reloaded.
+    let configRetryMs = 5_000
+    let configTimer: ReturnType<typeof setTimeout> | null = null
+    let started = false
+    let permanentFailure = false
+    const loadConfig = () => {
+      configTimer = null
+      fetch(`${API_BASE_URL}/api/traffic/config`, { credentials: 'include' })
+        .then(r => {
+          // A 4xx (signed out, refused) will not change by asking again: no retry. Only a network failure or a 5xx is retried.
+          if (r.status >= 400 && r.status < 500) { permanentFailure = true; throw new Error(`traffic config HTTP ${r.status}`) }
+          if (!r.ok) throw new Error(`traffic config HTTP ${r.status}`)
+          return r.json()
+        })
+        .then((cfg: { available: boolean; ognAvailable?: boolean }) => {
+          if (destroyed || started) return
+          // Either feed is enough: an OGN-only server (no OpenSky credentials)
+          // still streams gliders / FLARM traffic.
+          const any = cfg.available || cfg.ognAvailable === true
+          availableRef.current = any
+          if (!any) return  // graceful silence: no traffic feed configured
+          started = true
 
-        openStream(regionsQueryRef.current)
-        swapStreamRef.current = (query) => {
-          if (query !== openQuery) openStream(query)
-        }
-
-        // 1 s dead-reckoning render loop
-        reckTimer = setInterval(() => {
-          if (destroyed) return
-          const nowS  = Date.now() / 1000
-          const store = storeRef.current
-          const result: TrafficTarget[] = []
-          for (const [, stored] of store) {
-            if (isStale(stored, nowS)) continue
-            result.push(deadReckon(stored, nowS, ownAltRef.current))
+          openStream(regionsQueryRef.current)
+          swapStreamRef.current = (query) => {
+            if (query !== openQuery) openStream(query)
           }
-          setTargets(result)
-        }, 1000)
-      })
-      .catch(() => {
-        // Server unreachable or not running — stay silent; no error UI
-      })
+
+          // 1 s dead-reckoning render loop (not while the tab is hidden: nobody sees it, and the next tick
+          // after return catches up)
+          let lastShown: TrafficTarget[] = []
+          reckTimer = setInterval(() => {
+            if (destroyed || document.hidden) return
+            const nowS  = Date.now() / 1000
+            const store = storeRef.current
+            const result: TrafficTarget[] = []
+            for (const [, stored] of store) {
+              if (isStale(stored, nowS)) continue
+              result.push(deadReckon(stored, nowS, ownAltRef.current))
+            }
+            // Nothing before and nothing now: no new array, so no re-render of the whole map every second.
+            if (result.length === 0 && lastShown.length === 0) return
+            lastShown = result
+            setTargets(result)
+          }, 1000)
+        })
+        .catch(() => {
+          if (destroyed || permanentFailure) return
+          configTimer = setTimeout(loadConfig, configRetryMs)
+          configRetryMs = Math.min(configRetryMs * 2, 60_000)
+        })
+    }
+    loadConfig()
 
     return () => {
       destroyed = true
@@ -327,6 +350,7 @@ export function useTraffic(opts: UseTrafficOptions = {}): TrafficTarget[] {
       if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null }
       if (evtSource) { evtSource.close(); evtSource = null }
       if (reckTimer) { clearInterval(reckTimer); reckTimer = null }
+      if (configTimer) { clearTimeout(configTimer); configTimer = null }
       storeRef.current.clear()
       setTargets([])
     }

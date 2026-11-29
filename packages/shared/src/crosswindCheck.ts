@@ -109,7 +109,9 @@ export function crosswindExceedances(
     const noTail = ends.filter(e => e.headwindKt! >= 0)
     const pool = noTail.length > 0 ? noTail : ends
     const best = pool.reduce((a, b) => (b.crosswindKt! < a.crosswindKt! ? b : a))
-    if (best.crosswindKt! > limitKt) {
+    // At the limit counts, as crosswindLimitStatus does ('over' from limit up): the map and the popup said "over"
+    // while this gave no pre-flight warning for a crosswind exactly at the limit.
+    if (best.crosswindKt! >= limitKt) {
       out.push({ icao, role: pt.role, runway: best.designator, crosswindKt: best.crosswindKt!, limitKt, windText: windText(wind) })
     }
   }

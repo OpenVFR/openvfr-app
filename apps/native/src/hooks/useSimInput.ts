@@ -72,6 +72,10 @@ export type UseSimInputResult = {
 }
 
 const UDP_PORT = 49002
+/** No packet for this long: the feed is gone (simulator stopped, Wi-Fi dropped) and the real GPS takes over again. */
+const SIM_SILENCE_MS = 5_000
+/** At most one published position per this many ms (bridges can send 10-20 Hz; a real fix is 1 Hz). */
+const SIM_PUBLISH_MIN_MS = 500
 
 // ── NMEA helpers (shared with web useGoFlying) ────────────────────────────────
 
@@ -95,10 +99,41 @@ export function useSimInput(): UseSimInputResult {
   const udpRef = useRef<ReturnType<typeof UdpSockets.createSocket> | null>(null)
   const wsRef  = useRef<WebSocket | null>(null)
   const modeRef = useRef<SimMode>('off')
+  const lastPacketAtRef = useRef(0)
+  const lastPublishAtRef = useRef(0)
+  /** UDP: the first sender is the simulator; packets from any other host are ignored until the feed has been silent. */
+  const udpSenderRef = useRef<string | null>(null)
+
+  /** A position is published only when every number is finite (NaN would reach alerts, gauges and the log). */
+  const publish = useCallback((pos: GpsPosition) => {
+    if (![pos.lat, pos.lng, pos.altFt, pos.speedKts, pos.trackDeg].every(Number.isFinite)) return
+    if (Math.abs(pos.lat) > 90 || Math.abs(pos.lng) > 180) return
+    const now = Date.now()
+    lastPacketAtRef.current = now
+    if (now - lastPublishAtRef.current < SIM_PUBLISH_MIN_MS) return
+    lastPublishAtRef.current = now
+    setSimPosition(pos)
+  }, [])
+
+  // Silence watchdog, only while a feed is on: drop the stale position so real GPS is used again.
+  const feedOn = simStatus.mode === 'udp' || simStatus.mode === 'ws'
+  useEffect(() => {
+    if (!feedOn) return
+    const t = setInterval(() => {
+      if (lastPacketAtRef.current === 0 || Date.now() - lastPacketAtRef.current < SIM_SILENCE_MS) return
+      lastPacketAtRef.current = 0
+      udpSenderRef.current = null
+      setSimPosition(null)
+      setSimStatus(prev => (prev.mode === 'udp' && prev.receiving) ? { ...prev, receiving: false } : prev)
+    }, 1000)
+    return () => clearInterval(t)
+  }, [feedOn])
 
   // ── Cleanup ────────────────────────────────────────────────────────────────
   const stopSim = useCallback(() => {
     modeRef.current = 'off'
+    lastPacketAtRef.current = 0
+    udpSenderRef.current = null
 
     if (udpRef.current) {
       try { udpRef.current.close() } catch { /* ignore */ }
@@ -184,6 +219,9 @@ export function useSimInput(): UseSimInputResult {
     let pktCount = 0
     socket.on('message', (msg: Buffer, rinfo?: { address?: string; port?: number }) => {
       const text = msg.toString('utf8')
+      // Pin to the first sender: any other host on the network must not be able to move the aircraft.
+      const from = rinfo?.address ?? ''
+      if (udpSenderRef.current !== null && from !== udpSenderRef.current) return
       pktCount++
       const verbose = pktCount === 1 || pktCount % 50 === 0
       if (verbose) console.log(`[sim/udp] #${pktCount} from ${rinfo?.address}:${rinfo?.port}, ${msg.length}B:`, text.slice(0, 120))
@@ -200,7 +238,10 @@ export function useSimInput(): UseSimInputResult {
 
         const pos = parseXgps(trimmed) ?? parseNmea(trimmed)
         if (pos) {
-          setSimPosition(pos)
+          // The first sender that sends a position we can read is the simulator (a stray packet that never
+          // parses cannot take the lock).
+          if (udpSenderRef.current === null) udpSenderRef.current = from
+          publish(pos)
           if (verbose) console.log('[sim/udp] parsed pos:', pos.lat, pos.lng)
         } else if (verbose) {
           console.log('[sim/udp] unparsed:', trimmed.slice(0, 60))
@@ -230,7 +271,7 @@ export function useSimInput(): UseSimInputResult {
       console.log('[sim/udp] bound on 0.0.0.0:' + UDP_PORT)
       setSimStatus({ mode: 'udp', port: UDP_PORT, receiving: false })
     })
-  }, [stopSim, parseXgps, parseNmea])
+  }, [stopSim, parseXgps, parseNmea, publish])
 
   // ── Mode B: WebSocket bridge ──────────────────────────────────────────────
   const startWs = useCallback((url: string) => {
@@ -255,7 +296,7 @@ export function useSimInput(): UseSimInputResult {
         const trimmed = line.trim()
         if (!trimmed) continue
         const pos = parseXgps(trimmed) ?? parseNmea(trimmed)
-        if (pos) setSimPosition(pos)
+        if (pos) publish(pos)
       }
     }
 
@@ -270,7 +311,7 @@ export function useSimInput(): UseSimInputResult {
       stopSim()
       setSimStatus({ mode: 'error', message: `Disconnected from ${url}` })
     }
-  }, [stopSim, parseXgps, parseNmea])
+  }, [stopSim, parseXgps, parseNmea, publish])
 
   return { simStatus, simPosition, startUdp, startWs, stopSim }
 }

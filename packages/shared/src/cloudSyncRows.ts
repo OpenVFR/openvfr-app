@@ -10,7 +10,9 @@ import type {
   RouteDocType, AircraftProfileDocType, UserWaypointDocType, FlightLogDocType, AssistantReview,
 } from './types'
 
-const iso = (ms: number) => new Date(ms).toISOString()
+/** A row whose time is not a number (damaged local data) must not make `toISOString()` throw and stop the whole
+ *  table from syncing: it reads as the oldest possible, so the server's copy (if any) wins and nothing newer is claimed. */
+const iso = (ms: number) => new Date(Number.isFinite(ms) ? ms : 0).toISOString()
 const ts  = (v: unknown) => { const t = Date.parse(String(v)); return Number.isFinite(t) ? t : 0 }
 const json = <T>(v: unknown, fallback: T): T => {
   if (typeof v !== 'string') return (v ?? fallback) as T

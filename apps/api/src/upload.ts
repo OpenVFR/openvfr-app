@@ -9,12 +9,17 @@ export class BodyTooLarge extends Error {
   constructor() { super('Request body too large') }
 }
 
+/** Thrown by readLimitedFormData when the body is not complete within its deadline (a very slow sender). */
+export class BodyTimedOut extends Error {
+  constructor() { super('Request body too slow') }
+}
+
 /**
  * Read a multipart body, failing as soon as it exceeds `maxBytes`: checks
  * Content-Length up front and counts bytes as they stream, so a chunked or
  * lying client can't make the server buffer more than the cap.
  */
-export async function readLimitedFormData(req: Request, maxBytes: number): Promise<FormData> {
+export async function readLimitedFormData(req: Request, maxBytes: number, deadlineMs = 0): Promise<FormData> {
   const declared = Number(req.headers.get('content-length') ?? NaN)
   if (Number.isFinite(declared) && declared > maxBytes) throw new BodyTooLarge()
   if (!req.body) return req.formData()
@@ -24,8 +29,14 @@ export async function readLimitedFormData(req: Request, maxBytes: number): Promi
   const reader = req.body.getReader()
   const chunks: Uint8Array[] = []
   let seen = 0
+  // A deadline for the whole body: a client that sends a byte now and then would otherwise hold whatever slot
+  // the caller took (the read has no other limit than the server's own request timeout).
+  let timedOut = false
+  const timer = deadlineMs > 0 ? setTimeout(() => { timedOut = true; void reader.cancel().catch(() => {}) }, deadlineMs) : null
+  try {
   for (;;) {
     const { done, value } = await reader.read()
+    if (timedOut) throw new BodyTimedOut()
     if (done) break
     seen += value.byteLength
     if (seen > maxBytes) {
@@ -33,6 +44,12 @@ export async function readLimitedFormData(req: Request, maxBytes: number): Promi
       throw new BodyTooLarge()
     }
     chunks.push(value)
+  }
+  } catch (err) {
+    if (timedOut) throw new BodyTimedOut()
+    throw err
+  } finally {
+    if (timer) clearTimeout(timer)
   }
   // Only the content type (multipart boundary) matters for parsing.
   const headers = new Headers()

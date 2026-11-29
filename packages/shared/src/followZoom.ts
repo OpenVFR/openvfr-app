@@ -9,8 +9,7 @@
  *   the aircraft AND the focus point (departure or destination) stay on screen.
  * - createFocusTracker(): picks that focus point from the flight so far and
  *   the planned route.
- * - followOffset(): where the aircraft sits on screen (SkyDemon's MapFollower:
- *   bottom edge in track/course up, opposite the track in north up).
+ * - followOffset(): where the aircraft sits on screen (bottom edge in track/course up, opposite the track in north up).
  * - zoomForScale(): the pilot's cruise map scale (1:N) as a zoom level.
  * - followCountdownSecs(): seconds left until a panned map returns to the
  *   aircraft.
@@ -34,25 +33,23 @@ const AUTO_ZOOM_MARGIN_DP = (20 / 25.4) * 160
 export const AUTO_ZOOM_PREFERRED = 11
 /** Fallback closest zoom when no latitude-based limit is given (see AUTO_ZOOM_CLOSEST_SCALE). */
 export const AUTO_ZOOM_MAX = 13
-/** In flight auto-zoom never goes closer than 1:N: SkyDemon's 1:50k, which is
- *  measured on the real screen (about our 1:35k, see CRUISE_SCALE_DEFAULT).
+/** In flight auto-zoom never goes closer than 1:N, measured on the real screen (about our 1:35k, see CRUISE_SCALE_DEFAULT).
  *  Closer only adds runway and taxiway outlines and loses the circuit's
  *  surroundings. */
 export const AUTO_ZOOM_CLOSEST_SCALE = 35_000
-/** Stopped at an aerodrome: taxi view 1:N (SkyDemon's 1:10k, about our 1:7k). */
+/** Stopped at an aerodrome: taxi view 1:N. */
 export const TAXI_SCALE = 7_000
 /** Stopped: below this ground speed (kt)... */
 export const STOPPED_KTS = 10
-/** ...for this long after a flight (SkyDemon: 5 s plus a terrain check; we use the altitude check below instead)... */
+/** ...for this long after a flight (with the altitude check below, no terrain check)... */
 export const STOPPED_CONFIRM_MS = 10_000
 /** ...with the GPS altitude steady within this (ft): a gyro hovering into the wind or a slow descent is not stopped. */
 export const STOPPED_ALT_RANGE_FT = 60
-/** "At an aerodrome": within this distance (NM) of one of its runway thresholds (SkyDemon: 1.5 NM). */
+/** "At an aerodrome": within this distance (NM) of one of its runway thresholds. */
 export const AT_AERODROME_NM = 1.5
 /** Cruise map scale (1:N): the widest view auto-zoom uses, and where it returns
- *  once the departure / destination no longer fits. SkyDemon's "preferred map
- *  scale" (1:500k there, measured on the real screen; our 1:N label counts a
- *  96 dpi CSS pixel, so its tablet view is about our 1:350k). */
+ *  once the departure / destination no longer fits. The pilot's preferred map
+ *  scale, measured on the real screen (our 1:N label counts a 96 dpi CSS pixel). */
 export const CRUISE_SCALE_DEFAULT = 350_000
 export const CRUISE_SCALE_MIN = 50_000
 export const CRUISE_SCALE_MAX = 2_000_000
@@ -251,7 +248,7 @@ export function createFocusTracker(): FocusTracker {
 
 /**
  * Where the aircraft sits on screen while following, as an offset (dp, x right
- * / y down) from the centre of the usable map area, like SkyDemon:
+ * / y down) from the centre of the usable map area:
  *  - track / course up: at the bottom edge, one symbol size above it, so
  *    nearly the whole map shows what lies ahead;
  *  - north up: opposite its track on an ellipse at 75% of the way from the
@@ -282,7 +279,7 @@ export function zoomForScale(lat: number, ratio: number): number {
 }
 
 /**
- * SkyDemon's flight situation, as far as the map needs it: tells when the
+ * The flight situation, as far as the map needs it: tells when the
  * aircraft has just become stopped -- on the first fix while slow (flying mode
  * started on the ground), or after a flight once it has been below STOPPED_KTS
  * for STOPPED_CONFIRM_MS with a steady altitude. `update` returns true only on

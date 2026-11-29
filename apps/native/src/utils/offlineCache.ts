@@ -184,7 +184,8 @@ function getCacheDir(): Directory {
     // One-time: the glide check now reads the small lakes file; an earlier build's ~24 MB water file is never read again.
     try {
       for (const item of dir.list()) {
-        if (item instanceof File && /-water\.geojson$/.test(item.name)) item.delete()
+        // `.part` = a download the app was closed during (see downloadAssets); nothing is downloading at start.
+        if (item instanceof File && (/-water\.geojson$/.test(item.name) || /\.part$/.test(item.name))) item.delete()
       }
     } catch (e) {
       console.warn('[offlineCache] old water file cleanup failed:', e)
@@ -289,7 +290,10 @@ export async function downloadAssets(
   assets = list.filter(a => !isAbsentBundled(a))
   for (let i = 0; i < assets.length; i++) {
     const asset = assets[i]
-    const dest  = new File(dir, asset.fileName)
+    const final = new File(dir, asset.fileName)
+    // Downloaded beside the good copy and swapped in once complete: an interrupted update (network drop, app
+    // closed, disk full) used to leave no offline data for the asset at all, the basemap's 600+ MB included.
+    const dest  = new File(dir, `${asset.fileName}.part`)
     if (dest.exists) dest.delete()
     let announcedBytes = 0
     const task = File.createDownloadTask(await remoteUrlForReady(asset.fileName), dest, {
@@ -330,6 +334,9 @@ export async function downloadAssets(
       // (offline first launch, race with index.js's bootstrap fetch), this
       // asset just isn't tracked for staleness until the next successful
       // download -- never blocks or fails the download itself.
+      // Complete and checked: only now does it replace the copy that was there.
+      if (final.exists) final.delete()
+      dest.move(final)
       const serverHash = getCachedTileManifest()?.files?.[asset.fileName]?.sha256
       if (serverHash) {
         const sidecar = readSidecar()

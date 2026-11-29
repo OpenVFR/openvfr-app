@@ -402,6 +402,12 @@ export class TableSync<L> {
           const text = await res.text().catch(() => '')
           throw new HttpError(res.status, `${method} ${path.split('?')[0]} ${res.status} ${text.slice(0, 200)}`)
         }
+        // The body is read here, while the timer still runs: a link that stalls after the headers would
+        // otherwise hang whoever reads it (the round, and with it sign-out) with no way to stop it.
+        if (typeof res.text === 'function') {
+          const text = await res.text()
+          return new Response(text === '' ? null : text, { status: res.status, headers: res.headers })
+        }
         return res
       } catch (err) {
         if (err instanceof HttpError) throw err
@@ -476,7 +482,18 @@ export class TableSync<L> {
     // with the same set of keys together.
     const byShape = new Map<string, L[]>()
     for (const r of rows) {
-      const shape = Object.keys(adapter.toServer(r, this.userId)).sort().join(',')
+      let shape: string
+      try {
+        shape = Object.keys(adapter.toServer(r, this.userId)).sort().join(',')
+      } catch (err) {
+        // A row that cannot be turned into a server row (damaged local data) is refused for good: it must not
+        // fail every round of this table.
+        const id = adapter.version(r).id
+        const message = err instanceof Error ? err.message : String(err)
+        if (!this.rejectedRows.has(id)) this.log('row cannot be uploaded, not retrying', id, message)
+        this.rejectedRows.set(id, { table: adapter.table, id, reason: 'refused', detail: message })
+        continue
+      }
       byShape.set(shape, [...(byShape.get(shape) ?? []), r])
     }
     for (const batch of [...byShape.values()].flatMap(g => chunks(g, adapter.uploadBatch ?? 50))) {

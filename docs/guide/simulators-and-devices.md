@@ -42,6 +42,10 @@ Settings → Simulator, choose one of:
   (`$GPRMC` and `$GPGGA`). The script is `nmea-ws-bridge.mjs` in the
   `openvfr-app` repository (`apps/native/scripts`).
 
+The app listens to the first sender it hears and ignores packets from any
+other computer on the network. If the packets stop for 5 seconds the
+simulator position is dropped and your own GPS is used again.
+
 Connecting is not flying: the simulator's aircraft shows as your position,
 and it stands in for the GPS. Takeoff and landing are detected from it the
 same way (Settings → Flying mode → *Auto flying mode*), or choose

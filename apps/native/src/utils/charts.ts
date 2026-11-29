@@ -274,7 +274,13 @@ export function renderChartPage(
   const stem = docUri.split('/').pop()?.replace(/\.pdf$/i, '') ?? 'chart'
   const key = `${stem}-p${page}-w${Math.round(targetWidthPx)}-c${crop.map(c => Math.round(c * 1000)).join('_')}`
   const hit = rendered.get(key)
-  if (hit) return hit
+  if (hit) {
+    // Used again: the newest, so it is the last to be evicted (an overlay's image is rendered first and was the
+    // first to go while the viewer's crops piled up behind it).
+    const at = renderOrder.indexOf(key)
+    if (at >= 0) { renderOrder.splice(at, 1); renderOrder.push(key) }
+    return hit
+  }
   const p = (async () => {
     const first = await native.pageInfo(docUri, page)
     const size = renderSize(first.widthPt, first.heightPt, targetWidthPx, crop)
@@ -285,7 +291,11 @@ export function renderChartPage(
   })()
   rendered.set(key, p)
   renderOrder.push(key)
-  p.catch(() => { rendered.delete(key) })
+  p.catch(() => {
+    rendered.delete(key)
+    const at = renderOrder.indexOf(key)
+    if (at >= 0) renderOrder.splice(at, 1)    // a failed render must not use up one of the kept places
+  })
   while (renderOrder.length > RENDER_KEEP) {
     const old = renderOrder.shift()!
     rendered.delete(old)

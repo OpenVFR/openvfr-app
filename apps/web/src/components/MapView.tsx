@@ -390,6 +390,9 @@ const SNAP_LAYERS = [
 
 
 const noop = () => {}
+/** How often the bulk NOTAM texts (the map's ATC hint badges) are fetched: the server refreshes them every ~3 min. */
+const NOTAM_HINT_POLL_MS = 5 * 60_000
+
 // Stable empty list for alert categories the pilot turned off.
 const NO_ALERTS: never[] = []
 
@@ -661,7 +664,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   const cruiseMapScaleRef = useRef(cruiseMapScale)
   useEffect(() => { cruiseMapScaleRef.current = cruiseMapScale }, [cruiseMapScale])
   // A manual zoom pauses auto-zoom until the next takeoff or landing, a new
-  // focus point, or Resume in the tools menu (SkyDemon); turning the setting
+  // focus point, or Resume in the tools menu; turning the setting
   // off and on, or a new cruise scale, also clears the pause.
   const [autoZoomPaused, setAutoZoomPaused] = useState(false)
   const autoZoomPausedRef = useRef(false)
@@ -674,7 +677,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   const autoFitRef = useRef(false)
   const takeoffPendingRef = useRef(false)
   const focusKeyRef = useRef('')
-  // Taxi zoom (SkyDemon): on becoming stopped at an aerodrome, once.
+  // Taxi zoom: on becoming stopped at an aerodrome, once.
   const stopTrackerRef = useRef(createStopTracker())
   const taxiPendingRef = useRef(false)
   // Deadline of the pending return-to-follow (null = none); drives the countdown on the locate button.
@@ -780,6 +783,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   const {
     mode:     flyingMode,
     position: gpsPosition,
+    gpsLost,
     startGps,
     startSim,
     stop:     stopFlying,
@@ -932,9 +936,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // thing to re-render; it only needs ~1 Hz position, not every tick.
   const chartPos = useThrottledValue(gpsPosition, 2000)
   const chartVSpeedFpm = useThrottledValue(gpsVSpeedFpm, 2000)
+  const alongHintRef = useRef<number | undefined>(undefined)
   const aircraftDistNm = useMemo(() => {
-    if (flyingMode === 'off' || !chartPos || routeWaypoints.length < 2) return undefined
-    return distanceAlongRouteNm(routeWaypoints, chartPos)
+    if (flyingMode === 'off' || !chartPos || routeWaypoints.length < 2) { alongHintRef.current = undefined; return undefined }
+    // The last position as a hint: on an out-and-back route the marker must not jump to the other pass.
+    const d = distanceAlongRouteNm(routeWaypoints, chartPos, alongHintRef.current)
+    alongHintRef.current = d
+    return d
   }, [flyingMode, chartPos, routeWaypoints])
   // Lateral deviation from the planned line — mirrors native's identical
   // crossTrackNm wiring. VirtualRadar's terrain/airspace/MSA data is only
@@ -1895,6 +1903,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // user manually re-toggled it (which runs setVisibility() and forces a fresh,
     // unambiguous apply()). Removing this block leaves exactly one writer per
     // setting, eliminating the race outright rather than trying to win it.
+    // The cleanup this handler builds (the window keydown listener) is kept here: a value returned from an event
+    // handler is thrown away, so the listener used to stay on window after the map was removed.
+    let styleReadyCleanup: (() => void) | undefined
     map.once('styledata', () => {
       // Also register here so images are guaranteed present before any render.
       registerAllImages()
@@ -2732,18 +2743,24 @@ export default function MapView({ auth }: { auth: AuthState }) {
         commitDrag({ lngLat: cur, point })
       })
 
-      // Cancel drag on Escape key.
+      // Cancel a drag: Escape, or the browser cancelling the touch (a system gesture, palm rejection, a
+      // notification). Without the second, the drag state stayed set with panning disabled, and the next touchend
+      // committed a move the pilot never made.
+      const cancelDrag = () => {
+        clearLegLongPress()
+        dragInsertRef.current = null
+        dragMoveRef.current   = null
+        map.dragPan.enable()
+        clearPreview()
+        map.getCanvas().style.cursor = baseCursor()
+      }
       const onKeyDown = (ev: KeyboardEvent) => {
         if (ev.key === 'Escape' && (dragInsertRef.current || dragMoveRef.current || legLongPressRef.current !== null)) {
           ev.preventDefault() // consumed: don't also close the open popup
-          clearLegLongPress()
-          dragInsertRef.current = null
-          dragMoveRef.current   = null
-          map.dragPan.enable()
-          clearPreview()
-          map.getCanvas().style.cursor = baseCursor()
+          cancelDrag()
         }
       }
+      map.on('touchcancel', () => { if (dragInsertRef.current || dragMoveRef.current || legLongPressRef.current !== null) cancelDrag() })
       window.addEventListener('keydown', onKeyDown)
 
       // ── Ruler measurement sources + layers ────────────────────────────────
@@ -3234,7 +3251,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       })
 
       setMapReady(true)
-      return () => { clearLegLongPress(); window.removeEventListener('keydown', onKeyDown) }
+      styleReadyCleanup = () => { clearLegLongPress(); window.removeEventListener('keydown', onKeyDown) }
     })
 
     // ── Click → popup ─────────────────────────────────────────────────────
@@ -4002,6 +4019,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       map.off('zoomstart', onZoomStart)
       clearTimeout(dragEndTimer)
       clearTimeout(followReturnTimer)
+      styleReadyCleanup?.()
       map.remove()
       mapRef.current = null
     }
@@ -4780,8 +4798,17 @@ export default function MapView({ auth }: { auth: AuthState }) {
 
     applyAtcRingColors()
     void applyNotamHints()
-    const interval = setInterval(() => { applyAtcRingColors(); void applyNotamHints() }, 60_000)
-    return () => clearInterval(interval)
+    // The ring follows local schedules (cheap, every minute); the NOTAM texts change on the server every few
+    // minutes, so they are asked for at that pace. Nothing runs while the tab is hidden; both catch up on return.
+    let lastHintsAt = Date.now()
+    const tick = () => {
+      if (document.hidden) return
+      applyAtcRingColors()
+      if (Date.now() - lastHintsAt >= NOTAM_HINT_POLL_MS - 1000) { lastHintsAt = Date.now(); void applyNotamHints() }
+    }
+    const interval = setInterval(tick, 60_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', tick) }
   }, [mapReady, toweredAerodromesLoaded, auth.user])
 
   // Sync gpsPosition → aircraft layer on map + optional centering.
@@ -4885,7 +4912,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
         ))
       }
     }
-    // Per flight (SkyDemon's flight situation): stopped -> airborne is the
+    // Per flight: stopped -> airborne is the
     // take-off; both it and stopping clear a manual-zoom pause.
     if (gpsPosition.speedKts < 15 && airborneRef.current) {
       airborneRef.current = false
@@ -4912,7 +4939,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       const container = map.getContainer()
       const viewW = container.clientWidth
       const viewH = container.clientHeight
-      // Where the aircraft sits (SkyDemon's MapFollower): at the bottom edge in
+      // Where the aircraft sits: at the bottom edge in
       // track / course up, opposite its track in north up; centred on the
       // ground. easeTo's `offset` is in screen pixels after the rotation.
       const pos = { lat: gpsPosition.lat, lng: gpsPosition.lng }
@@ -5418,6 +5445,14 @@ export default function MapView({ auth }: { auth: AuthState }) {
           >
             Cancel
           </button>
+        </div>
+      )}
+
+      {flyingMode === 'gps' && (gpsLost || gpsPosition?.noAlt) && (
+        <div className={`${css.updateBanner} ${css.staleBanner}`} role="alert">
+          {gpsLost
+            ? 'GPS signal lost: the position shown is the last known one and alerts are not current.'
+            : 'No GPS altitude: airspace, obstacle and airfield alerts are judged on position only.'}
         </div>
       )}
 

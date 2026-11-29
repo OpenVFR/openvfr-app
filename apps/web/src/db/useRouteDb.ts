@@ -68,6 +68,13 @@ export function usePersistedRoute(): [
   aircraftIdRef.current    = aircraftId
   activeRouteIdRef.current = activeRouteId
 
+  // Set by the first change (every change persists): the stored route that is read on mount must not then
+  // replace it. A map link (?route=) or an early edit can run before the read finishes, and the late read used
+  // to put the old stored route back on screen while the new one was already saved.
+  const editedBeforeLoadRef = useRef(false)
+  /** The stored route has been read (or reading failed). */
+  const loadedRef = useRef(false)
+
   // Undo history lives in a ref (updated synchronously alongside the route
   // refs); `historyVersion` only exists to re-render canUndo/canRedo.
   const historyRef = useRef<UndoHistory<RouteSnapshot>>(emptyHistory())
@@ -100,7 +107,9 @@ export function usePersistedRoute(): [
   useEffect(() => {
     getDb().then(async (db) => {
       const doc = await db.routes.findOne(ROUTE_ID).exec()
-      if (doc) {
+      if (doc && editedBeforeLoadRef.current) {
+        localStorage.removeItem(LS_KEY)
+      } else if (doc) {
         setWaypointsState([...doc.waypoints] as RouteWaypoint[])
         setLegOverridesState([...(doc.legOverrides ?? [])] as LegOverride[])
         setAircraftIdState(doc.aircraftId ?? '')
@@ -130,10 +139,15 @@ export function usePersistedRoute(): [
         const raw = localStorage.getItem(LS_KEY)
         if (raw) setWaypointsState(JSON.parse(raw) as RouteWaypoint[])
       } catch { /* ignore */ }
-    }).finally(() => setLoaded(true))
+    }).finally(() => { loadedRef.current = true; setLoaded(true) })
   }, [])
 
-  const persist = useCallback((wps: RouteWaypoint[], ovr: LegOverride[], acId?: string, routeId?: string) => {
+  const persist = useCallback((wps: RouteWaypoint[], ovr: LegOverride[], acId?: string, routeId?: string, routeEdit = false) => {
+    // Only a change of the route itself counts as "edited before the stored route was read". A change of the
+    // selected aircraft or the link (which MapView makes on mount) must neither mark it, nor be saved before
+    // the read: it would write the still-empty waypoints over the stored route.
+    if (routeEdit) editedBeforeLoadRef.current = true
+    else if (!loadedRef.current) return
     getDb().then((db) =>
       db.routes.upsert({
         id: ROUTE_ID, name: 'Current Route', waypoints: wps, legOverrides: ovr,
@@ -164,7 +178,7 @@ export function usePersistedRoute(): [
     legOverridesRef.current = trimmed
     setWaypointsState(next)
     setLegOverridesState(trimmed)
-    persist(next, trimmed)
+    persist(next, trimmed, undefined, undefined, true)
   }, [persist, recordHistory])
 
   const setLegOverrides = useCallback<OverrideSetter>((updater) => {
@@ -174,7 +188,7 @@ export function usePersistedRoute(): [
     recordHistory()
     legOverridesRef.current = next
     setLegOverridesState(next)
-    persist(waypointsRef.current, next)
+    persist(waypointsRef.current, next, undefined, undefined, true)
   }, [persist, recordHistory])
 
   const applySnapshot = useCallback((snap: RouteSnapshot) => {
@@ -189,7 +203,7 @@ export function usePersistedRoute(): [
       activeRouteIdRef.current = snap.linkedRouteId
       setActiveRouteIdState(snap.linkedRouteId)
     }
-    persist(snap.waypoints, snap.legOverrides)
+    persist(snap.waypoints, snap.legOverrides, undefined, undefined, true)
     setHistoryVersion(v => v + 1)
   }, [persist])
 
@@ -224,7 +238,7 @@ export function usePersistedRoute(): [
     setLegOverridesState(safeOvr)
     setAircraftIdState(nextAcId)
     setActiveRouteIdState(nextRouteId)
-    persist(wps, safeOvr, nextAcId, nextRouteId)
+    persist(wps, safeOvr, nextAcId, nextRouteId, true)
     sessionRef.current = null
     setEditSessionActive(false)
     historyRef.current = emptyHistory()

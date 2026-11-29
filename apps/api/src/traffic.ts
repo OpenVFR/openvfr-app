@@ -536,7 +536,9 @@ async function poll(): Promise<number> {
     })
 
     if (res.status === 429) {
-      const retryAfter = parseInt(res.headers.get('X-Rate-Limit-Retry-After-Seconds') ?? '120', 10)
+      const parsedRetry = parseInt(res.headers.get('X-Rate-Limit-Retry-After-Seconds') ?? '', 10)
+      // A missing or malformed header must not become NaN: setTimeout(NaN) is an immediate re-poll.
+      const retryAfter = Number.isFinite(parsedRetry) && parsedRetry > 0 ? Math.min(parsedRetry, 86_400) : 120
       console.warn(`[traffic] Rate limited — backing off ${retryAfter} s`)
       _openskyBlockedUntil = Date.now() + retryAfter * 1000
       settleWaiters()

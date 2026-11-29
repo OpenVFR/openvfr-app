@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 
-import { plannedAltitudeLine, buildVirtualRadarProfile, DEFAULT_PERF_MODEL } from './virtualRadarCalc'
+import { plannedAltitudeLine, buildVirtualRadarProfile, DEFAULT_PERF_MODEL, distanceAlongRouteNm, routeLengthNm } from './virtualRadarCalc'
 describe('plannedAltitudeLine on a short route', () => {
   const prof = [
     { distNm: 0, altFt: 1700 }, { distNm: 2.7, altFt: 1700 },
@@ -36,5 +36,32 @@ describe('the route profile and gliding sectors', () => {
   it('draws a glider site and a model area, but not a federation\'s gliding sector (a band per sector would swamp the chart)', () => {
     expect(run(square('SITE', 'GLDR', 'GLDR'), square('MODEL', 'MODEL', 'MODEL'), square('SECTOR', 'GLDR', 'GLIDING')).sort()).toEqual(['MODEL', 'SITE'])
     expect(run(square('SECTOR', 'GLDR', 'GLIDING'))).toEqual([])
+  })
+})
+
+describe('distanceAlongRouteNm on a route that runs over its own track', () => {
+  const A = { lat: 59.0, lng: 18.0 }, B = { lat: 59.0, lng: 19.0 }
+  const outAndBack = [A, B, A]
+  const mid = { lat: 59.0, lng: 18.5 }
+
+  it('route length is the whole there-and-back distance', () => {
+    const one = routeLengthNm([A, B])
+    expect(routeLengthNm(outAndBack)).toBeCloseTo(2 * one, 1)
+  })
+
+  it('the end of an out-and-back is at the full length, not 0', () => {
+    expect(distanceAlongRouteNm(outAndBack, A)).toBeCloseTo(0, 1)  // the start itself: either end is the same place
+    expect(distanceAlongRouteNm(outAndBack, A, routeLengthNm(outAndBack))).toBeCloseTo(routeLengthNm(outAndBack), 1)
+  })
+
+  it('on the way back the hint keeps the marker on the return leg', () => {
+    const total = routeLengthNm(outAndBack)
+    expect(distanceAlongRouteNm(outAndBack, mid, 0.1 * total)).toBeCloseTo(total * 0.25, 0)
+    expect(distanceAlongRouteNm(outAndBack, mid, 0.8 * total)).toBeCloseTo(total * 0.75, 0)
+  })
+
+  it('a plain route is unchanged', () => {
+    const one = routeLengthNm([A, B])
+    expect(distanceAlongRouteNm([A, B], mid)).toBeCloseTo(one / 2, 1)
   })
 })

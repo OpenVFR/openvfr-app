@@ -54,7 +54,7 @@ import { createWxGrid, parseWxGridSources } from './wxGrid'
 import { RateLimiter, limitFromEnv } from './rateLimiter'
 import { pohUsageLine } from './pohUsage'
 import { PohGuards, pohGuardConfigFromEnv, countPdfPages } from './pohGuards'
-import { BodyTooLarge, readLimitedFormData, looksLikePdf } from './upload'
+import { BodyTooLarge, BodyTimedOut, readLimitedFormData, looksLikePdf } from './upload'
 import { createWeatherCache, type WxUpstreamResult } from './weatherCache'
 import { chartDocumentRoutes } from './chartDocuments'
 import { createBriefingService, parseRouteInput, parseDepartureTime, BriefingInputError, currentBriefingUser, type WeatherFor } from './briefingService'
@@ -74,6 +74,8 @@ const MAX_FILE_MB      = 50
 const POH_BODY_LIMIT   = (MAX_FILE_MB + 1) * 1024 * 1024
 /** Every other /api/* request carries small JSON (auth, admin) or nothing. */
 const API_BODY_LIMIT   = 1024 * 1024
+/** The whole POH upload must arrive within this; a slower sender is cut off and its upload slot freed. */
+const POH_BODY_DEADLINE_MS = 60_000
 
 // ---------------------------------------------------------------------------
 // System prompt
@@ -328,16 +330,33 @@ app.post('/api/poh-extract', async (c) => {
   const early = pohGuards.precheck(session.user.id)
   if (!early.allowed) return pohLimitResponse(c, early)
 
-  // ── Parse multipart body (size-capped while streaming) ─────────────────
+  // A place to read the body, before reading it (see PohGuards.tryUpload); given back in the finally, whatever
+  // the way out, so no early return can leak it and lock the account out of uploads.
+  const upload = pohGuards.tryUpload(session.user.id)
+  if (!upload.allowed) return pohLimitResponse(c, upload)
+
+  // ── Parse multipart body (size-capped while streaming, and within a deadline) ──
   let file: FormDataEntryValue | null
+  let bytes: Uint8Array = new Uint8Array(0)
   try {
-    const body = await readLimitedFormData(c.req.raw, POH_BODY_LIMIT)
+    const body = await readLimitedFormData(c.req.raw, POH_BODY_LIMIT, POH_BODY_DEADLINE_MS)
     file = body.get('file')
+    if (file && typeof file !== 'string') {
+      if (file.size > MAX_FILE_MB * 1024 * 1024) {
+        return c.json({ error: `File is ${(file.size / (1024 * 1024)).toFixed(1)} MB — maximum is ${MAX_FILE_MB} MB.` }, 413)
+      }
+      bytes = new Uint8Array(await file.arrayBuffer())
+    }
   } catch (err) {
     if (err instanceof BodyTooLarge) {
       return c.json({ error: `File too large — maximum is ${MAX_FILE_MB} MB.` }, 413)
     }
+    if (err instanceof BodyTimedOut) {
+      return c.json({ error: 'The upload took too long. Try again on a faster connection.' }, 408)
+    }
     return c.json({ error: 'Failed to parse request body.' }, 400)
+  } finally {
+    upload.release()
   }
 
   if (!file || typeof file === 'string') {
@@ -345,18 +364,11 @@ app.post('/api/poh-extract', async (c) => {
   }
 
   const fileMb = file.size / (1024 * 1024)
-  if (fileMb > MAX_FILE_MB) {
-    return c.json(
-      { error: `File is ${fileMb.toFixed(1)} MB — maximum is ${MAX_FILE_MB} MB.` },
-      413,
-    )
-  }
 
   if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
     return c.json({ error: 'Only PDF files are accepted.' }, 400)
   }
 
-  const bytes = new Uint8Array(await file.arrayBuffer())
   if (!looksLikePdf(bytes)) {
     return c.json({ error: 'Only PDF files are accepted.' }, 400)
   }
@@ -500,12 +512,14 @@ app.post('/api/poh-extract', async (c) => {
         stack: err instanceof Error ? err.stack : undefined,
       })
 
-      if (msg.includes('401') || msg.includes('AuthenticationFailed') || msg.includes('InvalidApiKey')) {
+      // The SDK's own status first; the text only when there is none (a digit string in a message proves nothing).
+      const httpStatus = typeof sdkErr?.status === 'number' ? sdkErr.status : null
+      if (httpStatus === 401 || (httpStatus === null && /AuthenticationFailed|InvalidApiKey|\b401\b/.test(msg))) {
         console.error('[poh-extract] Auth error:', msg)
         await stream.writeSSE({ data: JSON.stringify({ error: 'POH extraction service is misconfigured on the server.' }) })
         return
       }
-      if (msg.includes('429') || msg.includes('TooManyRequests') || msg.includes('RateLimitReached')) {
+      if (httpStatus === 429 || (httpStatus === null && /TooManyRequests|RateLimitReached|\b429\b/.test(msg))) {
         const retryMatch = /retry.?after[:\s]+(\d+)/i.exec(msg)
         const retrySecs = retryMatch?.[1] ? parseInt(retryMatch[1], 10) + 5 : 65
         console.error('[poh-extract] Rate limit (retrySecs=%d):', retrySecs, msg)
@@ -581,7 +595,7 @@ app.get('/api/traffic/latest', async (c) => {
 // a ceiling one authenticated account could pin thousands of them and
 // exhaust file descriptors/memory. A real user has a handful of tabs/devices
 // at most.
-const SSE_MAX_PER_USER = Number(process.env['SSE_MAX_PER_USER'] ?? 5)
+const SSE_MAX_PER_USER = limitFromEnv('SSE_MAX_PER_USER', 5)
 const sseConnections = new Map<string, number>()
 
 app.get('/api/traffic/stream', async (c) => {
@@ -614,7 +628,15 @@ app.get('/api/traffic/stream', async (c) => {
   const writer = writable.getWriter()
   const enc = new TextEncoder()
 
+  // Every message is a full snapshot, so one that cannot be sent yet may simply be skipped: a client that has
+  // stopped reading would otherwise have a batch per OGN tick queued in memory until its connection finally dies.
+  let skipped = 0
   const write = (data: string): void => {
+    if (writer.desiredSize !== null && writer.desiredSize <= 0) {
+      if (++skipped > 6) cleanup(true)  // stalled for ~30 s of ticks: tear it down, the client reconnects on its own
+      return
+    }
+    skipped = 0
     writer.write(enc.encode(`data: ${data}\n\n`)).catch(() => cleanup())
   }
 
@@ -625,15 +647,17 @@ app.get('/api/traffic/stream', async (c) => {
     writer.write(enc.encode(': heartbeat\n\n')).catch(() => cleanup())
   }, 30_000)
 
-  function cleanup(): void {
+  // `abort`: a stalled client has chunks queued that a close() would wait behind, leaving the socket open; abort tears the response down.
+  function cleanup(abort = false): void {
     clearInterval(heartbeatInterval)
     unregister()
     release()
-    writer.close().catch(() => {})
+    if (abort) writer.abort().catch(() => {})
+    else writer.close().catch(() => {})
   }
 
   // Detect client disconnect: when the request is aborted, clean up.
-  c.req.raw.signal.addEventListener('abort', cleanup, { once: true })
+  c.req.raw.signal.addEventListener('abort', () => cleanup(), { once: true })
 
   return new Response(readable, {
     headers: {

@@ -37,16 +37,16 @@ import { EUROPEAN_REGIONS, isSupportedRegion } from '@open-vfr/shared/regions'
 import { currentAiracCycle } from '@open-vfr/shared/airac'
 import { countryPipelineDetail, countrySummaries, isPipelineJob, jobAppliesTo, PIPELINE_JOBS, queuePipelineJob, queuedCount } from './pipeline.js'
 import { externalApiUsage } from './externalProxy.js'
-import { RateLimiter } from './rateLimiter.js'
+import { RateLimiter, limitFromEnv } from './rateLimiter.js'
 import { APP_PLATFORMS, envMinBuilds, isAppPlatform, MAX_BUILD, minBuildRows, parseBuild, seenBuilds, setMinBuild } from './appVersion.js'
 
 const MAX_QUEUED_JOBS = 20
 
-const MAX_SESSION_MS = Number(process.env['ADMIN_MAX_SESSION_HOURS'] ?? 12) * 3_600_000
+const MAX_SESSION_MS = limitFromEnv('ADMIN_MAX_SESSION_HOURS', 12) * 3_600_000
 const verifyAccess = ACCESS_CONFIG ? createAccessVerifier(ACCESS_CONFIG) : null
 if (ACCESS_CONFIG) console.log(`[admin] Cloudflare Access required (${ACCESS_CONFIG.issuer})`)
 
-const RATE_PER_MIN = Number(process.env['ADMIN_RATE_PER_MIN'] ?? 120)
+const RATE_PER_MIN = limitFromEnv('ADMIN_RATE_PER_MIN', 120)
 
 const adminLimiter = new RateLimiter([{ windowMs: 60_000, max: RATE_PER_MIN }]) // keyed by admin user id
 function rateLimited(userId: string): boolean {

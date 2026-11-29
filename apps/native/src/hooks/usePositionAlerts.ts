@@ -247,7 +247,7 @@ export function usePositionAlerts(
   const airspaceDismissedRef    = useRef<Map<string, number>>(new Map())
   const obstructionDismissedRef = useRef<Map<string, number>>(new Map())
   const airfieldDismissedRef    = useRef<Map<string, number>>(new Map())
-  const prevAltRef              = useRef<{ altFt: number; ts: number } | null>(null)
+  const prevAltRef              = useRef<ClimbState | null>(null)
   const obsClimbRef             = useRef<ClimbState | null>(null)
   const insideRef               = useRef<Set<string>>(new Set())
   const notifInitializedRef     = useRef(false)
@@ -296,6 +296,7 @@ export function usePositionAlerts(
     }
 
     const { lat, lng, altFt, speedKts, trackDeg, accuracy } = position
+    const noAltitude = position.noAlt === true
     const ownAlt = { qnhFt: altFt, stdFt: position.altStdFt ?? null, qnhUncertain: position.altQnhUncertain === true }
     const terrainFt = position.terrainFt ?? null
     // Per-limit own altitude: FL limits compare on 1013.25, ft MSL limits on QNH.
@@ -311,11 +312,9 @@ export function usePositionAlerts(
 
     // ── Airspace warnings (useAirspaceWarnings algorithm) ─────────────────
     if (airspaceFeatures.length > 0) {
-      const prevAlt = prevAltRef.current
-      const climbRateFpm = (prevAlt && now - prevAlt.ts > 1000)
-        ? (altFt - prevAlt.altFt) / ((now - prevAlt.ts) / 60_000)
-        : 0
-      prevAltRef.current = { altFt, ts: now }
+      // Smoothed, like the obstruction check below: a raw one-second altitude difference is mostly jitter.
+      prevAltRef.current = noAltitude ? null : updateClimbRate(prevAltRef.current, altFt, now)
+      const climbRateFpm = prevAltRef.current?.rateFpm ?? 0
 
       const speedForLook = Math.max(speedKts, LOOKAHEAD_MIN_SPEED)
       const lookDistNm   = (lookaheadMin / 60) * speedForLook
@@ -327,7 +326,8 @@ export function usePositionAlerts(
       for (const f of airspaceFeatures) {
         const altLo = loAlt(f), altHi = hiAlt(f)
         const lowerFt = loLim(f), upperFt = hiLim(f)
-        const altInBand = insideBand(altLo, altHi, lowerFt, upperFt, insideRef.current.has(f.key))
+        // No GPS altitude: unknown, not 0 ft. Judge the horizontal position only (a 0 ft reading would hide every raised area).
+        const altInBand = noAltitude || insideBand(altLo, altHi, lowerFt, upperFt, insideRef.current.has(f.key))
         if (altInBand) {
           const key = f.key
           const insideCurrent = pointInPolygon(lat, lng, f.geometry)
@@ -394,7 +394,7 @@ export function usePositionAlerts(
       const current = new Set<string>()
       for (const f of airspaceFeatures) {
         if (!noticeWanted(f.cls, f.type, airspaceLevels)) continue
-        if (!insideBand(loAlt(f), hiAlt(f), loLim(f), hiLim(f), prevInside.has(f.key))) continue
+        if (!noAltitude && !insideBand(loAlt(f), hiAlt(f), loLim(f), hiLim(f), prevInside.has(f.key))) continue
         if (pointInPolygon(lat, lng, f.geometry)) current.add(f.key)
       }
       if (!notifInitializedRef.current) {
@@ -444,7 +444,8 @@ export function usePositionAlerts(
         const distNm = obstructionThreatDistNm(own, obs)
         if (distNm == null) continue
         const tipFt = obstructionTipFt(obs, terrainFt)
-        if (tipFt == null || obstructionRiskAltFt(altFt, climbRateFpm, distNm, speedKts) > tipFt + OBSTRUCTION_VERTICAL_BUFFER_FT) continue
+        if (tipFt == null) continue
+        if (!noAltitude && obstructionRiskAltFt(altFt, climbRateFpm, distNm, speedKts) > tipFt + OBSTRUCTION_VERTICAL_BUFFER_FT) continue
         found.push({ key: obs.key, kind: obs.kind, name: obs.name || obs.kind.replace('_', ' '),
           elevationFt: obs.groundKnown ? obs.elevFt : Math.round(terrainFt ?? 0), tipFt, estimated: obs.estimated, distNm, count: 1 })
       }
@@ -478,7 +479,7 @@ export function usePositionAlerts(
         if (Math.abs(lng - ad.lng) > AF_LATERAL_NM * AF_DEG_PER_NM * 2.5) continue
         const distNm = approxDistNm(lat, lng, ad.lat, ad.lng)
         if (distNm > AF_LATERAL_NM) continue
-        if (Math.abs(altFt - ad.elevationFt) > AF_VERTICAL_FT) continue
+        if (!noAltitude && Math.abs(altFt - ad.elevationFt) > AF_VERTICAL_FT) continue
         found.push({ key: ad.key, icao: ad.icao, name: ad.name,
           distNm: Math.round(distNm * 10) / 10, elevationFt: ad.elevationFt, primaryFreq: ad.primaryFreq })
       }

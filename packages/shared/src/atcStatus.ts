@@ -44,7 +44,9 @@ function parseHm(s: string | null): number | null {
   if (!m) return null
   const h = parseInt(m[1], 10)
   const mi = parseInt(m[2], 10)
-  if (h > 23 || mi > 59) return null
+  if (mi > 59) return null
+  if (h === 24) return mi === 0 ? 24 * 60 : null   // "24:00": the end of the day, a common closing time
+  if (h > 23) return null
   return h * 60 + mi
 }
 
@@ -79,18 +81,22 @@ export function computeAtcStatus(
 
   for (const h of hours) {
     if (h.by_notam) continue
-    if (h.day && DAY_INDEX[h.day] !== nowDow) continue
 
     const startMin = h.sunrise ? riseMin : parseHm(h.start)
     const endMin   = h.sunset  ? setMin  : parseHm(h.end)
     if (startMin == null || endMin == null) continue
 
+    // An entry belongs to the day it starts on. One that wraps past midnight (MON 22:00-06:00) is still
+    // in force until 06:00 on the next day, so on Tuesday 03:00 it is the Monday entry that applies.
+    const wraps = startMin > endMin
+    const startsToday = !h.day || DAY_INDEX[h.day] === nowDow
+    const startedYesterday = wraps && (!h.day || DAY_INDEX[h.day] === (nowDow + 6) % 7)
+    if (!startsToday && !startedYesterday) continue
+
     anyFixedEntry = true
 
-    const within = startMin <= endMin
-      ? (nowMin >= startMin && nowMin <= endMin)
-      // overnight wrap, e.g. 22:00–06:00
-      : (nowMin >= startMin || nowMin <= endMin)
+    const within = (startsToday && (wraps ? nowMin >= startMin : nowMin >= startMin && nowMin <= endMin))
+      || (startedYesterday && nowMin <= endMin)
 
     if (within) return { status: 'open', activeEntry: h }
   }

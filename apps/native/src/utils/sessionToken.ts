@@ -49,17 +49,27 @@ export async function getSessionToken(): Promise<string | null> {
   return loading
 }
 
+/** The token that was signed out last: a request still in flight at sign-out answers with it afterwards, and
+ *  the response hook must not store it again (the next sign-in has a token of its own). */
+let signedOutToken: string | null = null
+/** The cached token reached the secure store (a failed write is tried again by the next response). */
+let persisted = false
+
 export async function setSessionToken(token: string): Promise<void> {
-  if (cached === token) return
+  if (token === signedOutToken) return
+  if (cached === token && persisted) return
   generation++
   cached = token
-  await SecureStore.setItemAsync(KEY, token, OPTIONS).catch((e) => {
+  persisted = false
+  await SecureStore.setItemAsync(KEY, token, OPTIONS).then(() => { persisted = true }).catch((e) => {
     console.warn('[auth] could not store session token:', e instanceof Error ? e.message : String(e))
   })
 }
 
 export async function clearSessionToken(): Promise<void> {
   generation++
+  if (cached) signedOutToken = cached
+  persisted = false
   cached = null
   await SecureStore.deleteItemAsync(KEY, OPTIONS).catch(() => {})
   await AsyncStorage.removeItem(KEY).catch(() => {})

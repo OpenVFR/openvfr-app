@@ -87,7 +87,9 @@ async function loadAerodromes(): Promise<CachedAerodrome[]> {
       })
       .filter(a => a.freqs.length > 0)
   } catch {
-    _aeroCache = []
+    // Not remembered: a short connectivity gap at the first load used to leave the list empty for the whole session.
+    _aeroCache = null
+    return []
   }
   return _aeroCache
 }
@@ -112,7 +114,8 @@ async function loadNavaids(): Promise<CachedNavaid[]> {
       })
       .filter(n => n.freq && n.type !== 'MARKER')
   } catch {
-    _navCache = []
+    _navCache = null
+    return []
   }
   return _navCache
 }

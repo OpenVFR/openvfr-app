@@ -21,7 +21,7 @@ import { AppState } from 'react-native'
 import {
   addLocationErrorListener, addLocationListener, setLocationRequest, stopBackgroundLocation,
 } from '../tasks/locationTask'
-import { GPS_REQUESTS, gpsTier, isMoving, type GpsFixLike, type GpsTier } from '@open-vfr/shared/gpsPolicy'
+import { GPS_LOST_AFTER_MS, GPS_REQUESTS, gpsTier, isMoving, type GpsFixLike, type GpsTier } from '@open-vfr/shared/gpsPolicy'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { mslAltitudeFromFix } from '@open-vfr/shared/gpsAltitude'
 import { gpsAltitudeReference, noteGpsAltitudeSource } from '@open-vfr/shared/gpsAltitudeReference'
@@ -38,6 +38,8 @@ export type GpsStatus = 'idle' | 'requesting' | 'active' | 'denied' | 'unavailab
 export type UseGpsResult = {
   position:  GpsPosition | null
   status:    GpsStatus
+  /** A flight is on and no fix has arrived for GPS_LOST_AFTER_MS: `position` is the last known fix, not live. */
+  lost:      boolean
   /** Start watching GPS (foreground + background). No-op if already active. */
   start:     () => Promise<void>
   /** Stop watching GPS and release the background task. */
@@ -84,6 +86,9 @@ export function useGps(opts: { paused?: boolean } = {}): UseGpsResult {
   const pausedRef                = useRef(!!opts.paused)
   pausedRef.current              = !!opts.paused
   const [status, setStatus]      = useState<GpsStatus>('idle')
+  const [lost, setLost]          = useState(false)
+  const lastFixAtRef             = useRef(0)
+  const lostTimerRef             = useRef<ReturnType<typeof setInterval> | null>(null)
   const activeRef                = useRef(false)
   const lastStableTrackRef       = useRef(0)
   const unsubscribeRef           = useRef<(() => void) | null>(null)
@@ -141,6 +146,13 @@ export function useGps(opts: { paused?: boolean } = {}): UseGpsResult {
     prevFixRef.current = null
     activeRef.current = true
     const ok = await applyTier()
+    // stop() or an unmount ran while the permission dialog / request was pending: subscribe to nothing.
+    if (!activeRef.current) {
+      // stop() ran while the request was starting and its stopBackgroundLocation() came first: the request that
+      // has just started (possibly the flight tier's foreground service) must not be left running.
+      stopBackgroundLocation().catch(() => {})
+      return
+    }
     if (!ok) {
       activeRef.current = false
       tierRef.current = null
@@ -154,6 +166,8 @@ export function useGps(opts: { paused?: boolean } = {}): UseGpsResult {
     let degraded = false
     const unsubscribeError = addLocationErrorListener(() => { degraded = true; setStatus('unavailable') })
     const unsubscribePosition = addLocationListener((loc) => {
+      lastFixAtRef.current = Date.now()
+      setLost((l) => (l ? false : l))
       if (degraded) { degraded = false; setStatus('active') }  // only after an error: no state call per fix
       const lat = loc.coordinates.latitude
       const lng = loc.coordinates.longitude
@@ -191,6 +205,14 @@ export function useGps(opts: { paused?: boolean } = {}): UseGpsResult {
 
   const setFlying = useCallback((flying: boolean) => {
     flyingRef.current = flying
+    // Age of the last fix is only watched while a flight is on (idle must be idle).
+    if (lostTimerRef.current) { clearInterval(lostTimerRef.current); lostTimerRef.current = null }
+    if (flying) {
+      lastFixAtRef.current = Date.now()
+      lostTimerRef.current = setInterval(() => {
+        if (Date.now() - lastFixAtRef.current > GPS_LOST_AFTER_MS) setLost(true)
+      }, 3000)
+    } else setLost(false)
     // Leaving a flight: count it as movement so the fast tier covers the taxi in.
     if (!flying) lastMovedRef.current = Date.now()
     void applyTier()
@@ -216,7 +238,10 @@ export function useGps(opts: { paused?: boolean } = {}): UseGpsResult {
   // if the pilot briefly navigates to Settings/Plan and back. Explicit
   // stop() (called from handleStopFlight) is the only thing that ends
   // background tracking.
-  useEffect(() => () => { unsubscribeRef.current?.() }, [])
+  useEffect(() => () => {
+    unsubscribeRef.current?.()
+    if (lostTimerRef.current) clearInterval(lostTimerRef.current)
+  }, [])
 
-  return { position, status, start, stop, setFlying }
+  return { position, status, lost, start, stop, setFlying }
 }

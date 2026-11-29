@@ -22,7 +22,7 @@ import { API_BASE_URL } from '../utils/env'
 import { countryDatasetSource, type DatasetSource } from '@open-vfr/shared/countryData'
 import { useActiveCountries } from '../utils/countryData'
 import { distanceToRouteNm } from '@open-vfr/shared/notamRouteFilter'
-import { distanceAlongRouteNm } from '@open-vfr/shared/virtualRadarCalc'
+import { distanceAlongRouteNm, routeLengthNm } from '@open-vfr/shared/virtualRadarCalc'
 import { distanceNm } from '@open-vfr/shared/routeCalc'
 import { fetchWxNearest, decodeMetar, type MetarDecoded, type WxStationCandidate } from '@open-vfr/shared/fetchWx'
 
@@ -131,9 +131,7 @@ export function useWeatherAlongRoute(waypoints: RouteWaypoint[], enabled = true)
     // instead so coverage stays spread across the route: divide [0,totalNm]
     // into MAX_STATIONS segments, keep only the laterally-nearest candidate
     // per segment.
-    const totalNm = waypoints.length >= 2
-      ? distanceAlongRouteNm(waypoints, waypoints[waypoints.length - 1])
-      : 0
+    const totalNm = routeLengthNm(waypoints)
     // Both branches sort by alongNm (along-route position, flight sequence)
     // -- the cap-selection logic below still uses lateral distNm ("pick the
     // laterally-nearest per bucket/overall"), but the final order shown to

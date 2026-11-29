@@ -57,6 +57,9 @@ const loadAerodromes = createTileDerived('aerodromes', (fc): CachedAerodrome[] =
   }
   return arr
 })
+/** After a refresh that produced no reading: try again after this long, not after the full interval. */
+const RETRY_AFTER_FAILURE_MS = 120_000
+
 const NO_AERODROMES: CachedAerodrome[] = []
 
 const EMPTY_RESULT: NearestQnhResult = { qnhHpa: null, stationIcao: null, stations: [] }
@@ -89,6 +92,21 @@ export function useNearestQnh(position: GpsPosition | null, enabled: boolean): N
       .sort((a, b) => a.distNm - b.distNm)
       .slice(0, CANDIDATE_COUNT)
 
+    // Nothing came back: the throttle window was counted as used, which left the altitude on an uncalibrated QNH
+    // for the whole window (up to MIN_INTERVAL_MS). Ask again after RETRY_AFTER_FAILURE_MS instead.
+    const retrySoon = () => {
+      const l = lastFetchRef.current
+      // Moves the start of the throttle window back, so that only RETRY_AFTER_FAILURE_MS of it is left.
+      if (l) l.at = Math.min(l.at, Date.now() - (MIN_INTERVAL_MS - RETRY_AFTER_FAILURE_MS))
+    }
+    const dropStale = () => {
+      const meta = resultMetaRef.current
+      if (meta && isQnhResultStale(Date.now() - meta.at, distanceNm({ lat: meta.lat, lng: meta.lng }, pos))) {
+        resultMetaRef.current = null
+        setResult(EMPTY_RESULT)
+      }
+    }
+
     const refresh = async () => {
       const headers = await authHeaders()
       const settled = await Promise.allSettled(
@@ -112,11 +130,8 @@ export function useNearestQnh(position: GpsPosition | null, enabled: boolean): N
       if (!interpolated) {
         // No usable readings: keep a recent, nearby result (stale-but-recent
         // beats flapping to null), but drop one that is old or far away.
-        const meta = resultMetaRef.current
-        if (meta && isQnhResultStale(Date.now() - meta.at, distanceNm({ lat: meta.lat, lng: meta.lng }, pos))) {
-          resultMetaRef.current = null
-          setResult(EMPTY_RESULT)
-        }
+        dropStale()
+        retrySoon()
         return
       }
       resultMetaRef.current = { lat: pos.lat, lng: pos.lng, at: Date.now() }
@@ -133,7 +148,7 @@ export function useNearestQnh(position: GpsPosition | null, enabled: boolean): N
     // authHeaders()/network failure keeps the previous result and retries on
     // the next throttle window; the in-flight flag is always released, or no
     // further QNH refresh would ever run.
-    refresh().catch(() => {}).finally(() => { inFlightRef.current = false })
+    refresh().catch(() => { dropStale(); retrySoon() }).finally(() => { inFlightRef.current = false })
   }, [position, aerodromes, enabled])
 
   return result

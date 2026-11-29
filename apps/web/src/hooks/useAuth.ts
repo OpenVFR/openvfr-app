@@ -172,28 +172,45 @@ export function useAuth(): AuthState {
   // `silent` (after an explicit sign-in) skips the loading flag: App.tsx renders
   // nothing while `loading`, which unmounted the login panel mid sign-in and
   // reset it to the email step. Returns whether a session exists.
+  // The last check could not reach the server (offline, a 5xx): that says nothing about the session, so the
+  // user stays as known and the check is repeated when the network is back.
+  const unreachableRef = useRef(false)
   const refreshSession = useCallback(async (silent = false): Promise<boolean> => {
     if (!silent) setLoading(true)
     try {
       const session = await authClient.getSession()
       if (session?.data?.user) {
         const u = session.data.user
+        unreachableRef.current = false
         setUser({ id: u.id, email: u.email ?? '', name: u.name ?? '', role: (u as { role?: string | null }).role ?? null })
         return true
       }
+      const status = (session?.error as { status?: number } | null | undefined)?.status
+      // Only a refusal of the session (401/403) is "signed out"; no answer, a 5xx, a 429 or a 408 say nothing about it.
+      if (session?.error && status !== 401 && status !== 403) {
+        unreachableRef.current = true
+        return false
+      }
+      unreachableRef.current = false
       setUser(null)
       return false
     } catch (err) {
       console.warn('[useAuth] session refresh failed:', err)
-      setUser(null)
+      unreachableRef.current = true     // a network failure: not "signed out"
       return false
     } finally {
       setLoading(false)
     }
   }, [])
 
-  // Check session on mount.
-  useEffect(() => { void refreshSession() }, [refreshSession])
+  // Check session on mount, and again once the server can be reached after a failed check.
+  useEffect(() => {
+    void refreshSession()
+    const retry = () => { if (unreachableRef.current && document.visibilityState !== 'hidden') void refreshSession(true) }
+    window.addEventListener('online', retry)
+    document.addEventListener('visibilitychange', retry)
+    return () => { window.removeEventListener('online', retry); document.removeEventListener('visibilitychange', retry) }
+  }, [refreshSession])
 
   const sendOtp = useCallback(async (email: string) => {
     const result = await authClient.emailOtp.sendVerificationOtp({ email, type: 'sign-in' })

@@ -170,7 +170,7 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
     for (const f of features) {
       if (!noticeWanted(f.cls, f.type, airspaceLevels)) continue
       const lo = effectiveLimitFt(f.lower, f.lower_ft, terrainFt), hi = effectiveLimitFt(f.upper, f.upper_ft, terrainFt)
-      if (!insideBand(altitudeForLimit(f.lower, ownAlt), altitudeForLimit(f.upper, ownAlt), lo, hi, prev.has(f.key))) continue
+      if (position.noAlt !== true && !insideBand(altitudeForLimit(f.lower, ownAlt), altitudeForLimit(f.upper, ownAlt), lo, hi, prev.has(f.key))) continue
       if (pointInPolygon(lat, lng, f.geometry)) current.add(f.key)
     }
 

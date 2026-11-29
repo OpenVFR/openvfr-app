@@ -34,22 +34,12 @@
 import { API_BASE } from '../config'
 import { authHeaders, authClient } from './authClient'
 import { syncLog } from './syncLog'
+import { jwtSubject } from '@open-vfr/shared/jwtSubject'
+
+export { jwtSubject }
 
 let _jwt:       string | null = null
 let _jwtExpiry: number        = 0
-
-/** The account (`sub` claim) a PostgREST JWT was issued for; null when unreadable. */
-export function jwtSubject(jwt: string): string | null {
-  try {
-    const part = jwt.split('.')[1]
-    if (!part) return null
-    const b64 = part.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((part.length + 3) % 4)
-    const json = JSON.parse(globalThis.atob(b64)) as { sub?: unknown }
-    return typeof json.sub === 'string' ? json.sub : null
-  } catch {
-    return null
-  }
-}
 
 async function fetchToken(): Promise<Response> {
   return fetch(`${API_BASE}/api/auth/token`, {

@@ -14,6 +14,9 @@ export function setFlightActive(v: boolean): void {
   listeners.forEach(l => l(v))
 }
 
+/** Non-reactive read, for code outside React (the update gate). */
+export function isFlightActive(): boolean { return active }
+
 export function useFlightActive(): boolean {
   const [v, setV] = useState(active)
   useEffect(() => {

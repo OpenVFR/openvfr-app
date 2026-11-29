@@ -34,6 +34,7 @@ import type {
 import { getSyncOwner } from '../db/userScope'
 import { API_BASE_URL } from '../utils/env'
 import { captureIsPaused } from './captureGate'
+import { jwtSubject } from '@open-vfr/shared/jwtSubject'
 
 const log = (...a: unknown[]) => console.info(...a)
 
@@ -42,6 +43,8 @@ const log = (...a: unknown[]) => console.info(...a)
 // fetched at sign-in. Sync fetches and caches its own.
 
 let jwtCache: { jwt: string; exp: number } | null = null
+/** The account being synced (`sub` of every token must be this one); null while sync is stopped. */
+let syncedUserId: string | null = null
 /** A fetch in progress: the tables of one round ask at once; share one request. */
 let jwtInflight: Promise<string | null> | null = null
 
@@ -52,6 +55,7 @@ function getSyncJwt(): Promise<string | null> {
 }
 
 async function fetchSyncJwt(): Promise<string | null> {
+  const gen = generation
   try {
     const res = await fetch(`${API_BASE_URL}/api/auth/token`, { credentials: 'include' })
     if (!res.ok) {
@@ -59,6 +63,12 @@ async function fetchSyncJwt(): Promise<string | null> {
       return null
     }
     const body = await res.json() as { jwt: string; expiresAt: number }
+    // Sync was stopped (sign-out, account switch) while this request was out, or the session is another
+    // account's now: this token must never be used, nor cached for the next account.
+    if (gen !== generation || !syncedUserId || jwtSubject(body.jwt) !== syncedUserId) {
+      console.warn('[sync] token is not for the account being synced; ignored')
+      return null
+    }
     jwtCache = { jwt: body.jwt, exp: (body.expiresAt - 60) * 1000 }
     return body.jwt
   } catch (err) {
@@ -285,6 +295,7 @@ const onOnline  = () => { void coordinator?.syncAll() }
 export async function startCloudSync(userId: string): Promise<void> {
   if (coordinator) return
   const gen = ++generation
+  syncedUserId = userId
   await installChangeCapture()
   const db = await getDb()
   if (gen !== generation || coordinator) return   // stopped or restarted meanwhile
@@ -312,8 +323,13 @@ export async function stopCloudSync(): Promise<void> {
   document.removeEventListener('visibilitychange', onVisible)
   window.removeEventListener('online', onOnline)
   jwtCache = null
+  jwtInflight = null
+  syncedUserId = null
   notify()
   await c?.stop()
+  // Again: nothing a round still running could fetch may stay behind for the next account.
+  jwtCache = null
+  jwtInflight = null
   appliedVersion.clear()
   removedBySync.clear()
 }

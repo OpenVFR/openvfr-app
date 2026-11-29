@@ -61,6 +61,8 @@ import { useDataFreshness } from '../hooks/useDataFreshness'
 import { FOLLOW_RETURN_MS } from '@open-vfr/shared/followZoom'
 // Vertical space the top-left route-edit banner takes; other top banners step below it.
 const EDIT_BANNER_H = 44
+/** Height of one banner row at the top right (viewed log, GPS caveat, outdated AIRAC): each shown one pushes the next down. */
+const BANNER_ROW_H = 44
 /** Height of the route hint pill (two lines) plus a gap. */
 const ROUTE_HINT_H = 64
 
@@ -155,7 +157,7 @@ import { MAP_INFO_BAR_BOTTOM_MARGIN, MAP_INFO_BAR_H, MAP_INFO_BAR_GAP } from '..
 import { Location } from 'expo-location/next'
 import * as Crypto from 'expo-crypto'
 import { GaugesBar }         from '../components/GaugesBar'
-import { distanceAlongRouteNm, coordinateAlongRouteNm, routeCrossTrackNm } from '@open-vfr/shared/virtualRadarCalc'
+import { distanceAlongRouteNm, routeLengthNm, coordinateAlongRouteNm, routeCrossTrackNm } from '@open-vfr/shared/virtualRadarCalc'
 import { aircraft as aircraftDb, flightLogs as flightLogsDb, routes as routeDb } from '../db'
 import { isRouteDirty } from '@open-vfr/shared/routeDirty'
 import type { AircraftProfileDocType } from '../types/db'
@@ -291,7 +293,7 @@ function MapScreenForCountry() {
   const simFlight = useSimFlight()
   const extConnected = simPosition != null
   // Real fixes are not needed while a simulator drives the position.
-  const { position, status, start, stop, setFlying: setGpsFlying } = useGps({ paused: simPosition != null || simFlight.active })
+  const { position, status, lost: gpsLost, start, stop, setFlying: setGpsFlying } = useGps({ paused: simPosition != null || simFlight.active })
   const activePosition = simPosition ?? simFlight.position ?? position
   const { waypoints, legOverrides, addWaypoint, insertWaypoint, updateWaypoint, removeWaypoint,
            replaceRoute, setWaypoints, setActiveRouteId, activeRouteId, routeFitNonce,
@@ -435,9 +437,12 @@ function MapScreenForCountry() {
   // the route is drawn) previously badged VerticalProfile with a spurious
   // "Xnm off planned track" warning that had nothing to do with an actual
   // flight in progress.
+  const alongHintRef = React.useRef<number | undefined>(undefined)
   const currentDistNm = flyingActive && waypoints.length >= 2 && activePosition
-    ? distanceAlongRouteNm(waypoints, activePosition)
+    ? distanceAlongRouteNm(waypoints, activePosition, alongHintRef.current)
     : undefined
+  // Kept for the next fix: a route that runs over its own track must not make the marker jump to the other pass.
+  alongHintRef.current = currentDistNm
   // Lateral deviation from the planned line — VerticalProfile's terrain/
   // airspace/MSA data is only ever sampled along the planned route (see
   // AGENTS.md discussion), so once this grows large the chart is no longer
@@ -452,6 +457,8 @@ function MapScreenForCountry() {
       ? {
           ...activePosition,
           altFt: bestAltFt,
+          // A usable altitude (e.g. the barometer) stands in for a fix without one: no "no altitude" caveat then.
+          noAlt: undefined,
           // Simulated flight: the simulator's altitude is a plain altitude with no
           // pressure/QNH behind it, so no pressure-altitude or QNH caveats apply.
           altStdFt:        simFlight.active ? null  : altitudeSource.stdAltFt,
@@ -806,7 +813,7 @@ function MapScreenForCountry() {
     showRulerProfile ? rulerPoints : NO_WAYPOINTS,
     mapReady && showRulerProfile,
   )
-  const routeTotalNm = waypoints.length >= 2 ? distanceAlongRouteNm(waypoints, waypoints[waypoints.length - 1]) : 0
+  const routeTotalNm = routeLengthNm(waypoints)
   // Wind arrows altitude: live while flying, else the planned route level
   // (highest leg, defaulting to the aircraft's cruise altitude), else surface.
   const plannedWindAltFt = waypoints.length >= 2
@@ -996,7 +1003,7 @@ function MapScreenForCountry() {
   const handleStartGpsFly = useCallback(() => {
     if (simFlight.active) simFlight.stop()
     setFlying(true); setFollowGps(true)
-    KeepAwake.activateKeepAwakeAsync()
+    KeepAwake.activateKeepAwakeAsync().catch(() => {})
   }, [simFlight])
 
   // Internal touch-controlled simulation — no GPS or external simulator
@@ -1024,7 +1031,7 @@ function MapScreenForCountry() {
     const startSpeed = aircraftProfile?.cruiseIas ? iasToTas(aircraftProfile.cruiseIas, aircraftProfile.cruiseAltFt || 3500) : 90
     simFlight.start(startPos, startSpeed, startTrack, 1000)
     setFollowGps(true)
-    KeepAwake.activateKeepAwakeAsync()
+    KeepAwake.activateKeepAwakeAsync().catch(() => {})
   }, [flying, homeCoord, position, waypoints, aircraftProfile, simFlight])
 
   const simAdvanceNm = simFlight.advanceNm
@@ -1066,7 +1073,12 @@ function MapScreenForCountry() {
   // continuously for as long as this screen is mounted.
   React.useEffect(() => {
     start()
-    return () => stop()
+    return () => {
+      stop()
+      // Flying state lives in this screen: when it unmounts (sign-out, country switch) the flight is over, and
+      // the screen must be allowed to sleep again.
+      void KeepAwake.deactivateKeepAwake()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -1596,6 +1608,12 @@ function MapScreenForCountry() {
   // adding points (extending), so there is no separate hint pill with its own
   // Done. Its tick ends add mode and keeps the changes; its cross discards.
   const editBannerShown = editSessionActive || extending
+  // A flight is on but the receiver has gone quiet, or gives no altitude (and no barometer stands in): what is
+  // drawn is the last known fix / alerts judge position only.
+  const gpsBannerShown = flying && !simFlight.active && !simPosition && (gpsLost || (position?.noAlt === true && bestAltFt == null))
+  const bannerTopAt = (row: number) => scaledTheme.space2 + (editBannerShown ? EDIT_BANNER_H : 0) + row * BANNER_ROW_H
+  const gpsBannerRow = selectedLog ? 1 : 0
+  const airacBannerRow = gpsBannerRow + (gpsBannerShown ? 1 : 0)
   const bannerApply = useCallback(() => { if (extending) finishExtending(); else applyEditSession() }, [extending, finishExtending, applyEditSession])
   const bannerCancel = useCallback(() => { if (editSessionActive) cancelEditAndStopExtending(); else finishExtending() }, [editSessionActive, cancelEditAndStopExtending, finishExtending])
 
@@ -2168,7 +2186,7 @@ function MapScreenForCountry() {
 
         {/* Viewed flight log banner — Logs segment "View" action on PlanScreen */}
         {selectedLog && (
-          <View style={[styles.pastTrackBanner, { right: bannerRight, top: scaledTheme.space2 + (editBannerShown ? EDIT_BANNER_H : 0) }]}>
+          <View style={[styles.pastTrackBanner, { right: bannerRight, top: bannerTopAt(0) }]}>
             <AppIcon name="navigate" size={13} color="#c4b5fd" />
             <Text style={styles.pastTrackBannerTxt} numberOfLines={1}>
               {selectedLog.departureIcao || '?'} → {selectedLog.arrivalIcao || '?'} · {selectedLog.distanceNm.toFixed(0)} NM
@@ -2179,9 +2197,19 @@ function MapScreenForCountry() {
           </View>
         )}
 
+        {/* A flight is on but the receiver has gone quiet (or gives no altitude): what is drawn is the last known fix */}
+        {gpsBannerShown && (
+          <View style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: bannerTopAt(gpsBannerRow) }]}>
+            <AppIcon name="warning" size={13} color={theme.statusWarn} />
+            <Text style={styles.pastTrackBannerTxt} numberOfLines={2}>
+              {gpsLost ? 'GPS signal lost: last known position, alerts not current' : 'No GPS altitude: alerts judged on position only'}
+            </Text>
+          </View>
+        )}
+
         {/* Outdated-AIRAC warning -- non-blocking, stacked under the log banner */}
         {outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey && (
-          <View style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: scaledTheme.space2 + (editBannerShown ? EDIT_BANNER_H : 0) + (selectedLog ? 44 : 0) }]}>
+          <View style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: bannerTopAt(airacBannerRow) }]}>
             <AppIcon name="warning" size={13} color={theme.statusWarn} />
             <Text style={styles.pastTrackBannerTxt} numberOfLines={2}>
               Airspace data outdated — {outdatedAirac.map(o => `${o.country.toUpperCase()} AIRAC ${o.cycle}`).join(', ')} (current {currentAirac}). Verify against official AIP.

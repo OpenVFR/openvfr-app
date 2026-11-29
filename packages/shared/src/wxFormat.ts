@@ -8,6 +8,7 @@
  */
 
 import type { ParsedWind, ParsedCloudLayer, MetarDecoded } from './fetchWx'
+import { qnhTokenToHpa } from './qnhResolve'
 
 export type TileTone = 'ok' | 'warn' | 'danger' | 'info'
 
@@ -115,7 +116,11 @@ export function metarNarrative(metar: MetarDecoded): string[] {
     const [t, td] = metar.temp.split('/')
     lines.push(`Temperature ${t.replace('M', '-')}°C, dew point ${td.replace('M', '-')}°C.`)
   }
-  if (metar.qnh) lines.push(`QNH ${metar.qnh.slice(1)} hPa.`)
+  if (metar.qnh) {
+    // A2992 is inches of mercury, not 2992 hPa.
+    const hpa = qnhTokenToHpa(metar.qnh)
+    lines.push(hpa != null ? `QNH ${Math.round(hpa)} hPa.` : `QNH ${metar.qnh.slice(1)}.`)
+  }
   return lines
 }
 

@@ -1039,12 +1039,38 @@ export async function terrainProfileFromLookup(
 export function distanceAlongRouteNm(
   waypoints: RouteWaypoint[],
   pos: { lat: number; lng: number },
+  /**
+   * Where the aircraft was last (NM along the route). A route that runs over its own track (out and back,
+   * a closed circuit) has several points equally near `pos`; with a hint the one closest to it is taken,
+   * so the marker does not jump to the other pass. Without it the first (smallest distance) wins.
+   */
+  hintNm?: number,
 ): number {
   if (waypoints.length < 2) return 0
-  const routeLine = lineString(waypoints.map((w) => [w.lng, w.lat]))
-  const snapped = nearestPointOnLine(routeLine, point([pos.lng, pos.lat]), { units: 'kilometers' })
-  const km = snapped.properties.location ?? 0
-  return km / 1.852 // km → NM
+  const target = point([pos.lng, pos.lat])
+  // Per leg: nearest point on that leg alone, and the distance along the route to its start.
+  const cands: { dist: number; along: number }[] = []
+  let legStartKm = 0
+  for (let i = 1; i < waypoints.length; i++) {
+    const a = waypoints[i - 1]!, b = waypoints[i]!
+    const leg = lineString([[a.lng, a.lat], [b.lng, b.lat]])
+    const snapped = nearestPointOnLine(leg, target, { units: 'kilometers' })
+    cands.push({ dist: snapped.properties.dist ?? 0, along: legStartKm + (snapped.properties.location ?? 0) })
+    legStartKm += length(leg, { units: 'kilometers' })
+  }
+  const minDist = Math.min(...cands.map((c) => c.dist))
+  // Passes within 0.5 km of the nearest are "the same place"; pick among them.
+  const near = cands.filter((c) => c.dist <= minDist + 0.5)
+  const best = hintNm != null
+    ? near.reduce((p, c) => (Math.abs(c.along / 1.852 - hintNm) < Math.abs(p.along / 1.852 - hintNm) ? c : p))
+    : near[0]!
+  return best.along / 1.852 // km → NM
+}
+
+/** Total length of a route in NM, on the same geodesic as distanceAlongRouteNm (so the two are comparable). */
+export function routeLengthNm(waypoints: RouteWaypoint[]): number {
+  if (waypoints.length < 2) return 0
+  return length(lineString(waypoints.map((w) => [w.lng, w.lat])), { units: 'kilometers' }) / 1.852
 }
 
 /**

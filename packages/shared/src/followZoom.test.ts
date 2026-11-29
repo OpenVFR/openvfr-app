@@ -175,7 +175,7 @@ describe('ownshipUpdateNeeded', () => {
 import { followOffset, zoomForScale, FOLLOW_EDGE_DP } from './followZoom'
 import { computeMapScale } from './mapScale'
 
-describe('follow offset (SkyDemon)', () => {
+describe('follow offset', () => {
   const view = { viewW: 600, viewH: 1000 }
   it('track up: aircraft at the bottom edge', () => {
     expect(followOffset({ ...view, orientation: 'track', trackDeg: 90, airborne: true })).toEqual({ x: 0, y: 500 - FOLLOW_EDGE_DP })
@@ -206,7 +206,7 @@ describe('zoomForScale', () => {
 
 import { createStopTracker, nearAnyPoint, STOPPED_CONFIRM_MS } from './followZoom'
 
-describe('stop tracker (SkyDemon flight situation)', () => {
+describe('stop tracker', () => {
   it('first slow fix counts as stopped (flying mode started on the ground)', () => {
     const t = createStopTracker()
     expect(t.update({ speedKts: 0, altFt: 100, nowMs: 0 })).toBe(true)

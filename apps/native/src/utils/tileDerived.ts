@@ -16,6 +16,9 @@ import { useEffect, useState } from 'react'
 import { tileUrlReady, onTileDataChange, type TileKey } from '../config'
 import { loadTileGeoJsonAt } from './geoJsonCache'
 
+/** Wait before a failed load is repeated. */
+const RETRY_FAILED_LOAD_MS = 20_000
+
 export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T): () => Promise<T> {
   let cur: { url: string; p: Promise<T> } | null = null
   return async () => {
@@ -40,11 +43,18 @@ export function useTileDataTick(): number {
 export function useTileDerived<T>(load: () => Promise<T>, enabled = true): T | null {
   const tick = useTileDataTick()
   const [value, setValue] = useState<T | null>(null)
+  // A failed load (no network at start, a stalled link) is tried again: without it the data stayed missing for
+  // the whole session unless a country or manifest change happened to tick.
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
     if (!enabled) return
     let alive = true
-    load().then((v) => { if (alive) setValue(v) }).catch(() => { /* offline-safe: keep what we have */ })
-    return () => { alive = false }
-  }, [tick, enabled, load])
+    let timer: ReturnType<typeof setTimeout> | null = null
+    load().then((v) => { if (alive) setValue(v) }).catch(() => {
+      /* keep what we have; with nothing yet, look again shortly */
+      if (alive) timer = setTimeout(() => setRetry(r => r + 1), RETRY_FAILED_LOAD_MS)
+    })
+    return () => { alive = false; if (timer) clearTimeout(timer) }
+  }, [tick, retry, enabled, load])
   return value
 }

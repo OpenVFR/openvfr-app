@@ -6,7 +6,7 @@
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
 import { NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
 import { aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
-import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Linking, useWindowDimensions } from 'react-native'
+import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Linking, useWindowDimensions, AppState } from 'react-native'
 import {
   Map,
   Camera,
@@ -534,6 +534,11 @@ function buildSnapCandidates(hits: Feature[]): SnapCandidate[] {
 
 /** Empty data for always-mounted sources. */
 const EMPTY_FC: FeatureCollection = { type: 'FeatureCollection', features: [] }
+/** How often the bulk NOTAM texts behind the ATC hint badges are fetched (the server refreshes them every ~3 min). */
+const NOTAM_HINT_POLL_MS = 5 * 60_000
+
+const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
+
 const SNAP_PX = 20
 /** Obstacle and landmark symbols are small and dense (wind farms): a tap only opens one ON its
  *  symbol. With the general SNAP_PX box, a tap anywhere over a wind farm area opened an obstacle,
@@ -2274,6 +2279,7 @@ export const AviationMap = React.memo(function AviationMap({
   // being logged out on web.
   const [notamHintFilter, setNotamHintFilter] = useState<unknown[]>(['in', ['get', 'icao'], ['literal', []]])
   const [notamHintTextExpr, setNotamHintTextExpr] = useState<unknown>('')
+  const notamHintSigRef = useRef('')
 
   useEffect(() => {
     if (!aerodromesUsable) return
@@ -2306,11 +2312,13 @@ export const AviationMap = React.memo(function AviationMap({
         if (status === 'open') open.push(e.icao)
         else if (status === 'closed') closed.push(e.icao)
       }
-      setAtcOpenIcaos(open)
-      setAtcClosedIcaos(closed)
+      // Same lists as before: no state change, no re-render of this big component (and no layer filter re-sent).
+      setAtcOpenIcaos((prev) => (sameStrings(prev, open) ? prev : open))
+      setAtcClosedIcaos((prev) => (sameStrings(prev, closed) ? prev : closed))
     }
 
-    const interval = setInterval(recomputeAtcRing, 60_000)
+    // Local schedule maths, cheap, but only worth doing while the app is on screen.
+    const interval = setInterval(() => { if (AppState.currentState === 'active') recomputeAtcRing() }, 60_000)
     return () => { cancelled = true; clearInterval(interval) }
   }, [tileUrls.aerodromes, aerodromesUsable])
 
@@ -2345,6 +2353,11 @@ export const AviationMap = React.memo(function AviationMap({
         icaos.push(icao)
         glyphArgs.push(icao, atcHit && hoursHit ? '⚠⏰' : atcHit ? '⚠' : '⏰')
       }
+      // Unchanged answer (the usual one): leave the state alone, or this whole component re-renders and the
+      // layer filters are sent to the native map again for nothing.
+      const sig = JSON.stringify([icaos, glyphArgs])
+      if (sig === notamHintSigRef.current) return
+      notamHintSigRef.current = sig
       setNotamHintFilter(['in', ['get', 'icao'], ['literal', icaos]])
       setNotamHintTextExpr(icaos.length > 0 ? ['match', ['get', 'icao'], ...glyphArgs, ''] : '')
     }
@@ -2353,8 +2366,11 @@ export const AviationMap = React.memo(function AviationMap({
     // yet on the very first tick -- harmless, just means the very first
     // hint application is a no-op until the next 60s tick after it loads.
     void applyNotamHints()
-    const interval = setInterval(applyNotamHints, 60_000)
-    return () => { cancelled = true; clearInterval(interval) }
+    // Every few minutes (the server refreshes these every ~3), not while the app is in the background, and at
+    // once on return to the foreground.
+    const interval = setInterval(() => { if (AppState.currentState === 'active') void applyNotamHints() }, NOTAM_HINT_POLL_MS)
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void applyNotamHints() })
+    return () => { cancelled = true; clearInterval(interval); sub.remove() }
   }, [tileUrls.aerodromes])
   // Computed once per mount, same as tileUrls above -- avoids a fresh string
   // (and thus a changed prop) on every render, which risked tripping the
@@ -3168,7 +3184,7 @@ export const AviationMap = React.memo(function AviationMap({
   // Anything that changes where / how the map should sit forces the next move.
   useEffect(() => { lastFollowRef.current = null }, [followGps, mapOrientation, activeWpIdx, autoZoom, viewW, viewH])
   // Resuming auto-zoom, turning it off and on, or a new focus point (left the
-  // departure, new destination) clears a manual-zoom pause, like SkyDemon.
+  // departure, new destination) clears a manual-zoom pause.
   const clearAutoZoomPause = useCallback(() => {
     if (autoZoomPausedRef.current) { autoZoomPausedRef.current = false; onAutoZoomPausedChange?.(false) }
   }, [onAutoZoomPausedChange])
@@ -3177,12 +3193,12 @@ export const AviationMap = React.memo(function AviationMap({
     lastFollowRef.current = null
   }, [autoZoom, autoZoomResumeNonce, cruiseMapScale, clearAutoZoomPause])
 
-  // Per flight (SkyDemon's flight situation): stopped -> airborne is the
+  // Per flight: stopped -> airborne is the
   // take-off, which also clears a manual-zoom pause, and so does stopping.
   // `autoFitRef`: the last move zoomed to fit the departure / destination;
   // once that no longer fits, the map goes back to the cruise scale.
   const airborneRef = useRef(false)
-  // Taxi zoom (SkyDemon): on becoming stopped at an aerodrome, once.
+  // Taxi zoom: on becoming stopped at an aerodrome, once.
   const stopTrackerRef = useRef(createStopTracker())
   const thresholdPoints = useTileDerived(loadThresholdPoints) ?? NO_POINTS
   const thresholdPointsRef = useRef(thresholdPoints); thresholdPointsRef.current = thresholdPoints
@@ -3222,7 +3238,7 @@ export const AviationMap = React.memo(function AviationMap({
     const usableShiftY = (bleedTop - bleedBottom) / 2
     const offset = followOffset({ orientation: mapOrientation, trackDeg: gpsPosition.trackDeg, viewW, viewH: usableH, airborne: airborneRef.current })
 
-    // Auto-zoom (SkyDemon's MapFollower): from the cruise scale, zoom in as far
+    // Auto-zoom: from the cruise scale, zoom in as far
     // as the departure / destination still fits. Once it no longer fits, back to
     // the cruise scale; at take-off with nothing to fit, the cruise scale too.
     // Otherwise the pilot's zoom stays.

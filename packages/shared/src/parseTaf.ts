@@ -169,8 +169,12 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
   for (let k = 0; k < prevailingIdx.length - 1; k++) {
     withTimes[prevailingIdx[k]!.idx]!.toMs = withTimes[prevailingIdx[k + 1]!.idx]!.fromMs
   }
+  // The last prevailing period holds to the end of the TAF's validity. A BECMG keeps its own transition window
+  // as `toMs` otherwise, and the forecast would end at the end of that window.
+  const lastPrevailing = prevailingIdx[prevailingIdx.length - 1]
+  if (lastPrevailing) withTimes[lastPrevailing.idx]!.toMs = Math.max(withTimes[lastPrevailing.idx]!.toMs, validToMs)
 
-  return withTimes.map(({ kind, fromMs, toMs, body }): TafPeriod => {
+  const periods = withTimes.map(({ kind, fromMs, toMs, body }) => {
     const bodyStr = body.join(' ')
     const windTok = body.find((t) => /^(\d{3}|VRB)\d{2,3}(G\d{2,3})?(KT|MPS)$/i.test(t))
     const cloudToks = body.filter((t) => /^(FEW|SCT|BKN|OVC)\d{3}(CB|TCU)?$/i.test(t) || t === 'CAVOK' || t === 'SKC' || t === 'NSC')
@@ -182,13 +186,32 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
     const visM = cavok ? 9999 : visTok
       ? visTok.toUpperCase().endsWith('SM') ? Math.round(parseFloat(visTok) * 1609) : parseInt(visTok, 10)
       : null
-    return {
+    const period: TafPeriod = {
       kind, fromMs, toMs,
       wind:   windTok ? parseMetarWind(windTok) : null,
       clouds: cloudToks.length > 0 ? parseMetarClouds(cloudToks.join(' ')) : [],
       visM,
     }
+    return {
+      period,
+      // Which elements the group states at all (an absent element is "unchanged", not "none").
+      says: { wind: !!windTok, clouds: cloudToks.length > 0, vis: visM != null },
+    }
   })
+
+  // A BECMG states only what changes: the rest carries over from the conditions it follows (wind, cloud and
+  // visibility not mentioned must not read as "no wind / no cloud / unknown"). BASE and FM state everything.
+  let carried: TafPeriod | null = null
+  for (const { idx } of prevailingIdx) {
+    const cur = periods[idx]!
+    if (cur.period.kind === 'BECMG' && carried) {
+      if (!cur.says.wind) cur.period.wind = carried.wind
+      if (!cur.says.clouds) cur.period.clouds = carried.clouds
+      if (!cur.says.vis) cur.period.visM = carried.visM
+    }
+    carried = cur.period
+  }
+  return periods.map((p) => p.period)
 }
 
 export interface ActiveTafConditions {
