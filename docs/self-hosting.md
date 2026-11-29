@@ -344,7 +344,9 @@ and, if the pilot allows it, their saved routes, places and aircraft and flight 
   as verified (its Client ID Metadata Document's domain) or not verified
   (self-registered: shows where it sends the browser back), and every
   approval is confirmed to the account's email address.
-- Assistants identify themselves with a Client ID Metadata Document, or
+- Assistants identify themselves with a Client ID Metadata Document (re-read
+  every hour; if that read fails for a passing reason such as a timeout or a
+  5xx, the stored copy keeps working for up to 6 hours), or
   register themselves (open Dynamic Client Registration, 10 per hour per IP).
   A registered client can only get tokens for the MCP endpoint, and only
   after a user signs in and approves it. Access tokens last an hour; refresh

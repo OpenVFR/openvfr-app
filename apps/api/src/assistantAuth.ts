@@ -73,6 +73,15 @@ export function assistantConnectionPlugins(opts: { baseUrl: string; appOrigin: s
         oauthClientResource:  { modelName: 'ba_oauth_client_resource' },
       },
     }),
-    cimd({ fetchClientMetadataResource, metadataProfile: 'mcp-2026-07-28' }),
+    cimd({
+      fetchClientMetadataResource,
+      metadataProfile: 'mcp-2026-07-28',
+      // A known client's metadata document is re-fetched every hour. When that
+      // fetch fails transiently (timeout, connection error, HTTP 500/502/503/504),
+      // keep serving the stored client for up to 6 h since it was last validated,
+      // so a brief outage at the assistant's host does not cut every pilot's
+      // assistant off. Permanent failures (404, invalid document) still reject it.
+      metadataStaleIfError: '6h',
+    }),
   ]
 }
