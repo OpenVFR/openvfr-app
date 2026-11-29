@@ -58,13 +58,33 @@ export function addLocationErrorListener(cb: ErrorListener): () => void {
   return () => errorListeners.delete(cb)
 }
 
+// When the last fix arrived (or the current request started), for ensureFlightSession's stale check.
+let lastFixAtMs = 0
+
 function dispatch(position: Position): void {
   if (!position?.coordinates) return  // stale classic-API payload
+  lastFixAtMs = Date.now()
   for (const cb of listeners) cb(position)
 }
 
 // iOS delivery (and any headless relaunch). Safe to evaluate more than once.
-defineLocationTask({ taskName: LOCATION_TASK_NAME, onPosition: dispatch })
+// An error here means the iOS update stream has ended (location services off,
+// updates ended unexpectedly) while the registration stays in place, so
+// hasStarted() still says true and no more fixes come. In the foreground,
+// restart it at once; in the background a new session cannot be created, so
+// ensureFlightSession catches it on the return to the foreground.
+defineLocationTask({
+  taskName: LOCATION_TASK_NAME,
+  onPosition: dispatch,
+  onError: (e) => {
+    console.warn('[location] background updates error:', e?.message ?? e)
+    for (const cb of errorListeners) cb(e?.message ?? 'location updates failed')
+    if (AppState.currentState === 'active') void ensureFlightSession({ force: true })
+  },
+})
+
+/** No fix for this long during a flight counts as a dead iOS update stream (see ensureFlightSession). */
+const FIX_STALE_MS = 30_000
 
 /** Wait before checking a foreground service start that failed while the app was in front. */
 const SESSION_RETRY_MS = 2_000
@@ -238,6 +258,7 @@ async function applyRequest(spec: GpsRequestSpec): Promise<'ok' | 'foreground-de
     return 'unavailable'
   }
   current = { key, background: spec.foregroundService }
+  lastFixAtMs = Date.now()  // the stale check counts from the start of this request
   return 'ok'
 }
 
@@ -257,7 +278,7 @@ export function stopBackgroundLocation(): Promise<void> {
  * log and the position alerts stop. Checking on return to the foreground is the
  * earliest moment a start is allowed again, and it costs one status read.
  */
-export function ensureFlightSession(): Promise<void> {
+export function ensureFlightSession(opts: { force?: boolean } = {}): Promise<void> {
   return serial(async () => {
     if (!current?.background) return
     try {
@@ -266,8 +287,18 @@ export function ensureFlightSession(): Promise<void> {
         if (status.state !== BackgroundSessionState.NOT_RUNNING) return
         console.warn('[location] background session not running during a flight, restarting')
         await Location.ensureBackgroundSessionStarted(ANDROID_NOTIFICATION)
-      } else if (handle && !(await handle.hasStarted())) {
-        console.warn('[location] background updates not running during a flight, restarting')
+      } else if (handle) {
+        // iOS: the registration can outlive its update stream (it ended with an
+        // error), so a registered handle is not proof that fixes come: also
+        // restart when none has arrived for FIX_STALE_MS. Standing still with
+        // the airborne profile can also pause fixes; a restart then costs
+        // nothing but a new session.
+        const started = await handle.hasStarted()
+        const stale = Date.now() - lastFixAtMs > FIX_STALE_MS
+        if (started && !stale && !opts.force) return
+        console.warn(`[location] background updates ${started ? 'silent' : 'not running'} during a flight, restarting`)
+        if (started) await handle.stop()
+        lastFixAtMs = Date.now()
         await handle.start()
       }
     } catch (e) {
