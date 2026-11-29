@@ -48,6 +48,8 @@ import { SPONSOR } from '@open-vfr/shared/sponsor'
 import { COUNTRY_TESTER } from '@open-vfr/shared/countryTester'
 import { WEB_APP, SYNC_NOTE } from '@open-vfr/shared/appAvailability'
 import { useOfflineSummary } from './OfflineDataScreen'
+import { OpenVfrVoice, type VoiceInfo } from '../../modules/openvfr-voice'
+import { setVoiceId, speakSample, voiceAvailable } from '../utils/voicePlayer'
 import * as Application from 'expo-application'
 import { listPasskeys, deletePasskey, renamePasskey, type RegisteredPasskey } from '../utils/passkeyNative'
 
@@ -421,6 +423,13 @@ export function SettingsScreen() {
           onToggle={v => update({ alertSuppressOnCourse: v })}
         />
       </Section>
+
+      <VoiceAlertsSection
+        enabled={settings.voiceAlerts}
+        advisories={settings.voiceAdvisories}
+        voiceId={settings.voiceId}
+        update={update}
+      />
 
       <Section title="Navigation">
         <RowStep
@@ -1239,6 +1248,77 @@ function GpsAltitudeReferenceRow() {
     <TouchableOpacity onPress={() => Alert.alert('GPS altitude', d.detail)}>
       <InfoRow label="GPS altitude" value={`${d.mismatch ? '\u26a0 ' : ''}${d.value} \u203a`} wrap />
     </TouchableOpacity>
+  )
+}
+
+/**
+ * Voice alerts: opt-in, spoken while flying (see hooks/useVoiceAlerts.ts). The
+ * voice list is read once when the section opens; "Test voice" plays a sample
+ * in the current voice so the pilot can check the headset before departure.
+ */
+function VoiceAlertsSection({
+  enabled, advisories, voiceId, update,
+}: {
+  enabled: boolean
+  advisories: boolean
+  voiceId: string
+  update: (patch: { voiceAlerts?: boolean; voiceAdvisories?: boolean; voiceId?: string }) => void
+}) {
+  const [voices, setVoices] = useState<VoiceInfo[] | null>(null)
+  useEffect(() => {
+    if (!OpenVfrVoice) return
+    let alive = true
+    OpenVfrVoice.voices().then(v => { if (alive) setVoices(v) }).catch(() => { if (alive) setVoices([]) })
+    return () => { alive = false }
+  }, [])
+  if (!voiceAvailable) {
+    return (
+      <Section title="Voice alerts" collapsible>
+        <InfoRow label="Voice alerts" value="Needs an app update" />
+      </Section>
+    )
+  }
+  // Index 0 = automatic (the best English voice), then the device's voices.
+  const list = voices ?? []
+  const idx = Math.max(0, list.findIndex(v => v.id === voiceId) + 1)
+  const options = Array.from({ length: list.length + 1 }, (_, i) => i)
+  const label = (i: number) => {
+    const v = list[i - 1]
+    if (!v) return 'Automatic'
+    return `${v.name.length > 22 ? `${v.name.slice(0, 21)}\u2026` : v.name} (${v.language}${v.quality === 'high' ? ', HQ' : ''})`
+  }
+  return (
+    <Section title="Voice alerts" collapsible>
+      <RowToggle
+        label="Speak alerts in flight"
+        left="Off" right="On"
+        value={enabled}
+        onToggle={v => update({ voiceAlerts: v })}
+      />
+      <RowToggle
+        label="Also advisories"
+        left="Off" right="On"
+        value={advisories}
+        onToggle={v => update({ voiceAdvisories: v })}
+      />
+      {voices != null && voices.length === 0 ? (
+        <InfoRow label="Voice" value="No English voice installed: tones only" wrap />
+      ) : (
+        <RowStep
+          label="Voice"
+          value={idx}
+          options={options}
+          format={label}
+          onChange={i => update({ voiceId: list[i - 1]?.id ?? '' })}
+        />
+      )}
+      <TouchableOpacity
+        onPress={() => { setVoiceId(voiceId); speakSample('Restricted area ahead. Terrain, 300 feet below.') }}
+        accessibilityLabel="Test voice"
+      >
+        <InfoRow label="Test voice" value={'Play \u203a'} />
+      </TouchableOpacity>
+    </Section>
   )
 }
 

@@ -50,7 +50,7 @@ see [Web app and native app](./platforms.md).
 - Vertical profile with your aircraft. [Virtual Radar](./virtual-radar.md)
 - Flight logs, review, GPX. [Flight logs](./flight-logs.md)
 - Simulators, and X-Plane / MSFS on native. [Simulators and devices](./simulators-and-devices.md)
-- Native only: background tracking, barometer, vario, QNH, gauges bar.
+- Native only: background tracking, voice alerts, barometer, vario, QNH, gauges bar.
 
 ## Setup
 - Offline data and AIRAC updates. [Offline use](./offline-and-data.md)

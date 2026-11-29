@@ -425,6 +425,12 @@ function MapScreenForCountry() {
   // real GPS-tracked flight.
   const bestAltFt = simFlight.active ? (simFlight.position?.altFt ?? null) : altitudeSource.altFt
   const flyingActive = flying || simFlight.active
+  // Spoken alerts only while flying (or simulating) with the setting on.
+  const voiceOpts = useMemo(() => ({
+    active: settings.voiceAlerts && flyingActive,
+    advisories: settings.voiceAdvisories,
+    voiceId: settings.voiceId,
+  }), [settings.voiceAlerts, settings.voiceAdvisories, settings.voiceId, flyingActive])
   // Lets Settings lock the country picker in flight (see MapScreen wrapper).
   useEffect(() => { setFlightActive(flyingActive) }, [flyingActive])
   useEffect(() => () => setFlightActive(false), [])
@@ -2182,6 +2188,8 @@ function MapScreenForCountry() {
           rightInset={insets.railRight}
           controls={controlsInStrip ? 'none' : controlsRow ? 'row' : 'column'}
           maxCards={alertMaxCards}
+          voice={voiceOpts}
+          ownAltFt={positionForAlerts && !positionForAlerts.noAlt ? positionForAlerts.altFt : null}
         />
 
         {/* Viewed flight log banner — Logs segment "View" action on PlanScreen */}

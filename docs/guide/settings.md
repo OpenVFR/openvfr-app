@@ -61,6 +61,17 @@ Altitudes, speeds and other flying numbers always show the same way on every dev
 | Warning level per airspace category (Alert, Info, Ignore) | See [Flying mode and alerts](./flying-and-alerts.md) |
 | Mute airspace warnings on planned course | off |
 
+## Voice alerts (native)
+
+| Setting | Default |
+|---|---|
+| Speak alerts in flight | off |
+| Also advisories (aerodrome nearby, entered / left, waypoint notes) | on |
+| Voice | Automatic (best English voice on the device) |
+| Test voice | plays a sample |
+
+See [Flying mode and alerts](./flying-and-alerts.md#voice-alerts-native).
+
 ## Minimum safe altitude
 
 | Setting | Range | Default |

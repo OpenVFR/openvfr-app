@@ -52,6 +52,12 @@ export type AppSettings = {
   alertAirspaceEvents: boolean
   /** While flying the planned route, hide yellow/blue airspace warnings (red ones always show) */
   alertSuppressOnCourse: boolean
+  /** Speak alerts while flying (tone + short phrase), also with the screen off or another app in front. Opt-in. */
+  voiceAlerts: boolean
+  /** Also speak advisories: aerodrome nearby, airspace entered / left, waypoint notes. */
+  voiceAdvisories: boolean
+  /** Speech voice id ('' = the best English voice on the device). */
+  voiceId: string
   /** Look-ahead warning level per airspace category (alert / info / ignore), see shared airspaceAlertLevel */
   alertAirspaceLevels: Partial<Record<string, string>>
   /** Abeam corridor + terrain/obstacle clearance for the MSA line, below-MSA warnings and auto cruise level */
@@ -115,6 +121,9 @@ const DEFAULTS: AppSettings = {
   alertAerodromes:          true,
   alertAirspaceEvents:      true,
   alertSuppressOnCourse:    false,
+  voiceAlerts:              false,
+  voiceAdvisories:          true,
+  voiceId:                  '',
   alertAirspaceLevels:      {},
   msaMargins:               DEFAULT_MSA_MARGINS,
   trajectoryMode:           'time',

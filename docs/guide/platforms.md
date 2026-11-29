@@ -87,6 +87,7 @@ Legend: **Yes** = available, **Partial** = available with differences
 | Flown trail behind the aircraft | Yes | Yes | |
 | Alert stack: airspace, obstacles, aerodrome nearby | Yes | Yes | Same rules and settings. |
 | Recent-alerts list | Yes | Yes | |
+| Voice alerts (tone + short phrase, also in the background) | No | Yes | Native only. |
 | Drop a point at your position | Yes | Yes | Saved in the "Dropped in Flight" folder. |
 | Pilot log (live) | Yes | Yes | |
 | Flight logs: list, review on profile, GPX export and import | Yes | Yes | |

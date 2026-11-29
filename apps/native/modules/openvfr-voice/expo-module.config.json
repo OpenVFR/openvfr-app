@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["OpenVfrVoiceModule"] },
+  "android": { "modules": ["expo.modules.openvfrvoice.OpenVfrVoiceModule"] }
+}

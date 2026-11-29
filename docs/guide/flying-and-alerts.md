@@ -202,6 +202,37 @@ designed to stay quiet:
 On native, **Settings → Alert banners** (on the web, **Settings → Warnings & margins**) lets you switch banner types off and set
 the warning level per airspace category.
 
+### Voice alerts (native)
+
+With **Settings → Voice alerts → Speak alerts in flight** on, the native app
+also speaks alerts in flying mode: a short tone, then a short phrase. You
+hear them with the screen off or another app in front, through whatever the
+device's audio is connected to (a headset cable to the intercom, or
+Bluetooth). Music or another app's audio is turned down while a phrase
+plays.
+
+- **What is spoken:** red and yellow alerts, for example "Restricted area
+  ahead", "Inside control zone", "Terminal area, 300 feet above",
+  "Obstacles 1.5 miles ahead, climb above 1500 feet". With **Also
+  advisories** on, also aerodrome nearby, entering and leaving a red or
+  yellow airspace, and waypoint notes. Blue alerts are not spoken.
+- **Short on purpose:** the phrase says what kind of hazard it is, not its
+  name (the name is on the screen). Distances are rounded to half a mile
+  ("close" when near) and heights to 100 ft.
+- **Once, not over and over:** an alert is spoken when it appears. It is
+  spoken again only after it has been gone for 3 minutes, or at once when
+  it gets worse (yellow to red). Red alerts go first; a phrase that waited
+  too long (30 s, 60 s for red) is dropped.
+- **Tones:** three quick beeps for red, two falling notes for yellow, one
+  soft note for advisories. With no English voice on the device only the
+  tones play.
+- **Voice:** *Automatic* picks the best English voice installed. Better
+  voices can be downloaded in the system settings (Android: text-to-speech
+  output, Google speech engine voice data; iOS: Accessibility → Spoken
+  Content → Voices, an "Enhanced" or "Premium" English voice). Use **Test
+  voice** to check the volume in your headset before departure.
+- Volume follows the media volume.
+
 > Alerts are an aid to awareness. They can be late, missing or wrong (for
 > example when GPS accuracy is poor or data is out of date). They do not
 > replace looking out, your charts and your own judgment.

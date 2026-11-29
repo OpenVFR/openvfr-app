@@ -29,6 +29,11 @@ import { summarizeAirspaceAlerts } from '@open-vfr/shared/airspaceAlertSummary'
 import type { StableTiming } from '@open-vfr/shared/alertStability'
 import { useStableItems } from '../hooks/useStableItems'
 import { useAlertLog } from '../hooks/useAlertLog'
+import { useVoiceAlerts } from '../hooks/useVoiceAlerts'
+import {
+  aerodromePhrase, airspaceAlertPhrase, airspaceEventPhrase, airspaceGroupPhrase, obstaclePhrase, waypointNotePhrase,
+  type VoicePhrase,
+} from '@open-vfr/shared/voiceAlerts'
 import { alertLogTime } from '@open-vfr/shared/alertLog'
 import { View, Text, TouchableOpacity } from 'react-native'
 import { AppIcon } from './AppIcon'
@@ -57,6 +62,8 @@ interface Item extends StableTiming {
   text?:       string
   dismissible: boolean
   onDismiss?:  () => void
+  /** What to say for it when voice alerts are on (null: not spoken). */
+  phrase?:     VoicePhrase | null
 }
 
 
@@ -150,7 +157,13 @@ interface Props {
   /** Full cards to show before the rest become one-line chips (fewer on a
    *  short map, so the stack does not cover the profile below it). */
   maxCards?:             number
+  /** Spoken alerts (Settings → Voice alerts): `active` only while flying with the setting on. */
+  voice?:                { active: boolean; advisories: boolean; voiceId: string }
+  /** Own altitude (ft AMSL) for the spoken aerodrome-nearby level; null when unknown. */
+  ownAltFt?:             number | null
 }
+
+const VOICE_OFF = { active: false, advisories: false, voiceId: '' }
 
 const AUTO_DISMISS_MS = 30_000
 const PLANNING_NOTICE_MS = 10_000
@@ -162,6 +175,7 @@ export function NotificationCenter({
   airspaceNotifications, ceilingMsg,
   reminderNote, onDismissReminder,
   planningNotice, onDismissPlanning, topInset = 0, rightInset = 0, controls, maxCards,
+  voice = VOICE_OFF, ownAltFt = null,
 }: Props) {
   const styles = useThemedStyles(makeStyles)
   const scaledTheme = useScaledTheme()
@@ -222,6 +236,7 @@ export function NotificationCenter({
       chipTitle: airspaceSummary.title,
       short: `${airspaceSummary.count}`,
       dismissible: true,
+      phrase: airspaceGroupPhrase(airspaceSummary.count, airspaceSummary.anyInside),
       onDismiss: () => airspaceSummary.keys.forEach(onDismissAirspace),
     })
   }
@@ -237,6 +252,7 @@ export function NotificationCenter({
       meta: `${a.lower} \u2013 ${a.upper}`,
       dismissible: true,
       onDismiss: () => onDismissAirspace(a.key),
+      phrase: airspaceAlertPhrase(a),
     })
   }
 
@@ -253,6 +269,7 @@ export function NotificationCenter({
       chipTitle: `${obstructions.count} \u00b7 nearest ${obstructionDistLabel(obstructions.nearestNm)} NM`,
       short: `\u2191 ${obstructions.clearFt} ft`,
       dismissible: true,
+      phrase: obstaclePhrase(obstructions.count, obstructions.nearestNm, obstructions.clearFt),
       onDismiss: () => obstructions.keys.forEach(onDismissObstruction),
     })
   }
@@ -266,6 +283,7 @@ export function NotificationCenter({
       meta: `${a.distNm.toFixed(1)} NM \u00b7 elev ${a.elevationFt} ft${a.primaryFreq ? ` \u00b7 ${a.primaryFreq} MHz` : ''}`,
       short: `${a.distNm.toFixed(1)} NM`,
       dismissible: true,
+      phrase: aerodromePhrase(a.distNm, a.elevationFt, ownAltFt),
       onDismiss: () => onDismissAirfield(a.key),
     })
   }
@@ -289,6 +307,8 @@ export function NotificationCenter({
       title: n.name,
       meta: `${n.lower} \u2013 ${n.upper}`,
       dismissible: false,
+      // Blue (advisory class E/F etc.) transitions are not worth a voice in the headset.
+      phrase: n.severity === 'blue' ? null : airspaceEventPhrase(n.cls, n.type, n.direction, n.severity),
     })
   }
 
@@ -301,6 +321,7 @@ export function NotificationCenter({
       text: reminderNote.text,
       dismissible: true,
       onDismiss: onDismissReminder,
+      phrase: reminderNote.text.trim() ? waypointNotePhrase(reminderNote.text) : null,
     })
   }
 
@@ -319,6 +340,8 @@ export function NotificationCenter({
   // Debounce first (no flicker at trigger edges), then split into a few full
   // cards and one-line chips.
   const { visible: stable, forget } = useStableItems(items.map(withPolicy))
+  // Spoken from what is on screen (all stable items, cards and chips alike).
+  useVoiceAlerts(stable, voice)
   const { cards, chips, overflow } = layoutAlertStack(stable.map(i => ({ ...i, tier: i.tier as AlertTier })), maxCards)
   // Recently shown but no longer on screen: a muted pill opens the list.
   const history = useAlertLog([...cards, ...chips])

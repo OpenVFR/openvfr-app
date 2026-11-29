@@ -50,6 +50,7 @@
     "./pathAhead": "./src/pathAhead.ts",
     "./flightLogPreroll": "./src/flightLogPreroll.ts",
     "./alertStack": "./src/alertStack.ts",
+    "./voiceAlerts": "./src/voiceAlerts.ts",
     "./alertStability": "./src/alertStability.ts",
     "./terrainCache": "./src/terrainCache.ts",
     "./airspeed": "./src/airspeed.ts",
