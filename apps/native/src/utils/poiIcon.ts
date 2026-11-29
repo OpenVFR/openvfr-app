@@ -1,4 +1,5 @@
 import type { ImageSourcePropType } from 'react-native'
+import { isNdbType } from '@open-vfr/shared/waypointLabels'
 
 /** The map's own symbol for an obstacle or landmark kind (the same PNGs the map layers use), for the popups. */
 const OBSTACLE: Record<string, ImageSourcePropType> = {
@@ -23,4 +24,20 @@ export function obstacleIcon(kind: unknown): ImageSourcePropType {
 }
 export function landmarkIcon(kind: unknown): ImageSourcePropType {
   return LANDMARK[String(kind ?? '')] ?? LANDMARK.church!
+}
+
+const NAVAID: Record<string, ImageSourcePropType> = {
+  VOR: require('../../assets/poi_icons/nav-vor.png'),
+  NDB: require('../../assets/poi_icons/nav-ndb.png'),
+}
+/** VOR-type navaids (VOR, DVOR, VOR/DME, VORTAC) get the VOR symbol, the NDB and homers the NDB one. */
+export function navaidIcon(kindOrType: unknown): ImageSourcePropType {
+  return isNdbType(String(kindOrType ?? '')) ? NAVAID.NDB! : NAVAID.VOR!
+}
+const WAYPOINT: Record<string, ImageSourcePropType> = {
+  MRP: require('../../assets/poi_icons/wp-mrp.png'),
+  RP:  require('../../assets/poi_icons/wp-rp.png'),
+}
+export function waypointIcon(type: unknown): ImageSourcePropType {
+  return WAYPOINT[String(type ?? '').toUpperCase()] ?? WAYPOINT.RP!
 }

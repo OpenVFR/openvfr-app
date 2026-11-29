@@ -3,6 +3,7 @@
  * Uses @maplibre/maplibre-react-native v11 API (named exports, Layer component).
  */
 
+import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
 import { NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
 import { aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
@@ -1252,6 +1253,7 @@ const AerodromeDetailsLayers = React.memo(function AerodromeDetailsLayers({ data
 })
 
 const StaticMapLayers = React.memo(function StaticMapLayers({
+  distanceUnit,
   aerodromesData,
   airspaceCeilingFt,
   airspaceData,
@@ -2050,8 +2052,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
               minzoom={12}
               layout={{
                 visibility: showObstacles ? 'visible' : 'none',
-                'text-field': ['concat', ['to-string', ['get', 'elevation_ft']], '\''],
-                'text-size': 9,
+                'text-field': obstacleLabelExpression(distanceUnit === 'km' ? 'm' : 'ft') as any,
+                'text-size': 10,
                 'text-offset': [0, 1.1],
                 'text-font': ['Noto Sans Regular'],
               }}
@@ -3835,6 +3837,7 @@ export const AviationMap = React.memo(function AviationMap({
           showLanduse={showLanduse}
           showNavaids={showNavaids}
           showObstacles={showObstacles}
+          distanceUnit={distanceUnit}
           showRestricted={showRestricted}
           showRunways={showRunways}
           showTerrainColor={showTerrainColor}

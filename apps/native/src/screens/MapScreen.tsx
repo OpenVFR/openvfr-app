@@ -8,7 +8,8 @@
  * Go Flying       → GPS tracking + screen keep-awake
  */
 
-import { effectiveHeight, FT_PER_M } from '@open-vfr/shared/obstacleHeights'
+import { obstacleFigures, landmarkFigures } from '@open-vfr/shared/obstaclePopup'
+import { withTimeout } from '@open-vfr/shared/promiseTimeout'
 import React, { useState, useCallback, useEffect, useMemo } from 'react'
 import { View, TouchableOpacity, Text, Alert, TextInput, ScrollView, useWindowDimensions, Linking } from 'react-native'
 import { useContentInsets } from '../hooks/useContentInsets'
@@ -31,7 +32,9 @@ import type { RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import { AirspacePopup }     from '../components/AirspacePopup'
 import type { AirspaceFeatureProps, AirspaceSubject, RegionalNotamHit } from '../components/AirspacePopup'
 import { FeaturePopup }      from '../components/FeaturePopup'
-import { obstacleIcon, landmarkIcon } from '../utils/poiIcon'
+import { obstacleIcon, landmarkIcon, navaidIcon, waypointIcon } from '../utils/poiIcon'
+import type { RouteActionData } from '../components/RouteActionPill'
+import { navaidSubtitle, waypointTypeLabel, navaidBaseRows } from '@open-vfr/shared/waypointLabels'
 import type { FeatureInfo }  from '../components/FeaturePopup'
 import { isTrafficFeature, trafficFeatureInfo } from '../utils/trafficInfo'
 import { useGps }            from '../hooks/useGps'
@@ -66,6 +69,9 @@ const EDIT_BANNER_H = 44
 const BANNER_ROW_H = 44
 /** Height of the route hint pill (two lines) plus a gap. */
 const ROUTE_HINT_H = 64
+
+/** How long a tapped point waits for the airspace lookup before it opens without it. */
+const AIRSPACE_LOOKUP_TIMEOUT_MS = 1500
 
 const LANDMARK_LABELS: Record<string, string> = {
   church: 'Church',
@@ -1125,19 +1131,31 @@ function MapScreenForCountry() {
   const [longPressMenu, setLongPressMenu] = useState<{ lat: number; lng: number; x: number; y: number; saved?: { id: string; name: string }; saveFailed?: boolean } | null>(null)
   // An obstacle or landmark opens together with the airspace around and above it (one sheet: the object on top, the layers
   // below, each marked against the obstacle's top when that is known). With no airspace there it is the plain feature sheet.
-  const showPointWithAirspace = useCallback(async (info: FeatureInfo, topFtAmsl: number | null, notamHits: RegionalNotamHit[]) => {
+  // The newest tap: a slower lookup of an earlier tap must not replace the sheet of a later one.
+  const tapSeqRef = React.useRef(0)
+  const showPointWithAirspace = useCallback(async (seq: number, info: FeatureInfo, notamHits: RegionalNotamHit[]) => {
     const [lng, lat] = info.lngLat ?? [0, 0]
     let airspaces: AirspaceFeatureProps[] = []
     try {
       const airspaceUrl = await tileUrlReady('airspace')
-      airspaces = await queryAirspaceAtPoint(lng, lat, { key: airspaceUrl, load: () => loadTileGeoJson('airspace') })
+      // Not waited on for long: the first lookup loads the whole airspace file, and a tap must not seem dead on a slow link.
+      airspaces = await withTimeout(queryAirspaceAtPoint(lng, lat, { key: airspaceUrl, load: () => loadTileGeoJson('airspace') }), AIRSPACE_LOOKUP_TIMEOUT_MS, [])
     } catch { /* the feature sheet alone is still right */ }
+    if (seq !== tapSeqRef.current) return
     if (airspaces.length === 0 && notamHits.length === 0) { setFeatureInfo(info); return }
-    setAirspaceSubject({ icon: info.icon ?? (info.kind === 'obstacle' ? '⚠️' : '📌'), title: info.name || info.subtitle || '', subtitle: info.name && info.subtitle && info.name.toLowerCase() !== info.subtitle.toLowerCase() ? info.subtitle : undefined, rows: info.rows, topFtAmsl })
+    setAirspaceSubject({
+      icon: info.icon ?? (info.kind === 'obstacle' ? '⚠️' : '📌'),
+      title: info.name || info.subtitle || '',
+      subtitle: info.name && info.subtitle && info.name.toLowerCase() !== info.subtitle.toLowerCase() ? info.subtitle : undefined,
+      figures: info.figures,
+      rows: info.rows,
+      routeWp: info.canAddToRoute && info.lngLat ? { lng: info.lngLat[0], lat: info.lngLat[1], name: info.routeName ?? info.name } : undefined,
+    })
     setAirspaceFeatures(airspaces)
     setRegionalNotamHits(notamHits)
   }, [])
   const handleFeatureTap = useCallback(async (features: Feature[], tapLngLat: [number, number]) => {
+    const seq = ++tapSeqRef.current
     setLongPressMenu(null)
     // First non-airspace, non-route feature — checked BEFORE the airspace
     // point-in-polygon query below. Aerodromes/navaids/waypoints/obstacles
@@ -1229,40 +1247,33 @@ function MapScreenForCountry() {
 
         // Navaid (VOR / NDB)
         if (p.kind === 'VOR' || p.kind === 'NDB' || p.navaid_type) {
-          setFeatureInfo({
-            kind: 'navaid', name: String(p.id ?? p.name ?? ''), lngLat: [lng, lat],
-            subtitle: String(p.navaid_type ?? p.kind ?? 'Navaid'),
-            rows: [
-              p.freq_str   ? { label: 'Frequency', value: String(p.freq_str) }  : null,
-              p.has_dme    ? { label: 'DME', value: 'Yes' }                     : null,
-              p.elevation_ft != null ? { label: 'Elevation', value: `${p.elevation_ft} ft` } : null,
-            ].filter(Boolean) as { label: string; value: string }[],
+          await showPointWithAirspace(seq, {
+            kind: 'navaid', icon: navaidIcon(p.navaid_type ?? p.kind), name: String(p.name || p.id || ''), routeName: String(p.id ?? p.name ?? ''), lngLat: [lng, lat],
+            subtitle: navaidSubtitle({ navaid_type: p.navaid_type as string | undefined, kind: p.kind as string | undefined, has_dme: Boolean(p.has_dme), id: p.id as string | undefined }),
+            rows: navaidBaseRows({ freq_str: p.freq_str as string | undefined }),
+            figures: { elevationFt: p.elevation_ft != null ? Number(p.elevation_ft) : null },
             canAddToRoute: true,
-          })
+          }, notamHits)
           return
         }
 
         // OSM landmark (church / mast / windmill / water tower / chimney):
         // no elevation, so tell apart from OpenAIP obstacles of the same kind.
         if (p.elevation_ft == null && typeof p.kind === 'string' && LANDMARK_LABELS[p.kind]) {
-          await showPointWithAirspace({
+          await showPointWithAirspace(seq, {
             kind: 'obstacle', icon: landmarkIcon(p.kind), name: String(p.name || LANDMARK_LABELS[p.kind]), lngLat: [lng, lat],
             subtitle: LANDMARK_LABELS[p.kind],
-            rows: [
-              p.height_m ? { label: 'Height', value: `${p.height_m} m` } : null,
-            ].filter(Boolean) as { label: string; value: string }[],
-            canAddToRoute: false,
-          }, null, notamHits)
+            rows: [],
+            figures: landmarkFigures(Number(p.height_m)),
+            canAddToRoute: true,
+          }, notamHits)
           return
         }
 
         // Obstacle
         if (p.kind === 'wind_turbine' || p.kind === 'tower' || p.kind === 'chimney' ||
             p.elevation_ft != null && !p.icao) {
-          const obstacleH = effectiveHeight(String(p.kind ?? ''), Number(p.height_m ?? 0), Number(p.height_est_m ?? 0))
-          // Top of the obstacle above sea level: its ground elevation plus its height (unknown elevation: no AMSL figure).
-          const topFtAmsl = p.elevation_ft != null ? Math.round(Number(p.elevation_ft) + obstacleH.heightM * FT_PER_M) : null
-          await showPointWithAirspace({
+          await showPointWithAirspace(seq, {
             // OSM-derived obstacles often carry name: '' -- then the kind ("Wind turbine") is the title.
             kind: 'obstacle', icon: String(p.kind) === 'water_tower' ? landmarkIcon('water_tower') : obstacleIcon(p.kind), lngLat: [lng, lat],
             ...(() => {
@@ -1270,40 +1281,35 @@ function MapScreenForCountry() {
               const cap = kindLabel.charAt(0).toUpperCase() + kindLabel.slice(1)
               return p.name ? { name: String(p.name), subtitle: cap } : { name: cap, subtitle: 'Obstacle' }
             })(),
-            rows: [
-              p.elevation_ft != null ? { label: 'Elevation', value: `${p.elevation_ft} ft AMSL` } : null,
-              // Unknown height: the estimate the MSA and the alerts use, marked as one (never "0 ft AGL").
-              (() => {
-                const h = effectiveHeight(String(p.kind ?? ''), Number(p.height_m ?? 0), Number(p.height_est_m ?? 0))
-                return { label: h.estimated ? 'Height (est.)' : 'Height', value: `${h.estimated ? '~' : ''}${Math.round(h.heightM * FT_PER_M)} ft AGL` }
-              })(),
-            ].filter(Boolean) as { label: string; value: string }[],
-            canAddToRoute: false,
-          }, topFtAmsl, notamHits)
+            rows: [],
+            // Top = ground elevation + height; an unknown height is the estimate the MSA and the alerts use, marked "~" (never "0 ft AGL").
+            figures: obstacleFigures(String(p.kind ?? ''), Number(p.height_m ?? 0), Number(p.height_est_m ?? 0), p.elevation_ft != null ? Number(p.elevation_ft) : null),
+            canAddToRoute: true,
+          }, notamHits)
           return
         }
 
         // Saved place (user waypoint): `id` is a UUID, so show its name.
         if (p.folder !== undefined && p.name) {
-          setFeatureInfo({
+          await showPointWithAirspace(seq, {
             kind: 'waypoint', name: String(p.name), lngLat: [lng, lat],
             subtitle: p.folder ? `Saved place · ${String(p.folder)}` : 'Saved place',
             rows: [],
             canAddToRoute: true,
-          })
+          }, notamHits)
           return
         }
 
         // Waypoint (MRP / RP)
         if (p.wp_type || p.id) {
-          setFeatureInfo({
-            kind: 'waypoint', name: String(p.id ?? p.name ?? ''), lngLat: [lng, lat],
-            subtitle: String(p.wp_type ?? 'Waypoint'),
+          await showPointWithAirspace(seq, {
+            kind: 'waypoint', icon: waypointIcon(p.wp_type), name: String(p.id ?? p.name ?? ''), lngLat: [lng, lat],
+            subtitle: waypointTypeLabel(p.wp_type as string | undefined),
             rows: [
               p.aerodrome ? { label: 'Aerodrome', value: String(p.aerodrome) } : null,
             ].filter(Boolean) as { label: string; value: string }[],
             canAddToRoute: true,
-          })
+          }, notamHits)
           return
         }
 
@@ -1325,6 +1331,7 @@ function MapScreenForCountry() {
     // (a plain fetch here found nothing in flight without mobile data).
     const airspaceUrl = await tileUrlReady('airspace')
     const airspaces = await queryAirspaceAtPoint(tapLng, tapLat, { key: airspaceUrl, load: () => loadTileGeoJson('airspace') })
+    if (seq !== tapSeqRef.current) return
     // NOTAMs naming a tapped charted area by designator (their circle is
     // hidden, see notamAirspaceMatches) -- attached as sibling cards, same as
     // web's AirspacePopup shows them inline on the airspace.
@@ -1367,6 +1374,18 @@ function MapScreenForCountry() {
   // edit banner are the safety net); in flight a leg is tapped first (see
   // unlockedLeg).
   const [extending, setExtending] = useState(false)
+  // The route action of a tapped point, one shape for every sheet (aerodrome card, feature sheets, airspace sheet): on the ground add to /
+  // start the route and keep extending, in flight Direct to / Shortcut (`rejoin`: an en-route fix, rejoin after it).
+  const routeActionFor = (wp: RouteWaypoint, rejoin: boolean): RouteActionData | undefined => {
+    if (flyingActive) {
+      if (!activePosition) return undefined
+      const labels = DIRECT_ACTION_LABELS[directKind(wp)]
+      return { short: labels.short, label: labels.long, icon: 'planeFilled', onPress: () => flyDirect(wp, rejoin) }
+    }
+    return waypoints.length
+      ? { short: 'Route', label: 'Add to the end of the route', icon: 'add', onPress: () => { addWaypoint(wp); setExtending(true) } }
+      : { short: 'Route', label: 'Start a route here', icon: 'add', onPress: () => { addWaypoint(wp); setExtending(true) } }
+  }
   // Short on-map hint; auto-hides.
   const [routeHint, setRouteHint] = useState<string | null>(null)
   useEffect(() => {
@@ -2631,17 +2650,8 @@ function MapScreenForCountry() {
         onRunwayWind={handleRunwayWind}
         regionalNotams={regionalNotamsAll}
         routeWaypoints={waypoints}
-        routeAction={aerodromeFeature?.lat == null || aerodromeFeature.lng == null ? undefined : (() => {
-          const wp: RouteWaypoint = { lat: aerodromeFeature.lat, lng: aerodromeFeature.lng, name: aerodromeFeature.icao || aerodromeFeature.name }
-          if (flyingActive) {
-            if (!activePosition) return undefined
-            const labels = DIRECT_ACTION_LABELS[directKind(wp)]
-            return { short: labels.short, label: labels.long, icon: 'planeFilled' as const, onPress: () => flyDirect(wp) }
-          }
-          return waypoints.length
-            ? { short: 'Route', label: 'Add to the end of the route', icon: 'add' as const, onPress: () => { addWaypoint(wp); setExtending(true) } }
-            : { short: 'Route', label: 'Start a route here', icon: 'add' as const, onPress: () => { addWaypoint(wp); setExtending(true) } }
-        })()}
+        routeAction={aerodromeFeature?.lat == null || aerodromeFeature.lng == null ? undefined
+          : routeActionFor({ lat: aerodromeFeature.lat, lng: aerodromeFeature.lng, name: aerodromeFeature.icao || aerodromeFeature.name }, false)}
       />
       <ChartOverlayBar />
       <ChartViewer />
@@ -2649,21 +2659,17 @@ function MapScreenForCountry() {
         features={airspaceFeatures}
         regionalNotams={regionalNotamHits}
         subject={airspaceSubject}
+        routeAction={airspaceSubject?.routeWp ? routeActionFor(airspaceSubject.routeWp, true) : undefined}
         onClose={() => { setAirspaceFeatures([]); setRegionalNotamHits([]); setAirspaceSubject(null) }}
       />
       <FeaturePopup
         feature={featureInfo}
         onClose={() => setFeatureInfo(null)}
-        // Ground: append and keep extending from it. Flight: Direct To (a
-        // navaid / reporting point / place is an en-route fix: rejoin after it).
-        addLabel={flyingActive
-          ? DIRECT_ACTION_LABELS[featureInfo?.lngLat ? directKind({ lng: featureInfo.lngLat[0], lat: featureInfo.lngLat[1] }) : 'direct'].long
-          : waypoints.length ? '+ Add to route' : '+ Start route here'}
-        onAddToRoute={(lngLat, name) => {
-          const wp = { lng: lngLat[0], lat: lngLat[1], name }
-          if (flyingActive) { flyDirect(wp, true); return }
-          addWaypoint(wp); setExtending(true)
-        }}
+        // Ground: append and keep extending from it. Flight: Direct To (a navaid / reporting point / place / obstacle is an en-route
+        // fix: rejoin after it).
+        routeAction={featureInfo?.canAddToRoute && featureInfo.lngLat
+          ? routeActionFor({ lng: featureInfo.lngLat[0], lat: featureInfo.lngLat[1], name: featureInfo.routeName ?? featureInfo.name }, true)
+          : undefined}
       />
     </View>
   )

@@ -5,6 +5,9 @@
 import React from 'react'
 import { View, Text, TouchableOpacity, Image, type ImageSourcePropType } from 'react-native'
 import { NativeSheet } from './NativeSheet'
+import { RouteActionPill, type RouteActionData } from './RouteActionPill'
+import { obstacleFigureRows, type ObstacleFigures } from '@open-vfr/shared/obstaclePopup'
+import { useSettingsContext } from '../context/SettingsContext'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
 
 // 'notam' kind removed -- all NOTAM point/circle/polygon taps now render
@@ -18,8 +21,13 @@ export interface FeatureInfo {
   /** The map's own symbol for this object (obstacle / landmark kind); without it the kind's emoji. */
   icon?:    ImageSourcePropType
   name:     string
+  /** What the route waypoint is called when it is added (the identifier of a navaid), if not `name`. */
+  routeName?: string
   subtitle: string
+  /** Plain rows (a VOR's frequency, a reporting point's aerodrome ...). */
   rows:     { label: string; value: string }[]
+  /** Obstacle / landmark / navaid figures in ft, formatted in the pilot's units where they are drawn (after `rows`). */
+  figures?: ObstacleFigures
   /** If set, show an "Add to route" button */
   canAddToRoute?: boolean
   lngLat?: [number, number]
@@ -28,9 +36,8 @@ export interface FeatureInfo {
 interface Props {
   feature: FeatureInfo | null
   onClose: () => void
-  onAddToRoute?: (lngLat: [number, number], name?: string) => void
-  /** Button text, e.g. "Start route here", "Direct to" (default "+ Add to route"). */
-  addLabel?: string
+  /** The route action for this point (shown as a pill in the header); none = no button. */
+  routeAction?: RouteActionData
 }
 
 const KIND_ICON: Record<NonNullable<FeatureKind>, string> = {
@@ -40,8 +47,9 @@ const KIND_ICON: Record<NonNullable<FeatureKind>, string> = {
   traffic:  '✈️',
 }
 
-export function FeaturePopup({ feature, onClose, onAddToRoute, addLabel = '+ Add to route' }: Props) {
+export function FeaturePopup({ feature, onClose, routeAction }: Props) {
   const styles = useThemedStyles(makeStyles)
+  const { settings } = useSettingsContext()
   if (!feature) return null
 
   const icon = feature.kind ? KIND_ICON[feature.kind] : '📌'
@@ -62,6 +70,7 @@ export function FeaturePopup({ feature, onClose, onAddToRoute, addLabel = '+ Add
               {feature.name && feature.subtitle ? <Text style={styles.subtitle}>{feature.subtitle}</Text> : null}
             </View>
           </View>
+          {routeAction && <RouteActionPill action={routeAction} onDone={onClose} testID="feature-route-action" />}
           <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close" testID="feature-sheet-close">
             <Text style={styles.closeTxt}>✕</Text>
           </TouchableOpacity>
@@ -69,21 +78,12 @@ export function FeaturePopup({ feature, onClose, onAddToRoute, addLabel = '+ Add
       )}
     >
       <View style={styles.body}>
-        {feature.rows.map((r, i) => (
+        {[...feature.rows, ...obstacleFigureRows(feature.figures ?? {}, settings.units)].map((r, i) => (
           <View key={i} style={styles.row}>
             <Text style={styles.rowLabel}>{r.label}</Text>
             <Text style={styles.rowValue}>{r.value}</Text>
           </View>
         ))}
-
-        {feature.canAddToRoute && feature.lngLat && onAddToRoute && (
-          <TouchableOpacity
-            style={styles.addBtn}
-            onPress={() => { onAddToRoute(feature.lngLat!, feature.name); onClose() }}
-          >
-            <Text style={styles.addBtnTxt}>{addLabel}</Text>
-          </TouchableOpacity>
-        )}
       </View>
 
     </NativeSheet>
@@ -102,7 +102,7 @@ function makeStyles(theme: ScaledTheme) {
     flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const,
     paddingHorizontal: theme.space4, paddingVertical: theme.space3, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
   },
-  headerLeft: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: theme.space2, flex: 1 },
+  headerLeft: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: theme.space3, flex: 1 },
   icon:     { fontSize: theme.scale(24) },
   iconImg:  { width: theme.scale(32), height: theme.scale(32) },
   name:     { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' as const },

@@ -12,6 +12,7 @@
  * primitives (View/Text/Svg instead of div/svg/CSS modules) differ.
  */
 
+import { aerodromeTypeLabel } from '@open-vfr/shared/waypointLabels'
 import { pprBadge, pprExplain, pprModeOf } from '@open-vfr/shared/pprMode'
 import { splitPhoneNumbers } from '@open-vfr/shared/phoneTextSegments'
 import React, { useEffect, useState } from 'react'
@@ -22,6 +23,7 @@ import { buildReportProblemMailto, REPORT_PROBLEM_EMAIL } from '@open-vfr/shared
 import { openExternal } from '../utils/openExternal'
 import { getCachedTileManifest } from '@open-vfr/shared/tileManifest'
 import { AppIcon } from './AppIcon'
+import { RouteActionPill } from './RouteActionPill'
 import {
   View, Text, ScrollView, TouchableOpacity, Pressable, Platform,
 } from 'react-native'
@@ -319,15 +321,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
           </View>
           <View style={styles.headerActions}>
             {routeAction && feature.lat != null && feature.lng != null && (
-              <TouchableOpacity
-                onPress={() => { routeAction.onPress(); onClose() }}
-                style={styles.routeActionBtn}
-                accessibilityLabel={routeAction.label}
-                testID="aerodrome-route-action"
-              >
-                <AppIcon name={routeAction.icon} size={14} color="#0b1220" />
-                <Text style={styles.routeActionTxt}>{routeAction.short}</Text>
-              </TouchableOpacity>
+              <RouteActionPill action={routeAction} onDone={onClose} testID="aerodrome-route-action" />
             )}
             {!!feature.icao && (
               <TouchableOpacity
@@ -368,7 +362,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
               {feature.elevation_ft !== undefined && (
                 <Row label="Elevation" value={`${feature.elevation_ft} ft AMSL`} />
               )}
-              {feature.type && <Row label="Type" value={feature.type} />}
+              {feature.type && <Row label="Type" value={aerodromeTypeLabel(feature.type)} />}
               {pprBadge(pprMode) && (
                 <View style={styles.badge}>
                   <Text style={styles.badgeTxt}>{pprExplain(pprMode)}</Text>

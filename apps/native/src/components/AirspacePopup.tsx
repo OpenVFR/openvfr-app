@@ -21,9 +21,12 @@ import { notamText } from '@open-vfr/shared/notamIcaoFormat'
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import NotamBody from './NotamBody'
 import { NativeSheet } from './NativeSheet'
+import { RouteActionPill, type RouteActionData } from './RouteActionPill'
 import NotamViewControls from './NotamViewControls'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { subjectVsLayer } from '@open-vfr/shared/subjectVsLayer'
+import { obstacleFigureRows, type ObstacleFigures } from '@open-vfr/shared/obstaclePopup'
+import { useSettingsContext } from '../context/SettingsContext'
 
 export interface AirspaceFeatureProps {
   name:       string
@@ -91,15 +94,20 @@ export interface AirspaceSubject {
   icon:     ImageSourcePropType | string
   title:    string
   subtitle?: string
-  rows:     { label: string; value: string }[]
-  /** Top of the object in ft above sea level, when its ground elevation is known: each layer is marked against it. */
-  topFtAmsl?: number | null
+  /** Its figures in ft, formatted in the pilot's units here; the top is also what each layer is marked against. */
+  figures?: ObstacleFigures
+  /** Other plain rows (a VOR's frequency, a reporting point's aerodrome ...), shown before the figures. */
+  rows?:    { label: string; value: string }[]
+  /** Where a route point would go: the sheet builds its route action from this when it is drawn, so it always acts on the current route. */
+  routeWp?: { lng: number; lat: number; name: string }
 }
 
 interface Props {
   features: AirspaceFeatureProps[]
   /** Tapped obstacle / landmark, shown above the layers. */
   subject?: AirspaceSubject | null
+  /** The route action for the subject point (a pill in the header), built by the screen from the current route and flight state. */
+  routeAction?: RouteActionData
   // Ad-hoc regional NOTAM circles/polygons/points geometrically covering the
   // tapped point -- rendered as their own sibling cards ahead of charted
   // airspace rows, same ordering/merge rationale as web's AirspacePopup.tsx.
@@ -377,7 +385,9 @@ function sortByLower(list: AirspaceFeatureProps[]) {
 }
 
 // ── main component ────────────────────────────────────────────────────────────
-export function AirspacePopup({ features, regionalNotams = [], subject = null, onClose }: Props) {
+export function AirspacePopup({ features, regionalNotams = [], subject = null, routeAction, onClose }: Props) {
+  const { settings } = useSettingsContext()
+  const subjectRows = subject ? [...(subject.rows ?? []), ...obstacleFigureRows(subject.figures ?? {}, settings.units)] : []
   // Re-render every 30 s while open so the UTC clock and NOTAM validity
   // countdowns ("Starts in 12m") stay current.
   // Only ticks while open: this component stays mounted and renders null
@@ -443,8 +453,12 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, o
             <Text style={styles.countTxt} numberOfLines={2}>
               {subject ? subject.title : 'Airspace'}
             </Text>
-            <Text style={styles.timeTxt}>{subject ? `Airspace · Now: ${utcNow()}` : `Now: ${utcNow()}`}</Text>
+            {/* The clock only belongs to a plain airspace lookup (activations, NOTAM validity); an object's sheet is about the object. */}
+            {subject
+              ? (subject.subtitle ? <Text style={styles.timeTxt}>{subject.subtitle}</Text> : null)
+              : <Text style={styles.timeTxt}>Now: {utcNow()}</Text>}
           </View>
+          {subject && routeAction && <RouteActionPill action={routeAction} onDone={onClose} />}
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
             <Text style={styles.closeTxt}>✕</Text>
           </TouchableOpacity>
@@ -456,16 +470,9 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, o
             alongside it (mirrors web's absolutely-positioned stripWrap).
             Only reflects charted airspace (regional NOTAMs carry no
             comparable vertical-extent shape), same as web. */}
-        {subject && (subject.topFtAmsl != null || subject.rows.length > 0) && (
+        {subject && subjectRows.length > 0 && (
           <View style={styles.subject}>
-            {/* Most important first: the top (what the layers are compared with), then the height, then the ground elevation. */}
-            {subject.topFtAmsl != null && (
-              <View style={styles.subjectRow}>
-                <Text style={styles.subjectLabel}>Top</Text>
-                <Text style={styles.subjectValue}>{`${formatNumber(subject.topFtAmsl)} ft AMSL`}</Text>
-              </View>
-            )}
-            {[...subject.rows].sort((a, b) => Number(b.label.startsWith('Height')) - Number(a.label.startsWith('Height'))).map((r, i) => (
+            {subjectRows.map((r, i) => (
               <View key={i} style={styles.subjectRow}>
                 <Text style={styles.subjectLabel}>{r.label}</Text>
                 <Text style={styles.subjectValue}>{r.value}</Text>
@@ -473,6 +480,7 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, o
             ))}
           </View>
         )}
+        {subject && <Text style={styles.airspaceHere}>Airspace here</Text>}
         <View style={styles.listRow}>
           <AltitudeStrip list={sorted} height={rowsHeight} />
           <View style={styles.rowsCol} onLayout={(e) => setRowsHeight(e.nativeEvent.layout.height)}>
@@ -566,13 +574,14 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, o
                     <View style={styles.badgesSplit}>
                       <Text style={styles.altTxt}>{altBadge(f)}</Text>
                       <View style={styles.chipsRight}>
-                        {f.type && <Chip color={color} label={TYPE_LABEL[f.type] ?? f.type} />}
+                        {/* A restricted area is type "Restricted" and class "Restricted": one pill says it once. */}
+                        {f.type && (TYPE_LABEL[f.type] ?? f.type).toLowerCase() !== (CLASS_LABEL[cls] ?? cls).toLowerCase() && <Chip color={color} label={TYPE_LABEL[f.type] ?? f.type} />}
                         {cls && <Chip color={color} label={CLASS_LABEL[cls] ?? cls} />}
                       </View>
                     </View>
                     {(() => {
                       // Only the one that matters: the object's top reaches into this layer (below / above is plain from the list).
-                      const rel = subject ? subjectVsLayer(subject.topFtAmsl, f) : null
+                      const rel = subject ? subjectVsLayer(subject.figures?.topFt, f) : null
                       return rel === 'Reaches into this layer' ? <Text style={styles.subjectRelWarn}>{rel}</Text> : null
                     })()}
                   </View>
@@ -655,12 +664,12 @@ function makeStyles(theme: ScaledTheme) {
   listRow:  { flexDirection: 'row' },
   // The tapped obstacle / landmark above the layers
   subject: {
-    flexDirection: 'row', gap: theme.space3, alignItems: 'flex-start',
     paddingHorizontal: theme.space4, paddingVertical: theme.space3,
     borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
   },
-  subjectIcon:  { fontSize: theme.scale(22) },
-  subjectIconImg: { width: theme.scale(32), height: theme.scale(32) },
+  airspaceHere: { color: theme.textSecondary, fontSize: theme.textXs + 1, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', paddingHorizontal: theme.space4, paddingTop: theme.space3, paddingBottom: theme.space1 },
+  subjectIcon:  { fontSize: theme.scale(22), marginRight: theme.space3 },
+  subjectIconImg: { width: theme.scale(32), height: theme.scale(32), marginRight: theme.space3 },
   subjectTitle: { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' },
   subjectSub:   { color: theme.textSecondary, fontSize: theme.textSm, marginTop: theme.scale(2), textTransform: 'capitalize' },
   subjectRow:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: theme.scale(3) },
