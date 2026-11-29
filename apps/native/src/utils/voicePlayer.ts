@@ -9,7 +9,7 @@
  * Also holds the in-flight mute (map button): an expiry time, read on use,
  * so no timer is needed for it to run out.
  */
-import { OpenVfrVoice } from '../../modules/openvfr-voice'
+import { OpenVfrVoice, type VoiceInfo } from '../../modules/openvfr-voice'
 import { createValueStore } from './valueStore'
 import {
   enqueuePhrase, takeNextPhrase, toneFor, type QueuedPhrase, type VoicePhrase,
@@ -20,6 +20,10 @@ export const voiceAvailable = OpenVfrVoice != null
 
 /** How long the map's mute button silences voice alerts. */
 export const VOICE_MUTE_MS = 10 * 60_000
+/** Queue key of the Settings sample: plays even with "Tones" selected, so the pilot hears the voice. */
+const SAMPLE_KEY = 'sample'
+/** JS-side backstop: the native watchdog ends every item within 15 s; this only guards a native side that never answers (fires late in the background, where Android delays JS timers). */
+const SPEAK_TIMEOUT_MS = 20_000
 
 let queue: QueuedPhrase[] = []
 let running = false
@@ -60,10 +64,7 @@ export function speakPhrase(key: string, phrase: VoicePhrase): void {
 /** The pilot dismissed alert `key`: drop it from the queue, and cut it off if it is playing. */
 export function cancelVoice(key: string): void {
   queue = queue.filter(q => q.key !== key)
-  if (playingKey === key) {
-    if (__DEV__) console.log(`[voice] dismissed while speaking: ${key}`)
-    OpenVfrVoice?.stop()
-  }
+  if (playingKey === key) OpenVfrVoice?.stop()
 }
 
 /** Drop everything waiting and stop what is playing (voice alerts turned off, flight ended, muted). */
@@ -75,7 +76,24 @@ export function stopSpeaking(): void {
 /** Play a sample at once, ahead of the queue (Settings "Test voice"); ignores the mute. */
 export function speakSample(text: string): void {
   stopSpeaking()
-  speakPhrase('sample', { text, severity: 'yellow', cls: 'alert' })
+  speakPhrase(SAMPLE_KEY, { text, severity: 'yellow', cls: 'alert' })
+}
+
+/** Offline English voices on the device, best first ([] without the module or an engine). */
+export function listVoices(): Promise<VoiceInfo[]> {
+  return OpenVfrVoice ? OpenVfrVoice.voices().catch(() => []) : Promise.resolve([])
+}
+
+/** Resolves when `p` does, or after `ms` (a native call that never answers must not stall the queue). */
+function withTimeout(p: Promise<void>, ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const id = setTimeout(() => { console.warn('[voice] speak did not finish, skipping'); resolve() }, ms)
+    p.then(() => { clearTimeout(id); resolve() }, (e) => {
+      clearTimeout(id)
+      console.warn('[voice] speak failed:', e instanceof Error ? e.message : e)
+      resolve()
+    })
+  })
 }
 
 async function run(): Promise<void> {
@@ -86,13 +104,12 @@ async function run(): Promise<void> {
       const { next, rest } = takeNextPhrase(queue, Date.now())
       queue = rest
       if (!next) break
-      const text = tonesOnly && next.key !== 'sample' ? '' : next.text
+      const text = tonesOnly && next.key !== SAMPLE_KEY ? '' : next.text
+      // Deliberate dev trace: what is spoken, and when (the device test reads it from the Metro log).
       if (__DEV__) console.log(`[voice] ${toneFor(next)}: ${text || '(tone only)'}`)
       playingKey = next.key
       try {
-        await OpenVfrVoice.speak(text, toneFor(next), next.severity === 'red' && next.cls === 'alert', voiceId)
-      } catch (e) {
-        console.warn('[voice] speak failed:', e instanceof Error ? e.message : e)
+        await withTimeout(OpenVfrVoice.speak(text, toneFor(next), next.severity === 'red' && next.cls === 'alert', voiceId), SPEAK_TIMEOUT_MS)
       } finally {
         playingKey = null
       }

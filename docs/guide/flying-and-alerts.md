@@ -236,9 +236,11 @@ plays.
 **Keeping the radio clear.** The app cannot hear your radio, so it stays
 quiet where calls are most likely and lets you silence it quickly:
 
-- **Mute:** the **Voice** button under the alert stack mutes voice alerts
+- **Mute:** the speaker button at the bottom of the map buttons (under
+  Locate, shown while voice alerts are on in flying mode) mutes voice alerts
   (tones too) for 10 minutes, for example before a long exchange with ATC.
-  Tap it again to unmute. The banners still show. Alerts that appear while
+  It turns yellow with a crossed-out speaker while muted; tap it again to
+  unmute. The banners still show. Alerts that appear while
   muted are not read out afterwards. The mute ends with the flight.
 - **Dismissing** an alert card also stops its phrase, or drops it if it was
   still waiting.

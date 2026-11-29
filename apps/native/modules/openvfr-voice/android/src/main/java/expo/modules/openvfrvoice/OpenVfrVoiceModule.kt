@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -35,16 +37,17 @@ class OpenVfrVoiceModule : Module() {
   private val main = Handler(Looper.getMainLooper())
   private var tts: TextToSpeech? = null
   private var ttsReady = false
-  private var ttsFailed = false
+  /** When the last engine start failed (0 = never): retried after INIT_RETRY_MS, so an engine that was updating comes back. */
+  private var ttsFailedAt = 0L
+  /** Bumped per engine start: a late onInit of an engine given up on (INIT_TIMEOUT_MS) is ignored. */
+  private var initGen = 0
   private val waitingForInit = mutableListOf<() -> Unit>()
   private var focusRequest: AudioFocusRequest? = null
   private var track: AudioTrack? = null
   private var current: Promise? = null
+  /** Utterance id counter. Bumped by finish() too, so a late onStop/onDone of a stopped utterance never matches the next item. */
   private var utteranceSeq = 0
   private var selectedVoice: String? = null
-
-  private val context: Context
-    get() = appContext.reactContext ?: throw IllegalStateException("no React context")
 
   private val attributes: AudioAttributes = AudioAttributes.Builder()
     .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -54,8 +57,8 @@ class OpenVfrVoiceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("OpenVfrVoice")
 
-    // Plays `tone` ("urgent" | "caution" | "info" | "none"), then speaks `text` (may be empty). Resolves when done, also when the
-    // engine is missing (then only the tone plays) or the item was stopped. `urgent` raises the pitch a little.
+    // Plays `tone` ("urgent" | "caution" | "info"), then speaks `text` (may be empty). Resolves when done, also when the engine is
+    // missing (then only the tone plays), the item was stopped, or the watchdog gave up on it. `urgent` raises the pitch a little.
     AsyncFunction("speak") { text: String, tone: String, urgent: Boolean, voiceId: String?, promise: Promise ->
       main.post { startItem(text, tone, urgent, voiceId, promise) }
     }
@@ -65,7 +68,7 @@ class OpenVfrVoiceModule : Module() {
       main.post { finish() }
     }
 
-    // English voices that work offline: [{ id, name, language, quality: "high" | "normal", network: false }].
+    // English voices that work offline: [{ id, name, language, quality: "high" | "normal" }].
     AsyncFunction("voices") { promise: Promise ->
       main.post {
         withEngine { engine ->
@@ -75,24 +78,16 @@ class OpenVfrVoiceModule : Module() {
               "name" to v.name,
               "language" to v.locale.toLanguageTag(),
               "quality" to if (v.quality >= Voice.QUALITY_HIGH) "high" else "normal",
-              "network" to false,
             )
           })
         }
       }
     }
 
-    // Whether an offline English voice is available (otherwise only the tones play).
-    AsyncFunction("isAvailable") { promise: Promise ->
-      main.post { withEngine { engine -> promise.resolve(engine != null && offlineEnglishVoices(engine).isNotEmpty()) } }
-    }
-
     OnDestroy {
       main.post {
         finish()
-        tts?.shutdown()
-        tts = null
-        ttsReady = false
+        shutdownEngine()
       }
     }
   }
@@ -102,40 +97,62 @@ class OpenVfrVoiceModule : Module() {
   /** Runs `block` with a ready engine, or null when there is none. Main thread. */
   private fun withEngine(block: (TextToSpeech?) -> Unit) {
     if (ttsReady) return block(tts)
-    if (ttsFailed) return block(null)
+    if (ttsFailedAt != 0L && SystemClock.elapsedRealtime() - ttsFailedAt < INIT_RETRY_MS) return block(null)
     waitingForInit.add { block(if (ttsReady) tts else null) }
-    if (tts != null) return
+    if (tts != null) return  // already starting
+    val ctx = appContext.reactContext ?: return onInit(TextToSpeech.ERROR, initGen)
+    val gen = ++initGen
+    val listener = TextToSpeech.OnInitListener { status -> main.post { onInit(status, gen) } }
     // The Google engine has the best offline voices; fall back to the device default.
     tts = try {
-      TextToSpeech(context, { status -> main.post { onInit(status) } }, "com.google.android.tts")
+      TextToSpeech(ctx, listener, "com.google.android.tts")
     } catch (e: Exception) {
-      try { TextToSpeech(context) { status -> main.post { onInit(status) } } } catch (e2: Exception) { null }
+      try { TextToSpeech(ctx, listener) } catch (e2: Exception) { null }
     }
-    if (tts == null) onInit(TextToSpeech.ERROR)
+    if (tts == null) return onInit(TextToSpeech.ERROR, gen)
+    // An engine that never answers (stuck bind) must not hold every caller forever.
+    main.postDelayed({ if (gen == initGen && !ttsReady && tts != null) onInit(TextToSpeech.ERROR, gen) }, INIT_TIMEOUT_MS)
   }
 
-  private fun onInit(status: Int) {
+  private fun onInit(status: Int, gen: Int) {
+    if (gen != initGen) return
     val engine = tts
     if (status == TextToSpeech.SUCCESS && engine != null) {
       engine.setAudioAttributes(attributes)
       engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {}
-        override fun onDone(utteranceId: String?) { main.post { if (utteranceId == "u$utteranceSeq") finish() } }
+        override fun onDone(utteranceId: String?) { main.post { endIfCurrent(utteranceId) } }
         @Deprecated("Deprecated in Java")
-        override fun onError(utteranceId: String?) { main.post { if (utteranceId == "u$utteranceSeq") finish() } }
-        override fun onError(utteranceId: String?, errorCode: Int) { main.post { if (utteranceId == "u$utteranceSeq") finish() } }
-        override fun onStop(utteranceId: String?, interrupted: Boolean) { main.post { if (utteranceId == "u$utteranceSeq") finish() } }
+        override fun onError(utteranceId: String?) { main.post { endIfCurrent(utteranceId) } }
+        override fun onError(utteranceId: String?, errorCode: Int) { main.post { endIfCurrent(utteranceId) } }
+        override fun onStop(utteranceId: String?, interrupted: Boolean) { main.post { endIfCurrent(utteranceId) } }
       })
       ttsReady = true
+      ttsFailedAt = 0L
       selectedVoice = null
     } else {
-      ttsFailed = true
-      tts?.shutdown()
+      ttsFailedAt = SystemClock.elapsedRealtime()
+      initGen++
+      try { tts?.shutdown() } catch (_: Exception) {}
       tts = null
+      ttsReady = false
     }
     val waiting = waitingForInit.toList()
     waitingForInit.clear()
     waiting.forEach { it() }
+  }
+
+  /** The engine went away (speak failed): drop it, the next item starts a new one. */
+  private fun shutdownEngine() {
+    initGen++
+    try { tts?.shutdown() } catch (_: Exception) {}
+    tts = null
+    ttsReady = false
+    selectedVoice = null
+  }
+
+  private fun endIfCurrent(utteranceId: String?) {
+    if (utteranceId == "u$utteranceSeq") finish()
   }
 
   private fun offlineEnglishVoices(engine: TextToSpeech): List<Voice> =
@@ -159,31 +176,36 @@ class OpenVfrVoiceModule : Module() {
   private fun startItem(text: String, tone: String, urgent: Boolean, voiceId: String?, promise: Promise) {
     finish()  // one item at a time; the JS queue does not overlap them, this only guards
     current = promise
-    requestFocus()
-    val pcm = toneSamples(tone)
-    if (pcm == null) {
-      speakText(text, urgent, voiceId)
-      return
-    }
-    val t = try {
-      AudioTrack.Builder()
+    // Watchdog: whatever happens below (an engine that never calls back, a dead audio track), the item ends and the JS queue goes on.
+    main.postDelayed({ if (current === promise) { Log.w(TAG, "item did not finish, giving up"); finish() } }, WATCHDOG_MS)
+    try {
+      requestFocus()
+      val pcm = toneSamples(tone)
+      if (pcm == null) {
+        speakText(text, urgent, voiceId)
+        return
+      }
+      val t = AudioTrack.Builder()
         .setAudioAttributes(attributes)
         .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(SAMPLE_RATE)
           .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
         .setTransferMode(AudioTrack.MODE_STATIC)
         .setBufferSizeInBytes(pcm.size * 2)
         .build()
-    } catch (e: Exception) { null }
-    if (t == null) { speakText(text, urgent, voiceId); return }
-    t.write(pcm, 0, pcm.size)
-    track = t
-    t.play()
-    val p = promise
-    main.postDelayed({
-      if (current !== p) return@postDelayed
+      track = t
+      t.write(pcm, 0, pcm.size)
+      t.play()
+      main.postDelayed({
+        if (current !== promise) return@postDelayed
+        releaseTrack()
+        speakText(text, urgent, voiceId)
+      }, pcm.size * 1000L / SAMPLE_RATE + 60)
+    } catch (e: Exception) {
+      Log.w(TAG, "could not play: ${e.message}")
+      // No tone: still try the words; if that fails too, finish() resolves the item.
       releaseTrack()
-      speakText(text, urgent, voiceId)
-    }, pcm.size * 1000L / SAMPLE_RATE + 60)
+      try { speakText(text, urgent, voiceId) } catch (e2: Exception) { finish() }
+    }
   }
 
   private fun speakText(text: String, urgent: Boolean, voiceId: String?) {
@@ -192,19 +214,27 @@ class OpenVfrVoiceModule : Module() {
     withEngine { engine ->
       if (current !== p) return@withEngine
       if (engine == null) { finish(); return@withEngine }
-      applyVoice(engine, voiceId)
-      engine.setPitch(if (urgent) 1.15f else 1.0f)
-      engine.setSpeechRate(1.0f)
-      utteranceSeq += 1
-      val params = Bundle()
-      val r = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "u$utteranceSeq")
-      if (r != TextToSpeech.SUCCESS) finish()
+      try {
+        applyVoice(engine, voiceId)
+        engine.setPitch(if (urgent) 1.15f else 1.0f)
+        engine.setSpeechRate(1.0f)
+        utteranceSeq += 1
+        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), "u$utteranceSeq") != TextToSpeech.SUCCESS) {
+          shutdownEngine()
+          finish()
+        }
+      } catch (e: Exception) {
+        Log.w(TAG, "speech engine failed: ${e.message}")
+        shutdownEngine()
+        finish()
+      }
     }
   }
 
   private fun finish() {
+    utteranceSeq += 1  // late callbacks of what is stopped here must not end the next item
     releaseTrack()
-    tts?.takeIf { ttsReady }?.stop()
+    if (ttsReady) try { tts?.stop() } catch (_: Exception) {}
     abandonFocus()
     val p = current
     current = null
@@ -216,8 +246,11 @@ class OpenVfrVoiceModule : Module() {
     track = null
   }
 
+  private fun audioManager(): AudioManager? =
+    appContext.reactContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
   private fun requestFocus() {
-    val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val am = audioManager() ?: return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attributes)
@@ -232,7 +265,7 @@ class OpenVfrVoiceModule : Module() {
   }
 
   private fun abandonFocus() {
-    val am = (appContext.reactContext ?: return).getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val am = audioManager() ?: return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       focusRequest?.let { am.abandonAudioFocusRequest(it) }
       focusRequest = null
@@ -244,6 +277,13 @@ class OpenVfrVoiceModule : Module() {
 
   companion object {
     const val SAMPLE_RATE = 22_050
+    private const val TAG = "OpenVfrVoice"
+    /** An item (tone + phrase) that has not finished by then is given up on. Phrases are a few seconds. */
+    const val WATCHDOG_MS = 15_000L
+    /** An engine that has not answered its start by then counts as failed. */
+    const val INIT_TIMEOUT_MS = 8_000L
+    /** After a failed engine start, try again at the next item after this long. */
+    const val INIT_RETRY_MS = 60_000L
 
     /** (frequency Hz, duration ms) segments; 0 Hz is silence. */
     private val TONES: Map<String, List<Pair<Double, Int>>> = mapOf(
@@ -255,7 +295,7 @@ class OpenVfrVoiceModule : Module() {
       "info" to listOf(659.0 to 160, 0.0 to 80),
     )
 
-    /** 16-bit mono PCM for a tone, with short fades so the beeps do not click; null for "none" or an unknown name. */
+    /** 16-bit mono PCM for a tone, with short fades so the beeps do not click; null for an unknown name. */
     fun toneSamples(name: String): ShortArray? {
       val segs = TONES[name] ?: return null
       val total = segs.sumOf { it.second } * SAMPLE_RATE / 1000

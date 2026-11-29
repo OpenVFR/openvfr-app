@@ -82,6 +82,19 @@ describe('itemsToSpeak', () => {
     expect(itemsToSpeak([item('a', 'red')], new Set(['a']), mem, { advisories: true }, 5000)).toHaveLength(1)
   })
 
+  it('speaks a merged card when a member is new, not when one leaves or merges in from its own card', () => {
+    const mem: VoiceMemory = new Map()
+    const f = { advisories: true }
+    const group = (members: string[]): SpeakableItem => ({ key: 'airspaces', severity: 'yellow', phrase: { text: 'g', severity: 'yellow', cls: 'alert' }, members })
+    // A alone (its own card), then A and B merge: B is new.
+    expect(itemsToSpeak([item('as-A', 'yellow')], new Set(), mem, f, 0)).toHaveLength(1)
+    expect(itemsToSpeak([group(['as-A', 'as-B'])], new Set(['as-A']), mem, f, 1000)).toHaveLength(1)
+    // B leaves: nothing new.
+    expect(itemsToSpeak([group(['as-A'])], new Set(['as-A', 'as-B']), mem, f, 2000)).toHaveLength(0)
+    // C (unplanned) joins a card whose other members are on the route (not members): spoken.
+    expect(itemsToSpeak([group(['as-C'])], new Set(['as-A']), mem, f, 3000)).toHaveLength(1)
+  })
+
   it('never speaks blue alerts, and advisories only when wanted', () => {
     const mem: VoiceMemory = new Map()
     expect(itemsToSpeak([item('b', 'blue')], new Set(), mem, { advisories: true }, 0)).toHaveLength(0)

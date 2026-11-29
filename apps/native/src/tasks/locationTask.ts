@@ -60,10 +60,14 @@ export function addLocationErrorListener(cb: ErrorListener): () => void {
 
 // When the last fix arrived (or the current request started), for ensureFlightSession's stale check.
 let lastFixAtMs = 0
+// Error-driven iOS restarts since the last fix, and when the last one ran (see restartAfterError).
+let forcedRestarts = 0
+let lastForcedRestartAtMs = 0
 
 function dispatch(position: Position): void {
   if (!position?.coordinates) return  // stale classic-API payload
   lastFixAtMs = Date.now()
+  forcedRestarts = 0  // fixes flow again: a later error may restart at once
   for (const cb of listeners) cb(position)
 }
 
@@ -79,9 +83,27 @@ defineLocationTask({
   onError: (e) => {
     console.warn('[location] background updates error:', e?.message ?? e)
     for (const cb of errorListeners) cb(e?.message ?? 'location updates failed')
-    if (AppState.currentState === 'active') void ensureFlightSession({ force: true })
+    if (AppState.currentState === 'active') restartAfterError()
   },
 })
+
+/** At most this many error-driven restarts without a fix in between, at least FIX_STALE_MS apart. */
+const MAX_FORCED_RESTARTS = 3
+
+/**
+ * Restart the iOS update stream after a task error, rate-limited: a persistent
+ * error (location services off, permission revoked) would otherwise loop
+ * error -> restart -> error for the rest of the flight. After
+ * MAX_FORCED_RESTARTS without a fix it is left to the stale check on the next
+ * return to the foreground.
+ */
+function restartAfterError(): void {
+  const now = Date.now()
+  if (forcedRestarts >= MAX_FORCED_RESTARTS || now - lastForcedRestartAtMs < FIX_STALE_MS) return
+  forcedRestarts += 1
+  lastForcedRestartAtMs = now
+  void ensureFlightSession({ force: true })
+}
 
 /** No fix for this long during a flight counts as a dead iOS update stream (see ensureFlightSession). */
 const FIX_STALE_MS = 30_000
@@ -278,7 +300,7 @@ export function stopBackgroundLocation(): Promise<void> {
  * log and the position alerts stop. Checking on return to the foreground is the
  * earliest moment a start is allowed again, and it costs one status read.
  */
-export function ensureFlightSession(opts: { force?: boolean } = {}): Promise<void> {
+export function ensureFlightSession(opts: { force?: boolean; retried?: boolean } = {}): Promise<void> {
   return serial(async () => {
     if (!current?.background) return
     try {
@@ -299,7 +321,17 @@ export function ensureFlightSession(opts: { force?: boolean } = {}): Promise<voi
         console.warn(`[location] background updates ${started ? 'silent' : 'not running'} during a flight, restarting`)
         if (started) await handle.stop()
         lastFixAtMs = Date.now()
-        await handle.start()
+        try {
+          await handle.start()
+        } catch (e) {
+          // Stopped but not started again: no update stream at all. Say so, and try once more shortly while in front.
+          const msg = e instanceof Error ? e.message : String(e)
+          console.warn('[location] background updates could not be restarted:', msg)
+          for (const cb of errorListeners) cb(msg)
+          if (!opts.retried && AppState.currentState === 'active') {
+            setTimeout(() => { void ensureFlightSession({ force: true, retried: true }) }, SESSION_RETRY_MS)
+          }
+        }
       }
     } catch (e) {
       console.warn('[location] could not restore the background session:', e instanceof Error ? e.message : e)

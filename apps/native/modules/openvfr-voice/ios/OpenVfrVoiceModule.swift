@@ -15,7 +15,7 @@ public class OpenVfrVoiceModule: Module {
   public func definition() -> ModuleDefinition {
     Name("OpenVfrVoice")
 
-    // Plays `tone` ("urgent" | "caution" | "info" | "none"), then speaks `text` (may be empty). Resolves when done or stopped.
+    // Plays `tone` ("urgent" | "caution" | "info"), then speaks `text` (may be empty). Resolves when done, stopped, or given up on.
     AsyncFunction("speak") { (text: String, tone: String, urgent: Bool, voiceId: String?, promise: Promise) in
       self.player.speak(text: text, tone: tone, urgent: urgent, voiceId: voiceId) { promise.resolve(nil) }
     }.runOnQueue(.main)
@@ -32,13 +32,8 @@ public class OpenVfrVoiceModule: Module {
           "name": v.name,
           "language": v.language,
           "quality": v.quality.rawValue >= AVSpeechSynthesisVoiceQuality.enhanced.rawValue ? "high" : "normal",
-          "network": false,
         ]
       }
-    }
-
-    AsyncFunction("isAvailable") { () -> Bool in
-      return !VoicePlayer.englishVoices().isEmpty
     }
   }
 }
@@ -49,17 +44,39 @@ final class VoicePlayer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDel
   private var utterance: AVSpeechUtterance?
   private var pending: (text: String, urgent: Bool, voiceId: String?)?
   private var done: (() -> Void)?
+  /// Bumped per item: a watchdog of an earlier item does nothing.
+  private var itemSeq = 0
+  /// The automatic voice (best English voice installed), resolved once: listing all voices is not free.
+  private var automaticVoice: AVSpeechSynthesisVoice?
+  /// An item (tone + phrase) not finished by then is given up on, so the JS queue never stalls.
+  private static let watchdogSeconds: Double = 15
 
   override init() {
     super.init()
     synth.delegate = self
     synth.usesApplicationAudioSession = true
+    // An interruption (phone call, Siri) pauses the tone player without a finish callback: end the item instead.
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(onInterruption(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+  }
+
+  @objc private func onInterruption(_ note: Notification) {
+    guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+          AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
+    DispatchQueue.main.async { self.finish() }
   }
 
   /// Main thread.
   func speak(text: String, tone: String, urgent: Bool, voiceId: String?, completion: @escaping () -> Void) {
     finish()  // one item at a time; the JS queue does not overlap them, this only guards
     done = completion
+    itemSeq += 1
+    let seq = itemSeq
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.watchdogSeconds) { [weak self] in
+      guard let self = self, self.itemSeq == seq, self.done != nil else { return }
+      NSLog("[OpenVfrVoice] item did not finish, giving up")
+      self.finish()
+    }
     pending = (text, urgent, voiceId)
     activateSession()
     if let data = Self.toneWav(tone), let p = try? AVAudioPlayer(data: data) {
@@ -82,7 +99,7 @@ final class VoicePlayer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDel
     }
     pending = nil
     let u = AVSpeechUtterance(string: item.text)
-    u.voice = Self.voice(for: item.voiceId)
+    u.voice = voice(for: item.voiceId)
     u.pitchMultiplier = item.urgent ? 1.15 : 1.0
     u.rate = AVSpeechUtteranceDefaultSpeechRate
     utterance = u
@@ -149,9 +166,10 @@ final class VoicePlayer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDel
       }
   }
 
-  static func voice(for id: String?) -> AVSpeechSynthesisVoice? {
+  private func voice(for id: String?) -> AVSpeechSynthesisVoice? {
     if let id = id, !id.isEmpty, let v = AVSpeechSynthesisVoice(identifier: id) { return v }
-    return englishVoices().first ?? AVSpeechSynthesisVoice(language: "en-GB")
+    if automaticVoice == nil { automaticVoice = Self.englishVoices().first ?? AVSpeechSynthesisVoice(language: "en-GB") }
+    return automaticVoice
   }
 
   // MARK: tones
@@ -165,7 +183,7 @@ final class VoicePlayer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDel
     "info": [(659, 160), (0, 80)],
   ]
 
-  /// A 16-bit mono WAV file in memory, with short fades so the beeps do not click; nil for "none" or an unknown name.
+  /// A 16-bit mono WAV file in memory, with short fades so the beeps do not click; nil for an unknown name.
   static func toneWav(_ name: String) -> Data? {
     guard let segs = tones[name] else { return nil }
     var samples: [Int16] = []

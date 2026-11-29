@@ -49,6 +49,7 @@ import { pointInPolygon } from '@open-vfr/shared/airspaceGeometry'
 import { lookaheadPath, accuracyRing } from '@open-vfr/shared/lookahead'
 import { collapseSubAreas } from '@open-vfr/shared/subAreas'
 import { airspaceKeysOnRoute } from '@open-vfr/shared/voiceAlerts'
+import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 import { createTileDerived, useTileDerived } from '../utils/tileDerived'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
@@ -98,7 +99,10 @@ export type AirfieldProximityAlert = {
 
 export type NotificationDirection = 'entered' | 'left'
 export type AirspaceNotification = {
-  id: string; name: string; cls: string; type: string
+  id: string
+  /** The airspace (same key as AirspaceAlert.key). */
+  key: string
+  name: string; cls: string; type: string
   lower: string; upper: string
   direction: NotificationDirection; severity: WarningSeverity; expiresAt: number
 }
@@ -407,7 +411,7 @@ export function usePositionAlerts(
           if (!prevInside.has(key)) {
             const f = airspaceFeatures.find(x => x.key === key)
             if (!f) continue
-            fresh.push({ id: `${key}::${now}::entered`, name: f.name, cls: f.cls, type: f.type,
+            fresh.push({ id: `${key}::${now}::entered`, key, name: f.name, cls: f.cls, type: f.type,
               lower: f.lower, upper: f.upper, direction: 'entered', severity: getSeverity(f.cls),
               expiresAt: now + NOTIFICATION_TTL_MS })
           }
@@ -416,7 +420,7 @@ export function usePositionAlerts(
           if (!current.has(key)) {
             const f = airspaceFeatures.find(x => x.key === key)
             if (!f) continue
-            fresh.push({ id: `${key}::${now}::left`, name: f.name, cls: f.cls, type: f.type,
+            fresh.push({ id: `${key}::${now}::left`, key, name: f.name, cls: f.cls, type: f.type,
               lower: f.lower, upper: f.upper, direction: 'left', severity: getSeverity(f.cls),
               expiresAt: now + NOTIFICATION_TTL_MS })
           }
@@ -521,8 +525,10 @@ export function usePositionAlerts(
  * Keys of the airspaces the planned route flies through at its planned levels
  * (@open-vfr/shared/voiceAlerts airspaceKeysOnRoute), for keeping voice alerts
  * quiet about airspace the pilot planned. Same airspace data and keys as the
- * alerts above. Only computed while `enabled` (voice alerts on in flight,
- * where the route cannot be edited), so a route edit costs nothing.
+ * alerts above. Only computed while `enabled` (voice alerts on in flight),
+ * and only once the route has been still for ROUTE_SETTLE_MS: in flight the
+ * route still changes (Direct To, an unlocked leg dragged), and a drag must
+ * not recompute on every step.
  */
 export function useRouteAirspaceKeys(
   waypoints: RouteWaypoint[],
@@ -531,10 +537,11 @@ export function useRouteAirspaceKeys(
 ): ReadonlySet<string> {
   const features = useTileDerived(loadAirspace, enabled)
   const altSig = legAltFt.join(',')
+  const route = useMemo(() => ({ waypoints, legAltFt }), [waypoints, altSig]) // eslint-disable-line react-hooks/exhaustive-deps
+  const settled = useSettled(route, ROUTE_SETTLE_MS, !enabled)
   return useMemo(
-    () => (enabled && features ? airspaceKeysOnRoute(features, waypoints, legAltFt) : NO_ROUTE_KEYS),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [enabled, features, waypoints, altSig],
+    () => (enabled && features ? airspaceKeysOnRoute(features, settled.waypoints, settled.legAltFt) : NO_ROUTE_KEYS),
+    [enabled, features, settled],
   )
 }
 const NO_ROUTE_KEYS: ReadonlySet<string> = new Set()

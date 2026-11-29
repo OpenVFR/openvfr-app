@@ -23,6 +23,7 @@
  * English only: the phrases are built here, not translated by the engine.
  */
 import { pointInPolygon } from './airspaceGeometry'
+import { quickDistNm } from './quickDist'
 
 export type VoiceSeverity = 'red' | 'yellow' | 'blue'
 /** Tone played before the words: urgent (red), caution (yellow), info (blue / advisories). */
@@ -186,6 +187,18 @@ export interface SpeakableItem {
   severity: VoiceSeverity
   /** Not spoken when missing or null. */
   phrase?: VoicePhrase | null
+  /**
+   * What the item stands for, for deciding when it is new (default [key]). A
+   * merged card ("2 airspaces") lists its members: it is spoken when one of
+   * them is new, not when one leaves, and a member that had its own card
+   * before is not news.
+   */
+  members?: readonly string[]
+}
+
+/** The identities an item stands for (see SpeakableItem.members). */
+export function voiceIds(it: SpeakableItem): readonly string[] {
+  return it.members ?? [it.key]
 }
 
 /** red: only red alerts; red-yellow: red and yellow (default); tones: as red-yellow, but the tone only, no words. */
@@ -205,10 +218,11 @@ export type VoiceMemory = Map<string, { at: number; severity: VoiceSeverity }>
 const RANK: Record<VoiceSeverity, number> = { red: 0, yellow: 1, blue: 2 }
 
 /**
- * Which of the items now on screen should be spoken: those that were not on
- * screen before (`prevKeys`) and were not spoken within VOICE_REPEAT_MS, plus
- * any whose severity rose since it was last spoken. Blue alerts (advisory
- * airspace) are never spoken. Updates `memory` for what it returns.
+ * Which of the items now on screen should be spoken: those with a member
+ * (voiceIds) that was not on screen before (`prevKeys`, member ids) and was
+ * not spoken within VOICE_REPEAT_MS, plus any whose severity rose since it
+ * was last spoken. Blue alerts (advisory airspace) are never spoken. Updates
+ * `memory` (per member id) for what it returns.
  */
 export function itemsToSpeak(
   items: readonly SpeakableItem[],
@@ -225,11 +239,15 @@ export function itemsToSpeak(
     if (p.cls === 'alert' && p.severity === 'blue') continue
     if (filter.level === 'red' && p.severity !== 'red') continue
     if (filter.quiet && (p.cls === 'advisory' || p.severity !== 'red')) continue
-    const last = memory.get(it.key)
-    const worse = last != null && RANK[p.severity] < RANK[last.severity]
-    const fresh = !prevKeys.has(it.key) && (last == null || nowMs - last.at >= VOICE_REPEAT_MS)
+    const ids = voiceIds(it)
+    let worse = false, fresh = false
+    for (const id of ids) {
+      const last = memory.get(id)
+      if (last != null && RANK[p.severity] < RANK[last.severity]) worse = true
+      if (!prevKeys.has(id) && (last == null || nowMs - last.at >= VOICE_REPEAT_MS)) fresh = true
+    }
     if (!worse && !fresh) continue
-    memory.set(it.key, { at: nowMs, severity: p.severity })
+    for (const id of ids) memory.set(id, { at: nowMs, severity: p.severity })
     out.push(it)
   }
   // Forget entries old enough that they can no longer block a repeat.
@@ -246,12 +264,6 @@ export function itemsToSpeak(
 /** Within this distance of the route's first or last point (circuit, approach, departure) only red alerts are spoken. */
 export const VOICE_QUIET_NM = 5
 
-const M_PER_NM = 1852
-function distNm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const dLat = (b.lat - a.lat) * 111_320
-  const dLng = (b.lng - a.lng) * 111_320 * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180)
-  return Math.hypot(dLat, dLng) / M_PER_NM
-}
 
 /** Whether `pos` is within `nm` of the first or last point of a planned route (two or more points). */
 export function nearRouteEnds(
@@ -260,7 +272,8 @@ export function nearRouteEnds(
   nm: number = VOICE_QUIET_NM,
 ): boolean {
   if (!pos || waypoints.length < 2) return false
-  return distNm(pos, waypoints[0]!) <= nm || distNm(pos, waypoints[waypoints.length - 1]!) <= nm
+  const first = waypoints[0]!, last = waypoints[waypoints.length - 1]!
+  return quickDistNm(pos.lat, pos.lng, first.lat, first.lng) <= nm || quickDistNm(pos.lat, pos.lng, last.lat, last.lng) <= nm
 }
 
 export interface RouteAirspaceFeature {
@@ -268,6 +281,29 @@ export interface RouteAirspaceFeature {
   lower_ft: number
   upper_ft: number
   geometry: { type: 'Polygon'; coordinates: number[][][] } | { type: 'MultiPolygon'; coordinates: number[][][][] }
+}
+
+interface Box { minLat: number; maxLat: number; minLng: number; maxLng: number }
+/** Bounding boxes per feature list, built once per (immutable, cached) airspace array. */
+const boxCache = new WeakMap<readonly RouteAirspaceFeature[], Box[]>()
+function boxesOf(features: readonly RouteAirspaceFeature[]): Box[] {
+  let boxes = boxCache.get(features)
+  if (!boxes) {
+    boxes = features.map((f): Box => {
+      let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity
+      const rings = f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0])
+      for (const ring of rings) for (const c of ring ?? []) {
+        const lng = c[0]!, lat = c[1]!
+        if (lat < minLat) minLat = lat
+        if (lat > maxLat) maxLat = lat
+        if (lng < minLng) minLng = lng
+        if (lng > maxLng) maxLng = lng
+      }
+      return { minLat, maxLat, minLng, maxLng }
+    })
+    boxCache.set(features, boxes)
+  }
+  return boxes
 }
 
 /**
@@ -287,23 +323,12 @@ export function airspaceKeysOnRoute(
 ): Set<string> {
   const out = new Set<string>()
   if (waypoints.length < 2 || features.length === 0) return out
-  const boxes = features.map(f => {
-    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity
-    const rings = f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0])
-    for (const ring of rings) for (const c of ring ?? []) {
-      const lng = c[0]!, lat = c[1]!
-      if (lat < minLat) minLat = lat
-      if (lat > maxLat) maxLat = lat
-      if (lng < minLng) minLng = lng
-      if (lng > maxLng) maxLng = lng
-    }
-    return { minLat, maxLat, minLng, maxLng }
-  })
+  const boxes = boxesOf(features)
   for (let i = 0; i < waypoints.length - 1; i++) {
     const a = waypoints[i]!, b = waypoints[i + 1]!
     const alt = legAltFt[i]
     if (alt == null) continue
-    const n = Math.max(1, Math.ceil(distNm(a, b) / stepNm))
+    const n = Math.max(1, Math.ceil(quickDistNm(a.lat, a.lng, b.lat, b.lng) / stepNm))
     for (let k = 0; k <= n; k++) {
       const lat = a.lat + (b.lat - a.lat) * (k / n)
       const lng = a.lng + (b.lng - a.lng) * (k / n)

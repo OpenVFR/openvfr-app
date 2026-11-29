@@ -22,7 +22,7 @@
  * insets.top padding applied — see MapScreen.tsx's outer container).
  */
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { summarizeObstructionAlerts, obstructionSummaryText, obstructionDistLabel } from '@open-vfr/shared/obstructionPoints'
 import { layoutAlertStack, type AlertTier } from '@open-vfr/shared/alertStack'
 import { summarizeAirspaceAlerts } from '@open-vfr/shared/airspaceAlertSummary'
@@ -30,8 +30,7 @@ import type { StableTiming } from '@open-vfr/shared/alertStability'
 import { useStableItems } from '../hooks/useStableItems'
 import { useAlertLog } from '../hooks/useAlertLog'
 import { useVoiceAlerts, type VoiceOptions } from '../hooks/useVoiceAlerts'
-import { cancelVoice, setVoiceMuted, voiceMutedUntil } from '../utils/voicePlayer'
-import { useStoreValue } from '../utils/valueStore'
+import { cancelVoice } from '../utils/voicePlayer'
 import {
   aerodromePhrase, airspaceAlertPhrase, airspaceEventPhrase, airspaceGroupPhrase, obstaclePhrase, waypointNotePhrase,
   type VoicePhrase,
@@ -66,6 +65,8 @@ interface Item extends StableTiming {
   onDismiss?:  () => void
   /** What to say for it when voice alerts are on (null: not spoken). */
   phrase?:     VoicePhrase | null
+  /** For a merged card: the alerts it stands for, so it is spoken when one of them is new (see SpeakableItem.members). */
+  members?:    string[]
 }
 
 
@@ -182,11 +183,13 @@ export function NotificationCenter({
   planningNotice, onDismissPlanning, topInset = 0, rightInset = 0, controls, maxCards,
   voice = VOICE_OFF, ownAltFt = null, routeAirspaceKeys = NO_KEYS,
 }: Props) {
-  const mutedUntil = useStoreValue(voiceMutedUntil)
-  // Read at render: the stack re-renders with every fix in flight, so no timer is needed for the mute to run out.
-  const muted = mutedUntil > Date.now()
   // Planned-route airspace: the pilot planned it and is presumably talking to that unit (red is always spoken).
   const onRoute = (key: string, severity: Severity) => severity !== 'red' && routeAirspaceKeys.has(key)
+  // Built only when the note changes (expandForSpeech runs a dozen replacements), not on every fix.
+  const notePhrase = useMemo(
+    () => (reminderNote?.text.trim() ? waypointNotePhrase(reminderNote.text) : null),
+    [reminderNote?.text],
+  )
   const styles = useThemedStyles(makeStyles)
   const scaledTheme = useScaledTheme()
   useEffect(() => {
@@ -246,9 +249,14 @@ export function NotificationCenter({
       chipTitle: airspaceSummary.title,
       short: `${airspaceSummary.count}`,
       dismissible: true,
-      phrase: (() => {
+      ...(() => {
+        // Spoken for the airspaces in it that are not on the planned route, and when one of THOSE is new: the
+        // card key stays 'airspaces' however its members change, so the members are its identity for voice.
         const off = yellowAlerts.filter(a => !onRoute(a.key, a.severity))
-        return off.length === 0 ? null : off.length === 1 ? airspaceAlertPhrase(off[0]!) : airspaceGroupPhrase(off.length, off.some(a => a.inside))
+        return {
+          phrase: off.length === 0 ? null : off.length === 1 ? airspaceAlertPhrase(off[0]!) : airspaceGroupPhrase(off.length, off.some(a => a.inside)),
+          members: off.map(a => `as-${a.key}`),
+        }
       })(),
       onDismiss: () => airspaceSummary.keys.forEach(onDismissAirspace),
     })
@@ -321,9 +329,7 @@ export function NotificationCenter({
       meta: `${n.lower} \u2013 ${n.upper}`,
       dismissible: false,
       // Blue (advisory class E/F etc.) transitions are not worth a voice in the headset.
-      // Notification ids start with the airspace key (see usePositionAlerts).
-      phrase: n.severity === 'blue' || (n.severity !== 'red' && [...routeAirspaceKeys].some(k => n.id.startsWith(`${k}::`)))
-        ? null : airspaceEventPhrase(n.cls, n.type, n.direction, n.severity),
+      phrase: n.severity === 'blue' || onRoute(n.key, n.severity) ? null : airspaceEventPhrase(n.cls, n.type, n.direction, n.severity),
     })
   }
 
@@ -336,7 +342,7 @@ export function NotificationCenter({
       text: reminderNote.text,
       dismissible: true,
       onDismiss: onDismissReminder,
-      phrase: reminderNote.text.trim() ? waypointNotePhrase(reminderNote.text) : null,
+      phrase: notePhrase,
     })
   }
 
@@ -361,7 +367,7 @@ export function NotificationCenter({
   // Recently shown but no longer on screen: a muted pill opens the list.
   const history = useAlertLog([...cards, ...chips])
   const [historyOpen, setHistoryOpen] = useState(false)
-  if (stable.length === 0 && history.length === 0 && !voice.active) return null
+  if (stable.length === 0 && history.length === 0) return null
   // Dismissing an alert also silences it: cut off if playing, dropped if waiting.
   const dismissOf = (item: Item) => item.onDismiss && (() => { forget(item.key); cancelVoice(item.key); item.onDismiss?.() })
 
@@ -418,19 +424,6 @@ export function NotificationCenter({
       })}
       {overflow > 0 && (
         <Text style={styles.overflow}>+{overflow} more</Text>
-      )}
-      {voice.active && (
-        <TouchableOpacity
-          onPress={() => setVoiceMuted(!muted)}
-          hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
-          accessibilityLabel={muted ? 'Unmute voice alerts' : 'Mute voice alerts for 10 minutes'}
-          style={styles.voicePill}
-        >
-          <AppIcon name={muted ? 'volumeOff' : 'volume'} size={14} color={muted ? SEVERITY_ACCENT.yellow : theme.textMuted} />
-          <Text style={[styles.voiceTxt, muted && { color: SEVERITY_ACCENT.yellow }]}>
-            {muted ? `Voice muted until ${new Date(mutedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Voice'}
-          </Text>
-        </TouchableOpacity>
       )}
       {history.length > 0 && (
         <TouchableOpacity onPress={() => setHistoryOpen(o => !o)} hitSlop={{ top: 6, bottom: 6, left: 10, right: 10 }}>
@@ -601,20 +594,6 @@ function makeStyles(theme: ScaledTheme) {
     borderRadius: theme.radiusMd,
     paddingHorizontal: 10,
     paddingVertical: 3,
-  },
-  // Mute toggle for voice alerts: big enough to hit in turbulence.
-  voicePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    borderRadius: theme.radiusMd,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  voiceTxt: {
-    color:    theme.textMuted,
-    fontSize: 12,
   },
 } as const
 }

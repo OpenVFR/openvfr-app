@@ -11,7 +11,7 @@
  * taken as heard: they are not read out later when the mute ends.
  */
 import { useEffect, useRef } from 'react'
-import { itemsToSpeak, type SpeakableItem, type VoiceLevel, type VoiceMemory } from '@open-vfr/shared/voiceAlerts'
+import { itemsToSpeak, voiceIds, type SpeakableItem, type VoiceLevel, type VoiceMemory } from '@open-vfr/shared/voiceAlerts'
 import { isVoiceMuted, setTonesOnly, setVoiceId, setVoiceMuted, speakPhrase, stopSpeaking } from '../utils/voicePlayer'
 
 export interface VoiceOptions {
@@ -29,19 +29,26 @@ export function useVoiceAlerts(items: readonly SpeakableItem[], opts: VoiceOptio
   const prevKeysRef = useRef<Set<string>>(new Set())
   const itemsRef = useRef(items)
   itemsRef.current = items
-  const sig = items.filter(i => i.phrase).map(i => `${i.key}:${i.phrase?.severity}`).join('|')
+  // What decides speech: the member ids and severity of each spoken item (not its text, which changes with every fix).
+  const sig = items.filter(i => i.phrase).map(i => `${voiceIds(i).join('+')}:${i.phrase?.severity}`).join('|')
 
   useEffect(() => { setVoiceId(opts.voiceId) }, [opts.voiceId])
   useEffect(() => { setTonesOnly(opts.level === 'tones') }, [opts.level])
 
+  // Off (or the flight ended), once on the change: stop, end a mute, and forget what was shown and spoken, so turning it on (or
+  // the next flight) speaks what is current. Only on the transition: re-running it while inactive would cut off the Settings sample.
+  const wasActiveRef = useRef(false)
   useEffect(() => {
-    if (!opts.active) {
-      // Off (or the flight ended): forget what was shown, so turning it on speaks what is current; a mute ends with the flight.
-      prevKeysRef.current = new Set()
-      stopSpeaking()
-      setVoiceMuted(false)
-      return
-    }
+    if (opts.active || !wasActiveRef.current) { wasActiveRef.current = opts.active; return }
+    wasActiveRef.current = false
+    prevKeysRef.current = new Set()
+    memoryRef.current = new Map()
+    stopSpeaking()
+    setVoiceMuted(false)
+  }, [opts.active])
+
+  useEffect(() => {
+    if (!opts.active) return
     const now = Date.now()
     const current = itemsRef.current
     if (!isVoiceMuted(now)) {
@@ -50,6 +57,6 @@ export function useVoiceAlerts(items: readonly SpeakableItem[], opts: VoiceOptio
         if (it.phrase) speakPhrase(it.key, it.phrase)
       }
     }
-    prevKeysRef.current = new Set(current.map(i => i.key))
+    prevKeysRef.current = new Set(current.flatMap(i => voiceIds(i)))
   }, [sig, opts.active, opts.advisories, opts.level, opts.quiet])
 }

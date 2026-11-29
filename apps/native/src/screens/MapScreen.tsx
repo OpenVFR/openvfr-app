@@ -121,6 +121,7 @@ import { useSettingsContext } from '../context/SettingsContext'
 import { MapPopover, type MapPopoverAction } from '../components/MapPopover'
 import { RouteEditBanner } from '../components/RouteEditBanner'
 import { CompassButton, COMPASS_BUTTON_SIZE } from '../components/CompassButton'
+import { VoiceMuteButton } from '../components/VoiceMuteButton'
 import { FollowCountdown } from '../components/FollowCountdown'
 import type { MapOrientation } from '../utils/gpsTypes'
 import { AutoFlyBanner } from '../components/AutoFlyBanner'
@@ -439,6 +440,8 @@ function MapScreenForCountry() {
     level: settings.voiceLevel,
     quiet: voiceQuiet,
   }), [voiceActive, settings.voiceAdvisories, settings.voiceId, settings.voiceLevel, voiceQuiet])
+  // Planned level per leg (leg override, else the aircraft's cruise altitude, else 3500 ft): the one definition,
+  // also behind plannedWindAltFt below.
   const plannedLegAltFt = useMemo(
     () => waypoints.slice(1).map((_, i) => legOverrides[i]?.altFt ?? (aircraftProfile?.cruiseAltFt || 3500)),
     [waypoints, legOverrides, aircraftProfile?.cruiseAltFt],
@@ -835,9 +838,7 @@ function MapScreenForCountry() {
   const routeTotalNm = routeLengthNm(waypoints)
   // Wind arrows altitude: live while flying, else the planned route level
   // (highest leg, defaulting to the aircraft's cruise altitude), else surface.
-  const plannedWindAltFt = waypoints.length >= 2
-    ? Math.max(...waypoints.slice(1).map((_, i) => legOverrides[i]?.altFt ?? (aircraftProfile?.cruiseAltFt || 3500)))
-    : null
+  const plannedWindAltFt = plannedLegAltFt.length > 0 ? Math.max(...plannedLegAltFt) : null
   // Planned IAS per leg for the on-map leg labels (leg override, else the
   // aircraft's cruise IAS).
   const legIasKts = useMemo(
@@ -2297,7 +2298,8 @@ function MapScreenForCountry() {
       >
         {/* Stack order, top to bottom: Map tools menu (flying, find & look up,
             ruler, route lock), layers, orientation (flying only), live plog
-            (flying only) and Locate at the very bottom. */}
+            (flying only), Locate, and the voice-alert mute (flying with voice
+            alerts on) at the very bottom. */}
         <View style={stackGap}>
           <MapToolbar groups={toolGroups} />
         </View>
@@ -2386,6 +2388,11 @@ function MapScreenForCountry() {
             <FollowCountdown returnAtStore={followReturnAtStore} />
           </TouchableOpacity>
         </View>
+        {voiceActive && (
+          <View style={stackGap}>
+            <VoiceMuteButton style={styles.iconBtn} activeStyle={styles.iconBtnActive} />
+          </View>
+        )}
       </ScrollView>
       </View>
 

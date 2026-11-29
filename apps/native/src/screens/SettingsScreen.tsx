@@ -48,8 +48,8 @@ import { SPONSOR } from '@open-vfr/shared/sponsor'
 import { COUNTRY_TESTER } from '@open-vfr/shared/countryTester'
 import { WEB_APP, SYNC_NOTE } from '@open-vfr/shared/appAvailability'
 import { useOfflineSummary } from './OfflineDataScreen'
-import { OpenVfrVoice, type VoiceInfo } from '../../modules/openvfr-voice'
-import { setVoiceId, speakSample, voiceAvailable } from '../utils/voicePlayer'
+import type { VoiceInfo } from '../../modules/openvfr-voice'
+import { listVoices, setVoiceId, speakSample, voiceAvailable } from '../utils/voicePlayer'
 import type { VoiceLevel } from '@open-vfr/shared/voiceAlerts'
 import * as Application from 'expo-application'
 import { listPasskeys, deletePasskey, renamePasskey, type RegisteredPasskey } from '../utils/passkeyNative'
@@ -1253,17 +1253,19 @@ function GpsAltitudeReferenceRow() {
   )
 }
 
-/**
- * Voice alerts: opt-in, spoken while flying (see hooks/useVoiceAlerts.ts). The
- * voice list is read once when the section opens; "Test voice" plays a sample
- * in the current voice so the pilot can check the headset before departure.
- */
 const VOICE_LEVELS: { value: VoiceLevel; label: string }[] = [
   { value: 'red', label: 'Red' },
   { value: 'red-yellow', label: 'Red+yellow' },
   { value: 'tones', label: 'Tones' },
 ]
 
+/**
+ * Voice alerts: opt-in, spoken while flying (see hooks/useVoiceAlerts.ts).
+ * The voice list is read only once voice alerts are on or "Test voice" was
+ * pressed: reading it starts the speech engine, which a Settings visit with
+ * voice alerts off should not do. "Test voice" plays a sample in the current
+ * voice so the pilot can check the headset before departure.
+ */
 function VoiceAlertsSection({
   enabled, advisories, voiceId, level, update,
 }: {
@@ -1275,12 +1277,14 @@ function VoiceAlertsSection({
 }) {
   const styles = useThemedStyles(makeStyles)
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null)
+  const [tested, setTested] = useState(false)
+  const wantVoices = enabled || tested
   useEffect(() => {
-    if (!OpenVfrVoice) return
+    if (!wantVoices || voices != null) return
     let alive = true
-    OpenVfrVoice.voices().then(v => { if (alive) setVoices(v) }).catch(() => { if (alive) setVoices([]) })
+    listVoices().then(v => { if (alive) setVoices(v) })
     return () => { alive = false }
-  }, [])
+  }, [wantVoices, voices])
   if (!voiceAvailable) {
     return (
       <Section title="Voice alerts" collapsible>
@@ -1333,7 +1337,7 @@ function VoiceAlertsSection({
         />
       )}
       <TouchableOpacity
-        onPress={() => { setVoiceId(voiceId); speakSample('Restricted area ahead. Terrain, 300 feet below.') }}
+        onPress={() => { setTested(true); setVoiceId(voiceId); speakSample('Restricted area ahead. Terrain, 300 feet below.') }}
         accessibilityLabel="Test voice"
       >
         <InfoRow label="Test voice" value={'Play \u203a'} />
