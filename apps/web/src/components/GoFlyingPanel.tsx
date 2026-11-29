@@ -146,11 +146,9 @@ export default function GoFlyingPanel({
 
         {/* Mode badge */}
         <span className={`${css.badge} ${
-          mode === 'gps' ? css.badgeGps
-          : mode === 'ext' ? css.badgeExt
-          : css.badgeSim
+          mode === 'gps' ? css.badgeGps : css.badgeSim
         }`}>
-          {mode === 'gps' ? '● GPS' : mode === 'ext' ? '▶ EXT' : '▶ SIM'}
+          {mode === 'gps' ? '● GPS' : '▶ SIM'}
         </span>
 
         {/* Core instruments */}

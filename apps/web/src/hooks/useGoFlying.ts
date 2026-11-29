@@ -24,23 +24,6 @@ import type { RouteWaypoint } from '../utils/routeCalc'
 
 // ── Simulation helpers ──────────────────────────────────────────────────────
 
-// ── NMEA helpers ────────────────────────────────────────────────────────────
-
-/**
- * Convert NMEA degree-minute format (DDMM.MMMM or DDDMM.MMMM) to decimal degrees.
- * dir is 'N'|'S'|'E'|'W'.
- */
-function parseDMM(raw: string, dir: string): number {
-  if (!raw) return 0
-  const dot = raw.indexOf('.')
-  if (dot < 0) return 0
-  const degLen = dot - 2
-  const deg = parseFloat(raw.slice(0, degLen))
-  const min = parseFloat(raw.slice(degLen))
-  const val = deg + min / 60
-  return (dir === 'S' || dir === 'W') ? -val : val
-}
-
 // ── Sim state (all mutable, lives in a ref) ─────────────────────────────────
 
 type SimState = {
@@ -64,8 +47,6 @@ export type UseGoFlyingReturn = {
   /** Start keyboard simulation. `initialPos` defaults to first route waypoint or Stockholm.
    *  `initialSpeedKts` defaults to 90 if not provided (e.g. no aircraft profile selected). */
   startSim: (initialPos?: { lat: number; lng: number }, initialSpeedKts?: number) => void
-  /** Connect to an external simulator (X-Plane / MSFS) via a WebSocket NMEA bridge. */
-  startExt: (wsUrl: string, onError?: (msg: string) => void) => void
   stop:     () => void
   /** Sim-only: teleport aircraft to a new position (used for drag-to-reposition). */
   teleport: (lat: number, lng: number) => void
@@ -85,7 +66,6 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
   const watchIdRef  = useRef<number | null>(null)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const wakeLockRef = useRef<WakeLockSentinel | null>(null)
-  const wsRef       = useRef<WebSocket | null>(null)
 
   // Stable refs to avoid stale closures in callbacks
   const modeRef       = useRef<FlyingMode>('off')
@@ -103,11 +83,6 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
     if (intervalRef.current !== null) {
       clearInterval(intervalRef.current)
       intervalRef.current = null
-    }
-    if (wsRef.current) {
-      wsRef.current.onclose = null  // prevent re-entry
-      wsRef.current.close()
-      wsRef.current = null
     }
     wakeLockRef.current?.release().catch(() => {})
     wakeLockRef.current = null
@@ -254,110 +229,6 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
     intervalRef.current = setInterval(tick, TICK_MS)
   }, [doCleanup, acquireWakeLock])
 
-  // ── External simulator — WebSocket NMEA receiver ────────────────────────
-  const startExt = useCallback((
-    wsUrl:   string,
-    onError?: (msg: string) => void,
-  ) => {
-    doCleanup()
-    setMode('ext')
-    void acquireWakeLock()
-
-    // Partial position state — updated from $GPRMC and $GPGGA sentences
-    const partial = { lat: 0, lng: 0, altFt: 0, speedKts: 0, trackDeg: 0, hasPos: false }
-
-    let ws: WebSocket
-    try {
-      ws = new WebSocket(wsUrl)
-    } catch {
-      doCleanup()
-      setMode('off')
-      onError?.(`Invalid WebSocket URL: ${wsUrl}`)
-      return
-    }
-    wsRef.current = ws
-
-    ws.onmessage = (e) => {
-      const line = (e.data as string).trim()
-
-      // ── X-Plane XGPS sentence (raw, if bridge passes it through) ─────────
-      // Format: XGPSXPlane,lon,lat,alt_m_msl,track_true_deg,speed_mps
-      if (line.startsWith('XGPS')) {
-        const f = line.replace(/\0+$/, '').split(',')
-        if (f.length >= 6) {
-          const lon      = parseFloat(f[1])
-          const lat      = parseFloat(f[2])
-          const altM     = parseFloat(f[3])
-          const trackDeg = parseFloat(f[4])
-          const speedMps = parseFloat(f[5])
-          if (isFinite(lat) && isFinite(lon)) {
-            setPosition({
-              lat,
-              lng:      lon,
-              altFt:    altM * 3.28084,
-              speedKts: speedMps * 1.94384,
-              trackDeg: trackDeg || 0,
-              accuracy: 5,
-            })
-          }
-        }
-        return
-      }
-
-      // ── NMEA sentences ($GPRMC / $GPGGA) ─────────────────────────────────
-      // Strip NMEA checksum (*XX suffix)
-      const raw  = line.includes('*') ? line.slice(0, line.lastIndexOf('*')) : line
-      const f    = raw.split(',')
-      const type = f[0]
-
-      if (type === '$GPRMC' || type === '$GNRMC') {
-        // Field 2: A=active, V=void
-        if (f[2] !== 'A') return
-        partial.lat      = parseDMM(f[3], f[4])
-        partial.lng      = parseDMM(f[5], f[6])
-        partial.speedKts = parseFloat(f[7])  || 0
-        partial.trackDeg = parseFloat(f[8])  || 0
-        partial.hasPos   = true
-      } else if (type === '$GPGGA' || type === '$GNGGA') {
-        // Field 6: fix quality — 0 = invalid
-        if (f[6] === '0') return
-        partial.altFt = (parseFloat(f[9]) || 0) * 3.28084  // metres → ft
-        if (!partial.hasPos && f[2]) {
-          partial.lat    = parseDMM(f[2], f[3])
-          partial.lng    = parseDMM(f[4], f[5])
-          partial.hasPos = true
-        }
-      }
-
-      if (partial.hasPos) {
-        setPosition({
-          lat:      partial.lat,
-          lng:      partial.lng,
-          altFt:    partial.altFt,
-          speedKts: partial.speedKts,
-          trackDeg: partial.trackDeg,
-          accuracy: 5,
-        })
-      }
-    }
-
-    ws.onerror = () => {
-      doCleanup()
-      setMode('off')
-      setPosition(null)
-      onError?.(`Could not connect to ${wsUrl}`)
-    }
-
-    ws.onclose = () => {
-      if (modeRef.current === 'ext') {
-        doCleanup()
-        setMode('off')
-        setPosition(null)
-        onError?.(`WebSocket disconnected`)
-      }
-    }
-  }, [doCleanup, acquireWakeLock])
-
   // ── Keyboard handlers for sim mode ────────────────────────────────────────
   useEffect(() => {
     if (mode !== 'sim') return
@@ -421,5 +292,5 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
     return () => { doCleanup() }
   }, [doCleanup])
 
-  return { mode, position, startGps, startSim, startExt, stop, teleport, setSimTarget }
+  return { mode, position, startGps, startSim, stop, teleport, setSimTarget }
 }

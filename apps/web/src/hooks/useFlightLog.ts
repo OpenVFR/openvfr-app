@@ -57,8 +57,8 @@ export function useFlightLog(
   thr:            { takeoffKts: number; landedKts: number } = { takeoffKts: TAKEOFF_SPD_KTS, landedKts: LANDING_SPD_KTS },
   /** Set to true right before an AUTO stop of flying mode: a log parked between circuits is then left to the park timer. A manual stop (ref false) closes it at once. Reset by the hook. */
   deferCloseRef?: { current: boolean },
-  /** `simulated`: `position` comes from the keyboard or an external simulator,
-   *  not the device GPS. `record`: the "Log simulated flights" setting.
+  /** `simulated`: `position` comes from the keyboard simulator, not the
+   *  device GPS. `record`: the "Log simulated flights" setting.
    *  Simulated positions are ignored unless `record` is on; a log that
    *  receives any simulated position is marked `simulated` (kept in this
    *  browser, never synced, left out of totals). */

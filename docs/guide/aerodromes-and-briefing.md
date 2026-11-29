@@ -11,6 +11,10 @@ Tap an aerodrome on the map. The card has three tabs.
 
 ![Native app: the aerodrome card, Info tab, with sun times, frequencies, fuel and runways with wind components](./images/native-aerodrome-info.png)
 
+On web, a summary line under the name shows the elevation, the main
+frequency (tower, else AFIS, information, approach or radio) and the
+longest runway's surface and size; both are listed in full below.
+
 **Info**
 - Sunrise and sunset (UTC). Check them against your landing time.
 - Frequencies.
@@ -27,7 +31,8 @@ Tap an aerodrome on the map. The card has three tabs.
   visitor. **PPR\*** means it is required only in some cases (certain traffic,
   hours or seasons): read the PPR remarks below it. No badge means nothing is
   known, not that no permission is needed: check the remarks and the
-  published information.
+  published information. Phone numbers in the PPR remarks can be tapped
+  to call (on web also those in the local rules).
 - A button to make it your **home airfield**.
 
 **Weather (Wx)**

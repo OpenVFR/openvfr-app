@@ -675,8 +675,8 @@ export function useParkTimeout(): [ParkTimeoutOption, (v: ParkTimeoutOption) => 
 }
 
 // ---------------------------------------------------------------------------
-// useRecordSimulatedFlights — also log flights flown with the keyboard or an
-// external simulator (for testing). Off (default): simulated positions never
+// useRecordSimulatedFlights — also log flights flown with the keyboard
+// simulator (for testing). Off (default): simulated positions never
 // create a log. Such logs are tagged SIM, stay in this browser (never
 // synced) and are left out of totals. Persisted to RxDB.
 // ---------------------------------------------------------------------------

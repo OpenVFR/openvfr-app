@@ -2,19 +2,21 @@
 /**
  * nmea-ws-bridge.mjs
  *
- * Bridges NMEA sentences from a flight simulator to the open-vfr browser app
- * via WebSocket. No npm dependencies — pure Node.js built-ins only.
+ * Bridges NMEA sentences from a flight simulator to the OpenVFR native app
+ * via WebSocket (Settings → Simulator → WebSocket bridge), for sources the
+ * app cannot receive directly over UDP 49002 (TCP NMEA, blocked broadcast).
+ * No npm dependencies — pure Node.js built-ins only.
  *
- * ┌──────────────────────┐  TCP:5100  ┌──────────────────┐  WS:5101  ┌──────────┐
- * │ X-Plane (XPlane2NMEA │ ─────────▶ │                  │ ─────────▶│ Browser  │
- * │ or built-in NMEA)    │            │  nmea-ws-bridge  │           │ open-vfr │
+ * ┌──────────────────────┐  TCP:5103  ┌──────────────────┐  WS:5104  ┌──────────┐
+ * │ X-Plane (XPlane2NMEA │ ─────────▶ │                  │ ─────────▶│ OpenVFR  │
+ * │ or built-in NMEA)    │            │  nmea-ws-bridge  │           │ native   │
  * │ MSFS 2024            │ ─────────▶ │                  │           │          │
  * │ (Little Navmap TCP)  │            └──────────────────┘           └──────────┘
  * └──────────────────────┘
  *
  * Usage:
  *   node scripts/nmea-ws-bridge.mjs [tcp-port] [ws-port]
- *   node scripts/nmea-ws-bridge.mjs 5100 5101   (defaults)
+ *   node scripts/nmea-ws-bridge.mjs 5103 5104   (defaults)
  *
  * ─── X-Plane setup ────────────────────────────────────────────────────────────
  * Option A — UDP broadcast (simplest, no plugin needed):
@@ -23,10 +25,10 @@
  *   The bridge listens automatically on UDP port 49002.
  *
  * Option B — XPlane2NMEA plugin (more data, free, x-plane.org/plugin-browser):
- *   Configure: Protocol = TCP, Host = 127.0.0.1, Port = 5100
+ *   Configure: Protocol = TCP, Host = 127.0.0.1, Port = 5103
  *
  * Option C — X-Plane 12 built-in NMEA:
- *   Settings → Network → GPS Output → enable, TCP, port 5100
+ *   Settings → Network → GPS Output → enable, TCP, port 5103
  *
  * ─── MSFS 2024 setup ──────────────────────────────────────────────────────────
  * Option A — FS2FF (recommended, free, fs2ff.com):
@@ -39,8 +41,9 @@
  * Option C — Little Navmap TCP NMEA (advanced):
  *   Tools → Options → Simulator Aircraft → "Send NMEA to TCP client on port" = 5103
  *
- * ─── Browser setup ────────────────────────────────────────────────────────────
- * In open-vfr: Go Flying → External Sim → set URL to ws://localhost:5101 → Connect
+ * ─── App setup ────────────────────────────────────────────────────────────────
+ * In OpenVFR (native): Settings → Simulator → WebSocket bridge →
+ * ws://<this-pc-address>:5104 → Connect
  */
 
 import { createServer as createTcpServer } from 'node:net'
@@ -78,7 +81,7 @@ function wsSend(socket, text) {
   }
 }
 
-/** Forward an NMEA sentence to all connected browsers */
+/** Forward an NMEA sentence to all connected app clients */
 function broadcast(sentence) {
   const line = sentence.trim()
   if (!line) return
@@ -194,13 +197,13 @@ udpSocket.on('message', (msg, rinfo) => {
 udpSocket.on('error', err => console.error(`[UDP] Error: ${err.message}`))
 udpSocket.bind(UDP_PORT)
 
-// ── HTTP + WebSocket server — browsers connect here ─────────────────────────
+// ── HTTP + WebSocket server — the app connects here ──────────────────────────
 const httpServer = createHttpServer((_req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/plain' })
   res.end(
     `open-vfr NMEA WebSocket bridge running\n` +
     `Connect your simulator NMEA output to TCP port ${TCP_PORT}\n` +
-    `Connect open-vfr browser to ws://localhost:${WS_PORT}\n`,
+    `Connect the OpenVFR app to ws://<this-pc-address>:${WS_PORT}\n`,
   )
 })
 
@@ -219,14 +222,14 @@ httpServer.on('upgrade', (req, socket) => {
   )
 
   clients.add(socket)
-  console.log(`[WS]  Browser connected    (${clients.size} active)`)
+  console.log(`[WS]  App connected    (${clients.size} active)`)
 
   socket.on('close', () => {
     clients.delete(socket)
-    console.log(`[WS]  Browser disconnected (${clients.size} active)`)
+    console.log(`[WS]  App disconnected (${clients.size} active)`)
   })
   socket.on('error', () => clients.delete(socket))
-  socket.on('data',  () => {}) // ignore frames from browser
+  socket.on('data',  () => {}) // ignore frames from the app
 })
 
 // ── Start both servers ───────────────────────────────────────────────────────
@@ -238,13 +241,13 @@ httpServer.listen(WS_PORT, () => {
   console.log('├─────────────────────────────────────────────────────────┤')
   console.log(`│  UDP  X-Plane broadcast  → bridge   *:${String(UDP_PORT).padEnd(17)}│`)
   console.log(`│  TCP  NMEA (plugin/MSFS) → bridge   127.0.0.1:${String(TCP_PORT).padEnd(9)}│`)
-  console.log(`│  WS   bridge → browser              ws://localhost:${String(WS_PORT).padEnd(5)}│`)
+  console.log(`│  WS   bridge → app                  ws://<pc-ip>:${String(WS_PORT).padEnd(7)}│`)
   console.log('├─────────────────────────────────────────────────────────┤')
   console.log('│  X-Plane UDP:  Settings → Network → External Apps       │')
   console.log('│                ✓ Broadcast to all mapping apps (UDP 49002│')
   console.log('│  X-Plane TCP:  XPlane2NMEA plugin → TCP 127.0.0.1:' + TCP_PORT + '  │')
   console.log('│  MSFS 2024:    Little Navmap TCP NMEA → port ' + TCP_PORT + '       │')
-  console.log('│  Browser:      Go Flying → External Sim → ws://localhost:' + WS_PORT + '│')
+  console.log('│  App:          Settings → Simulator → WebSocket bridge  │')
   console.log('└─────────────────────────────────────────────────────────┘')
   console.log()
   console.log('Listening on UDP port', UDP_PORT, '(X-Plane broadcast) and TCP port', TCP_PORT, '...')

@@ -1,10 +1,9 @@
 /**
  * useSimInput — connects to a flight simulator and streams GpsPosition.
  *
- * ── Native advantage over web ────────────────────────────────────────────────
- * The web app requires an external Node bridge (scripts/nmea-ws-bridge.mjs)
- * because browsers cannot open UDP sockets. On native we can listen directly
- * on UDP 49002, eliminating the bridge entirely for the common case.
+ * ── Direct UDP ───────────────────────────────────────────────────────────────
+ * Native listens directly on UDP 49002, so the common case needs no bridge
+ * (browsers cannot open UDP sockets; the web app has no simulator input).
  *
  * ── Supported input sources ──────────────────────────────────────────────────
  *

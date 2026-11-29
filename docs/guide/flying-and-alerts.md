@@ -10,8 +10,9 @@ sidebar:
 Open the tools menu and choose **Go flying**. You can follow:
 
 - **GPS:** your real position. The screen stays awake while it runs.
-- **Simulator:** a built-in simulator to try the app on the ground, or an
-  external simulator. See [Simulators and devices](./simulators-and-devices.md).
+- **Simulator:** a built-in simulator to try the app on the ground. On
+  native, a connected X-Plane or MSFS stands in for the GPS instead. See
+  [Simulators and devices](./simulators-and-devices.md).
 
 On native, **Go flying** first asks which aircraft you fly and whether to use
 the GPS (**Fly**) or the built-in simulator (**Simulate**). Without an aircraft
@@ -139,8 +140,10 @@ The start comes some 20 to 60 seconds after liftoff, once you are clear
 of the ground around you. The flight log still starts at the takeoff roll: the app
 keeps the last few minutes of positions and puts the roll in front of it.
 
-Only GPS flying mode is started or stopped this way, not simulators or
-external feeds. On the web app the pre-flight position comes from the
+Only GPS flying mode is started or stopped this way, not the built-in
+simulator. On native, a connected X-Plane or MSFS stands in for the GPS:
+its takeoff and landing start and stop flying mode the same way (see
+[Simulators and devices](./simulators-and-devices.md)). On the web app the pre-flight position comes from the
 location dot, so detection only works while location is on. Native's GPS
 runs from launch, so opening the app already in the air prompts on the
 first fast fix.

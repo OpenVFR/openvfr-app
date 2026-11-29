@@ -49,7 +49,7 @@ see [Web app and native app](./platforms.md).
 - Alert stack: airspace, obstacles, aerodromes, NOTAMs.
 - Vertical profile with your aircraft. [Virtual Radar](./virtual-radar.md)
 - Flight logs, review, GPX. [Flight logs](./flight-logs.md)
-- Simulators and external simulators. [Simulators and devices](./simulators-and-devices.md)
+- Simulators, and X-Plane / MSFS on native. [Simulators and devices](./simulators-and-devices.md)
 - Native only: background tracking, barometer, vario, QNH, gauges bar.
 
 ## Setup

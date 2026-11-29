@@ -1,6 +1,6 @@
 ---
 title: Simulators and devices
-description: Practise with the built-in simulator, connect X-Plane or MSFS, and use a barometer or vario (native).
+description: Practise with the built-in simulator, connect X-Plane or MSFS (native), and use a barometer or vario (native).
 sidebar:
   order: 14
 ---
@@ -22,16 +22,15 @@ ground.
 ### Simulated flights and the logbook
 
 Simulated positions never enter your real logbook. A flight log is only
-created from simulator or external positions if **Log simulated flights**
+created from simulator positions if **Log simulated flights**
 is on in Settings, and then it is marked as simulated: it is never synced,
 and is left out of your totals. On native you can delete all simulated logs
 from Settings.
 
-## X-Plane and MSFS
+## X-Plane and MSFS (native)
 
-You can feed OpenVFR a position from a desktop simulator.
-
-**Native (direct):** in Settings → Simulator, choose one of:
+The native app can take its position from a desktop simulator. In
+Settings → Simulator, choose one of:
 
 - **UDP auto-detect:** tap *Listen on UDP 49002*. In X-Plane enable
   *Settings → Network → Broadcast to all mapping apps*. For MSFS use an
@@ -40,11 +39,17 @@ You can feed OpenVFR a position from a desktop simulator.
 - **WebSocket bridge:** run the bridge script on the simulator PC and enter
   its address (`ws://<pc-address>:5104`). Use it when UDP is blocked or the
   source only sends TCP NMEA. It accepts the X-Plane format and NMEA
-  (`$GPRMC` and `$GPGGA`).
+  (`$GPRMC` and `$GPGGA`). The script is `nmea-ws-bridge.mjs` in the
+  `openvfr-app` repository (`apps/native/scripts`).
 
-**Web:** browsers cannot receive UDP, so the web app connects to the
-WebSocket bridge only. The bridge script is `nmea-ws-bridge.mjs` in the
-`openvfr-app` repository (`apps/web/scripts`).
+Connecting is not flying: the simulator's aircraft shows as your position,
+and it stands in for the GPS. Takeoff and landing are detected from it the
+same way (Settings → Flying mode → *Auto flying mode*), or choose
+**Go flying → Fly** yourself. Disconnecting during a flight flown on the
+simulator ends it.
+
+The web app has no simulator input (browsers cannot receive UDP); use its
+keyboard simulator, or the native app.
 
 External simulator flights are not logged unless *Log simulated flights* is
 on.

@@ -782,7 +782,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
     position: gpsPosition,
     startGps,
     startSim,
-    startExt,
     stop:     stopFlying,
     teleport,
     setSimTarget,
@@ -813,10 +812,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   const [mapOrientation, setMapOrientation] = useMapOrientation()
   const [followAircraft, setFollowAircraft] = useState(false)
   const [showModePicker, setShowModePicker] = useState(false)
-  const [showExtForm,    setShowExtForm]    = useState(false)
   const [profileOpen,    setProfileOpen]    = useState(false)
-  const [extWsUrl,       setExtWsUrl]       = useState(() => localStorage.getItem('ovfr:extWsUrl') ?? 'ws://localhost:5104')
-  const [extWsError,     setExtWsError]     = useState<string | null>(null)
   const [showDirectTo,   setShowDirectTo]   = useState(false)
   const [showFindDest,   setShowFindDest]   = useState(false)
   const [showVicinityBrief, setShowVicinityBrief] = useState(false)
@@ -1315,7 +1311,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // Ground elevation under the aircraft lifts AGL airspace limits ("1500ft AGL",
   // "300m AGL" ceilings of model/glider areas) to altitudes before comparing.
   // Verify the GPS altitude reference (ellipsoid vs sea level) against the
-  // terrain under real GPS fixes only (not the keyboard / external sims).
+  // terrain under real GPS fixes only (not the keyboard simulator).
   useEffect(() => {
     if (flyingMode !== 'gps' || !gpsPosition || gpsPosition.rawAltM == null || terrainFt == null) return
     observeGroundSample({
@@ -1411,8 +1407,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
     parkTimeout * 1000,
     flyThresholds,
     deferLogCloseRef,
-    // Keyboard ('sim') and external ('ext') simulators are not the device GPS.
-    { simulated: flyingMode === 'sim' || flyingMode === 'ext', record: recordSimulatedFlights },
+    // The keyboard simulator is not the device GPS.
+    { simulated: flyingMode === 'sim', record: recordSimulatedFlights },
     plannedRouteRef,
     prerollRef,
   )
@@ -5277,7 +5273,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           const flyItems: ToolItem[] = [flying
             ? { id: 'stop', label: 'Stop flying', description: 'End flying mode and close the flight log', icon: <IconPlaneArrival {...CTRL_ICON} />,
                 onSelect: () => { stopFlying(); setShowModePicker(false) } }
-            : { id: 'go', label: 'Go flying', description: 'Start flying mode with GPS, the keyboard simulator or an external simulator', icon: <IconPlaneDeparture {...CTRL_ICON} />,
+            : { id: 'go', label: 'Go flying', description: 'Start flying mode with GPS or the keyboard simulator', icon: <IconPlaneDeparture {...CTRL_ICON} />,
                 active: showModePicker, onSelect: () => setShowModePicker(m => !m) }]
           // Direct To: the in-flight replanning entry point (also reached from
           // a route point's or leg's menu on the map).
@@ -5395,7 +5391,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
             className={css.modePickerGps}
             onClick={() => {
               setShowModePicker(false)
-              setShowExtForm(false)
               startGps(() => {
                 // GPS failed — re-show picker so user can choose sim
                 setShowModePicker(true)
@@ -5408,7 +5403,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
             className={css.modePickerSim}
             onClick={() => {
               setShowModePicker(false)
-              setShowExtForm(false)
               {
                 // The simulator moves at ground speed: start at the cruise TAS, not the IAS.
                 const p = selectedAircraftProfileRef.current
@@ -5418,49 +5412,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
           >
             ▶ Keyboard Sim
           </button>
-          {!showExtForm ? (
-            <button
-              className={css.modePickerExt}
-              onClick={() => { setShowExtForm(true); setExtWsError(null) }}
-            >
-              🖥️ External Sim
-            </button>
-          ) : (
-            <div className={css.modePickerExtForm}>
-              <span className={css.modePickerExtLabel}>WebSocket URL</span>
-              <input
-                className={css.modePickerExtInput}
-                value={extWsUrl}
-                aria-label="WebSocket URL for external simulator"
-                placeholder="ws://localhost:5104"
-                onChange={e => {
-                  setExtWsUrl(e.target.value)
-                  localStorage.setItem('ovfr:extWsUrl', e.target.value)
-                }}
-                onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
-                spellCheck={false}
-                autoFocus
-              />
-              {extWsError && <span className={css.modePickerExtError}>{extWsError}</span>}
-              <button
-                className={css.modePickerExtConnect}
-                onClick={() => {
-                  setExtWsError(null)
-                  startExt(extWsUrl, (msg) => {
-                    setExtWsError(msg)
-                    setShowModePicker(true)
-                    setShowExtForm(true)
-                  })
-                  setShowModePicker(false)
-                }}
-              >
-                Connect
-              </button>
-            </div>
-          )}
           <button
             className={css.modePickerCancel}
-            onClick={() => { setShowModePicker(false); setShowExtForm(false) }}
+            onClick={() => setShowModePicker(false)}
           >
             Cancel
           </button>

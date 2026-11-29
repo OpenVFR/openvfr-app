@@ -348,7 +348,7 @@ export default function SettingsPanel({ units, onUnitsChange, countries, selecte
               className={`${css.opt}${recordSimulatedFlights === v ? ` ${css.optActive}` : ''}`}
               onClick={() => onRecordSimulatedFlightsChange(v)}
               title={v
-                ? 'Also log keyboard / external simulator flights (for testing). They are tagged SIM, stay in this browser and are left out of totals.'
+                ? 'Also log keyboard simulator flights (for testing). They are tagged SIM, stay in this browser and are left out of totals.'
                 : 'Simulator flights are not logged'}
             >{v ? 'On' : 'Off'}</button>
           ))}

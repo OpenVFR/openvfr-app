@@ -96,7 +96,7 @@ Legend: **Yes** = available, **Partial** = available with differences
 | External vario (BlueFly) and phone vario | No | Yes | |
 | QNH from nearby stations, field QNH, baro prompt | No | Yes | Altitude reference handling is native only. |
 | Simulator: keyboard or touch | Yes | Yes | Web: keyboard simulator. Native: touch simulator. |
-| Simulator: X-Plane / MSFS | Partial | Yes | Web needs a WebSocket bridge. Native connects over UDP or WebSocket directly. |
+| Simulator: X-Plane / MSFS | No | Yes | Native connects over UDP, or through the WebSocket bridge. Browsers cannot receive UDP. |
 | GDL90 receivers (portable ADS-B receivers) | No | No | Not supported yet. |
 
 ## Account

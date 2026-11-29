@@ -28,6 +28,6 @@ export type GpsPosition = {
   accuracy: number
 }
 
-export type FlyingMode = 'off' | 'gps' | 'sim' | 'ext'
+export type FlyingMode = 'off' | 'gps' | 'sim'
 
 export type MapOrientation = 'north' | 'track' | 'course'

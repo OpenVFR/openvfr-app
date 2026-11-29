@@ -37,11 +37,6 @@
   color: #fff;
 }
 
-.badgeExt {
-  background: #0891b2;
-  color: #fff;
-}
-
 /* ── Instrument cells ───────────────────────────────────────────────────── */
 .instruments {
   display: flex;
