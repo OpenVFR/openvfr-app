@@ -210,6 +210,9 @@ export function runwayEndsFavoredFirst(ends: RunwayWindEnd[]): RunwayWindEnd[] {
 const RWY_SIZE_Z12 = 10
 const RWY_SIZE_Z16 = 18
 const RWY_SIZE_Z18 = 24
+// The wind-favoured / chosen end is drawn this much bigger (relative, so it stands out at every zoom).
+const RWY_BOOST = 1.25
+const boosted = (size: number): number => Math.round(size * RWY_BOOST * 2) / 2
 export const RUNWAY_LABEL_DEFAULT_SIZE: unknown[] =
   ['interpolate', ['linear'], ['zoom'], 12, RWY_SIZE_Z12, 16, RWY_SIZE_Z16, 18, RWY_SIZE_Z18]
 export const RUNWAY_LABEL_DEFAULT_OPACITY: unknown[] =
@@ -278,7 +281,7 @@ function windHighlight(
     return {
       color: pick(RUNWAY_CHOSEN_COLOR, RUNWAY_LABEL_DEFAULT_COLOR) as string,
       haloColor: pick(RUNWAY_CHOSEN_HALO, RUNWAY_LABEL_DEFAULT_HALO) as string,
-      size: chosenKey ? ['interpolate', ['linear'], ['zoom'], 12, pick(RWY_SIZE_Z12 + 3, RWY_SIZE_Z12), 16, pick(RWY_SIZE_Z16 + 3, RWY_SIZE_Z16), 18, pick(RWY_SIZE_Z18 + 3, RWY_SIZE_Z18)] : RUNWAY_LABEL_DEFAULT_SIZE,
+      size: chosenKey ? ['interpolate', ['linear'], ['zoom'], 12, pick(boosted(RWY_SIZE_Z12), RWY_SIZE_Z12), 16, pick(boosted(RWY_SIZE_Z16), RWY_SIZE_Z16), 18, pick(boosted(RWY_SIZE_Z18), RWY_SIZE_Z18)] : RUNWAY_LABEL_DEFAULT_SIZE,
       opacity: RUNWAY_LABEL_DEFAULT_OPACITY,
     }
   }
@@ -306,9 +309,9 @@ function windHighlight(
     color:     pick(RUNWAY_CHOSEN_COLOR, ['match', key, favoredKeys, RUNWAY_FAVORED_COLOR, RUNWAY_LABEL_DEFAULT_COLOR]) as unknown[],
     haloColor: pick(RUNWAY_CHOSEN_HALO,  ['match', key, favoredKeys, RUNWAY_FAVORED_HALO,  RUNWAY_LABEL_DEFAULT_HALO]) as unknown[],
     size: ['interpolate', ['linear'], ['zoom'],
-      12, pick(RWY_SIZE_Z12 + 3, ['match', key, favoredKeys, RWY_SIZE_Z12 + 3, RWY_SIZE_Z12]),
-      16, pick(RWY_SIZE_Z16 + 3, ['match', key, favoredKeys, RWY_SIZE_Z16 + 3, RWY_SIZE_Z16]),
-      18, pick(RWY_SIZE_Z18 + 3, ['match', key, favoredKeys, RWY_SIZE_Z18 + 3, RWY_SIZE_Z18]),
+      12, pick(boosted(RWY_SIZE_Z12), ['match', key, favoredKeys, boosted(RWY_SIZE_Z12), RWY_SIZE_Z12]),
+      16, pick(boosted(RWY_SIZE_Z16), ['match', key, favoredKeys, boosted(RWY_SIZE_Z16), RWY_SIZE_Z16]),
+      18, pick(boosted(RWY_SIZE_Z18), ['match', key, favoredKeys, boosted(RWY_SIZE_Z18), RWY_SIZE_Z18]),
     ],
     opacity: ['interpolate', ['linear'], ['zoom'],
       12, ['*', 0, otherFactor],
