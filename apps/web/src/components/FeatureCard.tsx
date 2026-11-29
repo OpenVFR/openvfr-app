@@ -11,7 +11,7 @@ import css from './FeatureCard.module.css'
 /** What was clicked on the map (or found via What's Here?). */
 export type ActiveInfo =
   | { kind: 'aerodrome'; props: AerodromeFeatureProps; lng: number; lat: number }
-  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string; subject?: AirspaceSubject | null }
+  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string; subject?: AirspaceSubject | null; routeWp?: RouteWaypoint }
   | { kind: 'point';     feature: PointFeature; routeWp?: RouteWaypoint }
   | { kind: 'whatshere'; items: WhatsHereItem[]; airspaceFeatures: AirspaceFeature[]; lng: number; lat: number }
 
@@ -95,6 +95,7 @@ function FeatureCard({
             regionalNotams={info.regionalNotams}
             focusKey={info.focusKey}
             subject={info.subject}
+            routeAction={info.routeWp ? routeActionFor(info.routeWp, true) : undefined}
             onClose={onClose}
           />
         )}

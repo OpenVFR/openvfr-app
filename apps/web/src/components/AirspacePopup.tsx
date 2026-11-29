@@ -13,7 +13,9 @@ import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import NotamViewControls from './NotamViewControls'
 import NotamBody from './NotamBody'
 import { IconX } from '@tabler/icons-react'
-import { formatNumber } from '@open-vfr/shared/formatNumber'
+import RouteActionButton, { type RouteActionProps } from './RouteActionButton'
+import { obstacleFigureRows, type ObstacleFigures } from '@open-vfr/shared/obstaclePopup'
+import { useUnits } from '../db/useSettings'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -303,9 +305,10 @@ export interface AirspaceSubject {
   symbol?: { url: string; color: string }
   kindLabel: string
   name?: string
-  rows: { label: string; value: string }[]
-  /** Top of the object in ft above sea level, when its ground elevation is known: each layer is marked against it. */
-  topFtAmsl?: number | null
+  /** Its figures in ft (formatted in the pilot's units here); the top is also what each layer is marked against. */
+  figures?: ObstacleFigures
+  /** Other plain rows (a VOR's frequency, a reporting point's aerodrome ...), before the figures. */
+  rows?: { label: string; value: string }[]
   source?: string
 }
 
@@ -313,6 +316,8 @@ interface Props {
   features: AirspaceFeature[]
   /** Tapped obstacle / landmark, shown above the layers. */
   subject?: AirspaceSubject | null
+  /** The route action for a tapped point (start / add / Direct to), in the header like the plain point popup. */
+  routeAction?: RouteActionProps
   // Ad-hoc regional NOTAM circles/polygons/points geometrically covering
   // the clicked point -- distinct from each AirspaceFeature's own
   // `notams` (designator-text-matched to THAT specific charted area).
@@ -349,7 +354,9 @@ const VALIDITY_CLASS = {
 
 const NO_NOTAM_HITS: RegionalNotamHit[] = []
 
-export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS, subject = null, focusKey, onClose }: Props) {
+export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS, subject = null, focusKey, routeAction, onClose }: Props) {
+  const [units] = useUnits()
+  const subjectRows = subject ? [...(subject.rows ?? []), ...obstacleFigureRows(subject.figures ?? {}, units)] : []
   const now = useNow()
   const { textView } = useNotamPrefs()
   // Independently-collapsible rows -- collapsed (default) shows only the
@@ -458,24 +465,22 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
             aria-hidden="true"
           />
         )}
-        <span className={subject ? `${css.title} ${css.titleSubject}` : css.title}>
-          {subject ? (subject.name || subject.kindLabel) : 'Airspace'}
-          {subject && subject.name && <span className={css.count}>{subject.kindLabel}</span>}
-        </span>
-        <span className={css.utcClock} title="Current time (UTC)">{fmtUtcClock(now)}</span>
+        {subject ? (
+          <div className={css.titleBlock}>
+            <span className={`${css.title} ${css.titleSubject}`}>{subject.name || subject.kindLabel}</span>
+            {subject.name && <span className={css.subTitle}>{subject.kindLabel}</span>}
+          </div>
+        ) : (
+          <span className={css.title}>Airspace</span>
+        )}
+        {!subject && <span className={css.utcClock} title="Current time (UTC)">{fmtUtcClock(now)}</span>}
+        {routeAction && <span className={css.routeAction}><RouteActionButton {...routeAction} /></span>}
         <button className={css.close} onClick={onClose} aria-label="Close"><IconX size={14} aria-hidden="true" /></button>
       </div>
 
-      {subject && (subject.topFtAmsl != null || subject.rows.length > 0 || subject.source) && (
+      {subject && (subjectRows.length > 0 || subject.source) && (
         <div className={css.subject}>
-          {/* Most important first: the top (what the layers are compared with), then the height, then the ground elevation. */}
-          {subject.topFtAmsl != null && (
-            <div className={css.subjectRow}>
-              <span className={css.subjectLabel}>Top</span>
-              <span className={css.subjectValue}>{formatNumber(subject.topFtAmsl)} ft AMSL</span>
-            </div>
-          )}
-          {[...subject.rows].sort((a, b) => Number(b.label.startsWith('Height')) - Number(a.label.startsWith('Height'))).map((r, i) => (
+          {subjectRows.map((r, i) => (
             <div key={i} className={css.subjectRow}>
               <span className={css.subjectLabel}>{r.label}</span>
               <span className={css.subjectValue}>{r.value}</span>
@@ -484,6 +489,8 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
           {subject.source && <div className={css.subjectSource}>{subject.source}</div>}
         </div>
       )}
+
+      {subject && <div className={css.airspaceHere}>Airspace here</div>}
 
       {/* ── Body: altitude strip + rows ────────────────────────────────── */}
       <div className={css.body}>
@@ -624,6 +631,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
             const f        = item.feature
             const c        = bandColor(f.class, f.type)
             const typeText = TYPE_LABEL[f.type] ?? f.type ?? f.class
+            const sameLabel = typeText.toLowerCase() === (CLASS_LABEL[f.class] ?? f.class).toLowerCase()
             const isUnl    = f.upper_ft >= UNL_THRESHOLD_FT
             const isOpen    = expanded.has(i)
             const hasDetail = !!(f.frequencies?.length || (!f.frequencies && f.class === 'G') || f.notams?.length || f.remarks)
@@ -648,8 +656,9 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                   {/* Altitude first and biggest: the one thing a pilot
                       needs from this row at a glance. */}
                   <span className={css.altBadge}>{f.lower} – {isUnl ? 'UNL' : f.upper}</span>
-                  <span className={`${css.typeTag} ${css.pushRight}`}>{typeText}</span>
-                  <span className={css.classBadge} style={chipStyle(c)}>
+                  {/* A restricted area is type "Restricted" and class "Restricted": one pill says it once. */}
+                  {!sameLabel && <span className={`${css.typeTag} ${css.pushRight}`}>{typeText}</span>}
+                  <span className={`${css.classBadge}${sameLabel ? ` ${css.pushRight}` : ''}`} style={chipStyle(c)}>
                     {CLASS_LABEL[f.class] ?? f.class}
                   </span>
                   {hasDetail ? (
@@ -671,7 +680,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                 <div className={css.name}>{f.name}</div>
                 {(() => {
                   // Only the one that matters: the object's top reaches into this layer.
-                  const rel = subject ? subjectVsLayer(subject.topFtAmsl, f) : null
+                  const rel = subject ? subjectVsLayer(subject.figures?.topFt, f) : null
                   return rel === 'Reaches into this layer' ? <div className={css.subjectRelWarn}>{rel}</div> : null
                 })()}
 

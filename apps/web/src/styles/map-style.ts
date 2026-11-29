@@ -1,3 +1,4 @@
+import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import type { StyleSpecification, FilterSpecification, ExpressionSpecification } from 'maplibre-gl'
 import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
@@ -84,18 +85,6 @@ export function obstacleIconSize(): unknown[] {
   return ['interpolate', ['linear'], ['zoom'], ...stops]
 }
 
-/** Obstacle label: AMSL feet and/or height AGL in feet, each only when known. */
-export function obstacleLabelText(): unknown[] {
-  const amsl = ['to-number', ['get', 'elevation_ft'], 0]
-  const agl = ['round', ['*', ['to-number', ['get', 'height_m'], 0], 3.28084]]
-  return [
-    'case',
-    ['all', ['>', amsl, 0], ['>', agl, 0]], ['concat', ['to-string', amsl], "' (", ['to-string', agl], "' AGL)"],
-    ['>', amsl, 0], ['concat', ['to-string', amsl], "'"],
-    ['>', agl, 0], ['concat', ['to-string', agl], "' AGL"],
-    '',
-  ]
-}
 
 export function getBasemapSource(country: string) {
   return {
@@ -868,7 +857,11 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
           ' · <a href="https://vbk.lansstyrelsen.se/">Länsstyrelserna</a> (Vindbrukskollen, CC0)' +
           ' · <a href="https://ens.dk/analyser-og-statistik/data-oversigt-over-energisektoren">Energistyrelsen</a> (Stamdataregister)' +
           ' · <a href="https://www.marktstammdatenregister.de/">Bundesnetzagentur</a> (Marktstammdatenregister, dl-de/by-2-0)' +
-          ' · <a href="https://www.lfv.se">LFV</a> (CC BY 4.0)',
+          ' · <a href="https://www.lfv.se">LFV</a> (CC BY 4.0)' +
+          ' · <a href="https://aip.dfs.de/datasets/">DFS</a> (CC BY 4.0)' +
+          ' · <a href="https://www.noe.gv.at/">Land Niederösterreich</a> (CC BY 4.0)' +
+          ' · <a href="https://www.data.gv.at/katalog/datasets/e0993e81-595f-446a-8660-6277d7d67fed">Land Steiermark</a> (CC BY 4.0)' +
+          ' · <a href="https://www.austrocontrol.at/en/pilots/pre-flight_preparation/aim_products/obstacle_data_set_icao">Austro Control</a>',
       },
 
       // Layer 8 — OSM visual landmarks (churches, masts, windmills, water towers, chimneys)
@@ -1950,7 +1943,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
         source: 'openaip-obstacles',
         minzoom: 12,
         layout: {
-          'text-field': obstacleLabelText(),
+          'text-field': obstacleLabelExpression(),
           'text-font': ['Noto Sans Regular'],
           'text-size': 9,
           'text-anchor': 'top',

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { OBSTACLE_MIN_HEIGHT_BY_ZOOM as STOPS, obstacleIconSize, obstacleLabelText } from './map-style'
+import { OBSTACLE_MIN_HEIGHT_BY_ZOOM as STOPS, obstacleIconSize } from './map-style'
+import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 
 describe('obstacle visibility by height', () => {
   it('thresholds fall and sizes grow with zoom, everything shows at high zoom', () => {
@@ -22,9 +23,11 @@ describe('obstacle visibility by height', () => {
     expect(json).toContain('["<=",["to-number",["get","height_m"],0],0]')
   })
 
-  it('label is a case expression ending in an empty string', () => {
-    const e = obstacleLabelText()
+  it('label is a case expression: tip altitude with the height AGL, or the height alone without ground elevation', () => {
+    const e = obstacleLabelExpression()
     expect(e[0]).toBe('case')
-    expect(e[e.length - 1]).toBe('')
+    const json = JSON.stringify(e)
+    expect(json).toContain("' AGL)")
+    expect(json).toContain('["+",["to-number",["get","elevation_ft"],0]')
   })
 })

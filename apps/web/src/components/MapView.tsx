@@ -56,6 +56,8 @@ import {
   AIRSPACE_BORDER_WIDTHS,
 } from '../styles/map-style'
 import { buildRunwayWindHighlight, effectiveMagBrg, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
+import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
+import { withTimeout } from '@open-vfr/shared/promiseTimeout'
 import { computeAtcStatus, isNotamAtcRelated, isNotamHoursChangeRelated, type HoursEntry as AtcHoursEntry } from '@open-vfr/shared/atcStatus'
 import { sunriseSunset } from '@open-vfr/shared/sunCalc'
 import { chooseSnapTarget, sortSnapCandidates, snapHintText, neighbourAtDrop } from '@open-vfr/shared/snapChoice'
@@ -403,6 +405,9 @@ function pointRouteWp(feat: maplibregl.MapGeoJSONFeature, name: string): RouteWa
   return { lng, lat, name }
 }
 
+/** How long a tapped point waits for the airspace lookup before it opens without it. */
+const AIRSPACE_LOOKUP_TIMEOUT_MS = 1500
+
 /** After the start-up route fit, a map resize within this long (the bottom
  *  pane opening) re-fits the route rather than keeping the top edge. */
 const STARTUP_FIT_SETTLE_MS = 3000
@@ -428,7 +433,7 @@ const DRAG_ROUTE_FILL = 'rgba(34,211,238,0.18)'
 // Popup state — discriminated union covering every interactive feature type.
 type ActivePopup =
   | { kind: 'aerodrome'; props: AerodromeFeatureProps; lng: number; lat: number; x: number; y: number }
-  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string; subject?: AirspaceSubject | null; x: number; y: number }
+  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string; subject?: AirspaceSubject | null; routeWp?: RouteWaypoint; x: number; y: number }
   | { kind: 'point';     feature: PointFeature;        routeWp?: RouteWaypoint; x: number; y: number }
   | { kind: 'whatshere'; items: WhatsHereItem[]; airspaceFeatures: AirspaceFeature[]; lng: number; lat: number; x: number; y: number }
 
@@ -756,6 +761,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // Set to true after INIT_CALLBACK finishes adding all route/alternate sources+layers.
   // More reliable than isStyleLoaded() for syncing route data after RxDB loads.
   const [mapReady, setMapReady] = useState(false)
+
+  // Obstacle labels follow the units setting (feet with NM, metres with km).
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !map.getLayer('obstacles-label')) return
+    map.setLayoutProperty('obstacles-label', 'text-field', obstacleLabelExpression(units.distance === 'km' ? 'm' : 'ft') as ExpressionSpecification)
+  }, [units.distance, mapReady])
   // Map opened with a route already restored from storage: fit it into view once.
   const initialRouteFitRef = useRef(false)
   // The start-up route fit, so a layout change right after it (the bottom
@@ -3301,9 +3313,12 @@ export default function MapView({ auth }: { auth: AuthState }) {
       })
     }
 
+    // The newest tap: a slower airspace lookup of an earlier tap must not replace the popup of a later one.
+    let tapSeq = 0
     map.on('click', async (e) => {
       // Suppress click immediately following a waypoint drag-move mousedown.
       if (suppressNextClickRef.current) { suppressNextClickRef.current = false; return }
+      const seq = ++tapSeq
 
       // ── T. Traffic symbol click — show aircraft details ─────────────────
       // Checked before the route / sim-target handlers below: traffic is
@@ -3558,6 +3573,26 @@ export default function MapView({ auth }: { auth: AuthState }) {
         }
       }
 
+      // A tapped point opens with the airspace around and above it when there is any (the point as the popup's header, the layers
+      // below, its route action in the header); with none it is the plain point popup.
+      const openPointWithAirspace = async (
+        feature: PointFeature, feat: maplibregl.MapGeoJSONFeature, routeWp: RouteWaypoint | undefined, point: { x: number; y: number },
+      ) => {
+        const [oLng, oLat] = (feat.geometry as GeoJSON.Point).coordinates
+        // Not waited on for long: the first lookup loads the whole airspace file, and a tap must not seem dead on a slow link.
+        const asp = await withTimeout(queryAirspaceAtPoint(oLng, oLat, countryDatasetSource('airspace')), AIRSPACE_LOOKUP_TIMEOUT_MS, []) as AirspaceFeature[]
+        if (seq !== tapSeq) return
+        if (asp.length > 0 && (feature.kind === 'obstacle' || feature.kind === 'landmark' || feature.kind === 'navaid' || feature.kind === 'waypoint')) {
+          const withNotams = asp.map((f) => {
+            const match = matchedAirspaceRef.current.find((m) => m.airspaceName === f.name)
+            return match ? { ...f, notams: match.notams } : f
+          })
+          setActivePopup({ kind: 'airspace', features: withNotams, subject: pointAirspaceSubject(feature), routeWp, x: point.x, y: point.y })
+        } else {
+          setActivePopup({ kind: 'point', feature, routeWp, x: point.x, y: point.y })
+        }
+      }
+
       // ── 1. Point features (±10 px hit area, higher priority than polygons) ──
       const pad = 10
       const hitBox: [maplibregl.PointLike, maplibregl.PointLike] = [
@@ -3586,39 +3621,27 @@ export default function MapView({ auth }: { auth: AuthState }) {
         if (AERODROME_LAYERS.includes(layerId)) {
           openAerodromeCard(feat, e.point)
         } else if (layerId === 'navaids-vor-icon' || layerId === 'navaids-ndb-icon') {
-          setActivePopup({
-            kind: 'point',
-            feature: {
-              kind:         'navaid',
-              id:           String(p.id          ?? ''),
-              name:         String(p.name        ?? ''),
-              navaid_type:  String(p.navaid_type ?? ''),
-              freq_str:     String(p.freq_str    ?? ''),
-              has_dme:      Boolean(p.has_dme),
-              elevation_ft: p.elevation_ft != null ? Number(p.elevation_ft) : null,
-            },
-            routeWp: pointRouteWp(feat, String(p.id ?? '')),
-            x: e.point.x,
-            y: e.point.y,
-          })
+          const navFeature: PointFeature = {
+            kind:         'navaid',
+            id:           String(p.id          ?? ''),
+            name:         String(p.name        ?? ''),
+            navaid_type:  String(p.navaid_type ?? ''),
+            freq_str:     String(p.freq_str    ?? ''),
+            has_dme:      Boolean(p.has_dme),
+            elevation_ft: p.elevation_ft != null ? Number(p.elevation_ft) : null,
+          }
+          await openPointWithAirspace(navFeature, feat, pointRouteWp(feat, String(p.id ?? '')), e.point)
         } else if (layerId === 'waypoints-mrp-icon' || layerId === 'waypoints-rp-icon' || layerId === 'waypoints-hold-icon') {
-          setActivePopup({
-            kind: 'point',
-            feature: {
-              kind:      'waypoint',
-              id:        String(p.id      ?? ''),
-              name:      String(p.name    ?? ''),
-              wp_type:   String(p.wp_type ?? ''),
-              aerodrome: p.aerodrome ? String(p.aerodrome) : null,
-            },
-            routeWp: pointRouteWp(feat, String(p.id ?? '')),
-            x: e.point.x,
-            y: e.point.y,
-          })
+          const wpFeature: PointFeature = {
+            kind:      'waypoint',
+            id:        String(p.id      ?? ''),
+            name:      String(p.name    ?? ''),
+            wp_type:   String(p.wp_type ?? ''),
+            aerodrome: p.aerodrome ? String(p.aerodrome) : null,
+          }
+          await openPointWithAirspace(wpFeature, feat, pointRouteWp(feat, String(p.id ?? '')), e.point)
         } else if (layerId === 'obstacles-circle' || layerId === 'landmarks-icon') {
           // The airspace around and above the object, listed in its popup (the object's own position, not the click).
-          const [oLng, oLat] = (feat.geometry as GeoJSON.Point).coordinates
-          const asp = await queryAirspaceAtPoint(oLng, oLat, countryDatasetSource('airspace')) as AirspaceFeature[]
           const objFeature: PointFeature = layerId === 'obstacles-circle'
             ? {
               kind:         'obstacle',
@@ -3634,19 +3657,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
               name:         String(p.name     ?? ''),
               height_m:     Number(p.height_m ?? 0),
             }
-          if (asp.length > 0) {
-            // The object on top of the airspace around and above it: one popup, the layers marked against the object's top.
-            const withNotams = asp.map((f) => {
-              const match = matchedAirspaceRef.current.find((m) => m.airspaceName === f.name)
-              return match ? { ...f, notams: match.notams } : f
-            })
-            setActivePopup({
-              kind: 'airspace', features: withNotams, subject: pointAirspaceSubject(objFeature as Parameters<typeof pointAirspaceSubject>[0]),
-              x: e.point.x, y: e.point.y,
-            })
-          } else {
-            setActivePopup({ kind: 'point', feature: objFeature, x: e.point.x, y: e.point.y })
-          }
+          await openPointWithAirspace(objFeature, feat, pointRouteWp(feat, extractSnapName(feat)), e.point)
         }
         return
       }
@@ -3705,6 +3716,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // Independent of the altitude-ceiling filter and per-class layer
       // toggles — those only control what's drawn, not what's queried here.
       const airspaceHits = await queryAirspaceAtPoint(e.lngLat.lng, e.lngLat.lat, countryDatasetSource('airspace'))
+      if (seq !== tapSeq) return
 
       // Ad-hoc NOTAM circles/polygons geometrically covering the exact click
       // point -- queried alongside airspace (not as an independent click-
@@ -5050,7 +5062,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     if (activePopup.kind === 'aerodrome')
       return { kind: 'aerodrome' as const, props: activePopup.props, lng: activePopup.lng, lat: activePopup.lat }
     if (activePopup.kind === 'airspace')
-      return { kind: 'airspace' as const, features: activePopup.features, regionalNotams: activePopup.regionalNotams, focusKey: activePopup.focusKey, subject: activePopup.subject }
+      return { kind: 'airspace' as const, features: activePopup.features, regionalNotams: activePopup.regionalNotams, focusKey: activePopup.focusKey, subject: activePopup.subject, routeWp: activePopup.routeWp }
     if (activePopup.kind === 'point')
       return { kind: 'point' as const, feature: activePopup.feature, routeWp: activePopup.routeWp }
     if (activePopup.kind === 'whatshere')

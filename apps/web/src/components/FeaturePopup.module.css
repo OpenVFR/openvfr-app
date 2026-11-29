@@ -118,3 +118,9 @@
 .airspaceHereName { font-size: 12px; color: var(--text-secondary); }
 .airspaceHereRel { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
 .airspaceHereWarn { font-size: 11px; font-weight: 700; color: #f59f00; }
+
+/* Header: symbol, the name on top, what it is below (as the airspace popup and the native app) */
+.headerStack { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.headerStack .bigId { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subTitle { font-size: 12px; color: var(--text-secondary); line-height: 1.2; }
+.headerSymbol { flex: none; width: 28px; height: 28px; margin-right: 6px; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-position: center; mask-position: center; }

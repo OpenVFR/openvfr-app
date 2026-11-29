@@ -1,5 +1,5 @@
-import { effectiveHeight, FT_PER_M } from '@open-vfr/shared/obstacleHeights'
 import type React from 'react'
+import type { AirspaceSubject } from './AirspacePopup'
 import RouteActionButton, { type RouteActionProps } from './RouteActionButton'
 import css from './FeaturePopup.module.css'
 import { TRAFFIC_CATEGORY_LABEL, trafficDeviceLabel, trafficNetworkLabel } from '@open-vfr/shared/trafficState'
@@ -7,7 +7,10 @@ import { IconX } from '@tabler/icons-react'
 import { orbitLabel, type LocalAreaInfo } from '@open-vfr/shared/aerodromeDetails'
 import { useLocalInfo } from '../utils/aerodromeDetails'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
-import { OBSTACLE_COLORS } from '@open-vfr/shared/featureColors'
+import { obstacleFigures, landmarkFigures, obstacleFigureRows } from '@open-vfr/shared/obstaclePopup'
+import { navaidSubtitle, isNdbType, waypointTypeLabel, navaidBaseRows } from '@open-vfr/shared/waypointLabels'
+import { useUnits } from '../db/useSettings'
+import { OBSTACLE_COLORS, NAVAID_COLORS, WAYPOINT_COLORS } from '@open-vfr/shared/featureColors'
 
 // ── Feature type definitions ──────────────────────────────────────────────────
 // Each variant carries only the properties available in its GeoJSON source.
@@ -89,13 +92,6 @@ export type PointFeature =
 
 // ── Label maps ────────────────────────────────────────────────────────────────
 
-const WP_TYPE_LABEL: Record<string, string> = {
-  MRP:  'Mandatory Reporting Point',
-  RP:   'VFR Reporting Point',
-  ENR:  'En-Route Waypoint',
-  ICAO: 'ICAO Waypoint',
-}
-
 const OBSTACLE_KIND_LABEL: Record<string, string> = {
   wind_turbine: 'Wind Turbine',
   tower:        'Tower / Mast',
@@ -114,69 +110,47 @@ const LANDMARK_KIND_LABEL: Record<string, string> = {
 
 // ── Sub-renderers ─────────────────────────────────────────────────────────────
 
-function NavaidHeader({ f }: { f: NavaidFeature }) {
+function PointHeader({ subject }: { subject: AirspaceSubject }) {
+  // The same header as the airspace popup and the native app: symbol, the name on top, what it is below.
   return (
     <div className={css.headerContent}>
-      <span className={css.bigId}>{f.id}</span>
-      <span className={css.typeTag}>{f.navaid_type}</span>
+      {subject.symbol && (
+        <span
+          className={css.headerSymbol}
+          style={{ backgroundColor: subject.symbol.color, WebkitMaskImage: `url(${subject.symbol.url})`, maskImage: `url(${subject.symbol.url})` }}
+          aria-hidden="true"
+        />
+      )}
+      <div className={css.headerStack}>
+        <span className={css.bigId}>{subject.name || subject.kindLabel}</span>
+        {subject.name && <span className={css.subTitle}>{subject.kindLabel}</span>}
+      </div>
     </div>
   )
 }
 
-function NavaidBody({ f }: { f: NavaidFeature }) {
+/** The body of every point popup (navaid, reporting point, obstacle, landmark), built from the same subject as the header and the airspace
+ *  popup, so the plain popup and the one with the airspace cannot drift apart: the plain rows, then the figures in the pilot's units. */
+function PointBody({ subject, lead, children }: { subject: AirspaceSubject; lead?: React.ReactNode; children?: React.ReactNode }) {
+  const [units] = useUnits()
+  const rows = [...(subject.rows ?? []), ...obstacleFigureRows(subject.figures ?? {}, units)]
   return (
     <div className={css.body}>
-      {f.name && <div className={css.name}>{f.name}</div>}
-      <div className={css.row}>
-        <span className={css.label}>Frequency</span>
-        <span className={css.value}>{f.freq_str}</span>
-      </div>
-      {f.has_dme && (
-        <div className={css.row}>
-          <span className={css.label}>Co-located</span>
-          <span className={css.value}>DME</span>
+      {lead}
+      {rows.map((r, i) => (
+        <div key={i} className={css.row}>
+          <span className={css.label}>{r.label}</span>
+          <span className={css.value}>{r.value}</span>
         </div>
-      )}
-      {f.elevation_ft != null && (
-        <div className={css.row}>
-          <span className={css.label}>Elevation</span>
-          <span className={css.value}>{f.elevation_ft} ft AMSL</span>
-        </div>
-      )}
+      ))}
+      {children}
+      {subject.source && <div className={css.source}>{subject.source}</div>}
     </div>
   )
 }
 
-function WaypointHeader({ f }: { f: WaypointFeature }) {
-  return (
-    <div className={css.headerContent}>
-      <span className={css.bigId}>{f.id}</span>
-      <span className={css.typeTag}>{f.wp_type}</span>
-    </div>
-  )
-}
 
-function WaypointBody({ f }: { f: WaypointFeature }) {
-  const typeLabel = WP_TYPE_LABEL[f.wp_type] ?? f.wp_type
-  return (
-    <div className={css.body}>
-      {f.name && f.name !== f.id && <div className={css.name}>{f.name}</div>}
-      <div className={css.row}>
-        <span className={css.label}>Type</span>
-        <span className={css.value}>{typeLabel}</span>
-      </div>
-      {f.aerodrome && (
-        <div className={css.row}>
-          <span className={css.label}>Aerodrome</span>
-          <span className={css.value}>{f.aerodrome}</span>
-        </div>
-      )}
-      {f.aerodrome && /^HOLDING\s/i.test(f.name) && (
-        <HoldingRows aerodrome={f.aerodrome} name={f.name.replace(/^HOLDING\s+/i, '').toUpperCase()} />
-      )}
-    </div>
-  )
-}
+
 
 /** Orbit direction and where to hold, from the aerodrome's local information (experimental). */
 function HoldingRows({ aerodrome, name }: { aerodrome: string; name: string }) {
@@ -202,59 +176,9 @@ function HoldingRows({ aerodrome, name }: { aerodrome: string; name: string }) {
   )
 }
 
-function ObstacleHeader({ f }: { f: ObstacleFeature }) {
-  const label = OBSTACLE_KIND_LABEL[f.obstacleKind] ?? 'Obstacle'
-  return (
-    <div className={css.headerContent}>
-      <span className={css.typeTag}>{label}</span>
-    </div>
-  )
-}
 
-function ObstacleBody({ f }: { f: ObstacleFeature }) {
-  const h = effectiveHeight(f.obstacleKind, f.height_m, f.height_est_m)
-  return (
-    <div className={css.body}>
-      {f.name && <div className={css.name}>{f.name}</div>}
-      <div className={css.row}>
-        <span className={css.label}>Elevation AMSL</span>
-        <span className={css.value}>{f.elevation_ft} ft</span>
-      </div>
-      {/* An unknown height is shown as the estimate the MSA and the alerts use, marked as such (not left out: the pilot would read it as "no obstacle height"). */}
-      <div className={css.row}>
-        <span className={css.label}>{h.estimated ? 'Height AGL (est.)' : 'Height AGL'}</span>
-        <span className={css.value}>
-          {h.estimated ? '~' : ''}{Math.round(h.heightM)} m ({Math.round(h.heightM * FT_PER_M)} ft)
-        </span>
-      </div>
-      <div className={css.source}>© openAIP (CC BY-NC 4.0)</div>
-    </div>
-  )
-}
 
-function LandmarkHeader({ f }: { f: LandmarkFeature }) {
-  const label = LANDMARK_KIND_LABEL[f.landmarkKind] ?? 'Landmark'
-  return (
-    <div className={css.headerContent}>
-      <span className={css.typeTag}>{label}</span>
-    </div>
-  )
-}
 
-function LandmarkBody({ f }: { f: LandmarkFeature }) {
-  return (
-    <div className={css.body}>
-      {f.name && <div className={css.name}>{f.name}</div>}
-      {f.height_m > 0 && (
-        <div className={css.row}>
-          <span className={css.label}>Height</span>
-          <span className={css.value}>{f.height_m} m</span>
-        </div>
-      )}
-      <div className={css.source}>© OpenStreetMap contributors (ODbL)</div>
-    </div>
-  )
-}
 
 
 function TrafficHeader({ f }: { f: TrafficFeature }) {
@@ -362,22 +286,28 @@ export default function FeaturePopup({ feature: f, onClose, routeAction }: Props
   let header: React.ReactNode
   let body: React.ReactNode
 
+  // A navaid, reporting point, obstacle or landmark: one subject feeds the header and the body.
+  const subject = f.kind === 'navaid' || f.kind === 'waypoint' || f.kind === 'obstacle' || f.kind === 'landmark' ? pointAirspaceSubject(f) : null
+
   switch (f.kind) {
     case 'navaid':
-      header = <NavaidHeader f={f} />
-      body   = <NavaidBody   f={f} />
+    case 'obstacle':
+    case 'landmark':
+      header = <PointHeader subject={subject!} />
+      body   = <PointBody subject={subject!} />
       break
     case 'waypoint':
-      header = <WaypointHeader f={f} />
-      body   = <WaypointBody   f={f} />
-      break
-    case 'obstacle':
-      header = <ObstacleHeader f={f} />
-      body   = <ObstacleBody   f={f} />
-      break
-    case 'landmark':
-      header = <LandmarkHeader f={f} />
-      body   = <LandmarkBody   f={f} />
+      header = <PointHeader subject={subject!} />
+      body   = (
+        <PointBody
+          subject={subject!}
+          lead={f.name && f.name !== f.id ? <div className={css.name}>{f.name}</div> : undefined}
+        >
+          {f.aerodrome && /^HOLDING\s/i.test(f.name) && (
+            <HoldingRows aerodrome={f.aerodrome} name={f.name.replace(/^HOLDING\s+/i, '').toUpperCase()} />
+          )}
+        </PointBody>
+      )
       break
     case 'traffic':
       header = <TrafficHeader f={f} />
@@ -419,18 +349,30 @@ const LANDMARK_SYMBOL: Record<string, { url: string; color: string }> = {
 }
 
 /** The tapped obstacle / landmark as the card above the airspace layers around and above it (AirspacePopup's `subject`). */
-export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature): import('./AirspacePopup').AirspaceSubject {
+export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature | NavaidFeature | WaypointFeature): AirspaceSubject {
+  if (f.kind === 'navaid') {
+    return {
+      symbol: isNdbType(f.navaid_type) ? { url: '/poi_icons/nav-ndb.svg', color: NAVAID_COLORS.ndb } : { url: '/poi_icons/nav-vor.svg', color: NAVAID_COLORS.vor },
+      kindLabel: navaidSubtitle(f),
+      name: f.name || f.id || undefined,
+      rows: navaidBaseRows(f),
+      figures: { elevationFt: f.elevation_ft },
+    }
+  }
+  if (f.kind === 'waypoint') {
+    return {
+      symbol: f.wp_type === 'MRP' ? { url: '/poi_icons/wp-mrp.svg', color: WAYPOINT_COLORS.mrp } : { url: '/poi_icons/wp-rp.svg', color: WAYPOINT_COLORS.rp },
+      kindLabel: waypointTypeLabel(f.wp_type),
+      name: f.id || f.name || undefined,
+      rows: f.aerodrome ? [{ label: 'Aerodrome', value: f.aerodrome }] : [],
+    }
+  }
   if (f.kind === 'obstacle') {
-    const h = effectiveHeight(f.obstacleKind, f.height_m, f.height_est_m)
     return {
       symbol: OBSTACLE_SYMBOL[f.obstacleKind] ?? OBSTACLE_SYMBOL.other,
       kindLabel: OBSTACLE_KIND_LABEL[f.obstacleKind] ?? 'Obstacle',
       name: f.name || undefined,
-      rows: [
-        ...(f.elevation_ft > 0 ? [{ label: 'Elevation AMSL', value: `${formatNumber(f.elevation_ft)} ft` }] : []),
-        { label: h.estimated ? 'Height AGL (est.)' : 'Height AGL', value: `${h.estimated ? '~' : ''}${formatNumber(Math.round(h.heightM * FT_PER_M))} ft (${Math.round(h.heightM)} m)` },
-      ],
-      topFtAmsl: f.elevation_ft > 0 ? Math.round(f.elevation_ft + h.heightM * FT_PER_M) : null,
+      figures: obstacleFigures(f.obstacleKind, f.height_m, f.height_est_m, f.elevation_ft),
       source: '© openAIP (CC BY-NC 4.0)',
     }
   }
@@ -438,8 +380,7 @@ export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature): impo
     symbol: LANDMARK_SYMBOL[f.landmarkKind] ?? LANDMARK_SYMBOL.church,
     kindLabel: LANDMARK_KIND_LABEL[f.landmarkKind] ?? 'Landmark',
     name: f.name || undefined,
-    rows: f.height_m > 0 ? [{ label: 'Height', value: `${f.height_m} m` }] : [],
-    topFtAmsl: null,
+    figures: landmarkFigures(f.height_m),
     source: '© OpenStreetMap contributors (ODbL)',
   }
 }
