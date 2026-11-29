@@ -861,6 +861,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
           ' · <a href="https://aip.dfs.de/datasets/">DFS</a> (CC BY 4.0)' +
           ' · <a href="https://www.noe.gv.at/">Land Niederösterreich</a> (CC BY 4.0)' +
           ' · <a href="https://www.data.gv.at/katalog/datasets/e0993e81-595f-446a-8660-6277d7d67fed">Land Steiermark</a> (CC BY 4.0)' +
+          ' · <a href="https://www.data.gv.at/katalog/datasets/c101098d-c726-4cab-8f05-c4a09ccb2ccb">Land Vorarlberg</a> (CC BY 4.0)' +
           ' · <a href="https://www.austrocontrol.at/en/pilots/pre-flight_preparation/aim_products/obstacle_data_set_icao">Austro Control</a>',
       },
 
