@@ -211,6 +211,10 @@ device's audio is connected to (a headset cable to the intercom, or
 Bluetooth). Music or another app's audio is turned down while a phrase
 plays.
 
+- **GPS signal lost:** in flying mode with the GPS, "GPS signal lost" is
+  spoken when no position has arrived for 10 seconds (the same moment the
+  red banner appears), also with another app in front. Once per loss; it can
+  be said again after the signal has come back and gone again.
 - **What is spoken:** red and yellow alerts, for example "Restricted area
   ahead", "Inside control zone", "Terminal area, 300 feet above",
   "Obstacles 1.5 miles ahead, climb above 1500 feet". With **Also

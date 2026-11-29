@@ -44,7 +44,18 @@ class OpenVfrVoiceModule : Module() {
   private val waitingForInit = mutableListOf<() -> Unit>()
   private var focusRequest: AudioFocusRequest? = null
   private var track: AudioTrack? = null
-  private var current: Promise? = null
+  /** What is playing: a JS speak() promise, or LOST_ITEM for the GPS-lost watchdog's own item. */
+  private var current: Any? = null
+  /** GPS-lost watchdog: speaks `lostText` once if not re-armed (by a fix) within the armed time. A native timer, because JS timers
+   *  do not run while the app is in the background, and with no fixes there is no event to wake JS either. */
+  private var afterLost: (() -> Unit)? = null
+  private var lostText = ""
+  private var lostTone = "urgent"
+  private var lostVoiceId: String? = null
+  private val lostRunnable = Runnable {
+    Log.w(TAG, "GPS lost: no fix within the armed time")
+    startItem(lostText, lostTone, true, lostVoiceId, LOST_ITEM)
+  }
   /** Utterance id counter. Bumped by finish() too, so a late onStop/onDone of a stopped utterance never matches the next item. */
   private var utteranceSeq = 0
   private var selectedVoice: String? = null
@@ -60,12 +71,29 @@ class OpenVfrVoiceModule : Module() {
     // Plays `tone` ("urgent" | "caution" | "info"), then speaks `text` (may be empty). Resolves when done, also when the engine is
     // missing (then only the tone plays), the item was stopped, or the watchdog gave up on it. `urgent` raises the pitch a little.
     AsyncFunction("speak") { text: String, tone: String, urgent: Boolean, voiceId: String?, promise: Promise ->
-      main.post { startItem(text, tone, urgent, voiceId, promise) }
+      main.post {
+        // The GPS-lost message is not cut off by the queue: the next JS item waits for it.
+        if (current === LOST_ITEM) afterLost = { startItem(text, tone, urgent, voiceId, promise) }
+        else startItem(text, tone, urgent, voiceId, promise)
+      }
     }
 
     // Stops what is playing (its promise resolves) and releases the audio focus.
     Function("stop") {
       main.post { finish() }
+    }
+
+    // GPS-lost watchdog: (re)starts the countdown; when `ms` passes without another arm, plays `tone` and speaks `text` once.
+    Function("armGpsLost") { ms: Double, text: String, tone: String, voiceId: String? ->
+      main.post {
+        lostText = text; lostTone = tone; lostVoiceId = voiceId
+        main.removeCallbacks(lostRunnable)
+        main.postDelayed(lostRunnable, ms.toLong())
+      }
+    }
+
+    Function("disarmGpsLost") {
+      main.post { main.removeCallbacks(lostRunnable) }
     }
 
     // English voices that work offline: [{ id, name, language, quality: "high" | "normal" }].
@@ -86,6 +114,7 @@ class OpenVfrVoiceModule : Module() {
 
     OnDestroy {
       main.post {
+        main.removeCallbacks(lostRunnable)
         finish()
         shutdownEngine()
       }
@@ -173,7 +202,7 @@ class OpenVfrVoiceModule : Module() {
 
   // ── Playback ────────────────────────────────────────────────────────────
 
-  private fun startItem(text: String, tone: String, urgent: Boolean, voiceId: String?, promise: Promise) {
+  private fun startItem(text: String, tone: String, urgent: Boolean, voiceId: String?, promise: Any) {
     finish()  // one item at a time; the JS queue does not overlap them, this only guards
     current = promise
     // Watchdog: whatever happens below (an engine that never calls back, a dead audio track), the item ends and the JS queue goes on.
@@ -238,7 +267,10 @@ class OpenVfrVoiceModule : Module() {
     abandonFocus()
     val p = current
     current = null
-    p?.resolve(null)
+    (p as? Promise)?.resolve(null)
+    val next = afterLost
+    afterLost = null
+    next?.invoke()
   }
 
   private fun releaseTrack() {
@@ -277,6 +309,8 @@ class OpenVfrVoiceModule : Module() {
 
   companion object {
     const val SAMPLE_RATE = 22_050
+    /** Marks the GPS-lost watchdog's item (no JS promise behind it). */
+    private val LOST_ITEM = Any()
     private const val TAG = "OpenVfrVoice"
     /** An item (tone + phrase) that has not finished by then is given up on. Phrases are a few seconds. */
     const val WATCHDOG_MS = 15_000L

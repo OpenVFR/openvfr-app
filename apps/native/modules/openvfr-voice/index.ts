@@ -20,6 +20,10 @@ interface OpenVfrVoiceNative {
   speak(text: string, tone: VoiceTone, urgent: boolean, voiceId: string | null): Promise<void>
   /** Stops what is playing; its speak() promise resolves. */
   stop(): void
+  /** GPS-lost watchdog (native timer, works in the background): restart the countdown; if `ms` passes without another call,
+   *  play `tone` and speak `text` once. Called on every fix while armed. */
+  armGpsLost(ms: number, text: string, tone: VoiceTone, voiceId: string | null): void
+  disarmGpsLost(): void
   /** Offline English voices, best first. */
   voices(): Promise<VoiceInfo[]>
 }

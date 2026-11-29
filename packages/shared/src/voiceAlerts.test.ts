@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   aerodromePhrase, airspaceAlertPhrase, airspaceEventPhrase, airspaceGroupPhrase, airspaceKindPhrase,
   distancePhrase, enqueuePhrase, expandForSpeech, itemsToSpeak, obstaclePhrase, relativeLevelPhrase,
-  takeNextPhrase, toneFor, waypointNotePhrase, nearRouteEnds, airspaceKeysOnRoute, VOICE_REPEAT_MS, VOICE_STALE_MS,
+  takeNextPhrase, toneFor, waypointNotePhrase, gpsLostPhrase, nearRouteEnds, airspaceKeysOnRoute, VOICE_REPEAT_MS, VOICE_STALE_MS,
   type QueuedPhrase, type SpeakableItem, type VoiceMemory,
 } from './voiceAlerts'
 
@@ -49,6 +49,8 @@ describe('wording', () => {
     expect(aerodromePhrase(2, 200, null).text).toBe('Aerodrome 2 miles')
     expect(airspaceEventPhrase('C', 'CTR', 'entered', 'yellow').text).toBe('Entering control zone')
     expect(airspaceEventPhrase('R', 'R', 'left', 'red').text).toBe('Leaving restricted area')
+    expect(gpsLostPhrase()).toEqual({ text: 'GPS signal lost', severity: 'red', cls: 'alert' })
+    expect(toneFor(gpsLostPhrase())).toBe('urgent')
     expect(waypointNotePhrase('Call ESMS TWR, FL065').text).toBe('Note. Call ESMS TWR, flight level 6 5')
   })
 

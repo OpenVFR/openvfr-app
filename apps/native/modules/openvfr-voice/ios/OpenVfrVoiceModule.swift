@@ -17,11 +17,21 @@ public class OpenVfrVoiceModule: Module {
 
     // Plays `tone` ("urgent" | "caution" | "info"), then speaks `text` (may be empty). Resolves when done, stopped, or given up on.
     AsyncFunction("speak") { (text: String, tone: String, urgent: Bool, voiceId: String?, promise: Promise) in
-      self.player.speak(text: text, tone: tone, urgent: urgent, voiceId: voiceId) { promise.resolve(nil) }
+      self.player.enqueueFromJs(text: text, tone: tone, urgent: urgent, voiceId: voiceId) { promise.resolve(nil) }
     }.runOnQueue(.main)
 
     Function("stop") {
       DispatchQueue.main.async { self.player.stop() }
+    }
+
+    // GPS-lost watchdog: (re)starts the countdown; when `ms` passes without another arm, plays `tone` and speaks `text` once.
+    // Native, like on Android, so it does not depend on JS timers in the background.
+    Function("armGpsLost") { (ms: Double, text: String, tone: String, voiceId: String?) in
+      DispatchQueue.main.async { self.player.armGpsLost(ms: ms, text: text, tone: tone, voiceId: voiceId) }
+    }
+
+    Function("disarmGpsLost") {
+      DispatchQueue.main.async { self.player.disarmGpsLost() }
     }
 
     // English voices installed on the device, best first. All iOS voices work offline once installed.
@@ -90,6 +100,43 @@ final class VoicePlayer: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDel
 
   func stop() {
     finish()
+  }
+
+  private var lostWork: DispatchWorkItem?
+  /// The GPS-lost message is playing: a JS item waits for it instead of cutting it off.
+  private var playingLost = false
+  private var afterLost: (() -> Void)?
+
+  /// A JS queue item: waits while the GPS-lost message plays.
+  func enqueueFromJs(text: String, tone: String, urgent: Bool, voiceId: String?, completion: @escaping () -> Void) {
+    if playingLost {
+      afterLost = { [weak self] in self?.speak(text: text, tone: tone, urgent: urgent, voiceId: voiceId, completion: completion) }
+    } else {
+      speak(text: text, tone: tone, urgent: urgent, voiceId: voiceId, completion: completion)
+    }
+  }
+
+  func armGpsLost(ms: Double, text: String, tone: String, voiceId: String?) {
+    lostWork?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      NSLog("[OpenVfrVoice] GPS lost: no fix within the armed time")
+      guard let self = self else { return }
+      self.speak(text: text, tone: tone, urgent: true, voiceId: voiceId) { [weak self] in
+        guard let self = self else { return }
+        self.playingLost = false
+        let next = self.afterLost
+        self.afterLost = nil
+        next?()
+      }
+      self.playingLost = true
+    }
+    lostWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000, execute: work)
+  }
+
+  func disarmGpsLost() {
+    lostWork?.cancel()
+    lostWork = nil
   }
 
   private func speakPending() {

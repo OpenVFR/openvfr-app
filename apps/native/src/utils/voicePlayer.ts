@@ -12,7 +12,7 @@
 import { OpenVfrVoice, type VoiceInfo } from '../../modules/openvfr-voice'
 import { createValueStore } from './valueStore'
 import {
-  enqueuePhrase, takeNextPhrase, toneFor, type QueuedPhrase, type VoicePhrase,
+  enqueuePhrase, gpsLostPhrase, takeNextPhrase, toneFor, type QueuedPhrase, type VoicePhrase,
 } from '@open-vfr/shared/voiceAlerts'
 
 /** False on a build made before the module existed: voice alerts are then not offered. */
@@ -41,7 +41,7 @@ export function isVoiceMuted(nowMs: number = Date.now()): boolean {
 /** Mute for VOICE_MUTE_MS (or unmute when `on` is false); muting also stops what is playing. */
 export function setVoiceMuted(on: boolean): void {
   voiceMutedUntil.set(on ? Date.now() + VOICE_MUTE_MS : 0)
-  if (on) stopSpeaking()
+  if (on) { stopSpeaking(); disarmGpsLost() }
 }
 
 /** The pilot's voice choice ('' or null = the best English voice on the device). */
@@ -77,6 +77,23 @@ export function stopSpeaking(): void {
 export function speakSample(text: string): void {
   stopSpeaking()
   speakPhrase(SAMPLE_KEY, { text, severity: 'yellow', cls: 'alert' })
+}
+
+/**
+ * GPS-lost voice: (re)start the native countdown, `afterMs` without another
+ * call speaks "GPS signal lost" once. Called at the start of a flight and on
+ * every fix; a native timer because JS timers stop in the background, where
+ * a lost signal also means no event to wake JS. Not armed while muted.
+ */
+export function armGpsLost(afterMs: number): void {
+  if (!OpenVfrVoice) return
+  if (isVoiceMuted()) { OpenVfrVoice.disarmGpsLost(); return }
+  const p = gpsLostPhrase()
+  OpenVfrVoice.armGpsLost(afterMs, tonesOnly ? '' : p.text, toneFor(p), voiceId)
+}
+
+export function disarmGpsLost(): void {
+  OpenVfrVoice?.disarmGpsLost()
 }
 
 /** Offline English voices on the device, best first ([] without the module or an engine). */

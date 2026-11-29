@@ -82,6 +82,24 @@ tracking still stops, set OpenVFR's battery use to **Unrestricted** (or
 turn off battery optimisation for it) in the system settings. The name and
 place of this setting differ between phone makers.
 
+## I do not hear voice alerts
+
+Voice alerts are native only and off by default: turn on **Settings → Voice
+alerts → Speak alerts in flight**, then use **Test voice**.
+
+- They speak only in flying mode (or Simulate), and only red and yellow
+  alerts (advisories with **Also advisories**). Near the departure and
+  destination only red alerts are spoken, and airspace your planned route
+  goes through is not spoken unless it is red.
+- An alert is spoken when it appears, not again while it stays on screen.
+- Check the mute button at the bottom of the map buttons: a yellow
+  crossed-out speaker means muted (10 minutes).
+- The volume is the media volume. Speech goes where the device's audio
+  goes: check the headset cable or Bluetooth connection.
+- If you hear only the tones, no English voice is installed: add one in the
+  system's text-to-speech settings (Android) or under Accessibility →
+  Spoken Content → Voices (iOS), or **Speak** is set to *Tones*.
+
 ## Altitude looks wrong
 
 GPS altitude is converted to height above mean sea level, but it is still

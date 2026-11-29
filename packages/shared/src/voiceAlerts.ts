@@ -130,6 +130,14 @@ export function airspaceEventPhrase(cls: string, type: string, direction: 'enter
   return { text: direction === 'entered' ? `Entering ${kind}` : `Leaving ${kind}`, severity, cls: 'advisory' }
 }
 
+/**
+ * No GPS fix for a while in flight: the position, the alerts and the moving
+ * map are no longer current. Red: every other warning depends on it.
+ */
+export function gpsLostPhrase(): VoicePhrase {
+  return { text: 'GPS signal lost', severity: 'red', cls: 'alert' }
+}
+
 /** A pilot-written waypoint note, read as written (after expandForSpeech). */
 export function waypointNotePhrase(text: string): VoicePhrase {
   return { text: `Note. ${expandForSpeech(text)}`, severity: 'yellow', cls: 'advisory' }

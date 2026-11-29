@@ -122,6 +122,7 @@ import { MapPopover, type MapPopoverAction } from '../components/MapPopover'
 import { RouteEditBanner } from '../components/RouteEditBanner'
 import { CompassButton, COMPASS_BUTTON_SIZE } from '../components/CompassButton'
 import { VoiceMuteButton } from '../components/VoiceMuteButton'
+import { useGpsLostVoice } from '../hooks/useGpsLostVoice'
 import { FollowCountdown } from '../components/FollowCountdown'
 import type { MapOrientation } from '../utils/gpsTypes'
 import { AutoFlyBanner } from '../components/AutoFlyBanner'
@@ -447,6 +448,8 @@ function MapScreenForCountry() {
     [waypoints, legOverrides, aircraftProfile?.cruiseAltFt],
   )
   const routeAirspaceKeys = useRouteAirspaceKeys(waypoints, plannedLegAltFt, voiceActive)
+  // Spoken "GPS signal lost" (native countdown, works in the background); a real GPS flight only.
+  useGpsLostVoice(voiceActive && flying && !simFlight.active && !simPosition)
   // Lets Settings lock the country picker in flight (see MapScreen wrapper).
   useEffect(() => { setFlightActive(flyingActive) }, [flyingActive])
   useEffect(() => () => setFlightActive(false), [])
