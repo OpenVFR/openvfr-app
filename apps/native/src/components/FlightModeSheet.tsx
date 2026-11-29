@@ -14,7 +14,9 @@
  *
  * Connecting a real external simulator (X-Plane/MSFS via UDP or WebSocket)
  * is a separate, less-frequently-used flow — stays in Settings
- * (SimConnectSheet), linked from here as a hint rather than duplicated.
+ * (SimConnectSheet), not repeated here. While one is connected it stands in
+ * for the GPS: "Fly" (and the automatic takeoff detection) then flies on the
+ * simulator's position (`externalFeed`).
  */
 
 import React, { useState } from 'react'
@@ -40,11 +42,13 @@ interface Props {
   onSelectAircraft?: (id: string) => void
   /** Open the place where aircraft profiles are created (no profiles yet). */
   onAddAircraft?: () => void
+  /** An external simulator is connected: its position replaces the GPS for "Fly". */
+  externalFeed?: boolean
 }
 
 export function FlightModeSheet({
   status, onStartGps, onStartSim, onStop, open: openProp, onOpenChange,
-  aircraftChoices = [], selectedAircraftId = '', onSelectAircraft, onAddAircraft,
+  aircraftChoices = [], selectedAircraftId = '', onSelectAircraft, onAddAircraft, externalFeed = false,
 }: Props) {
   const scaledTheme = useScaledTheme()
   const styles = useThemedStyles(makeStyles)
@@ -79,7 +83,9 @@ export function FlightModeSheet({
         {active && (
           <View style={styles.statusBanner}>
             <Text style={styles.statusTxt}>
-              {status === 'gps' ? 'Flying \u2014 GPS active' : 'Simulating \u2014 touch controls active'}
+              {status === 'gps'
+                ? (externalFeed ? 'Flying \u2014 external simulator' : 'Flying \u2014 GPS active')
+                : 'Simulating \u2014 touch controls active'}
             </Text>
             <TouchableOpacity onPress={() => { onStop(); setOpen(false) }}>
               <Text style={styles.stopTxt}>Stop</Text>
@@ -131,7 +137,11 @@ export function FlightModeSheet({
             <AppIcon name="plane" size={scaledTheme.scale(20)} color={theme.accentBlue} />
             <View style={styles.cardText}>
               <Text style={styles.cardTitle}>Fly</Text>
-              <Text style={styles.cardDesc}>Use real GPS position. Keeps the screen awake and follows your aircraft.</Text>
+              <Text style={styles.cardDesc}>
+                {externalFeed
+                  ? 'Use the connected simulator\'s position. Keeps the screen awake and follows your aircraft.'
+                  : 'Use real GPS position. Keeps the screen awake and follows your aircraft.'}
+              </Text>
             </View>
           </TouchableOpacity>
 
@@ -151,9 +161,6 @@ export function FlightModeSheet({
             </View>
           </TouchableOpacity>
 
-          <Text style={styles.hint}>
-            Connecting a real flight simulator (X-Plane, MSFS)? See Settings → Simulator / External GPS.
-          </Text>
         </View>
       </NativeSheet>
     </>
@@ -268,12 +275,6 @@ function makeStyles(theme: ScaledTheme) {
   cardDesc: {
     color:      theme.textMuted,
     fontSize:   theme.textXs,
-    lineHeight: theme.scale(16),
-  },
-  hint: {
-    color:      theme.textFaint,
-    fontSize:   theme.textXs,
-    textAlign:  'center' as const,
     lineHeight: theme.scale(16),
   },
  }

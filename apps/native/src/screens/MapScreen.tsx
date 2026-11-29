@@ -283,7 +283,13 @@ function MapScreenForCountry() {
   // from useSimContext above, which is an EXTERNAL simulator connection
   // (X-Plane/MSFS via UDP or WebSocket, configured in Settings). Precedence:
   // external sim > internal touch sim > real GPS.
+  //
+  // A connected external simulator stands in for the GPS: connecting is not
+  // flying. Its fixes show as the own position on the ground and feed the
+  // takeoff/landing detection like GPS fixes; flying mode (started by hand or
+  // automatically) then flies on them.
   const simFlight = useSimFlight()
+  const extConnected = simPosition != null
   // Real fixes are not needed while a simulator drives the position.
   const { position, status, start, stop, setFlying: setGpsFlying } = useGps({ paused: simPosition != null || simFlight.active })
   const activePosition = simPosition ?? simFlight.position ?? position
@@ -358,7 +364,7 @@ function MapScreenForCountry() {
 
   // Flying: refreshed as the aircraft moves (gauge, alerts). Not flying: only
   // sampled standing still, for the GPS altitude reference check.
-  const agl  = useTerrainElevation(activePosition, flying || simFlight.active || simPosition != null)
+  const agl  = useTerrainElevation(activePosition, flying || simFlight.active)
   // Verify the GPS altitude reference (ellipsoid vs sea level) against the
   // terrain under real GPS fixes -- never simulator positions. The check
   // itself only takes stationary, accurate, spaced samples.
@@ -416,7 +422,7 @@ function MapScreenForCountry() {
   // altitude the whole time. Only defer to barometer/vario tiers for a
   // real GPS-tracked flight.
   const bestAltFt = simFlight.active ? (simFlight.position?.altFt ?? null) : altitudeSource.altFt
-  const flyingActive = flying || simFlight.active || simPosition != null
+  const flyingActive = flying || simFlight.active
   // Lets Settings lock the country picker in flight (see MapScreen wrapper).
   useEffect(() => { setFlightActive(flyingActive) }, [flyingActive])
   useEffect(() => () => setFlightActive(false), [])
@@ -913,9 +919,10 @@ function MapScreenForCountry() {
     // Simulate mode or X-Plane / UDP / WebSocket input (activePosition is not the GPS fix).
     { simulated: simPosition != null || simFlight.position != null, record: settings.recordSimulatedFlights },
     plannedRouteRef,
-    // Device GPS whatever the mode: feeds the takeoff-roll buffer before
-    // flying mode starts. Not while a simulator drives the position.
-    simPosition != null || simFlight.active ? null : position,
+    // The live fix whatever the mode (device GPS, or the external simulator
+    // standing in for it): feeds the takeoff-roll buffer before flying mode
+    // starts. Not while the internal touch simulator drives the position.
+    simFlight.active ? null : activePosition,
   )
   // Flown trail behind the aircraft: the active log's track, rebuilt every
   // TRAIL_REFRESH_MS (this screen re-renders on every fix while flying; the
@@ -1028,15 +1035,32 @@ function MapScreenForCountry() {
     KeepAwake.deactivateKeepAwake()
   }, [simFlight])
 
-  // Takeoff / landing detection from the always-on GPS fix. Simulator flights
-  // never auto start or stop (fix is null while the sim drives).
+  // Takeoff / landing detection from the live fix: the always-on GPS, or a
+  // connected external simulator in its place. The internal touch simulator
+  // never auto starts or stops (fix is null while it drives).
   const autoFly = useAutoFlyDetect(
     settings.autoFlyMode ?? AUTO_FLY_DEFAULT,
-    simFlight.active ? null : position,
+    simFlight.active ? null : activePosition,
     flying && !simFlight.active,
     { start: handleStartGpsFly, stop: () => { deferLogCloseRef.current = true; handleStopFlight() } },
     flyThresholds,
+    extConnected ? 'ext' : 'gps',
   )
+
+  // A flight flown on the external simulator ends when it disconnects:
+  // carrying on with the device GPS would put a jump to the real position in
+  // the flight log.
+  const flewOnExtRef = React.useRef(false)
+  useEffect(() => {
+    if (!flying) flewOnExtRef.current = false
+    else if (extConnected) flewOnExtRef.current = true
+  }, [flying, extConnected])
+  const prevExtRef = React.useRef(extConnected)
+  useEffect(() => {
+    const was = prevExtRef.current
+    prevExtRef.current = extConnected
+    if (was && !extConnected && flying && flewOnExtRef.current) handleStopFlight()
+  }, [extConnected, flying, handleStopFlight])
 
   // Auto-start GPS on mount — request permission once, then watch position
   // continuously for as long as this screen is mounted.
@@ -1948,10 +1972,12 @@ function MapScreenForCountry() {
           trajectoryMode={settings.trajectoryMode ?? 'time'}
           followGps={followGps}
           onUserPan={handleUserPan}
-          showOwnPosition={locMode === 'passive' && !flyingActive}
-          // Aircraft icon only in flight (or with a sim/external feed); on
-          // the ground the locate button's Passive dot is the one position
-          // marker, and Off shows none.
+          // A connected external simulator always shows its position (it was
+          // connected to be seen), like the Passive dot.
+          showOwnPosition={(locMode === 'passive' || extConnected) && !flyingActive}
+          // Aircraft icon only in flight (GPS, touch simulator, or on the
+          // external feed); on the ground the own-position dot is the one
+          // position marker, and Off shows none.
           showAircraft={flyingActive}
           mapOrientation={mapOrientation}
           activeWpIdx={activeWpIdx}
@@ -2292,6 +2318,7 @@ function MapScreenForCountry() {
           selectedAircraftId={settings.selectedAircraftId || ''}
           onSelectAircraft={(id) => void update({ selectedAircraftId: id })}
           onAddAircraft={() => { setShowModePicker(false); navigation.navigate('Plan' as never) }}
+          externalFeed={extConnected}
         />
         <View style={stackGap}>
           <TouchableOpacity

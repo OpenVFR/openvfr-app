@@ -2,8 +2,12 @@
  * Watches GPS fixes for takeoff / landing and reports a suggestion. Detection
  * logic lives in @open-vfr/shared/autoFlyDetect (shared with web).
  *
- * `fix` is the live GPS position, or null when the simulator drives flight
- * (sim never auto-starts or auto-stops).
+ * `fix` is the live position: the device GPS, or a connected external
+ * simulator's feed (X-Plane/MSFS), which is treated exactly like the GPS.
+ * Null while the internal touch simulator drives flight (it never auto-starts
+ * or auto-stops). `sourceKey` names where the fixes come from: when it
+ * changes the detector starts over, so the GPS altitude history never counts
+ * towards a "climb" of the simulator aircraft (or the other way round).
  *
  * A start needs the aircraft well above the highest ground around
  * it (useGroundMaxElevation). That lookup costs an elevation request without
@@ -45,8 +49,15 @@ export function useAutoFlyDetect(
   flying: boolean,
   actions: { start: () => void; stop: () => void },
   thresholds: AutoFlyThresholds = DEFAULT_AUTO_FLY_THRESHOLDS,
+  sourceKey = 'gps',
 ): { suggestion: 'start' | 'stop' | null; dismiss: () => void; accept: () => void } {
   const stateRef = useRef<AutoFlyState>(initialAutoFlyState())
+  // A new position source: the speed/altitude history of the old one says nothing about it.
+  const sourceRef = useRef(sourceKey)
+  if (sourceRef.current !== sourceKey) {
+    sourceRef.current = sourceKey
+    stateRef.current = initialAutoFlyState()
+  }
   const actionsRef = useRef(actions)
   actionsRef.current = actions
   // Ref, not a dep: a new thresholds object must not re-run the detector and double-count a fix.
@@ -85,7 +96,7 @@ export function useAutoFlyDetect(
   groundRef.current = groundFt
   const [suggestion, setSuggestion] = useState<'start' | 'stop' | null>(null)
 
-  useEffect(() => { setSuggestion(null) }, [flying])
+  useEffect(() => { setSuggestion(null) }, [flying, sourceKey])
   useEffect(() => { if (mode === 'off') setSuggestion(null) }, [mode])
 
   useEffect(() => {
