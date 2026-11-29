@@ -109,3 +109,12 @@
   font-size: 10px;
   color: var(--text-faint);
 }
+
+/* Airspace around / above a tapped obstacle or landmark */
+.airspaceHere { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border-subtle); }
+.airspaceHereTitle { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px; }
+.airspaceHereRow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 3px 0; }
+.airspaceHereRange { font-size: 14px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.airspaceHereName { font-size: 12px; color: var(--text-secondary); }
+.airspaceHereRel { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+.airspaceHereWarn { font-size: 11px; font-weight: 700; color: #f59f00; }

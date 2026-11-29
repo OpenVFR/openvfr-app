@@ -75,13 +75,13 @@ import { registerNavaidImages } from '../utils/navaidIcons'
 import { registerWindBarbIcon, registerAllWindBarbIcons } from '../utils/windBarbIcons'
 import { useWindGrid } from '../hooks/useWindGrid'
 import { windOverlayAltitude } from '@open-vfr/shared/windGrid'
-import { type AirspaceFeature, type RegionalNotamHit, airspaceRowKey, notamRowKey } from './AirspacePopup'
+import { type AirspaceFeature, type AirspaceSubject, type RegionalNotamHit, airspaceRowKey, notamRowKey } from './AirspacePopup'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
 import { countryDatasetSource, loadCountryGeojson } from '@open-vfr/shared/countryData'
 import { useActiveCountries } from '../utils/countryData'
 import { snapIconName, formatObstacleName, formatLandmarkName, obstacleWaypointName } from '@open-vfr/shared/snapLabels'
-import { type PointFeature } from './FeaturePopup'
+import { type PointFeature, pointAirspaceSubject } from './FeaturePopup'
 import { localAreaInfo } from '@open-vfr/shared/aerodromeDetails'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
 import { chooseRunwayEndOnMap, useCircuitFocus } from '../utils/aerodromeDetails'
@@ -428,7 +428,7 @@ const DRAG_ROUTE_FILL = 'rgba(34,211,238,0.18)'
 // Popup state — discriminated union covering every interactive feature type.
 type ActivePopup =
   | { kind: 'aerodrome'; props: AerodromeFeatureProps; lng: number; lat: number; x: number; y: number }
-  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string; x: number; y: number }
+  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string; subject?: AirspaceSubject | null; x: number; y: number }
   | { kind: 'point';     feature: PointFeature;        routeWp?: RouteWaypoint; x: number; y: number }
   | { kind: 'whatshere'; items: WhatsHereItem[]; airspaceFeatures: AirspaceFeature[]; lng: number; lat: number; x: number; y: number }
 
@@ -3615,31 +3615,38 @@ export default function MapView({ auth }: { auth: AuthState }) {
             x: e.point.x,
             y: e.point.y,
           })
-        } else if (layerId === 'obstacles-circle') {
-          setActivePopup({
-            kind: 'point',
-            feature: {
+        } else if (layerId === 'obstacles-circle' || layerId === 'landmarks-icon') {
+          // The airspace around and above the object, listed in its popup (the object's own position, not the click).
+          const [oLng, oLat] = (feat.geometry as GeoJSON.Point).coordinates
+          const asp = await queryAirspaceAtPoint(oLng, oLat, countryDatasetSource('airspace')) as AirspaceFeature[]
+          const objFeature: PointFeature = layerId === 'obstacles-circle'
+            ? {
               kind:         'obstacle',
               obstacleKind: String(p.kind      ?? ''),
               name:         String(p.name      ?? ''),
               elevation_ft: Number(p.elevation_ft ?? 0),
               height_m:     Number(p.height_m     ?? 0),
-            },
-            x: e.point.x,
-            y: e.point.y,
-          })
-        } else if (layerId === 'landmarks-icon') {
-          setActivePopup({
-            kind: 'point',
-            feature: {
+              height_est_m: Number(p.height_est_m ?? 0) || 0,
+            }
+            : {
               kind:         'landmark',
               landmarkKind: String(p.kind     ?? ''),
               name:         String(p.name     ?? ''),
               height_m:     Number(p.height_m ?? 0),
-            },
-            x: e.point.x,
-            y: e.point.y,
-          })
+            }
+          if (asp.length > 0) {
+            // The object on top of the airspace around and above it: one popup, the layers marked against the object's top.
+            const withNotams = asp.map((f) => {
+              const match = matchedAirspaceRef.current.find((m) => m.airspaceName === f.name)
+              return match ? { ...f, notams: match.notams } : f
+            })
+            setActivePopup({
+              kind: 'airspace', features: withNotams, subject: pointAirspaceSubject(objFeature as Parameters<typeof pointAirspaceSubject>[0]),
+              x: e.point.x, y: e.point.y,
+            })
+          } else {
+            setActivePopup({ kind: 'point', feature: objFeature, x: e.point.x, y: e.point.y })
+          }
         }
         return
       }
@@ -5043,7 +5050,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     if (activePopup.kind === 'aerodrome')
       return { kind: 'aerodrome' as const, props: activePopup.props, lng: activePopup.lng, lat: activePopup.lat }
     if (activePopup.kind === 'airspace')
-      return { kind: 'airspace' as const, features: activePopup.features, regionalNotams: activePopup.regionalNotams, focusKey: activePopup.focusKey }
+      return { kind: 'airspace' as const, features: activePopup.features, regionalNotams: activePopup.regionalNotams, focusKey: activePopup.focusKey, subject: activePopup.subject }
     if (activePopup.kind === 'point')
       return { kind: 'point' as const, feature: activePopup.feature, routeWp: activePopup.routeWp }
     if (activePopup.kind === 'whatshere')

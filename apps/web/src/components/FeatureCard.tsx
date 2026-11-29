@@ -2,7 +2,7 @@ import { memo, useEffect, useRef } from 'react'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import type { RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import AerodromePopup, { type AerodromeFeatureProps } from './AerodromePopup'
-import AirspacePopup, { type AirspaceFeature, type RegionalNotamHit } from './AirspacePopup'
+import AirspacePopup, { type AirspaceFeature, type AirspaceSubject, type RegionalNotamHit } from './AirspacePopup'
 import FeaturePopup, { type PointFeature } from './FeaturePopup'
 import WhatsHerePopup, { type WhatsHereItem, type RouteAction } from './WhatsHerePopup'
 import type { RouteWaypoint } from '../utils/routeCalc'
@@ -11,7 +11,7 @@ import css from './FeatureCard.module.css'
 /** What was clicked on the map (or found via What's Here?). */
 export type ActiveInfo =
   | { kind: 'aerodrome'; props: AerodromeFeatureProps; lng: number; lat: number }
-  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string }
+  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string; subject?: AirspaceSubject | null }
   | { kind: 'point';     feature: PointFeature; routeWp?: RouteWaypoint }
   | { kind: 'whatshere'; items: WhatsHereItem[]; airspaceFeatures: AirspaceFeature[]; lng: number; lat: number }
 
@@ -94,6 +94,7 @@ function FeatureCard({
             features={info.features}
             regionalNotams={info.regionalNotams}
             focusKey={info.focusKey}
+            subject={info.subject}
             onClose={onClose}
           />
         )}

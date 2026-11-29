@@ -3,7 +3,7 @@
  */
 
 import React from 'react'
-import { View, Text, TouchableOpacity } from 'react-native'
+import { View, Text, TouchableOpacity, Image, type ImageSourcePropType } from 'react-native'
 import { NativeSheet } from './NativeSheet'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
 
@@ -15,6 +15,8 @@ export type FeatureKind = 'navaid' | 'obstacle' | 'waypoint' | 'traffic' | null
 
 export interface FeatureInfo {
   kind:     FeatureKind
+  /** The map's own symbol for this object (obstacle / landmark kind); without it the kind's emoji. */
+  icon?:    ImageSourcePropType
   name:     string
   subtitle: string
   rows:     { label: string; value: string }[]
@@ -52,7 +54,9 @@ export function FeaturePopup({ feature, onClose, onAddToRoute, addLabel = '+ Add
       header={(
         <View style={styles.header}>
           <View style={styles.headerLeft}>
-            <Text style={styles.icon}>{icon}</Text>
+            {feature.icon
+              ? <Image source={feature.icon} style={styles.iconImg} resizeMode="contain" />
+              : <Text style={styles.icon}>{icon}</Text>}
             <View style={{ flex: 1 }}>
               <Text style={styles.name} numberOfLines={2}>{feature.name || feature.subtitle}</Text>
               {feature.name && feature.subtitle ? <Text style={styles.subtitle}>{feature.subtitle}</Text> : null}
@@ -100,6 +104,7 @@ function makeStyles(theme: ScaledTheme) {
   },
   headerLeft: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: theme.space2, flex: 1 },
   icon:     { fontSize: theme.scale(24) },
+  iconImg:  { width: theme.scale(32), height: theme.scale(32) },
   name:     { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' as const },
   subtitle: { color: theme.textSecondary, fontSize: theme.textMd, marginTop: theme.scale(2), textTransform: 'capitalize' as const },
   closeBtn: {
@@ -115,7 +120,7 @@ function makeStyles(theme: ScaledTheme) {
   // In flight the numbers (height, elevation, frequency) are what matters:
   // big, bold, full-contrast values; labels one step down.
   rowLabel: { color: theme.textSecondary, fontSize: theme.textMd },
-  rowValue: { color: theme.textPrimary, fontSize: theme.textXl, fontWeight: '800' as const, fontVariant: ['tabular-nums' as const] },
+  rowValue: { color: theme.textPrimary, fontSize: theme.textXl - 2, fontWeight: '700' as const, fontVariant: ['tabular-nums' as const] },
   addBtn: {
     marginTop: theme.space3, backgroundColor: theme.accentBlue, minHeight: theme.scale(48), justifyContent: 'center' as const,
     borderRadius: theme.radiusSm, padding: theme.space3, alignItems: 'center' as const,

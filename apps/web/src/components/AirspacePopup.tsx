@@ -1,3 +1,4 @@
+import { subjectVsLayer } from '@open-vfr/shared/subjectVsLayer'
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
 import { scrollIntoContainer } from '../utils/scrollIntoContainer'
@@ -12,6 +13,7 @@ import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import NotamViewControls from './NotamViewControls'
 import NotamBody from './NotamBody'
 import { IconX } from '@tabler/icons-react'
+import { formatNumber } from '@open-vfr/shared/formatNumber'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -295,8 +297,22 @@ function PolygonThumb({ coords, strokeColor, fillColor }: {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
+/** The obstacle / landmark that was tapped: a card above the layers around and above it. */
+export interface AirspaceSubject {
+  /** The map's symbol for the object: its SVG (public/poi_icons) tinted with the symbol's colour. */
+  symbol?: { url: string; color: string }
+  kindLabel: string
+  name?: string
+  rows: { label: string; value: string }[]
+  /** Top of the object in ft above sea level, when its ground elevation is known: each layer is marked against it. */
+  topFtAmsl?: number | null
+  source?: string
+}
+
 interface Props {
   features: AirspaceFeature[]
+  /** Tapped obstacle / landmark, shown above the layers. */
+  subject?: AirspaceSubject | null
   // Ad-hoc regional NOTAM circles/polygons/points geometrically covering
   // the clicked point -- distinct from each AirspaceFeature's own
   // `notams` (designator-text-matched to THAT specific charted area).
@@ -333,7 +349,7 @@ const VALIDITY_CLASS = {
 
 const NO_NOTAM_HITS: RegionalNotamHit[] = []
 
-export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS, focusKey, onClose }: Props) {
+export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS, subject = null, focusKey, onClose }: Props) {
   const now = useNow()
   const { textView } = useNotamPrefs()
   // Independently-collapsible rows -- collapsed (default) shows only the
@@ -434,15 +450,40 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
 
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <div className={css.header}>
-        <span className={css.title}>
-          Airspace
-          {(sorted.length + dedupedNotams.length) > 1 && (
-            <span className={css.count}>{sorted.length + dedupedNotams.length} layers</span>
-          )}
+        {/* A tapped obstacle / landmark is the header: its symbol and name, the airspace around it below. */}
+        {subject?.symbol && (
+          <span
+            className={css.subjectSymbol}
+            style={{ backgroundColor: subject.symbol.color, WebkitMaskImage: `url(${subject.symbol.url})`, maskImage: `url(${subject.symbol.url})` }}
+            aria-hidden="true"
+          />
+        )}
+        <span className={subject ? `${css.title} ${css.titleSubject}` : css.title}>
+          {subject ? (subject.name || subject.kindLabel) : 'Airspace'}
+          {subject && subject.name && <span className={css.count}>{subject.kindLabel}</span>}
         </span>
         <span className={css.utcClock} title="Current time (UTC)">{fmtUtcClock(now)}</span>
         <button className={css.close} onClick={onClose} aria-label="Close"><IconX size={14} aria-hidden="true" /></button>
       </div>
+
+      {subject && (
+        <div className={css.subject}>
+          {/* Most important first: the top (what the layers are compared with), then the height, then the ground elevation. */}
+          {subject.topFtAmsl != null && (
+            <div className={css.subjectRow}>
+              <span className={css.subjectLabel}>Top</span>
+              <span className={css.subjectValue}>{formatNumber(subject.topFtAmsl)} ft AMSL</span>
+            </div>
+          )}
+          {[...subject.rows].sort((a, b) => Number(b.label.startsWith('Height')) - Number(a.label.startsWith('Height'))).map((r, i) => (
+            <div key={i} className={css.subjectRow}>
+              <span className={css.subjectLabel}>{r.label}</span>
+              <span className={css.subjectValue}>{r.value}</span>
+            </div>
+          ))}
+          {subject.source && <div className={css.subjectSource}>{subject.source}</div>}
+        </div>
+      )}
 
       {/* ── Body: altitude strip + rows ────────────────────────────────── */}
       <div className={css.body}>
@@ -603,15 +644,15 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                 <div className={css.rowContent}>
                 {/* Type tag + class badge + altitude badge -- always visible,
                     even collapsed: this is the "only important info" line. */}
-                <div className={css.bandTop}>
+                <div className={`${css.bandTop} ${css.bandTopNoWrap}`}>
                   {/* Altitude first and biggest: the one thing a pilot
                       needs from this row at a glance. */}
                   <span className={css.altBadge}>{f.lower} – {isUnl ? 'UNL' : f.upper}</span>
-                  <span className={css.typeTag}>{typeText}</span>
+                  <span className={`${css.typeTag} ${css.pushRight}`}>{typeText}</span>
                   <span className={css.classBadge} style={chipStyle(c)}>
                     {CLASS_LABEL[f.class] ?? f.class}
                   </span>
-                  {hasDetail && (
+                  {hasDetail ? (
                     <button
                       type="button"
                       className={css.chevron}
@@ -620,11 +661,19 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                     >
                       {isOpen ? '\u25b2' : '\u25bc'}
                     </button>
+                  ) : (
+                    // Keeps the type / class pills right-aligned at the same edge on rows without detail.
+                    <span className={css.chevron} style={{ visibility: 'hidden' }} aria-hidden="true">{'\u25bc'}</span>
                   )}
                 </div>
 
                 {/* Name */}
                 <div className={css.name}>{f.name}</div>
+                {(() => {
+                  // Only the one that matters: the object's top reaches into this layer.
+                  const rel = subject ? subjectVsLayer(subject.topFtAmsl, f) : null
+                  return rel === 'Reaches into this layer' ? <div className={css.subjectRelWarn}>{rel}</div> : null
+                })()}
 
                 {/* Detail: frequencies / FIS hint / matched NOTAMs / remarks --
                     hidden until this row is expanded (altitude already shown

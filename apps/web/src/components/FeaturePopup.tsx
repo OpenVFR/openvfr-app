@@ -7,6 +7,7 @@ import { IconX } from '@tabler/icons-react'
 import { orbitLabel, type LocalAreaInfo } from '@open-vfr/shared/aerodromeDetails'
 import { useLocalInfo } from '../utils/aerodromeDetails'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
+import { OBSTACLE_COLORS } from '@open-vfr/shared/featureColors'
 
 // ── Feature type definitions ──────────────────────────────────────────────────
 // Each variant carries only the properties available in its GeoJSON source.
@@ -44,6 +45,7 @@ export interface LandmarkFeature {
   name: string
   height_m: number      // 0 if not tagged in OSM
 }
+
 
 export interface TrafficFeature {
   kind: 'traffic'
@@ -397,4 +399,47 @@ export default function FeaturePopup({ feature: f, onClose, routeAction }: Props
       {body}
     </div>
   )
+}
+
+// The map's own symbols (public/poi_icons, tinted like the map layers: obstacleIcons.ts / landmarkIcons.ts).
+const OBSTACLE_SYMBOL: Record<string, { url: string; color: string }> = {
+  wind_turbine: { url: '/poi_icons/obs-wind-turbine.svg', color: OBSTACLE_COLORS.windTurbine },
+  tower:        { url: '/poi_icons/obs-tower.svg',        color: OBSTACLE_COLORS.tower },
+  chimney:      { url: '/poi_icons/obs-chimney.svg',      color: OBSTACLE_COLORS.chimney },
+  building:     { url: '/poi_icons/obs-building.svg',     color: OBSTACLE_COLORS.building },
+  water_tower:  { url: '/poi_icons/lmk-water-tower.svg',  color: OBSTACLE_COLORS.waterTower },
+  other:        { url: '/poi_icons/obs-other.svg',        color: OBSTACLE_COLORS.default },
+}
+const LANDMARK_SYMBOL: Record<string, { url: string; color: string }> = {
+  church:      { url: '/poi_icons/lmk-church.svg',      color: '#455a64' },
+  mast:        { url: '/poi_icons/lmk-mast.svg',        color: '#e65100' },
+  windmill:    { url: '/poi_icons/lmk-windmill.svg',    color: '#5d4037' },
+  water_tower: { url: '/poi_icons/lmk-water-tower.svg', color: '#00695c' },
+  chimney:     { url: '/poi_icons/lmk-chimney.svg',     color: '#bf360c' },
+}
+
+/** The tapped obstacle / landmark as the card above the airspace layers around and above it (AirspacePopup's `subject`). */
+export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature): import('./AirspacePopup').AirspaceSubject {
+  if (f.kind === 'obstacle') {
+    const h = effectiveHeight(f.obstacleKind, f.height_m, f.height_est_m)
+    return {
+      symbol: OBSTACLE_SYMBOL[f.obstacleKind] ?? OBSTACLE_SYMBOL.other,
+      kindLabel: OBSTACLE_KIND_LABEL[f.obstacleKind] ?? 'Obstacle',
+      name: f.name || undefined,
+      rows: [
+        ...(f.elevation_ft > 0 ? [{ label: 'Elevation AMSL', value: `${formatNumber(f.elevation_ft)} ft` }] : []),
+        { label: h.estimated ? 'Height AGL (est.)' : 'Height AGL', value: `${h.estimated ? '~' : ''}${formatNumber(Math.round(h.heightM * FT_PER_M))} ft (${Math.round(h.heightM)} m)` },
+      ],
+      topFtAmsl: f.elevation_ft > 0 ? Math.round(f.elevation_ft + h.heightM * FT_PER_M) : null,
+      source: '© openAIP (CC BY-NC 4.0)',
+    }
+  }
+  return {
+    symbol: LANDMARK_SYMBOL[f.landmarkKind] ?? LANDMARK_SYMBOL.church,
+    kindLabel: LANDMARK_KIND_LABEL[f.landmarkKind] ?? 'Landmark',
+    name: f.name || undefined,
+    rows: f.height_m > 0 ? [{ label: 'Height', value: `${f.height_m} m` }] : [],
+    topFtAmsl: null,
+    source: '© OpenStreetMap contributors (ODbL)',
+  }
 }

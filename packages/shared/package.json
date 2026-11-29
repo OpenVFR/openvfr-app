@@ -37,6 +37,7 @@
     "./routePois": "./src/routePois.ts",
     "./obstacleSymbol": "./src/obstacleSymbol.ts",
     "./obstacleHeights": "./src/obstacleHeights.ts",
+    "./subjectVsLayer": "./src/subjectVsLayer.ts",
     "./obstructionPoints": "./src/obstructionPoints.ts",
     "./alertDismiss": "./src/alertDismiss.ts",
     "./climbRate": "./src/climbRate.ts",

@@ -8,7 +8,7 @@
 import React, { useEffect, useState } from 'react'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
 import {
-  View, Text, TouchableOpacity, StyleSheet,
+  View, Text, TouchableOpacity, StyleSheet, Image, type ImageSourcePropType,
 } from 'react-native'
 import Svg, { Path, Rect, Line } from 'react-native-svg'
 import { theme, useActiveThemeName, useThemedStyles, type ScaledTheme } from '../styles/theme'
@@ -23,6 +23,7 @@ import NotamBody from './NotamBody'
 import { NativeSheet } from './NativeSheet'
 import NotamViewControls from './NotamViewControls'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
+import { subjectVsLayer } from '@open-vfr/shared/subjectVsLayer'
 
 export interface AirspaceFeatureProps {
   name:       string
@@ -84,8 +85,21 @@ function groupRegionalNotamHits(hits: RegionalNotamHit[]): RegionalNotamHit[] {
   return order.map((key) => byKey.get(key)!)
 }
 
+/** The obstacle / landmark that was tapped: shown as a card above the layers around and above it. */
+export interface AirspaceSubject {
+  /** The map's symbol for the object (image), else an emoji. */
+  icon:     ImageSourcePropType | string
+  title:    string
+  subtitle?: string
+  rows:     { label: string; value: string }[]
+  /** Top of the object in ft above sea level, when its ground elevation is known: each layer is marked against it. */
+  topFtAmsl?: number | null
+}
+
 interface Props {
   features: AirspaceFeatureProps[]
+  /** Tapped obstacle / landmark, shown above the layers. */
+  subject?: AirspaceSubject | null
   // Ad-hoc regional NOTAM circles/polygons/points geometrically covering the
   // tapped point -- rendered as their own sibling cards ahead of charted
   // airspace rows, same ordering/merge rationale as web's AirspacePopup.tsx.
@@ -339,8 +353,8 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 function makeDetailStyles(theme: ScaledTheme) {
  return {
   row:   { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: theme.scale(4) },
-  label: { color: theme.textSecondary, fontSize: theme.textMd },
-  value: { color: theme.textPrimary,   fontSize: theme.textMd, fontWeight: '700' },
+  label: { color: theme.textSecondary, fontSize: theme.textSm },
+  value: { color: theme.textPrimary,   fontSize: theme.textSm, fontWeight: '700' },
 } as const
 }
 
@@ -363,7 +377,7 @@ function sortByLower(list: AirspaceFeatureProps[]) {
 }
 
 // ── main component ────────────────────────────────────────────────────────────
-export function AirspacePopup({ features, regionalNotams = [], onClose }: Props) {
+export function AirspacePopup({ features, regionalNotams = [], subject = null, onClose }: Props) {
   // Re-render every 30 s while open so the UTC clock and NOTAM validity
   // countdowns ("Starts in 12m") stay current.
   // Only ticks while open: this component stays mounted and renders null
@@ -411,7 +425,6 @@ export function AirspacePopup({ features, regionalNotams = [], onClose }: Props)
 
   if (features.length === 0 && dedupedNotams.length === 0) return null
   const sorted = sortByLower(features)
-  const totalCount = sorted.length + dedupedNotams.length
 
   return (
     <NativeSheet
@@ -420,11 +433,17 @@ export function AirspacePopup({ features, regionalNotams = [], onClose }: Props)
       testID="airspace-sheet"
       header={(
         <View style={styles.sheetHeader}>
-          <View>
-            <Text style={styles.countTxt}>
-              {totalCount} layer{totalCount !== 1 ? 's' : ''}
+          {/* A tapped obstacle / landmark is the header: its symbol and name, the airspace around it below. */}
+          {subject && (
+            typeof subject.icon === 'string'
+              ? <Text style={styles.subjectIcon}>{subject.icon}</Text>
+              : <Image source={subject.icon} style={styles.subjectIconImg} resizeMode="contain" />
+          )}
+          <View style={{ flex: 1 }}>
+            <Text style={styles.countTxt} numberOfLines={2}>
+              {subject ? subject.title : 'Airspace'}
             </Text>
-            <Text style={styles.timeTxt}>Now: {utcNow()}</Text>
+            <Text style={styles.timeTxt}>{subject ? `Airspace · Now: ${utcNow()}` : `Now: ${utcNow()}`}</Text>
           </View>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
             <Text style={styles.closeTxt}>✕</Text>
@@ -437,6 +456,23 @@ export function AirspacePopup({ features, regionalNotams = [], onClose }: Props)
             alongside it (mirrors web's absolutely-positioned stripWrap).
             Only reflects charted airspace (regional NOTAMs carry no
             comparable vertical-extent shape), same as web. */}
+        {subject && (
+          <View style={styles.subject}>
+            {/* Most important first: the top (what the layers are compared with), then the height, then the ground elevation. */}
+            {subject.topFtAmsl != null && (
+              <View style={styles.subjectRow}>
+                <Text style={styles.subjectLabel}>Top</Text>
+                <Text style={styles.subjectValue}>{`${formatNumber(subject.topFtAmsl)} ft AMSL`}</Text>
+              </View>
+            )}
+            {[...subject.rows].sort((a, b) => Number(b.label.startsWith('Height')) - Number(a.label.startsWith('Height'))).map((r, i) => (
+              <View key={i} style={styles.subjectRow}>
+                <Text style={styles.subjectLabel}>{r.label}</Text>
+                <Text style={styles.subjectValue}>{r.value}</Text>
+              </View>
+            ))}
+          </View>
+        )}
         <View style={styles.listRow}>
           <AltitudeStrip list={sorted} height={rowsHeight} />
           <View style={styles.rowsCol} onLayout={(e) => setRowsHeight(e.nativeEvent.layout.height)}>
@@ -527,11 +563,18 @@ export function AirspacePopup({ features, regionalNotams = [], onClose }: Props)
                     <Text style={styles.name} numberOfLines={2}>{f.name}</Text>
                     {/* Altitude first and biggest: the one thing a pilot
                         needs from this row at a glance. */}
-                    <View style={styles.badges}>
+                    <View style={styles.badgesSplit}>
                       <Text style={styles.altTxt}>{altBadge(f)}</Text>
-                      {f.type && <Chip color={color} label={TYPE_LABEL[f.type] ?? f.type} />}
-                      {cls && <Chip color={color} label={CLASS_LABEL[cls] ?? cls} />}
+                      <View style={styles.chipsRight}>
+                        {f.type && <Chip color={color} label={TYPE_LABEL[f.type] ?? f.type} />}
+                        {cls && <Chip color={color} label={CLASS_LABEL[cls] ?? cls} />}
+                      </View>
                     </View>
+                    {(() => {
+                      // Only the one that matters: the object's top reaches into this layer (below / above is plain from the list).
+                      const rel = subject ? subjectVsLayer(subject.topFtAmsl, f) : null
+                      return rel === 'Reaches into this layer' ? <Text style={styles.subjectRelWarn}>{rel}</Text> : null
+                    })()}
                   </View>
 
                   <Text style={[styles.chevron, isOpen && styles.chevronOpen]}>›</Text>
@@ -607,9 +650,24 @@ function makeStyles(theme: ScaledTheme) {
   countTxt: { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' },
   timeTxt:  { color: theme.textSecondary, fontSize: theme.textSm, marginTop: 2 },
   closeBtn: { padding: theme.space3, minWidth: theme.scale(44), minHeight: theme.scale(44), alignItems: 'center', justifyContent: 'center' },
-  closeTxt: { color: theme.textSecondary, fontSize: theme.textXl },
+  closeTxt: { color: theme.textSecondary, fontSize: theme.textLg },
   list:     { paddingBottom: theme.space4 },
   listRow:  { flexDirection: 'row' },
+  // The tapped obstacle / landmark above the layers
+  subject: {
+    flexDirection: 'row', gap: theme.space3, alignItems: 'flex-start',
+    paddingHorizontal: theme.space4, paddingVertical: theme.space3,
+    borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
+  },
+  subjectIcon:  { fontSize: theme.scale(22) },
+  subjectIconImg: { width: theme.scale(32), height: theme.scale(32) },
+  subjectTitle: { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' },
+  subjectSub:   { color: theme.textSecondary, fontSize: theme.textSm, marginTop: theme.scale(2), textTransform: 'capitalize' },
+  subjectRow:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: theme.scale(3) },
+  subjectLabel: { color: theme.textSecondary, fontSize: theme.textSm },
+  // Same type as the airspace rows' altitude range (altTxt), so an obstacle's figures read like the layers' limits.
+  subjectValue: { color: theme.textPrimary, fontSize: theme.textLg - 1, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  subjectRelWarn: { color: '#f59f00' },
   // alignSelf: flex-start -- the rows column must keep its natural height;
   // stretching to the strip (whose height is measured from this column)
   // creates a feedback loop that grows the content until something caps it.
@@ -625,8 +683,11 @@ function makeStyles(theme: ScaledTheme) {
     gap:               theme.space3,
   },
   info:   { flex: 1, gap: theme.scale(4) },
-  name:   { color: theme.textPrimary, fontSize: theme.textMd, fontWeight: '700' },
+  name:   { color: theme.textPrimary, fontSize: theme.textMd - 1, fontWeight: '600' },
   badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.space2 },
+  // Altitude range left, type / class chips right-aligned.
+  badgesSplit: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.space2 },
+  chipsRight:  { flexDirection: 'row', alignItems: 'center', gap: theme.space2 },
 
   badge: {
     borderWidth: 1, borderRadius: 4,
@@ -635,10 +696,10 @@ function makeStyles(theme: ScaledTheme) {
   badgeTxt: { fontSize: theme.textSm, fontWeight: '700' },
 
   // Altitude range: the most prominent text of the row.
-  altTxt:  { fontSize: theme.textXl, fontWeight: '800', color: theme.textPrimary, fontVariant: ['tabular-nums'] },
+  altTxt:  { fontSize: theme.textLg - 1, fontWeight: '700', color: theme.textPrimary, fontVariant: ['tabular-nums'] },
   dateTxt: { fontSize: theme.textSm, fontWeight: '600', color: theme.textSecondary },
 
-  chevron:     { color: theme.textSecondary, fontSize: theme.scale(28), paddingHorizontal: theme.space1 },
+  chevron:     { color: theme.textSecondary, fontSize: theme.scale(24), paddingHorizontal: theme.space1 },
   chevronOpen: { transform: [{ rotate: '90deg' }] },
 
   expandedContent: {
@@ -665,13 +726,13 @@ function makeStyles(theme: ScaledTheme) {
   },
   freqVal: {
     color:      theme.accentBlue,
-    fontSize:   theme.textLg,
+    fontSize:   theme.textMd,
     fontWeight: '700',
-    minWidth:   theme.scale(76),
+    minWidth:   theme.scale(68),
   },
   freqCs: {
     color:    theme.textSecondary,
-    fontSize: theme.textMd,
+    fontSize: theme.textSm,
     flexShrink: 1,
   },
   remarksText: {

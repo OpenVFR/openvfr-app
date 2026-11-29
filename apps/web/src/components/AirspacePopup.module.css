@@ -196,7 +196,7 @@
 /* Floor-ceiling range, always visible (collapsed + expanded) -- the most
    prominent text of the row: it is what a pilot reads in flight. */
 .altBadge {
-  font-size: 17px;
+  font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
@@ -251,7 +251,7 @@
 }
 
 .name {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-primary);
   margin-bottom: 7px;
@@ -334,3 +334,21 @@
   color: var(--text-secondary);
   white-space: nowrap;
 }
+
+/* The tapped obstacle / landmark above the layers around and above it */
+.subject { padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); }
+.subjectHead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.subjectKind { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.subjectName { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.subjectRow { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 0; }
+.subjectLabel { font-size: 12px; color: var(--text-secondary); }
+.subjectValue { font-size: 14px; font-weight: 800; letter-spacing: 0.01em; color: var(--text-primary); font-variant-numeric: tabular-nums; } /* same as .altBadge */
+.subjectSource { font-size: 10px; color: var(--text-muted); margin-top: 4px; }
+.subjectRelWarn { font-size: 11px; font-weight: 700; color: #f59f00; margin-top: 2px; }
+.subjectSymbol { flex: none; align-self: center; width: 22px; height: 22px; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-position: center; mask-position: center; }
+.pushRight { margin-left: auto; }
+.titleSubject { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--text-primary); }
+.pushRight ~ .chevron { margin-left: 0; }
+.bandTopNoWrap { flex-wrap: nowrap; }
+.bandTopNoWrap .altBadge { white-space: nowrap; }
+.bandTopNoWrap .classBadge, .bandTopNoWrap .typeTag { white-space: nowrap; flex: none; }

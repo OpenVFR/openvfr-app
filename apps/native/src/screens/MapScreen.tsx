@@ -29,8 +29,9 @@ import { ChartOverlayBar }   from '../components/ChartOverlay'
 import type { AerodromeFeatureProps } from '../components/AerodromePopup'
 import type { RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import { AirspacePopup }     from '../components/AirspacePopup'
-import type { AirspaceFeatureProps, RegionalNotamHit } from '../components/AirspacePopup'
+import type { AirspaceFeatureProps, AirspaceSubject, RegionalNotamHit } from '../components/AirspacePopup'
 import { FeaturePopup }      from '../components/FeaturePopup'
+import { obstacleIcon, landmarkIcon } from '../utils/poiIcon'
 import type { FeatureInfo }  from '../components/FeaturePopup'
 import { isTrafficFeature, trafficFeatureInfo } from '../utils/trafficInfo'
 import { useGps }            from '../hooks/useGps'
@@ -916,6 +917,7 @@ function MapScreenForCountry() {
   // notamHits collection. Cleared together, same popup close action.
   const [regionalNotamHits, setRegionalNotamHits]  = useState<RegionalNotamHit[]>([])
   const [featureInfo,       setFeatureInfo]        = useState<FeatureInfo | null>(null)
+  const [airspaceSubject,   setAirspaceSubject]    = useState<AirspaceSubject | null>(null)
 
   // GPS itself is auto-started on mount (see effect below) — position
   // tracking starts automatically as soon as permission is granted, with
@@ -1121,6 +1123,20 @@ function MapScreenForCountry() {
   // says what was saved, with Rename. Declared here: the tap handlers below
   // close it.
   const [longPressMenu, setLongPressMenu] = useState<{ lat: number; lng: number; x: number; y: number; saved?: { id: string; name: string }; saveFailed?: boolean } | null>(null)
+  // An obstacle or landmark opens together with the airspace around and above it (one sheet: the object on top, the layers
+  // below, each marked against the obstacle's top when that is known). With no airspace there it is the plain feature sheet.
+  const showPointWithAirspace = useCallback(async (info: FeatureInfo, topFtAmsl: number | null, notamHits: RegionalNotamHit[]) => {
+    const [lng, lat] = info.lngLat ?? [0, 0]
+    let airspaces: AirspaceFeatureProps[] = []
+    try {
+      const airspaceUrl = await tileUrlReady('airspace')
+      airspaces = await queryAirspaceAtPoint(lng, lat, { key: airspaceUrl, load: () => loadTileGeoJson('airspace') })
+    } catch { /* the feature sheet alone is still right */ }
+    if (airspaces.length === 0 && notamHits.length === 0) { setFeatureInfo(info); return }
+    setAirspaceSubject({ icon: info.icon ?? (info.kind === 'obstacle' ? '⚠️' : '📌'), title: info.name || info.subtitle || '', subtitle: info.name && info.subtitle && info.name.toLowerCase() !== info.subtitle.toLowerCase() ? info.subtitle : undefined, rows: info.rows, topFtAmsl })
+    setAirspaceFeatures(airspaces)
+    setRegionalNotamHits(notamHits)
+  }, [])
   const handleFeatureTap = useCallback(async (features: Feature[], tapLngLat: [number, number]) => {
     setLongPressMenu(null)
     // First non-airspace, non-route feature — checked BEFORE the airspace
@@ -1229,23 +1245,26 @@ function MapScreenForCountry() {
         // OSM landmark (church / mast / windmill / water tower / chimney):
         // no elevation, so tell apart from OpenAIP obstacles of the same kind.
         if (p.elevation_ft == null && typeof p.kind === 'string' && LANDMARK_LABELS[p.kind]) {
-          setFeatureInfo({
-            kind: 'obstacle', name: String(p.name || LANDMARK_LABELS[p.kind]), lngLat: [lng, lat],
+          await showPointWithAirspace({
+            kind: 'obstacle', icon: landmarkIcon(p.kind), name: String(p.name || LANDMARK_LABELS[p.kind]), lngLat: [lng, lat],
             subtitle: LANDMARK_LABELS[p.kind],
             rows: [
               p.height_m ? { label: 'Height', value: `${p.height_m} m` } : null,
             ].filter(Boolean) as { label: string; value: string }[],
             canAddToRoute: false,
-          })
+          }, null, notamHits)
           return
         }
 
         // Obstacle
         if (p.kind === 'wind_turbine' || p.kind === 'tower' || p.kind === 'chimney' ||
             p.elevation_ft != null && !p.icao) {
-          setFeatureInfo({
+          const obstacleH = effectiveHeight(String(p.kind ?? ''), Number(p.height_m ?? 0), Number(p.height_est_m ?? 0))
+          // Top of the obstacle above sea level: its ground elevation plus its height (unknown elevation: no AMSL figure).
+          const topFtAmsl = p.elevation_ft != null ? Math.round(Number(p.elevation_ft) + obstacleH.heightM * FT_PER_M) : null
+          await showPointWithAirspace({
             // OSM-derived obstacles often carry name: '' -- then the kind ("Wind turbine") is the title.
-            kind: 'obstacle', lngLat: [lng, lat],
+            kind: 'obstacle', icon: String(p.kind) === 'water_tower' ? landmarkIcon('water_tower') : obstacleIcon(p.kind), lngLat: [lng, lat],
             ...(() => {
               const kindLabel = String(p.kind || 'obstacle').replace(/_/g, ' ')
               const cap = kindLabel.charAt(0).toUpperCase() + kindLabel.slice(1)
@@ -1260,7 +1279,7 @@ function MapScreenForCountry() {
               })(),
             ].filter(Boolean) as { label: string; value: string }[],
             canAddToRoute: false,
-          })
+          }, topFtAmsl, notamHits)
           return
         }
 
@@ -1316,10 +1335,11 @@ function MapScreenForCountry() {
     }
     const allNotamHits = [...notamHits, ...matchedHits]
     if (airspaces.length > 0 || allNotamHits.length > 0) {
+      setAirspaceSubject(null)
       setAirspaceFeatures(airspaces)
       setRegionalNotamHits(allNotamHits)
     }
-  }, [addWaypoint, regionalNotams])
+  }, [addWaypoint, regionalNotams, showPointWithAirspace])
 
   const handleLegTap = useCallback((afterIndex: number, pos: { lat: number; lng: number }) => {
     insertWaypoint(afterIndex, { lat: pos.lat, lng: pos.lng })
@@ -2628,7 +2648,8 @@ function MapScreenForCountry() {
       <AirspacePopup
         features={airspaceFeatures}
         regionalNotams={regionalNotamHits}
-        onClose={() => { setAirspaceFeatures([]); setRegionalNotamHits([]) }}
+        subject={airspaceSubject}
+        onClose={() => { setAirspaceFeatures([]); setRegionalNotamHits([]); setAirspaceSubject(null) }}
       />
       <FeaturePopup
         feature={featureInfo}
