@@ -68,6 +68,9 @@ export interface TileManifest {
   // manifest exists at all; only the outer TileManifest itself is
   // nullable (fetch failed / not generated yet), not these fields.
   countries: Record<string, Record<string, TileManifestDataset>>
+  /** Per country, the airspace classes its airspace file contains (`GLDR`, `NRA`, ...), sorted. Optional: an older manifest or a
+   *  country not scanned yet has no entry. See airspaceClassAvailable(). */
+  airspace_classes?: Record<string, string[]>
   files: Record<string, TileManifestFileEntry>
 }
 
@@ -107,6 +110,15 @@ export type TileManifestChangeReason = 'update' | 'versioned'
 type ManifestChangeListener = (reason: TileManifestChangeReason, changed: string[]) => void
 const changeListeners = new Set<ManifestChangeListener>()
 
+function sanitizeClasses(raw: unknown): Record<string, string[]> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out: Record<string, string[]> = {}
+  for (const [cc, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(v)) out[cc.toLowerCase()] = v.filter((x): x is string => typeof x === 'string')
+  }
+  return out
+}
+
 /** A usable manifest from untrusted JSON (network or storage): only entries with a 64-hex sha256 are kept. */
 function sanitizeManifest(raw: unknown): TileManifest | null {
   const m = raw as Partial<TileManifest> | null
@@ -118,6 +130,7 @@ function sanitizeManifest(raw: unknown): TileManifest | null {
   return {
     generated_at: String(m.generated_at ?? ''),
     countries: m.countries && typeof m.countries === 'object' ? m.countries : {},
+    airspace_classes: sanitizeClasses((m as { airspace_classes?: unknown }).airspace_classes),
     files,
   }
 }

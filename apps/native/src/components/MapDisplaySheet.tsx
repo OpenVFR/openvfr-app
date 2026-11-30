@@ -18,6 +18,7 @@ import { NativeSheet } from './NativeSheet'
 import { AltitudeSlider } from './AltitudeSlider'
 import { TrafficFilterSlider } from './TrafficFilterSlider'
 import { type TrafficVertFilter } from '../hooks/useSettings'
+import { useUnavailableAirspaceLayers } from '../hooks/useUnavailableAirspaceLayers'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { AIRSPACE_COLORS as AC } from '@open-vfr/shared/airspaceColors'
 import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS } from '@open-vfr/shared/featureColors'
@@ -198,6 +199,8 @@ export function MapDisplaySheet({
   terrainColorRefAltFt, onTerrainColorRefAltFtChange, inFlight, satelliteLocked,
   terrainMemoryLocked,
 }: Props) {
+  // Optional airspace layers no selected country has data for are not offered.
+  const noData = useUnavailableAirspaceLayers()
   const styles = useThemedStyles(makeStyles)
   const captionStyles = useThemedStyles(makeCaptionStyles)
   const refAltStyles = useThemedStyles(makeRefAltStyles)
@@ -255,7 +258,7 @@ export function MapDisplaySheet({
 
             {/* ── Airspace ────────────────────────────────────── */}
             <SectionHeader title="Airspace" />
-            {AIRSPACE_GROUPS.map(g => (
+            {AIRSPACE_GROUPS.filter(g => !noData.has(g.key)).map(g => (
               <LayerRow
                 key={g.key}
                 label={g.label}

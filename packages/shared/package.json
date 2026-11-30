@@ -142,6 +142,7 @@
     "./snapLabels": "./src/snapLabels.ts",
     "./terrainColor": "./src/terrainColor.ts",
     "./tileManifest": "./src/tileManifest.ts",
+    "./airspaceLayers": "./src/airspaceLayers.ts",
     "./tileKey": "./src/tileKey.ts",
     "./fetchWithRetry": "./src/fetchWithRetry.ts",
     "./cloudSync":      "./src/cloudSync.ts",

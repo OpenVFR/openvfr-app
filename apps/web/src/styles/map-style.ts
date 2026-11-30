@@ -374,6 +374,7 @@ export const AVIATION_LABEL_LAYERS = [
 export interface LayerGroup {
   id: string
   label: string
+  hint?: string     // tooltip: what the layer is (falls back to the label)
   cssClass: string  // CSS module class name (e.g. 'groupControlled')
   layerIds: string[]
   defaultOn: boolean
@@ -499,6 +500,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
     id: 'nra',
     // NRA = nature reserves with a minimum height to keep (Germany: 2000 ft AGL)
     label: 'Nature reserves',
+    hint: 'Nature reserves (NRA): advisory areas where you are asked to stay above a published height to spare wildlife (Germany: 2000 ft above ground). Not a prohibition. Off by default.',
     cssClass: 'groupNra',
     layerIds: ['airspace-fill-nra', 'airspace-inset-nra', 'airspace-border-nra', 'airspace-label-nra'],
     defaultOn: false,
@@ -508,6 +510,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
     id: 'lfa',
     // LFA = military low-flying areas
     label: 'Low-flying areas',
+    hint: 'Military low-flying areas (LFA): low-level training areas where military aircraft may fly fast and low (Germany: 250 to 500 ft above ground). Advisory, keep a good lookout. Off by default.',
     cssClass: 'groupLfa',
     layerIds: ['airspace-fill-lfa', 'airspace-inset-lfa', 'airspace-border-lfa', 'airspace-label-lfa'],
     defaultOn: false,

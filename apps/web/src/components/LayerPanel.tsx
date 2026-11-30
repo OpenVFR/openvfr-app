@@ -1,4 +1,5 @@
 import { LAYER_GROUPS } from '../styles/map-style'
+import { useUnavailableAirspaceLayers } from '../hooks/useUnavailableAirspaceLayers'
 import { type TerrainColoringSettings, type TrafficVertFilter } from '../db/useSettings'
 import AltitudeSlider from './AltitudeSlider'
 import TrafficFilterSlider from './TrafficFilterSlider'
@@ -27,6 +28,9 @@ interface Props {
 }
 
 export default function LayerPanel({ visibility, onChange, terrainColoring, onTerrainColoringChange, inFlight, basemapMode, onBasemapModeChange, satelliteLocked, ceilingFt, onCeilingChange, trafficVertFilter, onTrafficVertFilterChange, flyingActive }: Props) {
+  const noData = useUnavailableAirspaceLayers()
+  // A layer none of the selected countries has data for is not offered (its saved on/off choice is kept).
+  const groups = LAYER_GROUPS.filter((g) => !noData.has(g.id))
   let lastSection = ''
   return (
     <div className={css.panel}>
@@ -59,7 +63,7 @@ export default function LayerPanel({ visibility, onChange, terrainColoring, onTe
       <div className={css.section}>Altitude filter</div>
       <AltitudeSlider ceilingFt={ceilingFt} onChange={onCeilingChange} />
 
-      {LAYER_GROUPS.map((group) => {
+      {groups.map((group) => {
         const on = visibility[group.id] ?? group.defaultOn
         // Terrain layers never draw over satellite imagery (MapView), so
         // their rows are disabled there; saved state returns with vector.
@@ -81,7 +85,7 @@ export default function LayerPanel({ visibility, onChange, terrainColoring, onTe
               onClick={() => onChange(group.id, !on)}
               className={`${css.row} ${groupColorClass}`}
               data-active={on ? 'true' : 'false'}
-              title={group.label}
+              title={group.hint ?? group.label}
             >
               <span className={css.swatch} />
               <span className={css.label}>{group.label}</span>
