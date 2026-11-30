@@ -256,8 +256,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@electric-sql/pglite':
-        specifier: 0.5.17
-        version: 0.5.17
+        specifier: 0.6.0
+        version: 0.6.0
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
@@ -266,7 +266,7 @@ importers:
         version: 8.23.1
       kysely-pglite-dialect:
         specifier: 1.4.0
-        version: 1.4.0(@electric-sql/pglite@0.5.17)(kysely@0.29.8)
+        version: 1.4.0(@electric-sql/pglite@0.6.0)(kysely@0.29.8)
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -283,8 +283,8 @@ importers:
         specifier: ~58.0.30
         version: 58.0.30(patch_hash=16a6ba70778bb102b2fe269a186cf7defdd33343324c685f6d9345d6d92de12a)(52135142c924cb680bbda569dbbd8832)
       '@maplibre/maplibre-gl-style-spec':
-        specifier: 26.5.1
-        version: 26.5.1
+        specifier: 26.11.0
+        version: 26.11.0
       '@maplibre/maplibre-react-native':
         specifier: ^11.5.1
         version: 11.5.1(patch_hash=779bb608a903e17bc262b1cfbbd3ec88ffe8af07bc6f685ff1895b9b83959c13)(1a11133ef14ec8f3f378bf2653986e95)
@@ -1441,8 +1441,8 @@ packages:
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
 
-  '@electric-sql/pglite@0.5.17':
-    resolution: {integrity: sha512-8SvKjiUjaU+0O0dbxjOfN+jXz14TEqDWbwDkYOW1aQ11y/ph2JvFVI27ABBo5nfw+ZfSqy4hKCNlbnbB1TDE+g==}
+  '@electric-sql/pglite@0.6.0':
+    resolution: {integrity: sha512-g3tAPFjRLEdN1g5FvawTl4ETo9LtmVwBRUJYnH6Erl6mhlKFRGB2mYhPABffIuXMYxki64mX0Al8U4UFUhuYDQ==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -2050,10 +2050,6 @@ packages:
 
   '@maplibre/maplibre-gl-style-spec@26.4.4':
     resolution: {integrity: sha512-hG4RZR4PBd/+6A3ODdZ3AnQRF106ZQk1y3bhwDg8bH/A4Oz2tnRUJVVWs9BZa6gXZ1d3UKe89C+Mm+olGBELvA==}
-    hasBin: true
-
-  '@maplibre/maplibre-gl-style-spec@26.5.1':
-    resolution: {integrity: sha512-9ufQ5LR+Ldn87SILPVyRNz4wVm/sBrM2ZRv9VfjLRKYKIGAcvC1VFw/DEkJLAHqfMV8m03zDz1DUNTIUj/GvdA==}
     hasBin: true
 
   '@maplibre/maplibre-react-native@11.5.1':
@@ -7280,7 +7276,7 @@ snapshots:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
 
-  '@electric-sql/pglite@0.5.17': {}
+  '@electric-sql/pglite@0.6.0': {}
 
   '@emnapi/runtime@1.11.3':
     dependencies:
@@ -7927,15 +7923,6 @@ snapshots:
       tinyqueue: 3.0.0
 
   '@maplibre/maplibre-gl-style-spec@26.4.4':
-    dependencies:
-      '@mapbox/jsonlint-lines-primitives': 2.0.3
-      '@mapbox/unitbezier': 1.0.0
-      json-stringify-pretty-compact: 4.0.0
-      minimist: 1.2.8
-      quickselect: 3.0.0
-      tinyqueue: 3.0.0
-
-  '@maplibre/maplibre-gl-style-spec@26.5.1':
     dependencies:
       '@mapbox/jsonlint-lines-primitives': 2.0.3
       '@mapbox/unitbezier': 1.0.0
@@ -10451,9 +10438,9 @@ snapshots:
 
   kleur@4.1.5: {}
 
-  kysely-pglite-dialect@1.4.0(@electric-sql/pglite@0.5.17)(kysely@0.29.8):
+  kysely-pglite-dialect@1.4.0(@electric-sql/pglite@0.6.0)(kysely@0.29.8):
     dependencies:
-      '@electric-sql/pglite': 0.5.17
+      '@electric-sql/pglite': 0.6.0
       kysely: 0.29.8
 
   kysely@0.29.8: {}
