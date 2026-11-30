@@ -38,3 +38,15 @@ export function rankTapCandidates<T>(cands: TapCandidate<T>[], tapLng: number, t
     .sort((a, b) => a.s - b.s || a.i - b.i)
     .map(x => x.c.item)
 }
+
+/**
+ * Half-size (px) of the box searched round a tap for a traffic or point symbol, by map zoom. The renderer already counts the
+ * symbol's own size (it returns what the box touches), so this is only the slop for an imprecise finger. Zoomed out, symbols
+ * are dense and almost everything else on the map is airspace: a wide slop steals taps meant for the area under the finger.
+ * Zoomed in, symbols are sparse and the finger's inaccuracy is the same in pixels, so more slop is safe. Linear between
+ * zoom 5 (8 px) and zoom 13 (16 px), flat outside. A mouse is more precise than a finger: `finePointer` takes a quarter off.
+ */
+export function tapSlopPx(zoom: number, finePointer = false): number {
+  const t = Math.min(1, Math.max(0, (zoom - 5) / 8))
+  return Math.round((8 + 8 * t) * (finePointer ? 0.75 : 1))
+}

@@ -152,7 +152,7 @@ import { useNotamAirspaceMatch } from '../hooks/useNotamAirspaceMatch'
 import { notamMapFeatures, matchedAirspaceFeatures, notamsInWindow, NOTAM_MAP_HORIZON_MS, NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { registerTrafficIcons, selectTrafficIcon } from '../utils/trafficIcons'
-import { rankTapCandidates } from '@open-vfr/shared/tapPick'
+import { rankTapCandidates, tapSlopPx } from '@open-vfr/shared/tapPick'
 import { trimPreroll } from '@open-vfr/shared/flightLogPreroll'
 import { nextPathAhead, pathAheadLegOverrides, type PathAheadState } from '@open-vfr/shared/pathAhead'
 import GoFlyingPanel from './GoFlyingPanel'
@@ -269,6 +269,9 @@ function buildCentrelines(
   }
   return { type: 'FeatureCollection', features }
 }
+
+/** A mouse is more precise than a finger: the tap boxes (tapSlopPx) are a quarter narrower. */
+const finePointer = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches
 
 // All clickable point-feature layers — hover cursor + click dispatch. Which
 // hit a click opens is decided by rankTapCandidates (nearest, aerodromes
@@ -3328,7 +3331,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // extending the route keep the tap: a moving aircraft is no fix.
       if (!rulerModeRef.current && !placingUserWpRef.current && !extendingRef.current &&
           map.getLayer('traffic-symbols')) {
-        const pad = 12
+        const pad = tapSlopPx(map.getZoom(), finePointer())
         const trafficHits = map.queryRenderedFeatures(
           [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]],
           { layers: ['traffic-symbols'] },
@@ -3594,7 +3597,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       }
 
       // ── 1. Point features (±10 px hit area, higher priority than polygons) ──
-      const pad = 10
+      const pad = tapSlopPx(map.getZoom(), finePointer())
       const hitBox: [maplibregl.PointLike, maplibregl.PointLike] = [
         [e.point.x - pad, e.point.y - pad],
         [e.point.x + pad, e.point.y + pad],

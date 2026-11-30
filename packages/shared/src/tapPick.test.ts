@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { rankTapCandidates } from './tapPick'
+import { rankTapCandidates, tapSlopPx } from './tapPick'
 
 // Around ESMS: aerodrome at the tap's east, a reporting point drawn above it.
 const tap = { lng: 13.37, lat: 55.536 }
@@ -21,5 +21,17 @@ describe('rankTapCandidates', () => {
   it('keeps the map order on a tie', () => {
     const a = { ...rp, item: 'A' }, b = { ...rp, item: 'B' }
     expect(rankTapCandidates([a, b], tap.lng, tap.lat)).toEqual(['A', 'B'])
+  })
+})
+
+describe('tapSlopPx', () => {
+  it('is narrow zoomed out, wide zoomed in, flat outside zoom 5..13', () => {
+    expect(tapSlopPx(2)).toBe(8)
+    expect(tapSlopPx(5)).toBe(8)
+    expect(tapSlopPx(9)).toBe(12)
+    expect(tapSlopPx(13)).toBe(16)
+    expect(tapSlopPx(18)).toBe(16)
+    expect(tapSlopPx(5, true)).toBe(6)
+    expect(tapSlopPx(13, true)).toBe(12)
   })
 })

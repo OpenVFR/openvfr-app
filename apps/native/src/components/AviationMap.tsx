@@ -27,7 +27,7 @@ import type { NativeSyntheticEvent } from 'react-native'
 import type { PressEvent, PressEventWithFeatures } from '@maplibre/maplibre-react-native'
 import type { ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec'
 import type { Feature, FeatureCollection, Point } from 'geojson'
-import { rankTapCandidates } from '@open-vfr/shared/tapPick'
+import { rankTapCandidates, tapSlopPx } from '@open-vfr/shared/tapPick'
 import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native'
 import { WAYPOINT_COLORS, RUNWAY_COLORS, AERODROME_COLORS } from '@open-vfr/shared/featureColors'
 import { computeAtcStatus, isNotamAtcRelated, isNotamHoursChangeRelated, type HoursEntry as AtcHoursEntry } from '@open-vfr/shared/atcStatus'
@@ -553,8 +553,8 @@ const isSmallSymbolFeature = (p: Record<string, unknown> | null | undefined) =>
 /** Only aerodrome features carry `runways` (same test as MapScreen's isAerodrome). */
 const RUNWAY_END_TAP_PX = 22        // a finger is wider than the number: the touch box round a runway number
 const AERODROME_TAP_PROPS = (p: Record<string, unknown>) => p.runways !== undefined
-/** Half-size of the box searched for a tapped traffic symbol (the icon is small). */
-const TRAFFIC_TAP_PX = 22
+/* Traffic and point symbol taps search a box of tapSlopPx(zoom) (shared/tapPick): narrow zoomed out, where a wide box steals taps
+ * meant for the airspace under the finger. Route-planning snaps keep SNAP_PX: a dropped point is dragged, a tap is not. */
 // While a route point is being dragged the effective drop position is the
 // finger position shifted UP by this many screen points, so the point being
 // placed stays visible above the fingertip instead of under it.
@@ -3522,13 +3522,14 @@ export const AviationMap = React.memo(function AviationMap({
       //     payload's airspace / NOTAM features.
       const boxOf = (px: number): [[number, number], [number, number]] =>
         [[pressPoint[0] - px, pressPoint[1] - px], [pressPoint[0] + px, pressPoint[1] + px]]
+      const slop = tapSlopPx(camStateRef.current.zoom)
       const none = Promise.resolve([] as Feature[])
       const routeTaps = !planningMode && waypoints.length > 0 && (onRouteEndTap || onWaypointPress || onLegPress)
       Promise.all([
-        (trafficStore?.get().features.length ?? 0) > 0 ? map.queryRenderedFeatures(boxOf(TRAFFIC_TAP_PX), { layers: ['traffic-symbols'] }) : none,
+        (trafficStore?.get().features.length ?? 0) > 0 ? map.queryRenderedFeatures(boxOf(slop), { layers: ['traffic-symbols'] }) : none,
         routeTaps ? map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: ['route-pts-circle'] }) : none,
         routeTaps && onLegPress && waypoints.length >= 2 ? map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: ['route-legs-hit'] }) : none,
-        map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: TAP_POINT_LAYERS }),
+        map.queryRenderedFeatures(boxOf(slop), { layers: TAP_POINT_LAYERS }),
         map.queryRenderedFeatures(boxOf(SMALL_SYMBOL_TAP_PX), { layers: SMALL_SYMBOL_LAYERS }),
         // a runway number on the map: tapping it chooses that runway end (see below)
         planningMode ? none : map.queryRenderedFeatures(boxOf(RUNWAY_END_TAP_PX), { layers: ['runway-threshold-label'] }).catch(() => [] as Feature[]),      // fail soft: a missing layer must not break the other taps
