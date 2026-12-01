@@ -3033,12 +3033,12 @@ function makeStyles(theme: ScaledTheme) {
   },
   axisLabel: {
     position: 'absolute',
-    color:    'rgba(255,255,255,0.8)',
+    color:    theme.textSecondary,
     fontSize: AXIS_FONT,
   },
   axisLabelX: {
     position: 'absolute',
-    color:    'rgba(255,255,255,0.8)',
+    color:    theme.textSecondary,
     fontSize: AXIS_FONT,
   },
   // Pinned left-edge Y-axis label column — sits above the scrollable clip

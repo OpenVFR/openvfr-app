@@ -120,6 +120,8 @@ export function FindDestinationSheet({ center, homeIcao, aircraftProfile, onFlyT
     const pt = pointFromBearingDistance(ref, bd.bearingMag, bd.distNm)
     return { lat: pt.lat, lng: pt.lng, label: describeBearingDistance(bd, bd.ref) }
   }, [search, aerodromes, places])
+  // A fresh search each time the sheet opens: the last query would otherwise hide the nearest-first list.
+  React.useEffect(() => { if (open) setSearch('') }, [open])
   const [minRunwayM, setMinRunway] = React.useState(0)
   const [fuelFilter, setFuelFilter] = React.useState<FuelFilter>('any')
   const [surfFilter, setSurfFilter] = React.useState<SurfaceFilter>('any')

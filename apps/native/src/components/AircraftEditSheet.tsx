@@ -176,6 +176,11 @@ interface Props {
   onSave:  (doc: AircraftProfileDocType) => void
 }
 
+const FIELD_LABELS: Record<string, string> = {
+  name: 'Name', registration: 'Registration', cruiseAltFt: 'Cruise Alt', cruiseIas: 'Cruise IAS',
+  fuelBurnLhr: 'Fuel burn', maxFuelL: 'Max fuel',
+}
+
 export function AircraftEditSheet({ profile, visible, onClose, onSave }: Props) {
   const styles = useThemedStyles(makeStyles)
   const [form, setForm]     = useState<FormState>(EMPTY)
@@ -563,6 +568,12 @@ export function AircraftEditSheet({ profile, visible, onClose, onSave }: Props) 
       <FieldRow label="Best glide IAS (0 = not set)" unit="kts" value={form.bestGlideIas} note={pohNotes.bestGlideIas} numeric onChange={v => set('bestGlideIas', v)} />
       <FieldRow label="Glide ratio (0 = not set)" unit=":1" value={form.glideRatio} note={pohNotes.glideRatio} numeric onChange={v => set('glideRatio', v)} />
 
+      {Object.keys(errors).length > 0 && (
+        // The failing fields are usually scrolled out of view: say so next to the button.
+        <Text style={[styles.fieldErr, { marginTop: theme.space3 }]} accessibilityRole="alert">
+          Can't save yet: fix the highlighted fields ({Object.keys(errors).map(k => FIELD_LABELS[k] ?? k).join(', ')}).
+        </Text>
+      )}
       <View style={styles.actions}>
         <TouchableOpacity style={styles.btn} onPress={onClose}>
           <Text style={styles.btnTxt}>Cancel</Text>

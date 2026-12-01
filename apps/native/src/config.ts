@@ -247,6 +247,10 @@ export function getContoursPmtilesUrl(): string {
 /** ESRI World Imagery — free XYZ satellite tiles, no API key. */
 export const SATELLITE_STYLE = {
   version: 8 as const,
+  // Aviation overlays (airspace labels, aerodrome names, symbol text) need glyphs and the sprite on every basemap. Without
+  // them the style has no font URL, MapLibre logs "Unable to parse resourceUrl" and those symbol layers draw nothing.
+  glyphs: 'https://cdn.jsdelivr.net/gh/protomaps/basemaps-assets@main/fonts/{fontstack}/{range}.pbf',
+  sprite: 'https://cdn.jsdelivr.net/gh/protomaps/basemaps-assets@main/sprites/v4/light',
   sources: {
     satellite: {
       type: 'raster' as const,

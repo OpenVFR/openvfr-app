@@ -259,12 +259,18 @@ export function SettingsScreen() {
   useFocusEffect(useCallback(() => {
     refreshTileManifest(TILE_BASE).then(() => setManifestTick(t => t + 1)).catch(() => {})
   }, []))
+  const { selected: selectedCountries } = useCountries()
   const dataStatus = React.useMemo(() => {
     void manifestTick
     const m = getCachedTileManifest()
     if (!m) return null
     // Airspace is the AIRAC-governed dataset that matters for a go/no-go.
-    const [country, ds] = Object.entries(m.countries ?? {}).find(([, d]) => d?.airspace) ?? Object.entries(m.countries ?? {})[0] ?? []
+    // Follow the pilot's selected country; fall back to any country with airspace
+    // only when the selection is not (yet) in the manifest.
+    const entries = Object.entries(m.countries ?? {})
+    const wanted = selectedCountries[0]?.toLowerCase()
+    const [country, ds] = entries.find(([cc, d]) => cc.toLowerCase() === wanted && d?.airspace)
+      ?? entries.find(([, d]) => d?.airspace) ?? entries[0] ?? []
     const airspace = ds?.airspace as { airac_cycle?: string; loaded_at?: string } | undefined
     const loadedAt = airspace?.loaded_at ? Date.parse(airspace.loaded_at) : null
     return {
@@ -273,7 +279,7 @@ export function SettingsScreen() {
       updatedMs: loadedAt ?? (m.generated_at ? Date.parse(m.generated_at) : null),
       updatedIsPublish: loadedAt == null,
     }
-  }, [manifestTick])
+  }, [manifestTick, selectedCountries])
 
 
   return (
