@@ -44,6 +44,8 @@ describe('wording', () => {
 
   it('builds the merged and advisory phrases', () => {
     expect(airspaceGroupPhrase(2, false).text).toBe('2 airspaces ahead')
+    expect(airspaceGroupPhrase(4, false, { cls: 'C', type: 'TMA' }).text).toBe('Terminal area ahead, plus 3 more')
+    expect(airspaceGroupPhrase(3, true, { cls: 'D', type: 'CTR' }).text).toBe('Inside control zone, plus 2 more')
     expect(obstaclePhrase(3, 1.4, 1430).text).toBe('Obstacles 1.5 miles ahead, climb above 1500 feet')
     expect(aerodromePhrase(0.6, 200, 1400).text).toBe('Aerodrome close, 1200 feet below')
     expect(aerodromePhrase(2, 200, null).text).toBe('Aerodrome 2 miles')

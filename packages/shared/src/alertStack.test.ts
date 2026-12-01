@@ -10,6 +10,11 @@ describe('layoutAlertStack', () => {
     expect(keys(r.cards)).toEqual(['r1', 'r2', 'r3'])
     expect(keys(r.chips)).toEqual(['y1'])
   })
+  it('shows yellow alerts as chips while a red alert is up', () => {
+    const r = layoutAlertStack([i('y', 'yellow', 'alert'), i('r', 'red', 'alert')])
+    expect(keys(r.cards)).toEqual(['r'])
+    expect(keys(r.chips)).toEqual(['y'])
+  })
   it('gives yellow alerts the slots before notes', () => {
     const r = layoutAlertStack([i('n', 'yellow', 'note'), i('a', 'yellow', 'alert'), i('b', 'yellow', 'alert')])
     expect(keys(r.cards)).toEqual(['a', 'b'])

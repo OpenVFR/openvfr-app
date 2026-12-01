@@ -104,8 +104,17 @@ export function airspaceAlertPhrase(a: AirspaceAlertLike): VoicePhrase {
   return { text, severity: a.severity, cls: 'alert' }
 }
 
-/** Several yellow airspaces merged into one card (stacked sectors, a CTR inside a TMA). */
-export function airspaceGroupPhrase(count: number, anyInside: boolean): VoicePhrase {
+/**
+ * Several yellow airspaces merged into one card (stacked sectors, a CTR inside a TMA). With `lead` (the caller's first
+ * spoken airspace: inside ones first, planned-route ones left out) it names that kind and counts the rest: "Class C
+ * airspace ahead, plus 3 more" says more than "4 airspaces". `count` is the number spoken for (two or more).
+ */
+export function airspaceGroupPhrase(count: number, anyInside: boolean, lead?: { cls: string; type: string }): VoicePhrase {
+  if (lead) {
+    const kind = airspaceKindPhrase(lead.cls, lead.type)
+    const more = `plus ${count - 1} more`
+    return { text: anyInside ? `Inside ${lowerFirst(kind)}, ${more}` : `${kind} ahead, ${more}`, severity: 'yellow', cls: 'alert' }
+  }
   return { text: anyInside ? `Inside ${count} airspaces` : `${count} airspaces ahead`, severity: 'yellow', cls: 'alert' }
 }
 

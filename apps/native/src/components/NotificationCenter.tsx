@@ -36,7 +36,7 @@ import {
   type VoicePhrase,
 } from '@open-vfr/shared/voiceAlerts'
 import { alertLogTime } from '@open-vfr/shared/alertLog'
-import { View, Text, TouchableOpacity } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView } from 'react-native'
 import { AppIcon } from './AppIcon'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import Animated, {
@@ -127,6 +127,16 @@ function withPolicy(item: Item): Item & { tier: AlertTier } {
   if (k === 'reminder' || k === 'planning') return { ...item, ...instant, tier: 'note' }
   // Red hazards show at once; the rest wait a moment so edge flicker never reaches the screen.
   return { ...item, ...(item.severity === 'red' ? { enterMs: 0 } : {}), tier: 'alert' }
+}
+
+const GROUP_CARD_LINES = 2
+
+/** Lines of a merged airspace card: inside first, then the order given; `+N more` for the rest. */
+function groupLines(alerts: readonly AirspaceAlert[]): string {
+  const ordered = [...alerts].sort((a, b) => Number(b.inside) - Number(a.inside))
+  const lines = ordered.slice(0, GROUP_CARD_LINES).map(a => `${a.name}  ${a.lower} \u2013 ${a.upper}  ${airspaceStatus(a)}`)
+  if (ordered.length > GROUP_CARD_LINES) lines.push(`+${ordered.length - GROUP_CARD_LINES} more`)
+  return lines.join('\n')
 }
 
 const CONTROLS_SIZE = 40   // map control button edge, dp
@@ -245,7 +255,8 @@ export function NotificationCenter({
       badge: `${'\u25b2'} ${airspaceSummary.count} AIRSPACES`,
       status: airspaceSummary.anyInside ? '\u25b2 INSIDE' : '\u26a0 AHEAD',
       title: airspaceSummary.title,
-      text: yellowAlerts.map(a => `${a.name}  ${a.lower} \u2013 ${a.upper}  ${airspaceStatus(a)}`).join('\n'),
+      // Two lines at most (the ones that matter first), the rest a count: the title already names all of them.
+      text: groupLines(yellowAlerts),
       chipTitle: airspaceSummary.title,
       short: `${airspaceSummary.count}`,
       dismissible: true,
@@ -253,8 +264,10 @@ export function NotificationCenter({
         // Spoken for the airspaces in it that are not on the planned route, and when one of THOSE is new: the
         // card key stays 'airspaces' however its members change, so the members are its identity for voice.
         const off = yellowAlerts.filter(a => !onRoute(a.key, a.severity))
+        // Same order as the card's lines (groupLines): inside first.
+        const lead = off.find(a => a.inside) ?? off[0]
         return {
-          phrase: off.length === 0 ? null : off.length === 1 ? airspaceAlertPhrase(off[0]!) : airspaceGroupPhrase(off.length, off.some(a => a.inside)),
+          phrase: off.length === 0 ? null : off.length === 1 ? airspaceAlertPhrase(off[0]!) : airspaceGroupPhrase(off.length, off.some(a => a.inside), lead),
           members: off.map(a => `as-${a.key}`),
         }
       })(),
@@ -367,12 +380,14 @@ export function NotificationCenter({
   // Recently shown but no longer on screen: a muted pill opens the list.
   const history = useAlertLog([...cards, ...chips])
   const [historyOpen, setHistoryOpen] = useState(false)
+  // The pill that toggles the list is gone with an empty history: do not leave the list open to reappear later.
+  useEffect(() => { if (history.length === 0) setHistoryOpen(false) }, [history.length])
   if (stable.length === 0 && history.length === 0) return null
   // Dismissing an alert also silences it: cut off if playing, dropped if waiting.
   const dismissOf = (item: Item) => item.onDismiss && (() => { forget(item.key); cancelVoice(item.key); item.onDismiss?.() })
 
   return (
-    <View style={[styles.container, controlsInset]} pointerEvents="box-none">
+    <View style={[styles.container, controlsInset, history.length > 0 && styles.containerWithPill]} pointerEvents="box-none">
       {cards.map(item => {
         const bg     = SEVERITY_BG[item.severity]
         const border = SEVERITY_BORDER[item.severity]
@@ -425,21 +440,35 @@ export function NotificationCenter({
       {overflow > 0 && (
         <Text style={styles.overflow}>+{overflow} more</Text>
       )}
+      {historyOpen && history.length > 0 && (
+        // Opaque sheet bounded by the map area (the container is), scrolls when long: never spills over the profile below.
+        <View style={styles.historySheet}>
+          <ScrollView style={styles.historyScroll} nestedScrollEnabled showsVerticalScrollIndicator>
+            {history.map(e => (
+              <View
+                key={`${e.key}-${e.at}`}
+                style={[styles.historyRow, { borderLeftColor: SEVERITY_BORDER[e.severity] }]}
+              >
+                <Text style={styles.historyTime}>{alertLogTime(e.lastAt)}</Text>
+                <Text style={[styles.chipBadge, { color: SEVERITY_ACCENT[e.severity] }]} numberOfLines={1}>{e.badge}</Text>
+                <Text style={styles.chipTitle} numberOfLines={1}>{e.title}</Text>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      )}
       {history.length > 0 && (
-        <TouchableOpacity onPress={() => setHistoryOpen(o => !o)} hitSlop={{ top: 6, bottom: 6, left: 10, right: 10 }}>
-          <Text style={styles.overflow}>{'\u21ba'} {history.length} recent</Text>
+        // Fixed bottom-left corner, not in the stack: it used to float mid-map over the scale bar and the altitude strip.
+        <TouchableOpacity
+          style={styles.recentPill}
+          onPress={() => setHistoryOpen(o => !o)}
+          hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel={`${history.length} recent alerts`}
+        >
+          <Text style={styles.recentText}>{'\u21ba'} {history.length} recent</Text>
         </TouchableOpacity>
       )}
-      {historyOpen && history.slice(0, 8).map(e => (
-        <View
-          key={`${e.key}-${e.at}`}
-          style={[styles.chip, { backgroundColor: SEVERITY_BG[e.severity], borderLeftColor: SEVERITY_BORDER[e.severity], opacity: 0.8 }]}
-        >
-          <Text style={styles.chipShort}>{alertLogTime(e.lastAt)}</Text>
-          <Text style={[styles.chipBadge, { color: SEVERITY_ACCENT[e.severity] }]} numberOfLines={1}>{e.badge}</Text>
-          <Text style={styles.chipTitle} numberOfLines={1}>{e.title}</Text>
-        </View>
-      ))}
     </View>
   )
 }
@@ -510,10 +539,47 @@ function makeStyles(theme: ScaledTheme) {
     top:            theme.space2,
     left:           theme.space4,
     right:          theme.space4,
+    // Bounded by the map area: whatever is inside (the recent list) shrinks and scrolls instead of overflowing it.
+    bottom:         theme.space2,
     alignItems:     'center',
     gap:            theme.space1 + 2,
     zIndex:         10,
   },
+  // Room under the stack for the recent pill (absolute, bottom-left), so a long list never runs beneath it.
+  containerWithPill: { paddingBottom: 30 },
+  historySheet: {
+    width:          '100%',
+    maxWidth:       360,
+    flexShrink:     1,
+    minHeight:      0,
+    borderRadius:   theme.radiusMd,
+    backgroundColor: '#0d1520',
+    borderWidth:    1,
+    borderColor:    'rgba(255,255,255,0.15)',
+    overflow:       'hidden',
+  },
+  historyScroll: { flexGrow: 0 },
+  recentPill: {
+    position:       'absolute',
+    left:           0,
+    bottom:         0,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    borderRadius:   theme.radiusMd,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  recentText: { color: theme.textMuted, fontSize: 11 },
+  historyRow: {
+    flexDirection:  'row',
+    alignItems:     'center',
+    gap:            6,
+    borderLeftWidth: 4,
+    paddingHorizontal: theme.space2,
+    paddingVertical:   7,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.08)',
+  },
+  historyTime: { color: '#9aa7b8', fontSize: 10 },
   card: {
     width:          '100%',
     maxWidth:       360,
