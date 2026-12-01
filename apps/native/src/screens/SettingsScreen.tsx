@@ -1296,10 +1296,18 @@ function VoiceAlertsSection({
   const list = voices ?? []
   const idx = Math.max(0, list.findIndex(v => v.id === voiceId) + 1)
   const options = Array.from({ length: list.length + 1 }, (_, i) => i)
+  // Android engine ids ("en-us-x-tpd-local") are codes, not names: show "English (US) voice 2" instead.
+  const REGIONS: Record<string, string> = { US: 'US', GB: 'UK', AU: 'Australia', IN: 'India', CA: 'Canada', IE: 'Ireland', ZA: 'South Africa', NZ: 'New Zealand' }
   const label = (i: number) => {
     const v = list[i - 1]
     if (!v) return 'Automatic'
-    return `${v.name.length > 22 ? `${v.name.slice(0, 21)}\u2026` : v.name} (${v.language}${v.quality === 'high' ? ', HQ' : ''})`
+    const hq = v.quality === 'high' ? ' HQ' : ''
+    if (/^[a-z]{2,3}[-_][a-z]{2}-x-/i.test(v.name) || v.name === v.id) {
+      const region = v.language.split(/[-_]/)[1]?.toUpperCase() ?? ''
+      const n = list.slice(0, i).filter(x => x.language === v.language).length
+      return `English${region ? ` (${REGIONS[region] ?? region})` : ''} voice ${n}${hq}`
+    }
+    return `${v.name.length > 22 ? `${v.name.slice(0, 21)}\u2026` : v.name} (${v.language}${hq})`
   }
   return (
     <Section title="Voice alerts" collapsible>
