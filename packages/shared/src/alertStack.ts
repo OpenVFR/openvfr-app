@@ -22,6 +22,27 @@ export const MAX_ALERT_CHIPS = 4
 
 const SEVERITY_ORDER: Record<AlertSeverity, number> = { red: 0, yellow: 1, blue: 2 }
 
+/**
+ * How many full cards fit above the profile / instruments. The map is the
+ * primary instrument: alerts must not cover it. Red alerts ignore this
+ * (layoutAlertStack always gives them a card); everything else becomes a
+ * one-line chip once the map area is short. null = not measured yet.
+ */
+export function alertCardBudget(mapAreaHeightPx: number | null): number {
+  if (mapAreaHeightPx == null) return MAX_ALERT_CARDS
+  if (mapAreaHeightPx < 260) return 0
+  if (mapAreaHeightPx < 420) return 1
+  return MAX_ALERT_CARDS
+}
+
+/** State of the position source, shown as the first line of the stack. */
+export type GpsState = 'lost' | 'noAlt'
+
+export const GPS_STATE_TEXT: Record<GpsState, { title: string; detail: string }> = {
+  lost:  { title: 'GPS signal lost', detail: 'last known position, alerts not current' },
+  noAlt: { title: 'No GPS altitude', detail: 'alerts judged on position only' },
+}
+
 export type StackLayout<T> = { cards: T[]; chips: T[]; overflow: number }
 
 export function layoutAlertStack<T extends { severity: AlertSeverity; tier: AlertTier }>(
@@ -47,4 +68,21 @@ export function layoutAlertStack<T extends { severity: AlertSeverity; tier: Aler
   const cards = sorted.filter(it => cardSet.has(it))
   const rest  = sorted.filter(it => !cardSet.has(it))
   return { cards, chips: rest.slice(0, maxChips), overflow: Math.max(0, rest.length - maxChips) }
+}
+
+export const GROUP_CARD_LINES = 2
+
+/**
+ * Lines of a merged airspace card: inside first, then the order given, at most
+ * GROUP_CARD_LINES, and `+N more` for the rest (the card's title already names
+ * all of them). `status` is the per-app wording of one alert's state.
+ */
+export function airspaceGroupLines<A extends { inside: boolean; name: string; lower: string; upper: string }>(
+  alerts: readonly A[],
+  status: (a: A) => string,
+): string {
+  const ordered = [...alerts].sort((a, b) => Number(b.inside) - Number(a.inside))
+  const lines = ordered.slice(0, GROUP_CARD_LINES).map(a => `${a.name}  ${a.lower} \u2013 ${a.upper}  ${status(a)}`)
+  if (ordered.length > GROUP_CARD_LINES) lines.push(`+${ordered.length - GROUP_CARD_LINES} more`)
+  return lines.join('\n')
 }

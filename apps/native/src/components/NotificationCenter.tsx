@@ -24,7 +24,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { summarizeObstructionAlerts, obstructionSummaryText, obstructionDistLabel } from '@open-vfr/shared/obstructionPoints'
-import { layoutAlertStack, type AlertTier } from '@open-vfr/shared/alertStack'
+import { airspaceGroupLines, layoutAlertStack, GPS_STATE_TEXT, type AlertTier, type GpsState } from '@open-vfr/shared/alertStack'
 import { summarizeAirspaceAlerts } from '@open-vfr/shared/airspaceAlertSummary'
 import type { StableTiming } from '@open-vfr/shared/alertStability'
 import { useStableItems } from '../hooks/useStableItems'
@@ -129,16 +129,6 @@ function withPolicy(item: Item): Item & { tier: AlertTier } {
   return { ...item, ...(item.severity === 'red' ? { enterMs: 0 } : {}), tier: 'alert' }
 }
 
-const GROUP_CARD_LINES = 2
-
-/** Lines of a merged airspace card: inside first, then the order given; `+N more` for the rest. */
-function groupLines(alerts: readonly AirspaceAlert[]): string {
-  const ordered = [...alerts].sort((a, b) => Number(b.inside) - Number(a.inside))
-  const lines = ordered.slice(0, GROUP_CARD_LINES).map(a => `${a.name}  ${a.lower} \u2013 ${a.upper}  ${airspaceStatus(a)}`)
-  if (ordered.length > GROUP_CARD_LINES) lines.push(`+${ordered.length - GROUP_CARD_LINES} more`)
-  return lines.join('\n')
-}
-
 const CONTROLS_SIZE = 40   // map control button edge, dp
 
 interface Props {
@@ -170,6 +160,8 @@ interface Props {
   /** Full cards to show before the rest become one-line chips (fewer on a
    *  short map, so the stack does not cover the profile below it). */
   maxCards?:             number
+  /** The position source is not good: shown as the first line of the stack. */
+  gpsState?:             GpsState | null
   /** Spoken alerts (Settings → Voice alerts): `active` only while flying with the setting on. */
   voice?:                VoiceOptions
   /** Keys of airspaces the planned route flies through: their yellow warnings and entered/left notices are not spoken. */
@@ -190,7 +182,7 @@ export function NotificationCenter({
   airfieldAlerts, onDismissAirfield,
   airspaceNotifications, ceilingMsg,
   reminderNote, onDismissReminder,
-  planningNotice, onDismissPlanning, topInset = 0, rightInset = 0, controls, maxCards,
+  planningNotice, onDismissPlanning, topInset = 0, rightInset = 0, controls, maxCards, gpsState = null,
   voice = VOICE_OFF, ownAltFt = null, routeAirspaceKeys = NO_KEYS,
 }: Props) {
   // Planned-route airspace: the pilot planned it and is presumably talking to that unit (red is always spoken).
@@ -256,7 +248,7 @@ export function NotificationCenter({
       status: airspaceSummary.anyInside ? '\u25b2 INSIDE' : '\u26a0 AHEAD',
       title: airspaceSummary.title,
       // Two lines at most (the ones that matter first), the rest a count: the title already names all of them.
-      text: groupLines(yellowAlerts),
+      text: airspaceGroupLines(yellowAlerts, airspaceStatus),
       chipTitle: airspaceSummary.title,
       short: `${airspaceSummary.count}`,
       dismissible: true,
@@ -264,7 +256,7 @@ export function NotificationCenter({
         // Spoken for the airspaces in it that are not on the planned route, and when one of THOSE is new: the
         // card key stays 'airspaces' however its members change, so the members are its identity for voice.
         const off = yellowAlerts.filter(a => !onRoute(a.key, a.severity))
-        // Same order as the card's lines (groupLines): inside first.
+        // Same order as the card's lines (airspaceGroupLines): inside first.
         const lead = off.find(a => a.inside) ?? off[0]
         return {
           phrase: off.length === 0 ? null : off.length === 1 ? airspaceAlertPhrase(off[0]!) : airspaceGroupPhrase(off.length, off.some(a => a.inside), lead),
@@ -382,12 +374,19 @@ export function NotificationCenter({
   const [historyOpen, setHistoryOpen] = useState(false)
   // The pill that toggles the list is gone with an empty history: do not leave the list open to reappear later.
   useEffect(() => { if (history.length === 0) setHistoryOpen(false) }, [history.length])
-  if (stable.length === 0 && history.length === 0) return null
+  if (stable.length === 0 && history.length === 0 && !gpsState) return null
   // Dismissing an alert also silences it: cut off if playing, dropped if waiting.
   const dismissOf = (item: Item) => item.onDismiss && (() => { forget(item.key); cancelVoice(item.key); item.onDismiss?.() })
 
   return (
     <View style={[styles.container, controlsInset, history.length > 0 && styles.containerWithPill]} pointerEvents="box-none">
+      {gpsState && (
+        // State of the position source, always first: it decides how far every card below can be trusted.
+        <View style={[styles.chip, styles.statusLine]} testID="gps-state" accessibilityRole="alert">
+          <Text style={styles.statusBadge}>{'\u26a0'} GPS</Text>
+          <Text style={styles.statusText}>{GPS_STATE_TEXT[gpsState].title}: {GPS_STATE_TEXT[gpsState].detail}</Text>
+        </View>
+      )}
       {cards.map(item => {
         const bg     = SEVERITY_BG[item.severity]
         const border = SEVERITY_BORDER[item.severity]
@@ -599,6 +598,9 @@ function makeStyles(theme: ScaledTheme) {
     alignItems:     'center',
     gap:            6,
   },
+  statusLine: { backgroundColor: SEVERITY_BG.yellow, borderLeftColor: SEVERITY_BORDER.yellow, paddingVertical: 6 },
+  statusBadge: { fontSize: 10, fontWeight: '700', letterSpacing: 0.4, color: SEVERITY_ACCENT.yellow },
+  statusText: { flex: 1, fontSize: 12, fontWeight: '600', color: theme.textPrimary },
   chipBadge: {
     fontSize:       9,
     fontWeight:     '700',

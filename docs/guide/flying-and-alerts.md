@@ -150,13 +150,13 @@ first fast fix.
 
 ### When the GPS is not good
 
-- **GPS signal lost:** if no fix arrives for 10 seconds, a banner says so.
-  The aircraft and the alerts then show the last known position, not the
-  current one. In the web app a single failed or slow fix no longer ends
+- **GPS signal lost:** if no fix arrives for 10 seconds, the first line of the
+  alert stack says so; the cards below it stay fully readable. The aircraft
+  and the alerts then show the last known position, not the current one. In the web app a single failed or slow fix no longer ends
   flying mode or closes the flight log; only refusing the location
   permission does.
 - **No GPS altitude:** some devices give a position without a height. A
-  banner says so, and airspace, obstacle and airfield alerts are then judged
+  line at the top of the alert stack says so, and airspace, obstacle and airfield alerts are then judged
   on position alone: they may show areas above or below you, and they never
   stay silent for want of a height.
 
@@ -167,7 +167,11 @@ designed to stay quiet:
 
 - Red alerts always show as a full card. Yellow alerts and notes share two
   card slots; everything else becomes a one-line chip, with "+N more"
-  beyond four.
+  beyond four. On a short map area (under about 420 px high) only one
+  yellow card fits, and under about 260 px only red alerts are cards: the
+  map is the instrument, alerts must not cover it.
+- The state of the position source (GPS signal lost, no GPS altitude) is
+  always the first line of the stack, never a card of its own.
 - A condition must hold for 2 seconds before its card shows, and a card
   stays at least 5 seconds. Red alerts show at once.
 - **Obstacles** alert only when they are ahead on your track (within about
@@ -213,7 +217,7 @@ plays.
 
 - **GPS signal lost:** in flying mode with the GPS, "GPS signal lost" is
   spoken when no position has arrived for 10 seconds (the same moment the
-  red banner appears), also with another app in front. Once per loss; it can
+  status line appears), also with another app in front. Once per loss; it can
   be said again after the signal has come back and gone again.
 - **What is spoken:** red and yellow alerts, for example "Restricted area
   ahead", "Inside control zone", "Terminal area, 300 feet above",

@@ -15,7 +15,7 @@
 
 import { useEffect, useState } from 'react'
 import { summarizeObstructionAlerts, obstructionSummaryText, obstructionDistLabel } from '@open-vfr/shared/obstructionPoints'
-import { layoutAlertStack, type AlertTier } from '@open-vfr/shared/alertStack'
+import { airspaceGroupLines, alertCardBudget, layoutAlertStack, GPS_STATE_TEXT, type AlertTier, type GpsState } from '@open-vfr/shared/alertStack'
 import { summarizeAirspaceAlerts } from '@open-vfr/shared/airspaceAlertSummary'
 import type { StableTiming } from '@open-vfr/shared/alertStability'
 import { useStableItems } from '../hooks/useStableItems'
@@ -108,6 +108,8 @@ interface Props {
    *  auto-dismisses after PLANNING_NOTICE_MS. */
   planningNotice?:       { title: string; text: string } | null
   onDismissPlanning?:    () => void
+  /** The position source is not good: shown as the first line of the stack. */
+  gpsState?:             GpsState | null
 }
 
 export function NotificationCenter({
@@ -119,8 +121,19 @@ export function NotificationCenter({
   notamNotifications = [],
   ceilingMsg,
   reminderNote, onDismissReminder,
-  planningNotice, onDismissPlanning,
+  planningNotice, onDismissPlanning, gpsState = null,
 }: Props) {
+  // Height of the map area the stack sits in: a short one gets chips instead of cards (alertCardBudget).
+  const [box, setBox] = useState<HTMLDivElement | null>(null)
+  const [mapH, setMapH] = useState<number | null>(null)
+  useEffect(() => {
+    const area = box?.offsetParent
+    if (!area || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setMapH(Math.round(area.clientHeight)))
+    ro.observe(area)
+    setMapH(Math.round(area.clientHeight))
+    return () => ro.disconnect()
+  }, [box])
   // Waypoint reminder auto-dismisses after 30s.
   useEffect(() => {
     if (!reminderNote || !onDismissReminder) return
@@ -166,7 +179,7 @@ export function NotificationCenter({
       badge: `${'▲'} ${airspaceSummary.count} AIRSPACES`,
       status: airspaceSummary.anyInside ? '▲ INSIDE' : '⚠ AHEAD',
       title: airspaceSummary.title,
-      text: yellowAlerts.map(a => `${a.name}  ${a.lower} \u2013 ${a.upper}  ${airspaceStatus(a)}`).join('\n'),
+      text: airspaceGroupLines(yellowAlerts, airspaceStatus),
       chipTitle: airspaceSummary.title,
       short: `${airspaceSummary.count}`,
       dismissible: true,
@@ -314,15 +327,29 @@ export function NotificationCenter({
   // Debounce first (no flicker at trigger edges), then split into a few full
   // cards and one-line chips.
   const { visible: stable, forget } = useStableItems(items.map(withPolicy))
-  const { cards, chips, overflow } = layoutAlertStack(stable.map(i => ({ ...i, tier: i.tier as AlertTier })))
+  const { cards, chips, overflow } = layoutAlertStack(stable.map(i => ({ ...i, tier: i.tier as AlertTier })), alertCardBudget(mapH))
   // Recently shown but no longer on screen: a muted pill opens the list.
   const history = useAlertLog([...cards, ...chips])
   const [historyOpen, setHistoryOpen] = useState(false)
-  if (stable.length === 0 && history.length === 0) return null
+  // The pill that toggles the list is gone with an empty history: do not leave the list open to reappear later.
+  useEffect(() => { if (history.length === 0) setHistoryOpen(false) }, [history.length])
+  if (stable.length === 0 && history.length === 0 && !gpsState) return null
   const dismissOf = (item: Item) => item.onDismiss && (() => { forget(item.key); item.onDismiss?.() })
 
   return (
-    <div className={css.container} role="alert" aria-live="polite">
+    <div
+      ref={setBox}
+      className={`${css.container} ${history.length > 0 ? css.containerWithPill : ''}`}
+      role="alert"
+      aria-live="polite"
+    >
+      {gpsState && (
+        // State of the position source, always first: it decides how far every card below can be trusted.
+        <div className={`${css.chip} ${css.statusLine}`} data-gps-state={gpsState}>
+          <span className={css.chipBadge}>{'\u26a0'} GPS</span>
+          <span className={css.chipTitle}>{GPS_STATE_TEXT[gpsState].title}: {GPS_STATE_TEXT[gpsState].detail}</span>
+        </div>
+      )}
       {cards.map(item => (
         <div
           key={item.key}
@@ -360,18 +387,24 @@ export function NotificationCenter({
       {overflow > 0 && (
         <div className={css.overflow}>+{overflow} more</div>
       )}
+      {historyOpen && history.length > 0 && (
+        // Opaque sheet bounded by the map area (the container is), scrolls when long: never spills over the profile below.
+        <div className={css.historySheet}>
+          {history.map(e => (
+            <div key={`${e.key}-${e.at}`} className={`${css.historyRow} ${css[e.severity]}`}>
+              <span className={css.historyTime}>{alertLogTime(e.lastAt)}</span>
+              <span className={css.chipBadge}>{e.badge}</span>
+              <span className={css.chipTitle}>{e.title}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {history.length > 0 && (
+        // Fixed bottom-left corner of the stack, not in the flow: it used to float mid-map.
         <button className={css.historyPill} onClick={() => setHistoryOpen(o => !o)} aria-expanded={historyOpen}>
           ↺ {history.length} recent
         </button>
       )}
-      {historyOpen && history.slice(0, 8).map(e => (
-        <div key={`${e.key}-${e.at}`} className={`${css.historyRow} ${css[e.severity]}`}>
-          <span className={css.historyTime}>{alertLogTime(e.lastAt)}</span>
-          <span className={css.chipBadge}>{e.badge}</span>
-          <span className={css.chipTitle}>{e.title}</span>
-        </div>
-      ))}
     </div>
   )
 }

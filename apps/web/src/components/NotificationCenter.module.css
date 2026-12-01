@@ -5,6 +5,8 @@
 .container {
   position:       absolute;
   top:            56px;
+  /* Bounded by the map area: whatever is inside (the recent list) shrinks and scrolls instead of overflowing it. */
+  bottom:         8px;
   left:           50%;
   transform:      translateX(-50%);
   z-index:        430;
@@ -110,12 +112,12 @@
 .chip {
   composes: alertCard from '../styles/shared.module.css';
   width:        100%;
+  min-height:   30px;
   box-sizing:   border-box;
   display:      flex;
   align-items:  center;
   gap:          6px;
   padding:      3px 8px;
-  min-height:   24px;
   font-size:    11px;
   animation:    slideDown 0.18s ease;
 }
@@ -149,10 +151,27 @@
   composes: alertDismiss from '../styles/shared.module.css';
 }
 /* Keep the chip one line high even with the larger touch dismiss target. */
-.chip .chipDismiss { min-height: 22px; min-width: 28px; }
+.chip .chipDismiss { min-height: 30px; min-width: 36px; }
 
 /* Recent alerts: muted pill + compact list of what was shown and is gone. */
+.historySheet {
+  pointer-events: auto;
+  width:          100%;
+  flex-shrink:    1;
+  min-height:     0;
+  overflow-y:     auto;
+  border-radius:  8px;
+  background:     #0d1520;
+  border:         1px solid rgba(255, 255, 255, 0.15);
+}
+
+/* Room under the stack for the pill (absolute, bottom-left), so a long list never runs beneath it. */
+.containerWithPill { padding-bottom: 28px; box-sizing: border-box; }
+
 .historyPill {
+  position:       absolute;
+  left:           0;
+  bottom:         0;
   pointer-events: auto;
   background:     var(--surface-overlay, rgba(0, 0, 0, 0.6));
   color:          var(--text-muted);
@@ -181,3 +200,11 @@
   opacity:     0.85;
   white-space: nowrap;
 }
+
+/* Position source state: a line, not a card; amber like a warning, never dismissible (it ends when the state does). */
+.statusLine {
+  background:        var(--alert-bg-warn);
+  border-left-color: var(--alert-border-warn);
+  pointer-events:    auto;
+}
+.statusLine .chipTitle { white-space: normal; font-weight: 600; }

@@ -5471,14 +5471,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
         </div>
       )}
 
-      {flyingMode === 'gps' && (gpsLost || gpsPosition?.noAlt) && (
-        <div className={`${css.updateBanner} ${css.staleBanner}`} role="alert">
-          {gpsLost
-            ? 'GPS signal lost: the position shown is the last known one and alerts are not current.'
-            : 'No GPS altitude: airspace, obstacle and airfield alerts are judged on position only.'}
-        </div>
-      )}
-
       {/* ── Consolidated notification stack (top-centre, severity-ordered) */}
       {flyingMode !== 'off' && (
         <NotificationCenter
@@ -5497,6 +5489,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           onDismissReminder={() => setReminderNote(null)}
           planningNotice={planningNotice}
           onDismissPlanning={dismissPlanningNotice}
+          gpsState={flyingMode === 'gps' ? (gpsLost ? 'lost' : gpsPosition?.noAlt ? 'noAlt' : null) : null}
         />
       )}
       {/* On the ground only the planning notice is shown. */}

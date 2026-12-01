@@ -192,6 +192,7 @@ import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../sty
 import { isLowMemoryDevice } from '../utils/deviceMemory'
 import { NativeSheet } from '../components/NativeSheet'
 import { BaroPromptModal } from '../components/BaroPromptModal'
+import { alertCardBudget } from '@open-vfr/shared/alertStack'
 import { CountryPromptModal } from '../components/CountryPromptModal'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
 import { CIRCUIT_FOCUS_COLOR } from '@open-vfr/shared/featureColors'
@@ -676,8 +677,8 @@ function MapScreenForCountry() {
   const controlsInStrip = CONTROLS_IN_STRIP && statusBlock != null && stripW >= STRIP_MIN_W
   const controlsRow = controlsInStrip || isLandscape
     || (mapAreaH != null && columnContentH > 0 && columnContentH > topRightMaxHeight + 1)
-  // Short map: one full alert card, the rest as one-line chips.
-  const alertMaxCards = mapAreaH != null && mapAreaH < 260 ? 1 : undefined
+  // Short map: fewer full alert cards, the rest as one-line chips (red alerts always get a card).
+  const alertMaxCards = alertCardBudget(mapAreaH)
   const topRightMaxWidth = Math.max(160, windowWidth - edgeLeft - edgeRight)
   const stackGap = controlsRow ? { marginLeft: scaledTheme.space2 } : { marginBottom: scaledTheme.space2 }
 
@@ -1674,10 +1675,9 @@ function MapScreenForCountry() {
   const editBannerShown = editSessionActive || extending
   // A flight is on but the receiver has gone quiet, or gives no altitude (and no barometer stands in): what is
   // drawn is the last known fix / alerts judge position only.
-  const gpsBannerShown = flying && !simFlight.active && !simPosition && (gpsLost || (position?.noAlt === true && bestAltFt == null))
+  const gpsDegraded = flying && !simFlight.active && !simPosition && (gpsLost || (position?.noAlt === true && bestAltFt == null))
   const bannerTopAt = (row: number) => scaledTheme.space2 + (editBannerShown ? EDIT_BANNER_H : 0) + row * BANNER_ROW_H
-  const gpsBannerRow = selectedLog ? 1 : 0
-  const airacBannerRow = gpsBannerRow + (gpsBannerShown ? 1 : 0)
+  const firstBannerRow = selectedLog ? 1 : 0
   const bannerApply = useCallback(() => { if (extending) finishExtending(); else applyEditSession() }, [extending, finishExtending, applyEditSession])
   const bannerCancel = useCallback(() => { if (editSessionActive) cancelEditAndStopExtending(); else finishExtending() }, [editSessionActive, cancelEditAndStopExtending, finishExtending])
 
@@ -2247,6 +2247,7 @@ function MapScreenForCountry() {
           rightInset={insets.railRight}
           controls={controlsInStrip ? 'none' : controlsRow ? 'row' : 'column'}
           maxCards={alertMaxCards}
+          gpsState={gpsDegraded ? (gpsLost ? 'lost' : 'noAlt') : null}
           voice={voiceOpts}
           routeAirspaceKeys={routeAirspaceKeys}
           ownAltFt={positionForAlerts && !positionForAlerts.noAlt ? positionForAlerts.altFt : null}
@@ -2265,19 +2266,9 @@ function MapScreenForCountry() {
           </View>
         )}
 
-        {/* A flight is on but the receiver has gone quiet (or gives no altitude): what is drawn is the last known fix */}
-        {gpsBannerShown && (
-          <View style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: bannerTopAt(gpsBannerRow) }]}>
-            <AppIcon name="warning" size={13} color={theme.statusWarn} />
-            <Text style={styles.pastTrackBannerTxt} numberOfLines={2}>
-              {gpsLost ? 'GPS signal lost: last known position, alerts not current' : 'No GPS altitude: alerts judged on position only'}
-            </Text>
-          </View>
-        )}
-
         {/* Outdated-AIRAC warning -- non-blocking, stacked under the log banner */}
         {outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey && (
-          <View style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: bannerTopAt(airacBannerRow) }]}>
+          <View style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: bannerTopAt(firstBannerRow) }]}>
             <AppIcon name="warning" size={13} color={theme.statusWarn} />
             <Text style={styles.pastTrackBannerTxt} numberOfLines={2}>
               Airspace data outdated — {outdatedAirac.map(o => `${o.country.toUpperCase()} AIRAC ${o.cycle}`).join(', ')} (current {currentAirac}). Verify against official AIP.
