@@ -51,6 +51,7 @@ import IconInfoCircle from '@tabler/icons-react-native/IconInfoCircle'
 import IconKey from '@tabler/icons-react-native/IconKey'
 import IconLink from '@tabler/icons-react-native/IconLink'
 import IconList from '@tabler/icons-react-native/IconList'
+import IconWorld from '@tabler/icons-react-native/IconWorld'
 import IconMap from '@tabler/icons-react-native/IconMap'
 import IconMapPin from '@tabler/icons-react-native/IconMapPin'
 import IconMinus from '@tabler/icons-react-native/IconMinus'
@@ -114,6 +115,7 @@ const ICONS = {
   locate: IconCurrentLocation,
   locateFilled: IconCurrentLocationFilled,
   layers: IconStack2,
+  globe: IconWorld,
   map: IconMap,
   merge: IconGitMerge,
   minus: IconMinus,

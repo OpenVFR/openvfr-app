@@ -192,6 +192,7 @@ import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../sty
 import { isLowMemoryDevice } from '../utils/deviceMemory'
 import { NativeSheet } from '../components/NativeSheet'
 import { BaroPromptModal } from '../components/BaroPromptModal'
+import { CountryPromptModal } from '../components/CountryPromptModal'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
 import { CIRCUIT_FOCUS_COLOR } from '@open-vfr/shared/featureColors'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
@@ -1994,6 +1995,7 @@ function MapScreenForCountry() {
           the status icons legible on a light map. */}
       <StatusScrim height={insets.top} />
       <BaroPromptModal />
+      <CountryPromptModal />
       <View style={styles.mapContainer} onLayout={(e) => setMapAreaH(Math.round(e.nativeEvent.layout.height))}>
         <AviationMap
           gpsPosition={activePosition}

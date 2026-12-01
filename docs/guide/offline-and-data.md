@@ -23,6 +23,15 @@ value is kept instead of a blank.
 Map data is per country. In Settings choose the **country**; one is active
 at a time. The map and all datasets switch to it.
 
+The first time you use the app, once the map is up and the start-up
+questions (such as the barometer and passkey offers) are answered, a
+short **Where do you fly?** card asks which country to use. It appears
+once, only when more than one country is available, and never during a
+flight. Until you answer, the default country is used. The list is
+alphabetical, gets a search field once more than eight countries are
+available, and tags the country matching your device's region as
+*Suggested*.
+
 ## Aviation data (AIRAC)
 
 Aeronautical data (airspace, aerodromes, navaids, obstacles) is refreshed

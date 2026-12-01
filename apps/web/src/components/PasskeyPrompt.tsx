@@ -4,6 +4,8 @@
  * @open-vfr/shared/passkeyPrompt; Settings keeps the permanent entry.
  */
 import { useEffect, useState } from 'react'
+import { claimModal } from '@open-vfr/shared/modalGate'
+import { useModalClaimed } from '../hooks/useModalClaimed'
 import { canOfferNever, startPasskeyOffer, type PasskeyPromptState } from '@open-vfr/shared/passkeyPrompt'
 import type { AuthState } from '../hooks/useAuth'
 import { fetchPasskeyAllowed, loadPromptState, recordDismissal } from '../utils/passkeyPrompt'
@@ -36,7 +38,15 @@ export default function PasskeyPrompt({ auth }: { auth: AuthState }) {
     })
   }, [userId, listPasskeys])
 
-  if (!prompt || !userId) return null
+  // Waits while the country offer is open; holds the modal gate while shown.
+  const otherOpen = useModalClaimed('passkey')
+  const visible = !!prompt && !!userId && !otherOpen
+  useEffect(() => {
+    if (!visible) return
+    return claimModal('passkey')
+  }, [visible])
+
+  if (!visible || !prompt || !userId) return null
 
   const close = (never = false) => {
     if (!done) recordDismissal(userId, prompt, never)

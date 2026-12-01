@@ -76,6 +76,10 @@ export function useCountries(): {
   available: AvailableCountry[] | null
   selected: string[]
   setSelected: (codes: string[]) => void
+  /** Stored selection has been read. */
+  loaded: boolean
+  /** The pilot has picked a country (the first-run offer is for those who have not). */
+  chosen: boolean
 } {
   const [s, setS] = useState(state)
   useEffect(() => {
@@ -87,7 +91,10 @@ export function useCountries(): {
   // Joined key keeps the array identity stable across unrelated renders.
   const selectedKey = resolveSelectedCountries(s.saved, s.available).join(',')
   const selected = useMemo(() => (selectedKey ? selectedKey.split(',') : []), [selectedKey])
-  return { available: s.available, selected, setSelected: setSelectedCountries }
+  return {
+    available: s.available, selected, setSelected: setSelectedCountries,
+    loaded: s.loaded, chosen: s.saved.length > 0,
+  }
 }
 
 /**

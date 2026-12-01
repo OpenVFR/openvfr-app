@@ -27,7 +27,7 @@ banners, Navigation, Vario, Simulator, Country, Offline Data and About.
 | Speed | kt, km/h | kt | |
 | Theme | Dark, Light, High contrast (shown as Hi-Con) | Dark | |
 | UI scale (native) | multiplier | 1.0 | For kneeboard or dashboard mounts viewed from a distance |
-| Country | one of the available countries | | Switches map and data. See [Offline use](./offline-and-data.md) |
+| Country | one of the available countries (a button that opens a searchable list) | | Switches map and data; also asked once on first use. See [Offline use](./offline-and-data.md) |
 
 Altitudes, speeds and other flying numbers always show the same way on every device: a comma between thousands and a dot for decimals (1,300 ft), whatever language or region the phone or browser is set to. Dates and times follow the device.
 

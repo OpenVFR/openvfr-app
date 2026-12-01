@@ -4,6 +4,7 @@
  * @open-vfr/shared/passkeyPrompt; Settings -> Account keeps the permanent row.
  */
 import React, { useEffect, useState } from 'react'
+import { claimModal } from '@open-vfr/shared/modalGate'
 import { Modal, View, Text, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { AppIcon } from './AppIcon'
 import { canOfferNever, startPasskeyOffer, type PasskeyPromptState } from '@open-vfr/shared/passkeyPrompt'
@@ -13,6 +14,7 @@ import { useInternalBarometer } from '../hooks/useInternalBarometer'
 import { fetchPasskeys } from '../utils/passkeyNative'
 import { fetchPasskeyAllowed, loadPromptState, recordDismissal } from '../utils/passkeyPrompt'
 import { baroOfferVisible } from './BaroPromptModal'
+import { useModalClaimed } from '../hooks/useModalClaimed'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 
 export function PasskeyPromptModal() {
@@ -39,7 +41,15 @@ export function PasskeyPromptModal() {
     })
   }, [userId, passkeySupported])
 
-  if (!prompt || !userId || baroOfferPending) return null
+  // Never over the country offer (it holds the modal gate while open); while this one shows, the gate keeps it waiting.
+  const countryOfferOpen = useModalClaimed('passkey')
+  const visible = !!prompt && !!userId && !baroOfferPending && !countryOfferOpen
+  useEffect(() => {
+    if (!visible) return
+    return claimModal('passkey')
+  }, [visible])
+
+  if (!visible || !prompt || !userId) return null
 
   const close = (never = false) => {
     if (!done) void recordDismissal(userId, prompt, never)

@@ -111,6 +111,7 @@ import LivePlogPanel from './LivePlogPanel'
 import WpActionMenu from './WpActionMenu'
 import LegActionMenu from './LegActionMenu'
 import SideDrawer from './SideDrawer'
+import CountryPrompt from './CountryPrompt'
 import ProfilePanel from './ProfilePanel'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import { magneticBearingDeg, bearingDeg, advancePosition } from '../utils/routeCalc'
@@ -630,7 +631,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // (useCountries). Region-scoped data (regional NOTAMs) takes the whole
   // list. One active country for now (MAX_SELECTED_COUNTRIES); the
   // landuse/hillshade/contour sources below follow it.
-  const { available: availableCountries, selected: selectedRegions, setSelected: setSelectedRegions } = useCountries()
+  const { available: availableCountries, selected: selectedRegions, setSelected: setSelectedRegions, chosen: countryChosen } = useCountries()
   const region = selectedRegions[0] ?? DEFAULT_REGION
   // Country the map's per-country sources currently point at (null until
   // the map exists). See the source-swap effects further down.
@@ -5258,6 +5259,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
   return (
     <div className={css.wrapper}>
       <SideDrawer {...drawerProps} />
+      <CountryPrompt
+        available={availableCountries}
+        selected={selectedRegions}
+        chosen={countryChosen}
+        onChoose={setSelectedRegions}
+        suppressed={flyingMode !== 'off' || !auth.user?.name}
+      />
       <div className={css.mapArea}>
         {routeUndo.editSessionActive && (
           <RouteEditBanner

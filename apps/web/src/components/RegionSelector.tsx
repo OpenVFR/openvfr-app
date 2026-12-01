@@ -1,14 +1,20 @@
 /**
  * src/components/RegionSelector.tsx
  *
- * Country picker for Settings: a dropdown of the countries the server
- * serves (GET /api/countries via useCountries). One active country at a
- * time (MAX_SELECTED_COUNTRIES); the selection is still passed around as a
- * list so raising the limit later doesn't change any signatures.
+ * Country picker for Settings: a button showing the active country(ies) that
+ * opens the same card as the first-run question (CountryCard). Picks are
+ * collected in a draft and applied on Done, so the map reloads once.
  */
 
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { IconChevronDown } from '@tabler/icons-react'
 import type { AvailableCountry } from '@open-vfr/shared/countries'
 import { COUNTRY_TESTER } from '@open-vfr/shared/countryTester'
+import { deviceLocaleTag, suggestedCountry } from '@open-vfr/shared/countryList'
+import CountryCard from './CountryCard'
+import cardCss from './CountryCard.module.css'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import css from './RegionSelector.module.css'
 
 interface Props {
@@ -20,6 +26,12 @@ interface Props {
 }
 
 export default function RegionSelector({ countries, selected, onChange, disabled }: Props) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<string[]>(selected)
+
+  // A flight started while the dialog was open: close it, Done must not swap the map's data in flight.
+  useEffect(() => { if (open && disabled) setOpen(false) }, [open, disabled])
+
   const testerOffer = (
     <p className={css.note}>
       {COUNTRY_TESTER.question}<br />
@@ -28,22 +40,56 @@ export default function RegionSelector({ countries, selected, onChange, disabled
   )
   if (!countries) return <span className={css.note}>Country list not loaded yet</span>
   if (countries.length === 0) return <span className={css.note}>No countries available</span>
+
+  const names = selected.map(code => countries.find(c => c.code === code)?.name ?? code.toUpperCase())
+  const apply = (codes: string[]) => { if (!disabled && codes.length > 0) onChange(codes); setOpen(false) }
+
   return (
     <>
-    <select
-      id="country-select"
-      className={css.select}
-      aria-label="Country"
-      title={disabled ? 'Not available during flight' : 'Country'}
-      value={selected[0] ?? ''}
-      onChange={(e) => onChange([e.target.value])}
-      disabled={disabled}
-    >
-      {countries.map((c) => (
-        <option key={c.code} value={c.code}>{c.name}</option>
-      ))}
-    </select>
-    {testerOffer}
+      <button
+        type="button"
+        id="country-select"
+        className={css.select}
+        aria-haspopup="dialog"
+        aria-label={`Country: ${names.join(', ') || 'none'}`}
+        title={disabled ? 'Not available during flight' : 'Choose country'}
+        disabled={disabled}
+        onClick={() => { setDraft(selected); setOpen(true) }}
+      >
+        <span className={css.value}>{names.join(', ') || 'Select'}</span>
+        <IconChevronDown size={14} aria-hidden="true" />
+      </button>
+      {testerOffer}
+      {/* Portal: the drawer's transform / blur would otherwise become the dialog's containing block. */}
+      {open && createPortal(
+        <RegionDialog onClose={() => setOpen(false)}>
+            <CountryCard
+              titleId="country-dialog-title"
+              title="Country"
+              body="OpenVFR shows the map, airspace and aerodrome data of one country at a time."
+              countries={countries}
+              selected={draft}
+              suggested={suggestedCountry(countries, deviceLocaleTag())}
+              onChange={setDraft}
+              primaryLabel="Done"
+              onPrimary={() => apply(draft)}
+              secondaryLabel="Cancel"
+              onSecondary={() => setOpen(false)}
+            />
+        </RegionDialog>,
+        document.body,
+      )}
     </>
+  )
+}
+
+/** Backdrop + modal keyboard handling (Tab trapped, Escape closes, focus back on the trigger); mounted only while open. */
+function RegionDialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const backdrop = useRef<HTMLDivElement>(null)
+  useDialogFocus(backdrop, onClose)
+  return (
+    <div ref={backdrop} className={cardCss.backdrop} role="dialog" aria-modal="true" aria-labelledby="country-dialog-title" onClick={onClose}>
+      <div onClick={e => e.stopPropagation()}>{children}</div>
+    </div>
   )
 }

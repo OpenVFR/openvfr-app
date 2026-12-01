@@ -30,6 +30,8 @@ export interface CountriesState {
   /** Effective selection (never empty while anything is available). */
   selected: string[]
   setSelected: (codes: string[]) => void
+  /** The pilot has picked a country (the first-run offer is for those who have not). */
+  chosen: boolean
 }
 
 export function useCountries(): CountriesState {
@@ -65,5 +67,5 @@ export function useCountries(): CountriesState {
   // Every country-data consumer follows the effective selection.
   useEffect(() => { setActiveCountries(selected) }, [selected])
 
-  return { available, selected, setSelected }
+  return { available, selected, setSelected, chosen: saved.length > 0 }
 }

@@ -35,6 +35,8 @@ import { useNearestQnh } from '../hooks/useNearestQnh'
 import { useAerodromeElevation } from '../hooks/useAerodromeElevation'
 import { useNearestAerodrome } from '../hooks/useNearestAerodrome'
 import { useCountries } from '../hooks/useCountries'
+import { CountryCard } from '../components/CountryCard'
+import { deviceLocaleTag, suggestedCountry } from '@open-vfr/shared/countryList'
 import { useFlightActive } from '../utils/flightActive'
 import { useFlightLogSync } from '../hooks/useFlightLogSync'
 import { qnhFromStationPressure } from '@open-vfr/shared/baroAltitude'
@@ -859,8 +861,11 @@ function CountriesSection() {
   const scaledTheme = useScaledTheme()
   const { available, selected, setSelected } = useCountries()
   const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<string[]>([])
   // Changing country reloads the map screen and its data: never in flight.
   const inFlight = useFlightActive()
+  // A flight started while the card was open: close it, Done must not reload the map in flight.
+  useEffect(() => { if (open && inFlight) setOpen(false) }, [open, inFlight])
   if (!available || available.length === 0) {
     return (
       <View style={styles.row}>
@@ -868,19 +873,22 @@ function CountriesSection() {
       </View>
     )
   }
-  const current = available.find(c => c.code === selected[0])
+  // Picks are collected in `draft` and applied on Done, so the map reloads once, not on every tick.
+  const names = selected.map(code => available.find(c => c.code === code)?.name ?? code.toUpperCase()).join(', ')
+  // Always saved, even when unchanged: Done is the explicit choice that ends the first-run question.
+  const apply = (codes: string[]) => { setOpen(false); if (!inFlight && codes.length > 0) setSelected(codes) }
   return (
     <>
       <TouchableOpacity
         style={[styles.row, inFlight && { opacity: 0.4 }]}
         disabled={inFlight}
-        onPress={() => setOpen(true)}
+        onPress={() => { setDraft(selected); setOpen(true) }}
         accessibilityRole="button"
-        accessibilityLabel={`Country: ${current?.name ?? 'none'}`}
+        accessibilityLabel={`Country: ${names || 'none'}`}
         accessibilityHint={inFlight ? 'Not available during flight' : 'Opens the country list'}
       >
         <Text style={styles.rowLabel}>Country</Text>
-        <Text style={styles.dropdownValue}>{current?.name ?? 'Select'}{'  \u25BE'}</Text>
+        <Text style={styles.dropdownValue}>{names || 'Select'}{'  \u25BE'}</Text>
       </TouchableOpacity>
       {inFlight && <Text style={styles.infoValue}>Not available during flight</Text>}
       <TouchableOpacity
@@ -892,25 +900,24 @@ function CountriesSection() {
         <Text style={styles.noteText}>{COUNTRY_TESTER.question}{'\n'}<Text style={{ color: scaledTheme.accentBlue }}>{COUNTRY_TESTER.action}</Text>.</Text>
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.dropdownBackdrop} onPress={() => setOpen(false)} accessibilityLabel="Close country list">
-          <View style={styles.dropdownMenu}>
-            <ScrollView>
-              {available.map(c => {
-                const on = c.code === selected[0]
-                return (
-                  <TouchableOpacity
-                    key={c.code}
-                    style={styles.dropdownItem}
-                    onPress={() => { setOpen(false); if (!on) setSelected([c.code]) }}
-                    accessibilityRole="menuitem"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Text style={[styles.dropdownItemText, on && { color: scaledTheme.accentBlue, fontWeight: '700' }]}>{c.name}</Text>
-                  </TouchableOpacity>
-                )
-              })}
-            </ScrollView>
-          </View>
+        {/* Same card as the first-run question. Tapping outside cancels; Done applies. */}
+        <Pressable style={styles.countryBackdrop} onPress={() => setOpen(false)} accessible={false}>
+          {/* Neither wrapper is an accessibility element: the rows and buttons inside stay reachable one by one. */}
+          <Pressable style={styles.countryCardWrap} onPress={() => {}} accessible={false}>
+            <CountryCard
+              testID="country-settings"
+              title="Country"
+              body="OpenVFR shows the map, airspace and aerodrome data of one country at a time."
+              countries={available}
+              selected={draft}
+              suggested={suggestedCountry(available, deviceLocaleTag())}
+              onChange={setDraft}
+              primaryLabel="Done"
+              onPrimary={() => apply(draft)}
+              secondaryLabel="Cancel"
+              onSecondary={() => setOpen(false)}
+            />
+          </Pressable>
         </Pressable>
       </Modal>
     </>
@@ -1408,6 +1415,18 @@ function makeStyles(theme: ScaledTheme) {
     paddingVertical: theme.space2,
     minWidth:        220,
     maxHeight:       '70%',
+  },
+  countryBackdrop: {
+    flex:            1,
+    justifyContent:  'center',
+    alignItems:      'center',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    padding:         theme.space4,
+  },
+  countryCardWrap: {
+    width:    '100%',
+    maxWidth: 420,
+    alignItems: 'center',
   },
   dropdownItem: {
     paddingVertical:   theme.space3,
