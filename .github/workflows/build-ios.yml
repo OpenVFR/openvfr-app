@@ -120,7 +120,7 @@ jobs:
             echo "EAS_LOCAL_BUILD_WORKINGDIR=$RUNNER_TEMP/eas-build"
             echo "CCACHE_BASEDIR=$RUNNER_TEMP/eas-build"
             echo "CCACHE_NOHASHDIR=true"
-            echo "CCACHE_MAXSIZE=2G"
+            echo "CCACHE_MAXSIZE=4G"
             echo "USE_CCACHE=1"
             echo "CCACHE_BINARY=$(brew --prefix)/bin/ccache"
           } >> "$GITHUB_ENV"

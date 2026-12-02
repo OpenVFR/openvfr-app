@@ -150,6 +150,11 @@ jobs:
             echo "EAS_LOCAL_BUILD_WORKINGDIR=$RUNNER_TEMP/eas-build"
             echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+            # Diagnostics: only ~4% of cacheable compiles hit (807 of 844 miss on
+            # identical sources). The per-call debug logs show which input differs
+            # between runs; uploaded below. Remove once the miss cause is fixed.
+            echo "CCACHE_DEBUG=1"
+            echo "CCACHE_DEBUGDIR=$RUNNER_TEMP/ccache-debug"
           } >> "$GITHUB_ENV"
           ccache --zero-stats
       - name: Build (local -- see header comment for why not EAS cloud)
@@ -176,6 +181,19 @@ jobs:
         with:
           path: ~/.cache/ccache
           key: ccache-android-${{ inputs.profile }}-${{ hashFiles('pnpm-lock.yaml', 'apps/native/package.json') }}-${{ github.run_id }}
+      - name: Upload ccache debug logs (miss diagnosis)
+        if: ${{ always() && steps.build.conclusion != 'skipped' }}
+        run: |
+          [ -d "$RUNNER_TEMP/ccache-debug" ] && tar -czf ccache-debug.tgz -C "$RUNNER_TEMP" ccache-debug || echo "::warning::no ccache debug logs"
+          ccache --show-stats -vv || true
+      - name: Upload ccache debug artifact
+        if: ${{ always() && steps.build.conclusion != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-ccache-debug
+          path: ccache-debug.tgz
+          if-no-files-found: ignore
+          retention-days: 7
       # Which store build is this? Version numbers are owned by EAS (remote
       # versioning), so read them from the finished binary and put them, with
       # the commit, in the run summary and the diagnostics artifact name. A
