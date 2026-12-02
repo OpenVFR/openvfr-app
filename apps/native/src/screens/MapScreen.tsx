@@ -129,7 +129,8 @@ import { useSettingsContext } from '../context/SettingsContext'
 import { MapPopover, type MapPopoverAction } from '../components/MapPopover'
 import { RouteEditBanner } from '../components/RouteEditBanner'
 import { CompassButton, COMPASS_BUTTON_SIZE } from '../components/CompassButton'
-import { VoiceMuteButton } from '../components/VoiceMuteButton'
+import { VoiceMuteButton, useVoiceMuted } from '../components/VoiceMuteButton'
+import { setVoiceMuted } from '../utils/voicePlayer'
 import { useGpsLostVoice } from '../hooks/useGpsLostVoice'
 import { FollowCountdown } from '../components/FollowCountdown'
 import type { MapOrientation } from '../utils/gpsTypes'
@@ -160,6 +161,8 @@ import IconMapPinPlus from '@tabler/icons-react-native/IconMapPinPlus'
 import IconPlaneDeparture from '@tabler/icons-react-native/IconPlaneDeparture'
 import IconPlaneArrival from '@tabler/icons-react-native/IconPlaneArrival'
 import IconZoomScan from '@tabler/icons-react-native/IconZoomScan'
+import IconVolume from '@tabler/icons-react-native/IconVolume'
+import IconVolumeOff from '@tabler/icons-react-native/IconVolumeOff'
 import IconListDetails from '@tabler/icons-react-native/IconListDetails'
 import { MapToolbar, type ToolGroupDef } from '../components/MapToolbar'
 import { StatusScrim } from '../components/StatusScrim'
@@ -288,6 +291,8 @@ const TOP_ZONE_H = 240
 const STRIP_MIN_W = 150
 const CONTROLS_IN_STRIP = false
 const CONTROL_BTN = 40
+/** Buttons always in the control column (tools menu, brief, layers, locate); the voice mute is the one more. */
+const COLUMN_BUTTONS_BASE = 4
 
 function MapScreenForCountry() {
   const scaledTheme = useScaledTheme()
@@ -642,11 +647,11 @@ function MapScreenForCountry() {
   // Prefer the measured height of the map area (flex:1, i.e. exactly the space
   // above the profile/gauges stack) over the constant-based estimate, which
   // over-reserved ~120dp and clipped Flight Mode / Locate off the column.
-  // On the iPhone Duo cover the info pill and compass (bottom right) move left
-  // of the rail, under this column: end the column above them.
-  const cornerReserve = insets.railRight > 0
-    ? MAP_INFO_BAR_BOTTOM_MARGIN + MAP_INFO_BAR_H + (flyingActive ? MAP_INFO_BAR_GAP + COMPASS_BUTTON_SIZE : 0)
-    : 0
+  // The info pill and, in flight, the compass sit bottom right, under this
+  // column (on the iPhone Duo cover they move left of the rail, still under
+  // it): end the column above them. When it no longer fits it becomes a row
+  // along the top (controlsRow) instead of covering them.
+  const cornerReserve = MAP_INFO_BAR_BOTTOM_MARGIN + MAP_INFO_BAR_H + (flyingActive ? MAP_INFO_BAR_GAP + COMPASS_BUTTON_SIZE : 0)
   const topRightMaxHeight = Math.max(
     120,
     mapAreaH != null
@@ -677,6 +682,13 @@ function MapScreenForCountry() {
   const controlsInStrip = CONTROLS_IN_STRIP && statusBlock != null && stripW >= STRIP_MIN_W
   const controlsRow = controlsInStrip || isLandscape
     || (mapAreaH != null && columnContentH > 0 && columnContentH > topRightMaxHeight + 1)
+  // Short map: the voice mute moves from the button column into the Map tools
+  // menu so the column does not reach the compass / info pill. An estimate from
+  // the button count (not the measured column) so the choice cannot flip-flop.
+  // Not in row layout (landscape / column already too tall): the row sits along
+  // the top and cannot reach them.
+  const voiceInMenu = voiceActive && mapAreaH != null && !controlsRow
+    && (COLUMN_BUTTONS_BASE + 1) * (CONTROL_BTN + scaledTheme.space2) > topRightMaxHeight
   // Short map: fewer full alert cards, the rest as one-line chips (red alerts always get a card).
   const alertMaxCards = alertCardBudget(mapAreaH)
   const topRightMaxWidth = Math.max(160, windowWidth - edgeLeft - edgeRight)
@@ -1712,6 +1724,7 @@ function MapScreenForCountry() {
   )
   const toolIcon = (Icon: import("@tabler/icons-react-native").Icon) => (color: string) => <Icon size={22} strokeWidth={2} color={color} />
   const navigation = useNavigation()
+  const voiceMute = useVoiceMuted()
   const toolGroups: ToolGroupDef[] = [
     { id: 'fly', label: 'Flying', items: [toolFlying
       ? { id: 'stop', label: 'Stop flying', description: 'End flying mode and close the flight log', icon: toolIcon(IconPlaneArrival),
@@ -1734,6 +1747,12 @@ function MapScreenForCountry() {
         description: 'Route table with live ETA and ATA, comms ahead and nearby nav aids.',
         icon: toolIcon(IconListDetails),
         onSelect: () => setShowPlog(true) }] : []),
+      ...(voiceInMenu ? [{ id: 'voice', label: voiceMute.muted ? 'Unmute' : 'Mute voice',
+        description: voiceMute.muted
+          ? 'Voice alerts are muted for a while. Tap to unmute them.'
+          : 'Mute voice alerts for 10 minutes, e.g. during a radio exchange.',
+        icon: voiceMute.muted ? toolIcon(IconVolumeOff) : toolIcon(IconVolume), active: voiceMute.muted, keepOpen: true,
+        onSelect: () => setVoiceMuted(!voiceMute.muted) }] : []),
     ] },
     { id: 'find', label: 'Find & look up', items: [
       { id: 'dest', label: 'Find dest.', description: 'Search aerodromes by name, fuel, surface and runway length, sorted by distance from you or the map centre',
@@ -2229,7 +2248,9 @@ function MapScreenForCountry() {
         </NativeSheet>
 
         {/* Consolidated notification stack — top-centre, severity-ordered */}
+        {/* Keyed by flying: the "recent" alert history belongs to one flight and is dropped when it ends. */}
         <NotificationCenter
+          key={flyingActive ? 'flying' : 'ground'}
           airspaceAlerts={airspaceAlerts}
           onDismissAirspace={dismissAirspace}
           obstructionAlerts={settings.alertObstacles ? obstructionAlerts : NO_ALERTS}
@@ -2424,7 +2445,7 @@ function MapScreenForCountry() {
             <FollowCountdown returnAtStore={followReturnAtStore} />
           </TouchableOpacity>
         </View>
-        {voiceActive && (
+        {voiceActive && !voiceInMenu && (
           <View style={stackGap}>
             <VoiceMuteButton style={styles.iconBtn} activeStyle={styles.iconBtnActive} />
           </View>
@@ -2543,13 +2564,13 @@ function MapScreenForCountry() {
         <VerticalProfile
           title={aheadPath.onRoute
             ? `ROUTE AHEAD · TRK ${Math.round(aheadPath.trackDeg)}°`
-            : `${waypoints.length >= 2 ? 'OFF ROUTE · ' : ''}LOOK-AHEAD · TRK ${Math.round(aheadPath.trackDeg)}°`}
+            : `${waypoints.length >= 2 ? 'OFF ROUTE · ' : ''}TRK ${Math.round(aheadPath.trackDeg)}°`}
           followAircraft={!aheadPath.onRoute}
           corridorBand={aheadPath.onRoute}
           airborneEnds={aheadAirborneEnds}
           headerStart={<ProfileModeLabel
             text={aheadPath.onRoute ? 'ROUTE AHEAD'
-              : `${waypoints.length >= 2 ? 'OFF ROUTE' : 'LOOK-AHEAD'} · TRK ${String(Math.round(aheadPath.trackDeg)).padStart(3, '0')}°`}
+              : `${waypoints.length >= 2 ? 'OFF ROUTE · ' : ''}TRK ${String(Math.round(aheadPath.trackDeg)).padStart(3, '0')}°`}
             warn={!aheadPath.onRoute && waypoints.length >= 2} />}
           headerEnd={waypoints.length >= 2 ? (
             <ProfileViewToggle label="Whole route" accessibilityLabel="Show the whole planned route" onPress={() => setShowWholeRoute(true)} />

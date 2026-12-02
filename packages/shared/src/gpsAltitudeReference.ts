@@ -175,6 +175,8 @@ export function gpsAltitudeReferenceStatus(): {
 export function describeGpsAltitudeReference(
   st: ReturnType<typeof gpsAltitudeReferenceStatus>,
   fmtDate: (iso: string) => string = (iso) => iso.slice(0, 10),
+  /** What to call the device in the text ('phone' by default; native passes 'device', as it runs on phones and tablets). */
+  device = 'phone',
 ): { value: string; detail: string; mismatch: boolean } {
   const v = st.verdict
   if (st.lastSource === 'os-msl') {
@@ -182,8 +184,8 @@ export function describeGpsAltitudeReference(
     // app. The on-ground check still runs on the raw (ellipsoidal) height,
     // which only matters as the fallback if the OS stops supplying MSL.
     return {
-      value: 'Sea level \u00b7 from the phone',
-      detail: 'The phone reports GPS altitude above mean sea level itself (iOS, Android 14 and newer), and the app uses that value as it is. '
+      value: `Sea level \u00b7 from the ${device}`,
+      detail: `The ${device} reports GPS altitude above mean sea level itself (iOS, Android 14 and newer), and the app uses that value as it is. `
         + (st.ref === 'ellipsoid'
           ? 'Without it (older Android) the app subtracts the geoid height from the height above the WGS-84 ellipsoid.'
           : 'Without it the raw GPS height is used as reported.'),
@@ -198,7 +200,7 @@ export function describeGpsAltitudeReference(
     : 'This device reports GPS altitude above mean sea level; the app uses it as it is.'
   const check = v
     ? ` Checked against the terrain while stationary on the ground: raw GPS was ${v.medianOffsetM} m above the terrain where the geoid is ${v.geoidM} m (${v.samples} samples).`
-    : ` Assumed for this platform; it is checked automatically against the terrain the next time the phone is stationary on the ground with GPS on${st.pendingSamples ? ` (${st.pendingSamples} samples so far${st.pendingMedianM != null ? `: raw GPS ${st.pendingMedianM} m above the terrain, geoid ${st.pendingGeoidM} m; it decides when that is within ${TOLERANCE_M} m of 0 or of the geoid height, with at least ${MIN_SAMPLES} samples. Indoors, upstairs or with a weak vertical fix it stays undecided` : ''})` : ''}.`
+    : ` Assumed for this platform; it is checked automatically against the terrain the next time the ${device} is stationary on the ground with GPS on${st.pendingSamples ? ` (${st.pendingSamples} samples so far${st.pendingMedianM != null ? `: raw GPS ${st.pendingMedianM} m above the terrain, geoid ${st.pendingGeoidM} m; it decides when that is within ${TOLERANCE_M} m of 0 or of the geoid height, with at least ${MIN_SAMPLES} samples. Indoors, upstairs or with a weak vertical fix it stays undecided` : ''})` : ''}.`
   const warn = mismatch ? ' This differs from what the platform is known to report: the measured reference is used.' : ''
   return { value, detail: how + check + warn, mismatch }
 }

@@ -219,6 +219,10 @@ export const SHORT_SCREEN_H     = 720
 export const DEFAULT_CHART_H_SHORT = 180
 /** The default chart height for a window of this height. */
 export const defaultChartHeight = (windowH: number) => windowH < SHORT_SCREEN_H ? DEFAULT_CHART_H_SHORT : DEFAULT_CHART_H
+/** Drag grip width; the header label stops GRIP_GAP short of its left edge. */
+const GRIP_W = 48
+const GRIP_HALF_W = GRIP_W / 2
+const GRIP_GAP = 6
 export const MIN_CHART_H      = 0
 export const MAX_CHART_H      = 400
 export const COLLAPSE_THRESHOLD = 24   // below this, treat as "collapsed"
@@ -517,6 +521,16 @@ type BackdropProps = {
   yMin: number; yMax: number; plotW: number; plotH: number; plotBottom: number; totalNm: number
   yTicks: number[]; xTicks: number[]
 }
+let backdropRev = 0
+/** '#rrggbb' only (the sky constants are). */
+const hexRgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+const SKY_BANDS = (() => {
+  const a = hexRgb(SKY_TOP), b = hexRgb(SKY_BOTTOM), n = 24
+  return Array.from({ length: n }, (_, i) => {
+    const f = i / (n - 1)
+    return `rgb(${a.map((v, k) => Math.round(v + (b[k]! - v) * f)).join(',')})`
+  })
+})()
 const RadarBackdrop = React.memo(function RadarBackdrop(P: BackdropProps) {
   const { profile, terrainPts, corridorFill, terrainPath, weatherMarks, obstacleMarks, poiMarks, xOf, yOf, yMin, yMax, plotW, plotH, plotBottom, totalNm, yTicks, xTicks } = P
   // react-native-svg (iOS) caches gradient/clipPath brushes by id and does not
@@ -527,9 +541,11 @@ const RadarBackdrop = React.memo(function RadarBackdrop(P: BackdropProps) {
   // (seen on iPad: HDG tap in the simulator turned the background into terrain
   // colours until the next turn). Every render therefore registers its defs
   // under fresh ids, and all per-band clips live in the one top-level Defs.
-  const revRef = useRef(0)
-  const rev = ++revRef.current
-  const skyId = `sky-${rev}`
+  // Deliberately mutates module state during render (a double or discarded render only skips
+  // numbers, which is harmless: it only has to be unique). A per-instance one restarted at 1 on a remount and re-used ids the
+  // native side still had cached. The whole backdrop is also keyed by it (below), so every
+  // def and its consumers are remounted and registered fresh, never updated in place.
+  const rev = ++backdropRev
   const terrainGradId = `terrainGrad-${rev}`
   const cloudGradId = `cloudGrad-${rev}`
   const cloudGradConvectiveId = `cloudGradConvective-${rev}`
@@ -542,12 +558,8 @@ const RadarBackdrop = React.memo(function RadarBackdrop(P: BackdropProps) {
     innerD: (shape.innerFloors ?? []).map(([x1, y1, x2, y2]) => `M${xOf(x1)},${yOf(y1)} L${xOf(x2)},${yOf(y2)}`).join(' '),
   }))
   return (
-    <>
+    <React.Fragment key={rev}>
         <Defs>
-          <LinearGradient id={skyId} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%"   stopColor={SKY_TOP} stopOpacity={1} />
-            <Stop offset="100%" stopColor={SKY_BOTTOM} stopOpacity={1} />
-          </LinearGradient>
           {/* Ground colour by elevation across the plot (a colour always means the same altitude). */}
           <LinearGradient id={terrainGradId} gradientUnits="userSpaceOnUse" x1="0" y1={MARGIN_T} x2="0" y2={plotBottom}>
             {terrainGradientStops(yMin, yMax).map((st, i) => (
@@ -576,7 +588,12 @@ const RadarBackdrop = React.memo(function RadarBackdrop(P: BackdropProps) {
         </Defs>
 
         {/* Sky: mid-tone gradient over the plot so dark and light symbols both stand out */}
-        <Rect x={MARGIN_L} y={MARGIN_T} width={plotW} height={plotH} fill={`url(#${skyId})`} />
+        {/* Drawn as plain colour bands, not a gradient def: on iOS the sky took the terrain
+            gradient's colours after a heading step (stale brush), and a solid fill cannot. */}
+        {SKY_BANDS.map((c, i) => (
+          <Rect key={`sky-${i}`} x={MARGIN_L} y={MARGIN_T + (plotH * i) / SKY_BANDS.length}
+            width={plotW} height={plotH / SKY_BANDS.length + 0.75} fill={c} />
+        ))}
 
         {/* Grid: every 1000 ft (and the axis floor), and every distance tick */}
         {yTicks.filter((ft) => ft % 1000 === 0 || ft === yMin).map((ft, i) => (
@@ -677,7 +694,7 @@ const RadarBackdrop = React.memo(function RadarBackdrop(P: BackdropProps) {
           })
           return <>{shapes}{labels}</>
         })()}
-    </>
+    </React.Fragment>
   )
 }, (a, b) => {
   const keys: (keyof BackdropProps)[] = ['profile', 'terrainPts', 'corridorFill', 'terrainPath', 'weatherMarks', 'obstacleMarks', 'poiMarks', 'xOf', 'yOf', 'yMin', 'yMax', 'plotW', 'plotH', 'plotBottom', 'totalNm']
@@ -2148,12 +2165,17 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // Terrain silhouette path + relief-shadow duplicate (offset down/right)
   const terrainPath = useMemo(() => {
     if (terrainPts.length === 0 || plotW <= 0) return { fill: '', shadow: '', outline: '' }
-    const pts = terrainPts.map(p => `${xOf(p.distNm).toFixed(1)},${yOf(p.elevFt).toFixed(1)}`)
+    // Finite samples only, kept inside the plot: one NaN / wild sample must never
+    // turn the ground polygon into a plot-sized fill.
     const bottomY = MARGIN_T + plotH
+    const clampY = (v: number) => Math.max(MARGIN_T, Math.min(bottomY, v))
+    const good = terrainPts.filter(p => Number.isFinite(p.distNm) && Number.isFinite(p.elevFt))
+    if (good.length === 0) return { fill: '', shadow: '', outline: '' }
+    const pts = good.map(p => `${xOf(p.distNm).toFixed(1)},${clampY(yOf(p.elevFt)).toFixed(1)}`)
     const fill = `M${xOf(0).toFixed(1)},${bottomY} L${pts.join(' L')} L${xOf(totalNm).toFixed(1)},${bottomY} Z`
     const outline = `M${pts.join(' L')}`
     // Relief shadow: same silhouette, offset +2,+3 px, drawn first (behind) at low opacity
-    const shadowPts = terrainPts.map(p => `${(xOf(p.distNm) + 2).toFixed(1)},${(yOf(p.elevFt) + 3).toFixed(1)}`)
+    const shadowPts = good.map(p => `${(xOf(p.distNm) + 2).toFixed(1)},${clampY(yOf(p.elevFt) + 3).toFixed(1)}`)
     const shadow = `M${xOf(0).toFixed(1)},${bottomY} L${shadowPts.join(' L')} L${xOf(totalNm).toFixed(1)},${bottomY} Z`
     return { fill, shadow, outline }
   }, [terrainPts, plotW, plotH, xOf, yOf, totalNm])
@@ -2517,7 +2539,8 @@ export const VerticalProfile = React.memo(function VerticalProfile({
           is absolutely centred so the WIND toggle can sit at the right edge
           of the same row without fighting it for layout space. */}
       <View style={styles.dragHandle} {...panResponder.panHandlers} onLayout={e => setHeaderW(e.nativeEvent.layout.width)}>
-        <View style={styles.headerSide}>
+        {/* Stop short of the centred grip so a long label ellipsizes instead of running under it. */}
+        <View style={[styles.headerSide, gripFits && headerW > 0 && { flex: 0, width: headerW / 2 - GRIP_HALF_W - GRIP_GAP }]}>
           {headerStart ?? (logMode ? (
             <Text style={styles.logTitle} numberOfLines={1}>
               FLIGHT LOG <Text style={styles.logDist}>{nmToDisplay(totalNm, units.distance).toFixed(1)} {distLabel(units.distance)}</Text>
@@ -2866,6 +2889,7 @@ function makeStyles(theme: ScaledTheme) {
   headerSideEnd: {
     flex:           0,
     flexShrink:     0,
+    marginLeft:     'auto',
     overflow:       'visible',
     justifyContent: 'flex-end',
   },
@@ -2873,8 +2897,8 @@ function makeStyles(theme: ScaledTheme) {
     position:        'absolute',
     alignSelf:       'center',
     left:            '50%',
-    marginLeft:      -24,
-    width:           48,
+    marginLeft:      -GRIP_HALF_W,
+    width:           GRIP_W,
     height:          5,
     borderRadius:    3,
     backgroundColor: theme.textMuted,

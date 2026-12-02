@@ -85,7 +85,7 @@ function StepperButton({ onPressIn, onPressOut, size, children }: {
 }
 
 // Approximate glyph width as a fraction of font size (bold digits).
-const EM_PER_CHAR = 0.6
+const EM_PER_CHAR = 0.66
 // Units render smaller than the number next to them.
 const UNIT_SCALE = 0.7
 
@@ -115,16 +115,16 @@ export const SimControlPanel = React.memo(function SimControlPanel({ speedKts, a
   // Fit the controls to the screen: the +/- buttons scale with the width, the
   // three columns share the remaining space in proportion to their text, and
   // one font size is chosen so the tightest column's reading still fits.
-  const rowGap = scaled.space1
+  const rowGap = scaled.space2
   const innerGap = scaled.space1
-  const btn = Math.max(22, Math.min(scaled.scale(30) * compact, Math.round(rowWidth * 0.065)))
+  const btn = Math.max(22, Math.min(scaled.scale(30) * compact, Math.round(rowWidth * 0.06)))
   const digitsNow = { hdg: 3, spd: String(Math.round(speedKts)).length, alt: String(Math.round(altFt)).length }
   const fixed = 2 * btn + 2 * innerGap          // two buttons + gaps per column
   const ems = COLUMNS.map((c) => textEm(c, digitsNow[c.key]))
   const emSum = ems.reduce((x, y) => x + y, 0)
   // Closed-form fit: columns are fixed + em_i * f wide; choose the largest f
   // (font size) so the three columns exactly fill the row.
-  const fitSize = rowWidth > 0
+  const fitSize = rowWidth > 0 && emSum > 0
     ? (rowWidth - rowGap * (COLUMNS.length - 1) - COLUMNS.length * fixed) / emSum
     : scaled.textLg
   const valueSize = Math.max(9, Math.min(scaled.textLg * compact, fitSize))
@@ -162,7 +162,7 @@ export const SimControlPanel = React.memo(function SimControlPanel({ speedKts, a
                 <StepperButton size={btn} onPressIn={v.minus} onPressOut={v.onOut}>
                   <AppIcon name="minus" size={Math.round(btn * 0.6)} color={theme.textPrimary} />
                 </StepperButton>
-                <Text style={[styles.gaugeVal, { fontSize: valueSize }]} allowFontScaling={false} numberOfLines={1}>
+                <Text style={[styles.gaugeVal, { fontSize: valueSize }]} allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
                   {v.text}<Text style={[styles.gaugeUnit, { fontSize: unitSize }]}>{v.unit}</Text>
                 </Text>
                 <StepperButton size={btn} onPressIn={v.plus} onPressOut={v.onOut}>

@@ -2640,8 +2640,14 @@ export const AviationMap = React.memo(function AviationMap({
   const showWindRef = useRef(showWind); showWindRef.current = showWind
   // True while a manual zoom has paused auto-zoom (see the follow effect).
   const autoZoomPausedRef = useRef(false)
+  const lastResizeAtRef = useRef(0)
+  const mapSizeRef = useRef<{ w: number; h: number } | null>(null)
+  /** Camera events this soon after a layout resize are the resize's, not the pilot's. */
+  const RESIZE_USER_FLAG_GRACE_MS = 800
   const handleRegionChange = useCallback((e: NativeSyntheticEvent<ViewStateChangeEvent>) => {
-    const { center, zoom, bearing, userInteraction } = e.nativeEvent
+    const { center, zoom, bearing } = e.nativeEvent
+    // Ignore "user" flags right after a layout resize (see onLayout).
+    const userInteraction = e.nativeEvent.userInteraction && Date.now() - lastResizeAtRef.current > RESIZE_USER_FLAG_GRACE_MS
     if (center) {
       // A pilot zoom (pinch / double-tap) pauses auto-zoom; a pan alone does not.
       if (userInteraction && zoom != null && Math.abs(zoom - camStateRef.current.zoom) > 0.03 && !autoZoomPausedRef.current) {
@@ -3758,7 +3764,13 @@ export const AviationMap = React.memo(function AviationMap({
       style={[StyleSheet.absoluteFill, { top: -bleedTop, bottom: -bleedBottom }]}
       onLayout={(e) => {
         const { width: w, height: h } = e.nativeEvent.layout
-        setMapSize((prev) => (prev && Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }))
+        const prev = mapSizeRef.current
+        if (prev && Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1) return
+        // A resize (flying mode opens the profile / sim panel) makes the native map
+        // report a camera change flagged as user interaction: not a pan.
+        lastResizeAtRef.current = Date.now()
+        mapSizeRef.current = { w, h }
+        setMapSize({ w, h })
       }}
     >
       {mapMountable && (

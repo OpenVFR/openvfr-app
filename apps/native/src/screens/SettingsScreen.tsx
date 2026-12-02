@@ -1258,7 +1258,7 @@ function AiracStatusRows({ data }: {
 function GpsAltitudeReferenceRow() {
   const [st, setSt] = useState(gpsAltitudeReferenceStatus)
   useEffect(() => subscribeGpsAltitudeReference(() => setSt(gpsAltitudeReferenceStatus())), [])
-  const d = describeGpsAltitudeReference(st, (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))
+  const d = describeGpsAltitudeReference(st, (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), 'device')
   return (
     <TouchableOpacity onPress={() => Alert.alert('GPS altitude', d.detail)}>
       <InfoRow label="GPS altitude" value={`${d.mismatch ? '\u26a0 ' : ''}${d.value} \u203a`} wrap />
