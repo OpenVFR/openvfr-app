@@ -16,6 +16,7 @@ import { CIRCUIT_LAYER_IDS, HOLDING_ORBIT_LAYER, REPORTING_POINT_LAYER_IDS, LABE
 import { versionedTileUrl } from '@open-vfr/shared/tileManifest'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
 import { countryDatasetFile, countryArchiveFile, type CountryDataset } from '@open-vfr/shared/countryData'
+import { basemapStack, basemapSourceId, hillshadeWaterCover, interleaveStacks, landuseSourceId } from './basemapStack'
 
 // Airspace on-map label text — class/type short code + altitude range, placed
 // along the boundary line (symbol-placement: 'line') so it repeats around the
@@ -660,6 +661,17 @@ export const LAYER_GROUPS: LayerGroup[] = [
     section: 'Terrain',
   },
   {
+    id: 'power',
+    // Overhead power lines from the basemap (source-layer 'power'): a VFR
+    // landmark and a wire hazard. Chart style: two thin purple lines with
+    // pylon marks; >= 110 kV from z9, other lines z11, local lines z12.
+    label: 'Power lines',
+    cssClass: 'groupTerrain',
+    layerIds: ['power-line', 'power-minor', 'power-pylons'],
+    defaultOn: true,
+    section: 'Terrain',
+  },
+  {
     id: 'hillshade',
     // Relief shading from Copernicus GLO-30 DEM, raster-dem (Terrarium encoding).
     // Off by default: cosmetic/context layer, not flight-safety-critical, and
@@ -728,8 +740,15 @@ function supNotStarted(nowMs: number = Date.now()): ExpressionSpecification {
   ] as unknown as ExpressionSpecification
 }
 
-export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecification {
+/**
+ * @param country      the active country (aviation data, hillshade, contours)
+ * @param mapCountries every country whose basemap + landuse archives are drawn
+ *                     (all served countries; see basemapStack.ts). Each archive
+ *                     is cut at its country's border, so they meet without overlap.
+ */
+export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: readonly string[] = [country]): StyleSpecification {
   const notStarted = supNotStarted()
+  const basemapCountries = [...new Set([country, ...mapCountries].map((c) => c.toLowerCase()))]
   return ({
     version: 8,
     // Hosted glyphs/sprites -- via jsDelivr's GitHub CDN mirror rather than
@@ -748,21 +767,11 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
     sprite:
       'https://cdn.jsdelivr.net/gh/protomaps/basemaps-assets@main/sprites/v4/light',
     sources: {
-      // Layer 1 — Protomaps OSM basemap (terrain, roads, water, cities)
-      protomaps: {
-        type: 'vector',
-        url: getBasemapSource(country).url,
-        // Tiles extracted at minzoom=7/maxzoom=12 (country-bbox detail only
-        // — see docs/self-hosting.md). z0-6 is deliberately NOT in
-        // this archive; that range is covered by 'protomaps-overview' below
-        // so every per-country detail file doesn't re-embed an identical
-        // copy of the whole-continent low-zoom data (wasteful for native
-        // offline multi-country sync). MapLibre overzooms vector data
-        // automatically so roads/labels stay visible past z12.
-        maxzoom: 12,
-        attribution:
-          '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors (ODbL)',
-      },
+      // Layer 1 — per-country basemap archives (terrain, roads, water, towns,
+      // power lines), z7-12, each cut at its country's border: drawn together
+      // they meet without gap or overlap (basemapStack.ts). MapLibre overzooms
+      // past z12.
+      ...Object.fromEntries(basemapCountries.map((cc) => [basemapSourceId(cc), getBasemapSource(cc)])),
 
       // Shared low-zoom (z0-6) Europe-wide overview — single file, built
       // once, NOT country-specific. Fills the gap outside 'protomaps'
@@ -901,7 +910,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       //
       // Source-layer name: 'landuse'  (matches tippecanoe's -l landuse flag)
       // Properties: kind (farmland|residential|commercial|industrial), country
-      'osm-landuse': getLanduseSource(country),
+      ...Object.fromEntries(basemapCountries.map((cc) => [landuseSourceId(cc), getLanduseSource(cc)])),
       'osm-hillshade': getHillshadeSource(country),
       'osm-contours': getContoursSource(country),
 
@@ -973,8 +982,11 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       // two vector sources can't share layer ids in one MapLibre style.
       // maxzoom:7 on every layer here stops MapLibre painting this set once
       // the detail source's z7+ tiles take over (avoids double-paint/blur).
-      ...(layers('protomaps-overview', LIGHT, { lang: 'sv' }) as StyleSpecification['layers']).map(
-        (l) => ({ ...l, id: `ov-${l.id}`, maxzoom: 7 }),
+      // background/earth/water stay on at EVERY zoom: they are what shows
+      // where no country archive has tiles (open sea beyond the 12 nm
+      // territorial sea, a country we do not serve past the 50 km border strip).
+      ...(layers('protomaps-overview', LIGHT, { lang: 'en' }) as StyleSpecification['layers']).map(
+        (l) => ((['background', 'earth', 'water'] as string[]).includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
       ),
 
       // ── Layer 1: Protomaps basemap ───────────────────────────────────────
@@ -1021,103 +1033,15 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
         // indistinguishable from the void and from one another to the eye.
         // Bumped saturation/hue-separation on all three below while keeping them
         // pastel/subtle (aviation-chart-appropriate, not garish).
-        const FARMLAND_CREAM = 'rgba(242,237,200,1)'
-
-        const pm = (layers('protomaps', LIGHT, { lang: 'sv' }) as StyleSpecification['layers']).map(
-          (layer) => {
-            if (layer.id === 'background') {
-              // BUG FIX: this layer has type:'background' with NO zoom
-              // restriction by default -- background-type layers paint a
-              // flat opaque colour across the ENTIRE viewport unconditionally
-              // at every zoom, regardless of whether the source actually has
-              // tile data there. Confirmed live: it was silently painting
-              // solid grey over all 71 correctly-rendering 'ov-'-prefixed
-              // overview layers underneath it (which sit earlier/below in
-              // paint order) -- queryRenderedFeatures showed real overview
-              // features present, but totally invisible under this one
-              // layer. minzoom:7 matches the detail source's own real data
-              // floor (see 'protomaps' source's own minzoom=7 comment above)
-              // -- 'ov-background' (maxzoom:7) already covers the base
-              // background role below that.
-              return { ...layer, minzoom: 7 }
-            }
-            if (layer.id === 'landcover') {
-              // Override opacity so landcover stays visible at VFR planning zooms,
-              // AND override the farmland fill-color to ICAO cream so the z10→z11
-              // handoff to our OSM layer is seamless (no green→cream jump).
-              const origPaint = (layer as { paint?: Record<string, unknown> }).paint ?? {}
-              const origColor = origPaint['fill-color'] as unknown[]
-              // origColor is a 'match' expression: ['match', ['get','kind'], 'grassland', c, ...]
-              // Swap the farmland stop (index 8) to ICAO cream.
-              const patchedColor = Array.isArray(origColor)
-                ? origColor.map((v, i) => {
-                    // The element immediately after the 'farmland' string literal is its color value
-                    const prev = origColor[i - 1]
-                    return typeof prev === 'string' && prev === 'farmland' ? FARMLAND_CREAM : v
-                  })
-                : origColor
-              return {
-                ...layer,
-                paint: {
-                  ...origPaint,
-                  'fill-color': patchedColor,
-                  'fill-opacity': [
-                    'interpolate', ['linear'], ['zoom'],
-                    5, 0,
-                    7, 0.85,
-                    // No upper stop — MapLibre clamps to 0.85 at all higher zooms.
-                  ],
-                },
-              }
-            }
-            return layer
-          },
-        )
-
-        // Insert landuse-fill just before the Protomaps 'buildings' fill layer.
-        // Protomaps interleaves several fill layers among the road lines:
-        //   landuse_runway, water, landuse_pedestrian, landuse_pier, buildings
-        // By inserting before 'buildings' (not before the first line):
-        //   - Protomaps water (lakes/rivers) renders BELOW our fills →
-        //     wetland polygons are visible above lake polygons, not hidden by them
-        //   - Buildings render ABOVE our fills → correct urban rendering
-        //   - All road lines and labels are also above us ✓
-        const buildingsIdx = pm.findIndex((l: { id?: string }) => l.id === 'buildings')
-        const insertAt = buildingsIdx !== -1 ? buildingsIdx : pm.length
-
-        // ── OSM landuse fill — farmland / residential / commercial / industrial
-        // Farmland uses ICAO cream (same as the patched Protomaps landcover above)
-        // for a seamless z10→z11 transition. Forest is never loaded into PostGIS —
-        // it is handled entirely by Protomaps landuse_park.
-        const landuseFill = {
-          id: 'landuse-fill',
-          type: 'fill',
-          source: 'osm-landuse',
-          'source-layer': 'landuse',
-          paint: {
-            'fill-color': [
-              'match', ['get', 'kind'],
-              'farmland',    FARMLAND_CREAM,
-              'residential', 'rgba(221,214,204,1)',
-              'commercial',  'rgba(205,197,222,1)',
-              'industrial',  'rgba(184,206,213,1)',
-              'wetland',     'rgba(188,220,235,1)',  // pale blue — aviation chart convention
-                             'rgba(220,220,220,0)',
-            ],
-            'fill-opacity': 0.85,
-          },
-        } as StyleSpecification['layers'][number]
+        // Every map country's basemap stack (theme + towns + landuse fill +
+        // railway/power/village chart layers), interleaved layer by layer so
+        // the theme's paint order holds across countries (basemapStack.ts).
+        const withLanduse = interleaveStacks(basemapCountries.map((cc) => basemapStack(cc))) as StyleSpecification['layers']
 
         // ── Runway/taxiway lines: interleave BEFORE basemap symbol layers ──────
-        // Protomaps puts all text/symbol layers (road names, place labels) at the
-        // end of its 71-layer stack.  If our line layers follow the full Protomaps
-        // spread they overdraw those labels.  Insert them just before the first
-        // Protomaps symbol layer so basemap text stays on top.
-        const firstSymbolIdx = pm.findIndex((l: { type?: string }) => l.type === 'symbol')
-        // +1 accounts for landuseFill already being inserted at insertAt (<= firstSymbolIdx)
-        const runwayInsertAt = (firstSymbolIdx !== -1 ? firstSymbolIdx : pm.length) + 1
-
-        const withLanduse = [...pm.slice(0, insertAt), landuseFill, ...pm.slice(insertAt)]
+        // so basemap text stays on top of them.
+        const firstSymbolIdx = withLanduse.findIndex((l: { type?: string }) => l.type === 'symbol')
+        const runwayInsertAt = firstSymbolIdx !== -1 ? firstSymbolIdx : withLanduse.length
         return [
           ...withLanduse.slice(0, runwayInsertAt),
           // ── Taxiways / aprons (OSM, static GeoJSON from R2) ──
@@ -1289,16 +1213,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       // basemap water back on top so that continuation is never visible on
       // the water itself. Same source-layer/filter/colour as the Protomaps
       // 'water' layer; toggled together with 'hillshade' (LAYER_GROUPS).
-      {
-        id: 'hillshade-water-cover',
-        type: 'fill',
-        source: 'protomaps',
-        'source-layer': 'water',
-        filter: ['==', '$type', 'Polygon'],
-        maxzoom: 11,
-        layout: { visibility: 'none' },
-        paint: { 'fill-color': LIGHT.water },
-      },
+      ...basemapCountries.map((cc) => hillshadeWaterCover(cc) as StyleSpecification['layers'][number]),
 
       // ── Elevation contour lines (Copernicus GLO-30 DEM, vector) ────────
       // Rendered above basemap fills/labels (so isolines aren't buried under

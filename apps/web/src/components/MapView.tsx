@@ -55,6 +55,27 @@ import {
   AVIATION_LABEL_LAYERS,
   AIRSPACE_BORDER_WIDTHS,
 } from '../styles/map-style'
+import { layersWithBaseId, PYLON_IMAGE, pylonImage } from '../styles/basemapStack'
+import { K_COUNTRIES_AVAILABLE } from '../utils/countryData'
+
+/**
+ * Countries whose basemap + landuse archives the style draws: every served
+ * country (the /api/countries list cached by useCountries) + the active one.
+ * Each archive is cut at its country's border and a PMTiles source only fetches
+ * tiles inside its bounds, so drawing all of them costs a header each.
+ * VITE_BASEMAP_COUNTRIES (comma list) overrides, for local tests.
+ * Read once at map creation: a changed list applies at the next reload.
+ */
+function mapCountries(active: string): string[] {
+  const override = (import.meta.env.VITE_BASEMAP_COUNTRIES as string | undefined)?.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean)
+  if (override?.length) return [...new Set([active, ...override])]
+  try {
+    const list = JSON.parse(localStorage.getItem(K_COUNTRIES_AVAILABLE) ?? '[]') as { code?: string }[]
+    return [...new Set([active, ...list.map((c) => (c.code ?? '').toLowerCase()).filter(Boolean)])]
+  } catch {
+    return [active]
+  }
+}
 import { buildRunwayWindHighlight, effectiveMagBrg, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import { withTimeout } from '@open-vfr/shared/promiseTimeout'
@@ -1835,7 +1856,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     appliedRegionRef.current = region
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: getMapStyle(region),
+      style: getMapStyle(region, mapCountries(region)),
       // Last known own position (Passive location mode) when there is one;
       // the home-airfield fly-to below still takes over when set.
       // Without one, the middle of the active country.
@@ -1858,6 +1879,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
       fadeDuration: 0,
     })
     mapRef.current = map
+    // dev only: lets browser tests move the map (window.__ovfrMap.jumpTo(...))
+    if (import.meta.env.DEV) (window as unknown as { __ovfrMap?: maplibregl.Map }).__ovfrMap = map
 
     // Zoom buttons only: orientation lives in MapCompass (bottom right, as on native).
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
@@ -1901,6 +1924,11 @@ export default function MapView({ auth }: { auth: AuthState }) {
       registerAircraftImageFromSvg(map, url).catch(console.warn)
     }
     const handleStyleImageMissing = (ev: { id: string }) => {
+      if (ev.id === PYLON_IMAGE && !map.hasImage(PYLON_IMAGE)) {
+        const img = pylonImage()
+        if (img) map.addImage(PYLON_IMAGE, img, { pixelRatio: 2 })
+        return
+      }
       registerAllImages()
       registerWindBarbIcon(map, ev.id)
     }
@@ -3244,7 +3272,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
         paint: {
           'color-relief-color': buildTerrainColorExpr(2000),
         },
-      } as maplibregl.LayerSpecification, 'landuse-fill')
+      } as maplibregl.LayerSpecification, layersWithBaseId(map.getStyle()?.layers ?? [], 'landuse-fill')[0])
 
       // ── Extended runway centrelines ───────────────────────────────────────
       // Two-layer setup: faint lines for all nearby ends, bright line for the
@@ -4101,7 +4129,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
         const on =
           (visibility[group.id] ?? group.defaultOn) &&
           !(basemapMode === 'satellite' && group.section === 'Terrain')
-        group.layerIds.forEach((layerId) => {
+        // a base id also covers its per-country copies (`landuse-fill@se`, see basemapStack.ts)
+        const styleLayers = map.getStyle()?.layers ?? []
+        group.layerIds.flatMap((id) => layersWithBaseId(styleLayers, id)).forEach((layerId) => {
           if (map.getLayer(layerId)) {
             map.setLayoutProperty(layerId, 'visibility', on ? 'visible' : 'none')
           }
@@ -4161,16 +4191,19 @@ export default function MapView({ auth }: { auth: AuthState }) {
       }
 
       // Toggle all Protomaps vector layers
-      PROTOMAPS_LAYER_IDS.forEach((id) => {
-        if (map.getLayer(id)) {
-          map.setLayoutProperty(id, 'visibility', isSat ? 'none' : 'visible')
+      // every layer on a basemap source (overview + each country's `protomaps@cc`)
+      for (const l of map.getStyle()?.layers ?? []) {
+        const src = (l as { source?: string }).source ?? ''
+        if (src.startsWith('protomaps') && !layersWithBaseId([l], 'hillshade-water-cover').length) {
+          map.setLayoutProperty(l.id, 'visibility', isSat ? 'none' : 'visible')
         }
-      })
+      }
+      void PROTOMAPS_LAYER_IDS
 
       // OSM landuse-fill comes from its own PMTiles source, not Protomaps —
       // must be hidden separately in satellite mode.
-      if (map.getLayer('landuse-fill')) {
-        map.setLayoutProperty('landuse-fill', 'visibility', isSat ? 'none' : 'visible')
+      for (const id of layersWithBaseId(map.getStyle()?.layers ?? [], 'landuse-fill')) {
+        map.setLayoutProperty(id, 'visibility', isSat ? 'none' : 'visible')
       }
 
 
