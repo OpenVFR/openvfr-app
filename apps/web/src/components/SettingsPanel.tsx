@@ -199,9 +199,10 @@ export default function SettingsPanel({ units, onUnitsChange, countries, selecte
       </div>
 
       <div className={css.section}>
-        <span className={css.label}>Country</span>
+        <span className={css.label}>Home country</span>
         <div>
           <RegionSelector countries={countries} selected={selectedCountries} onChange={onSelectedCountriesChange} disabled={inFlight} />
+          <span className={css.lockedNote}>Where the map starts. The map and aviation data of every country we cover are shown anyway.</span>
           {inFlight && (
             <span className={css.lockedNote}>Not available during flight</span>
           )}
