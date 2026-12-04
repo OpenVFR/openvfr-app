@@ -157,11 +157,14 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
       // first symbol layer: lines and point symbols go just below all labels
       out.push(
         { id: `power-line${sfx}`, type: 'line', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'line'],
+          // from z10, one zoom after the railways (z8 casing): at z9 the lines (in the data from z9) competed with
+          // roads and rail for attention while adding little; the Low offline level (z<=10) still shows them
+          minzoom: 10,
           paint: {
             'line-color': POWER_PURPLE, 'line-opacity': 0.9,
-            'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 12, 1.0, 14, 1.3],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 12, 1.0, 14, 1.3],
             'line-gap-width': ['interpolate', ['linear'], ['zoom'],
-              9, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 1.6, 0.9],
+              10, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 1.6, 0.9],
               12, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 3.0, 2.2],
               14, 3.5],
           } } as AnyLayer,
