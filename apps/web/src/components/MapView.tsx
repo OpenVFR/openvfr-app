@@ -1503,13 +1503,16 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // rounded to 0.1 deg so a GPS tick doesn't recompute this every second.
   const notamPosLat = flyingMode !== 'off' && gpsPosition ? Math.round(gpsPosition.lat * 10) / 10 : null
   const notamPosLng = flyingMode !== 'off' && gpsPosition ? Math.round(gpsPosition.lng * 10) / 10 : null
+  // + the active countries (those the map shows from z6, see below): NOTAM
+  // markers where the pilot is looking too. The set only changes when a
+  // country enters/leaves the view, and the hook refetches only on a change.
   const notamRegions = useMemo(
     () => notamRegionsFor({
-      selected: selectedRegions,
+      selected: [...selectedRegions, ...(countriesKey ? countriesKey.split(',') : [])],
       route: routeWaypoints,
       position: notamPosLat !== null && notamPosLng !== null ? { lat: notamPosLat, lng: notamPosLng } : null,
     }),
-    [selectedRegions, routeWaypoints, notamPosLat, notamPosLng],
+    [selectedRegions, countriesKey, routeWaypoints, notamPosLat, notamPosLng],
   )
 
   // ── Active countries (multi-country model, no picker) ─────────────────────
