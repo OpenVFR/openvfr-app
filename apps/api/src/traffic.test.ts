@@ -133,3 +133,19 @@ test('default poll box covers every region (Iceland too) and stays a 4-credit ca
   assert.ok((n - s) * (e - w) > 400)
   for (const b of ALL_BOXES) assert.ok(b[0] >= s && b[1] >= w && b[2] <= n && b[3] <= e)
 })
+
+test('cell scope: targets inside the cells only, OGN codes = regions the cells touch, same set = same object', async () => {
+  const { makeCellScope, scopeForRequest, filterScope } = await import('./trafficRegions')
+  const scope = makeCellScope(['55_12', '55_13', '55_12', 'bad'])
+  assert.equal(scope.key, 'c:55_12,55_13')
+  assert.ok(scope.codes.includes('se') && scope.codes.includes('dk'), scope.codes.join(','))
+  assert.equal(makeCellScope(['55_13', '55_12']), scope)
+  const batch = { polledAt: 1, states: [
+    { icao24: 'a', lat: 55.6, lon: 13.0 }, { icao24: 'b', lat: 55.6, lon: 11.5 }, { icao24: 'c', lat: null, lon: null },
+  ] } as unknown as Parameters<typeof filterScope>[0]
+  assert.deepEqual(filterScope(batch, scope).states.map((s) => s.icao24), ['a'])
+  // cells win over regions; a bare list is regions; neither = default region
+  assert.equal(scopeForRequest({ regions: ['de'], cells: ['55_12', '55_13'] }), scope)
+  assert.equal(scopeForRequest(['dk', 'se']).key, 'dk,se')
+  assert.equal(scopeForRequest({}).key, 'se')
+})
