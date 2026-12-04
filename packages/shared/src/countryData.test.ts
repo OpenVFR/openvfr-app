@@ -4,7 +4,7 @@ import {
   configureCountryData, setActiveCountries, getActiveCountries, loadCountryGeojson,
   countryDatasetFile, countryArchiveFile, countryCuratedFiles, mergeFeatureCollections, countryDatasetSource,
   onActiveCountriesChange, invalidateCountryData, countryFileUrlReady,
-  getServedCountries, setServedCountries, onServedCountriesChange,
+  getServedCountries, setServedCountries, onServedCountriesChange, prefetchCountryFiles,
 } from './countryData'
 
 const fc = (...features: FeatureCollection['features']): FeatureCollection => ({ type: 'FeatureCollection', features })
@@ -201,5 +201,21 @@ describe('multi-country loading', () => {
     expect(getServedCountries()).toEqual(['dk', 'se'])
     expect(seen).toEqual([['dk', 'se']])
     expect(getActiveCountries()).toEqual(['se'])
+  })
+})
+
+describe("prefetchCountryFiles", () => {
+  it("fetches the files once, and a later merged load reuses them without fetching again", async () => {
+    await prefetchCountryFiles(["dk"], ["aerodromes"])
+    expect(fetched).toEqual(["https://tiles/dk-aerodromes.geojson"])
+    const merged = await loadCountryGeojson("aerodromes", ["se", "dk"])
+    expect(merged.features.map(f => f.properties?.["icao"]).sort()).toEqual(["EKBI", "EKCH", "ESSA"])
+    expect(fetched).toEqual(["https://tiles/dk-aerodromes.geojson", "https://tiles/se-aerodromes.geojson"])
+  })
+
+  it("never rejects; a missing file is not cached (the real load tries again)", async () => {
+    await expect(prefetchCountryFiles(["dk"], ["airspace"])).resolves.toBeUndefined()
+    await expect(loadCountryGeojson("airspace", ["dk"])).rejects.toThrow()
+    expect(fetched.filter(u => u.endsWith("dk-airspace.geojson"))).toHaveLength(2)
   })
 })

@@ -18,6 +18,11 @@ export type LonLatBounds = readonly [number, number, number, number]
 
 export const MIN_VIEW_ZOOM = 6
 export const VIEW_MARGIN_DEG = 0.3
+/**
+ * Wider ring for prefetching (countriesNearView): a served country this close to the view has its aviation files fetched
+ * ahead (not shown), so panning across the border shows its airspace at once instead of after the download.
+ */
+export const PREFETCH_MARGIN_DEG = 1.5
 const LEG_STEP_KM = 20
 
 export interface ScopeInput {
@@ -53,6 +58,17 @@ function samplesAlong(a: { lat: number; lng: number }, b: { lat: number; lng: nu
   const out = []
   for (let i = 0; i <= n; i++) out.push({ lat: a.lat + (b.lat - a.lat) * i / n, lng: a.lng + (b.lng - a.lng) * i / n })
   return out
+}
+
+/**
+ * Served countries whose box lies within `margin` degrees of the view (only from MIN_VIEW_ZOOM, like the map scope), sorted:
+ * candidates for prefetching their files before they enter the scope.
+ */
+export function countriesNearView(
+  served: readonly string[], view: LonLatBounds | null | undefined, zoom: number | undefined, margin = PREFETCH_MARGIN_DEG,
+): string[] {
+  if (!view || (zoom ?? 0) < MIN_VIEW_ZOOM) return []
+  return [...new Set(served.map((c) => c.toLowerCase()))].filter((c) => intersectsView(c, view, margin)).sort()
 }
 
 /** Served countries in scope, sorted. */
