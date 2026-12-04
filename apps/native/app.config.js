@@ -16,11 +16,22 @@
 //                      work. Defaults to openvfr.org, the maintainers' own
 //                      instance; forks set their own.
 //
+//   EXPO_UPDATES_BASE -- origin of a self-hosted update host (docs/self-hosting.md
+//                      "App updates"), e.g. https://updates.example.org. Unset =
+//                      updates are off and the app only ever runs the JS bundle
+//                      built into the binary (forks, dev builds).
+//   EXPO_UPDATES_CODE_SIGNING_CERT -- path (relative to apps/native) of the
+//                      update signing certificate (PEM). Required when
+//                      EXPO_UPDATES_BASE is set: the app accepts signed updates only.
+//
 // Self-hosters / forks: run `eas init` in apps/native, then export the
 // variables above (locally in your shell or `.env`, in CI as secrets/vars).
 // Plain `expo start` / `expo run:*` work without any being set.
 
+const fs = require('fs')
+const path = require('path')
 const appJson = require('./app.json')
+const { UPDATE_CHANNEL_HEADER, DEFAULT_UPDATE_CHANNEL } = require('./updateChannels')
 
 // Optional tile host key (EXPO_PUBLIC_TILE_KEY, src/config.ts). The app ignores a malformed one with only a console warning,
 // i.e. a release build would run keyless and every tile request would get 403: fail the build instead. Same pattern as
@@ -28,6 +39,34 @@ const appJson = require('./app.json')
 const tileKey = (process.env.EXPO_PUBLIC_TILE_KEY || '').trim()
 if (tileKey && !/^[A-Za-z0-9_-]{16,128}$/.test(tileKey)) {
   throw new Error(`EXPO_PUBLIC_TILE_KEY is malformed (${tileKey.length} characters): it must be 16-128 characters of A-Z a-z 0-9 _ -`)
+}
+
+// Self-hosted updates (expo-updates, Expo Updates protocol v1). Only signed
+// updates are accepted, and each binary only takes updates built for its exact
+// native setup (fingerprint runtime version), see docs/self-hosting.md.
+function updatesConfig() {
+  const base = (process.env.EXPO_UPDATES_BASE || '').trim().replace(/\/+$/, '')
+  if (!base) return { updates: { enabled: false } }
+  if (!/^https:\/\//.test(base)) throw new Error(`EXPO_UPDATES_BASE must be an https:// origin (got ${base})`)
+  const certPath = (process.env.EXPO_UPDATES_CODE_SIGNING_CERT || '').trim()
+  if (!certPath) throw new Error('EXPO_UPDATES_BASE is set but EXPO_UPDATES_CODE_SIGNING_CERT is not: updates must be signed')
+  if (!fs.existsSync(path.resolve(__dirname, certPath))) throw new Error(`EXPO_UPDATES_CODE_SIGNING_CERT: ${certPath} not found`)
+  return {
+    runtimeVersion: { policy: 'fingerprint' },
+    updates: {
+      enabled: true,
+      url: `${base}/manifest`,
+      // Check once per cold start, never wait for it: the app starts with what it
+      // has, a new update is used from the next cold start.
+      checkAutomatically: 'ON_LOAD',
+      fallbackToCacheTimeout: 0,
+      // Every store binary is built for the default channel; testers switch at
+      // runtime (src/appUpdates.ts). The key must be declared here for that.
+      requestHeaders: { [UPDATE_CHANNEL_HEADER]: DEFAULT_UPDATE_CHANNEL },
+      codeSigningCertificate: certPath,
+      codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' },
+    },
+  }
 }
 
 module.exports = ({ config }) => {
@@ -39,6 +78,7 @@ module.exports = ({ config }) => {
   return {
     ...base,
     ...(owner ? { owner } : {}),
+    ...updatesConfig(),
     ios: {
       ...(base.ios ?? {}),
       associatedDomains: [`webcredentials:${rpId}`],

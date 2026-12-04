@@ -123,7 +123,10 @@ Legend: **Yes** = available, **Partial** = available with differences
 - **Files.** The web app downloads files (GPX). Native opens the system
   share sheet.
 - **Updates.** The web app updates itself when you reload. Native updates
-  come through the app store; a version the server no longer supports asks
+  come through the app store. Small fixes can also arrive as an app update
+  without the store: it downloads in the background while the app is open
+  and is used the next time you start the app (never in the middle of a
+  session). A version the server no longer supports asks
   you to update before it can be used (see
   [Troubleshooting](./troubleshooting.md#install-update-and-reset)).
 

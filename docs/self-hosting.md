@@ -686,3 +686,63 @@ api, PostgREST and cron (and re-set their passwords: renaming clears an MD5 pass
   Open-Meteo's free tier is for
   non-commercial use only (open-meteo.com/en/terms); a commercial
   deployment needs an Open-Meteo API subscription.
+
+## 5. App updates (native, optional)
+
+The native app can take JavaScript and asset updates from your own static
+host, without a store release (`expo-updates`, Expo Updates protocol v1). Off
+unless configured: without it the app only runs the bundle built into the
+binary. Changes to native code (new or upgraded native packages, Expo/React
+Native upgrades, config plugins, permissions, icons) always need a store
+build; each binary only takes updates built for its exact native setup.
+
+**Build** (`apps/native/app.config.js`, set like the other build variables):
+
+- `EXPO_UPDATES_BASE`: https origin of the update host. The app checks
+  `<base>/manifest` once per cold start, never waits for it, and uses a new
+  update from the next cold start.
+- `EXPO_UPDATES_CODE_SIGNING_CERT`: path (relative to `apps/native`) of the
+  signing certificate; required. Create a key pair once with
+  `npx expo-updates codesigning:generate --key-output-directory <secret dir>
+  --certificate-output-directory <dir> --certificate-validity-duration-years 10
+  --certificate-common-name "<your name>"`. Keep the private key out of the
+  repo (a CI secret); the app accepts only updates signed with it.
+- The runtime version is a fingerprint of the native setup and of this
+  config: build and publish with the same values (the update URL, the
+  certificate path and `EAS_PROJECT_ID` count; `EXPO_PUBLIC_*` values do not).
+
+**Publish** (from `apps/native`, same environment as the build):
+
+```bash
+node scripts/updates/publish.mjs --platform android --channel production --key <private-key.pem>
+```
+
+It exports the bundle, signs the manifest and writes `dist-updates/bucket/`,
+laid out as the host serves it: `assets/<sha256>` (content-addressed, never
+changed: cache for a year), `m/<channel>/<platform>/<runtime>` (the current
+update, a static `multipart/mixed` file) and `history/...` (plain manifests).
+Upload `assets/` and `history/` first and the `m/` file last;
+`dist-updates/objects.json` lists the content type and cache control to set
+on each object. `--from <history .json>` publishes an earlier update again
+(rollback, or promoting a tested beta update to production: the assets are
+already on the host); `--rollback-to-embedded` sends clients back to the
+built-in bundle.
+
+**Host**: any static host that answers `GET /manifest` with the file
+`m/<expo-channel-name>/<expo-platform>/<expo-runtime-version>` (three
+request headers) and adds the response headers `expo-protocol-version: 1`
+and `expo-sfv-version: 0`. `apps/native/scripts/updates/nginx.conf` does
+this; behind a CDN, either do not cache `/manifest` or include the three
+headers in the cache key. A 404 means "no update" and the app keeps what it
+has.
+
+**Channels**: every binary asks for `production`. When the build has a
+second backend (`EXPO_PUBLIC_STAGING_API_BASE`), switching the app to it
+also switches the update channel to `beta`, and back. Under `beta` the
+built-in bundle is not used as a fallback, so the first start after
+switching waits for the beta download; publish a `beta` update for every
+runtime your testers have.
+
+**Garbage collection**: never delete an asset by age (an unchanged asset is
+still used by today's update). Delete only assets no kept manifest
+(`m/` and the `history/` entries you keep) refers to.

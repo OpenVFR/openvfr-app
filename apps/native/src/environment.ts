@@ -15,6 +15,7 @@ import { File, Paths } from 'expo-file-system'
 import {
   resolveAppEnvironment, isAppEnvironmentId, appEnvironmentLabel, type AppEnvironmentId,
 } from '@open-vfr/shared/appEnvironment'
+import { applyUpdateChannel } from './appUpdates'
 
 export type { AppEnvironmentId }
 export { appEnvironmentLabel }
@@ -62,6 +63,11 @@ export const ACTIVE_ENVIRONMENT: AppEnvironmentId = resolveAppEnvironment({
 // What the next start will use; changes only through saveEnvironment().
 let next: AppEnvironmentId = ACTIVE_ENVIRONMENT
 
+// The update channel follows the environment (src/appUpdates.ts). Also run at
+// startup: repairs a mismatch, e.g. a tester already on staging when the first
+// build with updates was installed.
+applyUpdateChannel(ACTIVE_ENVIRONMENT)
+
 /** The environment the next app start will use. */
 export function nextEnvironment(): AppEnvironmentId {
   return next
@@ -87,5 +93,6 @@ export function saveEnvironment(id: AppEnvironmentId): void {
   if (f.exists) f.delete()  // same write pattern as offlineCache.ts's sidecar
   f.write(JSON.stringify({ environment: id }))
   next = id
+  applyUpdateChannel(id)
   listeners.forEach(l => l())
 }

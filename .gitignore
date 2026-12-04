@@ -72,6 +72,8 @@ apps/native/modules/*/android/.gradle/
 apps/native/.expo/
 apps/native/node_modules/
 apps/native/.env
+# App update output (apps/native/scripts/updates/publish.mjs)
+apps/native/dist-updates/
 phone_screen.png
 device.png
 
