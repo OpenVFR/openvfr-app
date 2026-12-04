@@ -890,10 +890,10 @@ function CountriesSection() {
         disabled={inFlight}
         onPress={() => { setDraft(selected); setOpen(true) }}
         accessibilityRole="button"
-        accessibilityLabel={`Country: ${names || 'none'}`}
+        accessibilityLabel={`Home country: ${names || 'none'}`}
         accessibilityHint={inFlight ? 'Not available during flight' : 'Opens the country list'}
       >
-        <Text style={styles.rowLabel}>Country</Text>
+        <Text style={styles.rowLabel}>Home country</Text>
         <Text style={styles.dropdownValue}>{names || 'Select'}{'  \u25BE'}</Text>
       </TouchableOpacity>
       {inFlight && <Text style={styles.infoValue}>Not available during flight</Text>}
@@ -912,8 +912,8 @@ function CountriesSection() {
           <Pressable style={styles.countryCardWrap} onPress={() => {}} accessible={false}>
             <CountryCard
               testID="country-settings"
-              title="Country"
-              body="OpenVFR shows the map, airspace and aerodrome data of one country at a time."
+              title="Home country"
+              body="Where the map starts and which country the offline download covers. The map and aviation data of every country we cover are shown anyway."
               countries={available}
               selected={draft}
               suggested={suggestedCountry(available, deviceLocaleTag())}
