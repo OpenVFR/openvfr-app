@@ -101,6 +101,7 @@ import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
 import { countryDatasetSource, loadCountryGeojson, onActiveCountriesChange, setActiveCountries, getServedCountries, onServedCountriesChange } from '@open-vfr/shared/countryData'
 import { countriesInScope } from '@open-vfr/shared/countryScope'
+import { holdCells, trafficCells } from '@open-vfr/shared/trafficCells'
 import { useActiveCountries } from '../utils/countryData'
 import { snapIconName, formatObstacleName, formatLandmarkName, obstacleWaypointName } from '@open-vfr/shared/snapLabels'
 import { type PointFeature, pointAirspaceSubject } from './FeaturePopup'
@@ -1568,13 +1569,44 @@ export default function MapView({ auth }: { auth: AuthState }) {
   }, [mapReady])
 
   // ── ADS-B traffic (OpenSky Network via server SSE) ──────────────────────
-  // The server streams only targets inside the regions asked for: the same
-  // set as the regional NOTAMs (selected + route + own position).
+  // Subscribed by AREA, not country (@open-vfr/shared/trafficCells): the 1-degree
+  // cells around the own position (50 NM) and the route (20 NM), plus the view
+  // from z8. A cell that leaves the view stays for 60 s (holdCells), so panning
+  // around does not reconnect the stream; React state changes only when the
+  // cell SET changes. Closed while the tab is hidden (not in flight).
   const trafficEnabled = (visibility['traffic'] ?? false) && !!auth.user
+  const [trafficCellList, setTrafficCellList] = useState<string[]>([])
+  const trafficHeldRef = useRef(new Map<string, number>())
+  const trafficCellsKeyRef = useRef('')
+  const applyTrafficCellsRef = useRef<() => void>(() => {})
+  applyTrafficCellsRef.current = () => {
+    const map = mapRef.current
+    const b = map?.getBounds()
+    const wanted = trafficCells({
+      position: scopeInputRef.current.position,
+      route: scopeInputRef.current.route,
+      view: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null,
+      zoom: map?.getZoom(),
+    })
+    const list = holdCells(wanted, trafficHeldRef.current, Date.now())
+    const key = list.join(',')
+    if (key !== trafficCellsKeyRef.current) { trafficCellsKeyRef.current = key; setTrafficCellList(list) }
+  }
+  useEffect(() => { if (trafficEnabled) applyTrafficCellsRef.current() }, [trafficEnabled, routeWaypoints, scopePosLat, scopePosLng, mapReady])
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !trafficEnabled) return
+    let t: ReturnType<typeof setTimeout> | undefined
+    const onMoveEnd = () => { clearTimeout(t); t = setTimeout(() => applyTrafficCellsRef.current(), 600) }
+    map.on('moveend', onMoveEnd)
+    const expiry = setInterval(() => applyTrafficCellsRef.current(), 30_000)  // held cells run out
+    return () => { clearTimeout(t); clearInterval(expiry); map.off('moveend', onMoveEnd) }
+  }, [mapReady, trafficEnabled])
   const trafficTargets = useTraffic({
     ownAltFt: gpsPosition?.altFt ?? null,
     enabled:  trafficEnabled && mapReady,
-    regions:  notamRegions,
+    cells:    trafficCellList,
+    pauseWhenHidden: flyingMode === 'off',
   })
   // Ref so the map click handler (registered once) always sees latest targets.
   const trafficTargetsRef = useRef(trafficTargets)

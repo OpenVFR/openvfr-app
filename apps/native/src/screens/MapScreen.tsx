@@ -49,6 +49,7 @@ import { notamMapFeatures, matchedAirspaceFeatures, notamsInWindow, NOTAM_MAP_HO
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
+import { trafficCells } from '@open-vfr/shared/trafficCells'
 import { useCountries, useActiveCountry } from '../hooks/useCountries'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
@@ -836,6 +837,16 @@ function MapScreenForCountry() {
     }),
     [selectedCountries, waypoints, notamPosLat, notamPosLng],
   )
+  // Traffic by area: cells around the own position (rounded, so a GPS tick does not change the set) and the route.
+  const trafficCellPosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
+  const trafficCellPosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
+  const trafficCellList = React.useMemo(
+    () => trafficCells({
+      position: trafficCellPosLat !== null && trafficCellPosLng !== null ? { lat: trafficCellPosLat, lng: trafficCellPosLng } : null,
+      route: waypoints,
+    }),
+    [trafficCellPosLat, trafficCellPosLng, waypoints],
+  )
   const trafficStore = useTraffic({
     enabled:  layers.traffic && mapReady && appActive,
     ownAltFt: positionForAlerts?.altFt ?? null,
@@ -843,6 +854,7 @@ function MapScreenForCountry() {
     ownLat:   activePosition?.lat   ?? null,
     ownLon:   activePosition?.lng   ?? null,
     regions:  notamRegions,
+    cells:    trafficCellList,
   })
 
   const regionalNotamsAll = useRegionalNotams(authenticated && mapReady && appActive, notamRegions)

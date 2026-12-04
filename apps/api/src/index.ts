@@ -35,6 +35,7 @@ import { trafficConfig, registerClient, startTrafficPoller, getFreshBatch, touch
 import { startOgnRelay } from './ognTraffic'
 import { startNotamPoller, getNotamsForIcao, getRegionalNotams, getAerodromeNotamTexts } from './notam'
 import { parseRegionsParam } from '@open-vfr/shared/notamRegionScope'
+import { parseCellsParam } from '@open-vfr/shared/trafficCells'
 import { DEFAULT_REGION_CODES } from '@open-vfr/shared/regions'
 import { getAvailableCountries } from './countries'
 import { tmpdir } from 'node:os'
@@ -568,15 +569,20 @@ app.get('/api/traffic/config', async (c) => {
 // clients which have no persistent connection of their own.
 app.get('/api/traffic/latest', async (c) => {
   if (!(await requireSession(c))) return c.json({ error: 'Authentication required.' }, 401)
-  // `?regions=se,dk` as for /api/notam/regional; omitted = default region only.
+  // `?cells=55_12,55_13` (current apps: 1-degree cells around position, route
+  // and view, @open-vfr/shared/trafficCells) or `?regions=se,dk` (released apps,
+  // as for /api/notam/regional); neither = default region only.
   const regions = parseRegionsParam(c.req.query('regions'))
   if (regions && !Array.isArray(regions)) return c.json({ error: regions.error }, 400)
-  touchActivity(regions ?? null)
+  const cells = parseCellsParam(c.req.query('cells'))
+  if (cells && !Array.isArray(cells)) return c.json({ error: cells.error }, 400)
+  const scopeReq = { regions: regions ?? null, cells: cells ?? null }
+  touchActivity(scopeReq)
   // Up to 10 s for fresh data when the feeds were idle: the first poll after
   // a quiet period otherwise returned nothing usable (see getFreshBatch).
   // `fresh` (judged on the server's clock) tells the app whether to poll
   // again soon or at its normal interval.
-  const { batch, fresh } = await getFreshBatch(10_000, regions)
+  const { batch, fresh } = await getFreshBatch(10_000, scopeReq)
   if (!batch) return c.json({ polledAt: 0, states: [], fresh: false })
   return c.json({ ...batch, fresh })
 })
@@ -606,10 +612,12 @@ app.get('/api/traffic/stream', async (c) => {
   if (!trafficConfig.available && !trafficConfig.ognAvailable) {
     return c.json({ error: 'Traffic is not configured on this server.' }, 503)
   }
-  // `?regions=se,dk` as for /api/notam/regional: only targets inside those
-  // regions are streamed. Omitted = default region only.
+  // `?cells=` (area, current apps) or `?regions=se,dk` (released apps): only
+  // targets inside are streamed. Neither = default region only.
   const regions = parseRegionsParam(c.req.query('regions'))
   if (regions && !Array.isArray(regions)) return c.json({ error: regions.error }, 400)
+  const cells = parseCellsParam(c.req.query('cells'))
+  if (cells && !Array.isArray(cells)) return c.json({ error: cells.error }, 400)
 
   const open = sseConnections.get(user.id) ?? 0
   if (open >= SSE_MAX_PER_USER) {
@@ -640,7 +648,7 @@ app.get('/api/traffic/stream', async (c) => {
     writer.write(enc.encode(`data: ${data}\n\n`)).catch(() => cleanup())
   }
 
-  const unregister = registerClient(write, regions)
+  const unregister = registerClient(write, { regions: regions ?? null, cells: cells ?? null })
 
   // Heartbeat keeps nginx / intermediary proxies from closing the connection.
   const heartbeatInterval = setInterval(() => {
