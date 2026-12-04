@@ -710,6 +710,12 @@ build; each binary only takes updates built for its exact native setup.
 - The runtime version is a fingerprint of the native setup and of this
   config: build and publish with the same values (the update URL, the
   certificate path and `EAS_PROJECT_ID` count; `EXPO_PUBLIC_*` values do not).
+  Install dependencies from the lockfile before publishing: native packages
+  count by name and version, the pnpm patches in `patches/` by content
+  (`apps/native/fingerprint.config.js`).
+- Updates must not break data stored on the device for the code they
+  replace: a channel switch or a rollback can start older JS on data a newer
+  update wrote. Keep local storage changes readable by the previous version.
 
 **Publish** (from `apps/native`, same environment as the build):
 
