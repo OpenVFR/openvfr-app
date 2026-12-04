@@ -181,6 +181,7 @@
     "./countryData": "./src/countryData.ts",
     "./countryScope": "./src/countryScope.ts",
     "./trafficCells": "./src/trafficCells.ts",
+    "./basemapStack": "./src/basemapStack.ts",
     "./countryList": "./src/countryList.ts",
     "./countryOnboarding": "./src/countryOnboarding.ts",
     "./modalGate": "./src/modalGate.ts",
@@ -201,6 +202,7 @@
     "pmtiles": "4.5.0"
   },
   "peerDependencies": {
+    "@protomaps/basemaps": "*",
     "geomagnetism": "*",
     "@turf/along": "*",
     "@turf/boolean-intersects": "*",

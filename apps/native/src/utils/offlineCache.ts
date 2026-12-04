@@ -217,6 +217,13 @@ export function isCached(asset: OfflineAsset): boolean {
  *  remote URL — safe default for any consumer. A stale 0-byte/partial local
  *  file must fall through to the remote URL, not be handed to the map
  *  renderer as-is (see isCached doc comment). */
+/** A file by name: the downloaded copy (file:// URI) when cached, else its versioned remote URL. For per-country files
+ *  of countries other than the active one (the map draws every served country's basemap, landuse, relief, contours). */
+export function resolveFileUri(fileName: string): string {
+  const f = new File(getCacheDir(), fileName)
+  return f.exists && (f.size ?? 0) > 0 ? f.uri : remoteUrlFor(fileName)
+}
+
 export function resolveUri(asset: OfflineAsset): string {
   const f = new File(getCacheDir(), asset.fileName)
   return f.exists && (f.size ?? 0) > 0 ? f.uri : remoteUrlFor(asset.fileName)

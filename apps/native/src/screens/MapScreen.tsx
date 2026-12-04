@@ -51,14 +51,16 @@ import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { trafficCells } from '@open-vfr/shared/trafficCells'
-import { useCountries, useActiveCountry } from '../hooks/useCountries'
+import { useCountries, useActiveCountry, useServedCountries } from '../hooks/useCountries'
+import { setActiveCountries, getServedCountries } from '@open-vfr/shared/countryData'
+import { countriesInScope } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { NotificationCenter } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
-import { tileUrlReady, fetchTile } from '../config'
+import { tileUrlReady, fetchTile, activeCountry } from '../config'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
 import { localInfo } from '@open-vfr/shared/aerodromeDetails'
 import { setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
@@ -198,7 +200,6 @@ import { isLowMemoryDevice } from '../utils/deviceMemory'
 import { NativeSheet } from '../components/NativeSheet'
 import { BaroPromptModal } from '../components/BaroPromptModal'
 import { alertCardBudget } from '@open-vfr/shared/alertStack'
-import { CountryPromptModal } from '../components/CountryPromptModal'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
 import { CIRCUIT_FOCUS_COLOR } from '@open-vfr/shared/featureColors'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
@@ -828,6 +829,36 @@ function MapScreenForCountry() {
   // rounded to 0.1 deg so a GPS tick doesn't recompute this every second.
   // Selected countries come from Settings (useCountries).
   const { selected: selectedCountries } = useCountries()
+  // ── Map + active countries (multi-country model, no picker) ───────────────
+  // The map draws every served country's basemap/landuse/relief/contours; the
+  // aviation data of the countries in view (from z6), on the route, at the own
+  // position + home is loaded (countriesInScope). The viewport arrives from
+  // AviationMap after every camera change (not every frame); the shared
+  // setActiveCountries only notifies when the SET changes.
+  const servedCountries = useServedCountries()
+  const viewportRef = React.useRef<{ bounds: readonly [number, number, number, number]; zoom: number } | null>(null)
+  const waypointsRef = React.useRef(waypoints)
+  waypointsRef.current = waypoints
+  const scopePosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
+  const scopePosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
+  const applyScope = React.useCallback(() => {
+    setActiveCountries(countriesInScope({
+      served: getServedCountries(),
+      view: viewportRef.current?.bounds ?? null,
+      zoom: viewportRef.current?.zoom,
+      route: waypointsRef.current,
+      position: scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null,
+      home: activeCountry(),
+    }))
+  }, [scopePosLat, scopePosLng])
+  React.useEffect(() => { applyScope() }, [applyScope, waypoints, servedCountries, selectedCountries])
+  const scopeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const handleViewportChange = React.useCallback((bounds: readonly [number, number, number, number], zoom: number) => {
+    viewportRef.current = { bounds, zoom }
+    if (scopeTimerRef.current) clearTimeout(scopeTimerRef.current)
+    scopeTimerRef.current = setTimeout(applyScope, 400)
+  }, [applyScope])
+  React.useEffect(() => () => { if (scopeTimerRef.current) clearTimeout(scopeTimerRef.current) }, [])
   const notamPosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
   const notamPosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
   const notamRegions = React.useMemo(
@@ -2032,7 +2063,6 @@ function MapScreenForCountry() {
           the status icons legible on a light map. */}
       <StatusScrim height={insets.top} />
       <BaroPromptModal />
-      <CountryPromptModal />
       <View style={styles.mapContainer} onLayout={(e) => setMapAreaH(Math.round(e.nativeEvent.layout.height))}>
         <AviationMap
           gpsPosition={activePosition}
@@ -2156,6 +2186,8 @@ function MapScreenForCountry() {
           rulerPoints={rulerPoints}
           onRulerTap={setRulerPoints}
           onMapReady={handleMapReady}
+          mapCountries={servedCountries}
+          onViewportChange={handleViewportChange}
           bleedTop={insets.top}
           bleedBottom={bottomStackPresent ? 0 : insets.bottom}
           overlayRight={insets.railRight}

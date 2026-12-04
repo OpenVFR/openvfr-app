@@ -54,9 +54,7 @@ import {
   SATELLITE_STYLE,
   createProtomapsStyle,
   activeCountry,
-  getLandusePmtilesUrl,
-  getHillshadePmtilesUrl,
-  getContoursPmtilesUrl,
+  countryArchivePmtilesUrl,
   getTileUrls,
 } from '../config'
 import type { GpsPosition } from '../utils/gpsTypes'
@@ -71,7 +69,8 @@ import type { RouteWaypoint } from '../utils/routeCalc'
 import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../utils/routeCalc'
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { OFFLINE_ASSETS, resolveUri, loadAssetJson } from '../utils/offlineCache'
+import { OFFLINE_ASSETS, resolveUri, resolveFileUri, loadAssetJson } from '../utils/offlineCache'
+import { countryArchiveFile } from '@open-vfr/shared/countryData'
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
 import { useResilientTileData, isRemote } from '../hooks/useResilientTileData'
@@ -394,6 +393,11 @@ export type AviationMapProps = {
    *  loaded is deliberately the EARLIEST safe point, so the map itself still
    *  gets first claim on bandwidth/memory ahead of these secondary fetches. */
   onMapReady?: () => void
+  /** Countries whose basemap/landuse/relief/contours the map draws (every served country; each archive is cut at its
+   *  border, so they meet without overlap). Default: the home country. */
+  mapCountries?: string[]
+  /** After every camera change: visible bounds [w, s, e, n] and zoom (MapScreen derives the active countries). */
+  onViewportChange?: (bounds: readonly [number, number, number, number], zoom: number) => void
   /** Distance the map extends beyond its parent at the top / bottom, so it renders
    *  under the status bar / home-indicator area. Overlays drawn by the map itself
    *  (compass, info bar) are moved clear of those areas. */
@@ -738,6 +742,9 @@ function aircraftGeoJSON(pos: GpsPosition): FeatureCollection {
 // ---------------------------------------------------------------------------
 const FARMLAND_CREAM = 'rgba(232, 240, 218, 0.85)'
 
+/** One map country's archive URLs (pmtiles://, downloaded copy when cached), see AviationMap's countryArchives. */
+interface CountryArchiveUrls { cc: string; landuse: string; hillshade: string; contours: string }
+
 const LANDUSE_FILLS = [
   { k: 'farmland',    kind: 'farmland',    col: FARMLAND_CREAM },
   { k: 'residential', kind: 'residential', col: 'rgba(230,230,230,0.8)' },
@@ -746,37 +753,19 @@ const LANDUSE_FILLS = [
   { k: 'wetland',     kind: 'wetland',     col: 'rgba(188,220,235,0.8)' },
 ]
 
-/** Lazy singleton — stable reference prevents MapLibre style reloads on every re-render.
- *  Recomputed (module-level cache cleared) only via clearProtomapsStyleCache(), called
- *  after an offline download completes so a freshly cached basemap.pmtiles takes effect
- *  without requiring a full app restart. */
+/** Cached style -- a stable reference prevents MapLibre style reloads on every re-render. Rebuilt when the
+ *  set of map countries changes, or which of their files are downloaded (a local copy replaces the remote URL), or
+ *  after clearProtomapsStyleCache() (an offline download finished). Each country's basemap comes from its downloaded
+ *  file when there is one (offline), else the versioned remote URL. */
 let _protomapsStyle: ReturnType<typeof createProtomapsStyle> | null = null
-let _protomapsStyleCountry = ''
-function getProtomapsStyle() {
-  // Per-country detail basemap: a different active country needs a new style.
-  if (_protomapsStyleCountry !== activeCountry()) {
-    _protomapsStyleCountry = activeCountry()
-    _protomapsStyle = null
-  }
-  if (!_protomapsStyle) {
-    const basemapAsset = OFFLINE_ASSETS.find(a => a.key === 'basemap')
-    const localUrl = basemapAsset ? resolveUri(basemapAsset) : undefined
-    // resolveUri returns the plain remote URL unchanged when not cached (no
-    // override needed); only pass an override when it actually resolved to a
-    // local file:// URI, so createProtomapsStyle's own TILE_BASE default path
-    // still applies otherwise.
-    const isLocal = localUrl?.startsWith('file://')
-    // Same local-file-override treatment for the shared low-zoom overview --
-    // without this it would silently keep hitting the network even in
-    // offline mode despite being cached, unlike the detail basemap above.
-    const overviewAsset = OFFLINE_ASSETS.find(a => a.key === 'basemapOverview')
-    const overviewLocalUrl = overviewAsset ? resolveUri(overviewAsset) : undefined
-    const overviewIsLocal = overviewLocalUrl?.startsWith('file://')
+let _protomapsStyleKey = ''
+function getProtomapsStyle(countries: readonly string[]) {
+  const files = [...countries.map(cc => countryArchiveFile(cc, 'basemap')), 'europe-overview.pmtiles']
+  const key = files.map(f => `${f}:${resolveFileUri(f).startsWith('file://') ? 'L' : 'R'}`).join(',')
+  if (!_protomapsStyle || key !== _protomapsStyleKey) {
+    _protomapsStyleKey = key
     _protomapsStyle = {
-      ...createProtomapsStyle(
-        isLocal ? localUrl : undefined,
-        overviewIsLocal ? overviewLocalUrl : undefined,
-      ),
+      ...createProtomapsStyle(countries, resolveFileUri),
       // No symbol fade / paint transitions. MapLibre fades symbols for 300 ms
       // after every placement change, rendering at display rate meanwhile, and
       // each GeoJSON update (aircraft, trajectory, traffic) changes placement:
@@ -1264,12 +1253,10 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   atcOpenIcaos,
   basemapMode,
   contoursMounted,
-  contoursPmtilesUrl,
+  countryArchives,
   hillshadeMounted,
-  hillshadePmtilesUrl,
   landmarksData,
   landuseMounted,
-  landusePmtilesUrl,
   navaidsData,
   notamHintFilter,
   notamHintTextExpr,
@@ -1375,10 +1362,11 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             below all aviation overlays. Lazy-mounted -- see landuseMounted
             comment above; only pays its ~87MB source cost once showLanduse
             has been true at least once this session (true by default). */}
-        {landuseMounted && (
+        {landuseMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, landuse }) => (
         <VectorSource
-          id="osm-landuse"
-          url={landusePmtilesUrl}
+          key={`osm-landuse@${cc}`}
+          id={`osm-landuse@${cc}`}
+          url={landuse}
           maxzoom={12}
           // Attribution parity with web's getLanduseSource() (map-style.ts) —
           // MapLibre Native's (i) attribution dialog only lists what each
@@ -1389,10 +1377,10 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
           {LANDUSE_FILLS.map(lu => (
             <Layer
               key={lu.k}
-              id={`landuse-fill-${lu.k}`}
+              id={`landuse-fill-${lu.k}@${cc}`}
               filter={['==', ['get', 'kind'], lu.kind] as any}
               type="fill"
-              source="osm-landuse"
+              source={`osm-landuse@${cc}`}
               {...{'source-layer': 'landuse'} as any}
               // BUG FIX (found live on device): MapLibre React Native inserts
               // JSX-declared <Layer> children ABOVE every existing style layer
@@ -1408,7 +1396,10 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
               // package) -- beforeId places landuse-fill immediately below it,
               // i.e. below every text label, matching web's fill-before-labels
               // z-order exactly.
-              beforeId="address_label"
+              // Per-country basemap stacks (@open-vfr/shared/basemapStack): below
+              // that country's buildings, as on web (fills under every label;
+              // towns come from the basemap now, below forest).
+              beforeId={`buildings@${cc}`}
               layout={{ visibility: showLanduse ? 'visible' : 'none' }}
               paint={{
                 'fill-color': lu.col,
@@ -1417,7 +1408,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             />
           ))}
         </VectorSource>
-        )}
+        ))}
 
         {/* Hillshade (relief shading) -- self-hosted Copernicus GLO-30 DEM,
             Terrarium-encoded raster-dem PMTiles from R2, same source
@@ -1431,10 +1422,11 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             aviation overlays. Lazy-mounted -- see hillshadeMounted comment
             above; ~681MB source, only pays that cost once hillshade or
             terrain-color has actually been turned on this session. */}
-        {hillshadeMounted && (
+        {hillshadeMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, hillshade }) => (
         <RasterDEMSource
-          id="osm-hillshade"
-          url={hillshadePmtilesUrl}
+          key={`osm-hillshade@${cc}`}
+          id={`osm-hillshade@${cc}`}
+          url={hillshade}
           encoding="terrarium"
           // Attribution parity with web's getHillshadeSource() — Copernicus
           // DEM licence requires its notice for adapted data
@@ -1461,9 +1453,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
           maxzoom={10}
         >
           <Layer
-            id="hillshade"
+            id={`hillshade@${cc}`}
             type="hillshade"
-            source="osm-hillshade"
+            source={`osm-hillshade@${cc}`}
             // BUG FIX (overzoom blockiness at the border, mirrors web's
             // map-style.ts fix): the source above is already capped at its
             // real maxzoom=10 (~90m/px), but MapLibre Native still overzooms
@@ -1529,9 +1521,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
               confirms the bug and this should stay disabled for that
               device/chipset until MapLibre Native ships a fix. */}
           <Layer
-            id="terrain-color"
+            id={`terrain-color@${cc}`}
             type="color-relief"
-            source="osm-hillshade"
+            source={`osm-hillshade@${cc}`}
             layout={{ visibility: showTerrainColor ? 'visible' : 'none' }}
             paint={{
               'color-relief-color': buildTerrainColorExpr(
@@ -1540,7 +1532,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             }}
           />
         </RasterDEMSource>
-        )}
+        ))}
         {/* Water cover for hillshade -- mirrors web's 'hillshade-water-cover'
             in map-style.ts. The DEM ships with no alpha/NoData (MapLibre
             Native decodes DEM tiles premultiplied and the hillshade shader
@@ -1553,18 +1545,19 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             hillshadeMounted flag (never unmount a layer once added -- 'id
             cannot be changed'); visibility tied to showHillshade. Vector
             basemap only (satellite style has no 'protomaps' source). */}
-        {hillshadeMounted && basemapMode !== 'satellite' && (
+        {hillshadeMounted && basemapMode !== 'satellite' && (countryArchives as CountryArchiveUrls[]).map(({ cc }) => (
           <Layer
-            id="hillshade-water-cover"
+            key={`hillshade-water-cover@${cc}`}
+            id={`hillshade-water-cover@${cc}`}
             type="fill"
-            source="protomaps"
+            source={`protomaps@${cc}`}
             {...{'source-layer': 'water'} as any}
             filter={['==', '$type', 'Polygon'] as any}
             maxzoom={11}
             layout={{ visibility: showHillshade ? 'visible' : 'none' }}
             paint={{ 'fill-color': LIGHT.water }}
           />
-        )}
+        ))}
 
         {/* ── Elevation contour lines (Copernicus GLO-30 DEM, vector) ─────
             Web equivalent: getContoursSource() + 'contour-line'/'contour-label'
@@ -1582,10 +1575,11 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             toggled via layout.visibility. Lazy-mounted -- see contoursMounted
             comment above; ~234MB source, only pays that cost once contours
             has actually been turned on this session. */}
-        {contoursMounted && (
+        {contoursMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, contours }) => (
         <VectorSource
-          id="osm-contours"
-          url={contoursPmtilesUrl}
+          key={`osm-contours@${cc}`}
+          id={`osm-contours@${cc}`}
+          url={contours}
           minzoom={6}
           maxzoom={12}
           // Attribution parity with web's getContoursSource() — same
@@ -1593,9 +1587,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
           attribution={`Copernicus DEM GLO-30, ${COPERNICUS_GLO30_NOTICE}`}
         >
           <Layer
-            id="contour-line"
+            id={`contour-line@${cc}`}
             type="line"
-            source="osm-contours"
+            source={`osm-contours@${cc}`}
             {...{'source-layer': 'contours'} as any}
             minzoom={8}
             layout={{ visibility: showContours ? 'visible' : 'none', 'line-join': 'round' }}
@@ -1606,9 +1600,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             }}
           />
           <Layer
-            id="contour-label"
+            id={`contour-label@${cc}`}
             type="symbol"
-            source="osm-contours"
+            source={`osm-contours@${cc}`}
             {...{'source-layer': 'contours'} as any}
             minzoom={10}
             filter={['==', ['%', ['round', ['get', 'elev_m']], 250], 0] as any}
@@ -1626,7 +1620,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             }}
           />
         </VectorSource>
-        )}
+        ))}
 
         {/* A georeferenced official chart (experimental): below the airspace so aviation data stays readable on top. */}
         <ChartOverlayLayer />
@@ -2229,6 +2223,8 @@ export const AviationMap = React.memo(function AviationMap({
   rulerPoints,
   onRulerTap,
   onMapReady,
+  mapCountries,
+  onViewportChange,
   bleedTop = 0,
   bleedBottom = 0,
   overlayRight = 0,
@@ -2421,9 +2417,18 @@ export const AviationMap = React.memo(function AviationMap({
   // (and thus a changed prop) on every render, which risked tripping the
   // 'id cannot be changed' MapLibre Native restriction seen elsewhere in
   // this file if it ever raced with a Fast Refresh reconciliation.
-  const landusePmtilesUrl   = useMemo(() => getLandusePmtilesUrl(), [manifestReady])
-  const hillshadePmtilesUrl = useMemo(() => getHillshadePmtilesUrl(), [manifestReady])
-  const contoursPmtilesUrl  = useMemo(() => getContoursPmtilesUrl(), [manifestReady])
+  // One entry per map country; the downloaded copy of a file when cached (offline), else its versioned remote URL.
+  const mapCountriesKey = (mapCountries && mapCountries.length > 0 ? mapCountries : [activeCountry()]).join(',')
+  const mapCountryList = useMemo(() => mapCountriesKey.split(','), [mapCountriesKey])
+  const countryArchives = useMemo<CountryArchiveUrls[]>(() => mapCountryList.map(cc => ({
+    cc,
+    landuse:   countryArchivePmtilesUrl(cc, 'landuse', resolveFileUri),
+    hillshade: countryArchivePmtilesUrl(cc, 'hillshade', resolveFileUri),
+    contours:  countryArchivePmtilesUrl(cc, 'contours', resolveFileUri),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  })), [mapCountryList, manifestReady])
+  const onViewportChangeRef = useRef(onViewportChange)
+  onViewportChangeRef.current = onViewportChange
 
   // Lazy-mount, sticky-on: each of these PMTiles sources is genuinely heavy
   // (landuse 87MB, hillshade 681MB, contours 234MB -- all fetched header-first
@@ -2649,9 +2654,10 @@ export const AviationMap = React.memo(function AviationMap({
   /** Camera events this soon after a layout resize are the resize's, not the pilot's. */
   const RESIZE_USER_FLAG_GRACE_MS = 800
   const handleRegionChange = useCallback((e: NativeSyntheticEvent<ViewStateChangeEvent>) => {
-    const { center, zoom, bearing } = e.nativeEvent
+    const { center, zoom, bearing, bounds } = e.nativeEvent
     // Ignore "user" flags right after a layout resize (see onLayout).
     const userInteraction = e.nativeEvent.userInteraction && Date.now() - lastResizeAtRef.current > RESIZE_USER_FLAG_GRACE_MS
+    if (bounds && zoom != null) onViewportChangeRef.current?.(bounds as unknown as readonly [number, number, number, number], zoom)
     if (center) {
       // A pilot zoom (pinch / double-tap) pauses auto-zoom; a pan alone does not.
       if (userInteraction && zoom != null && Math.abs(zoom - camStateRef.current.zoom) > 0.03 && !autoZoomPausedRef.current) {
@@ -3784,7 +3790,7 @@ export const AviationMap = React.memo(function AviationMap({
         style={StyleSheet.absoluteFill}
         onRegionDidChange={handleRegionChange}
         onRegionIsChanging={handleRegionChanging}
-        mapStyle={basemapMode === 'satellite' ? SATELLITE_STYLE as any : getProtomapsStyle() as any}
+        mapStyle={basemapMode === 'satellite' ? SATELLITE_STYLE as any : getProtomapsStyle(mapCountryList) as any}
         onPress={handleMapPress}
         onLongPress={handleMapLongPress}
         // See handleMapLoadFailure / styleLoaded doc comment above (landuse
@@ -3826,12 +3832,10 @@ export const AviationMap = React.memo(function AviationMap({
           atcOpenIcaos={atcOpenIcaos}
           basemapMode={basemapMode}
           contoursMounted={contoursMounted}
-          contoursPmtilesUrl={contoursPmtilesUrl}
+          countryArchives={countryArchives}
           hillshadeMounted={hillshadeMounted}
-          hillshadePmtilesUrl={hillshadePmtilesUrl}
           landmarksData={landmarksData}
           landuseMounted={landuseMounted}
-          landusePmtilesUrl={landusePmtilesUrl}
           navaidsData={navaidsData}
           notamHintFilter={notamHintFilter}
           notamHintTextExpr={notamHintTextExpr}
