@@ -74,6 +74,8 @@ apps/native/node_modules/
 apps/native/.env
 # App update output (apps/native/scripts/updates/publish.mjs)
 apps/native/dist-updates/
+# Update signing certificate written from EXPO_UPDATES_CODE_SIGNING_CERT (app.config.js)
+apps/native/.updates-certificate.pem
 phone_screen.png
 device.png
 

@@ -701,8 +701,11 @@ build; each binary only takes updates built for its exact native setup.
 - `EXPO_UPDATES_BASE`: https origin of the update host. The app checks
   `<base>/manifest` once per cold start, never waits for it, and uses a new
   update from the next cold start.
-- `EXPO_UPDATES_CODE_SIGNING_CERT`: path (relative to `apps/native`) of the
-  signing certificate; required. Create a key pair once with
+- `EXPO_UPDATES_CODE_SIGNING_CERT`: the signing certificate, as its PEM text
+  (handy as a CI variable; written to the gitignored
+  `apps/native/.updates-certificate.pem` when the config loads) or as a path
+  relative to `apps/native`; required. It belongs to your deployment: keep it
+  out of the repository like the other build identifiers. Create a key pair once with
   `npx expo-updates codesigning:generate --key-output-directory <secret dir>
   --certificate-output-directory <dir> --certificate-validity-duration-years 10
   --certificate-common-name "<your name>"`. Keep the private key out of the
