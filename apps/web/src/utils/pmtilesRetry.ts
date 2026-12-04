@@ -95,6 +95,14 @@ export async function retryPmtiles<T>(read: () => Promise<T>, opts: RetryOptions
   const isOnline = opts.isOnline ?? (() => typeof navigator === 'undefined' || navigator.onLine !== false)
   const state = archives.get(opts.archive) ?? { failedAttempts: 0, gaveUp: false }
   archives.set(opts.archive, state)
+  // This read's own failed attempts: taken back when the map cancels it, so a read abandoned mid-retry does not leave
+  // the archive (and the notice) at 'slow' until some later read of the same archive happens to succeed.
+  let mine = 0
+  const withdraw = () => {
+    state.failedAttempts = Math.max(0, state.failedAttempts - mine)
+    mine = 0
+    recompute()
+  }
   for (let attempt = 0; ; attempt++) {
     try {
       const out = await read()
@@ -104,9 +112,10 @@ export async function retryPmtiles<T>(read: () => Promise<T>, opts: RetryOptions
       recompute()
       return out
     } catch (err) {
-      if (isAbortError(err) || opts.signal?.aborted) throw err
+      if (isAbortError(err) || opts.signal?.aborted) { withdraw(); throw err }
       opts.evict()
       state.failedAttempts++
+      mine++
       // Offline: no point waiting; the reload on reconnect redoes it. The notice stays hidden offline (MapDataNotice).
       if (attempt >= delays.length || !isOnline()) {
         state.gaveUp = true
@@ -115,7 +124,7 @@ export async function retryPmtiles<T>(read: () => Promise<T>, opts: RetryOptions
       }
       recompute()
       await sleep(delays[attempt], opts.signal)
-      if (opts.signal?.aborted) throw err
+      if (opts.signal?.aborted) { withdraw(); throw err }
     }
   }
 }
