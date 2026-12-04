@@ -48,8 +48,12 @@ import {
   buildAltitudeFilter,
   AVIATION_LABEL_LAYERS,
   AIRSPACE_BORDER_WIDTHS,
+  getBasemapSource,
+  getLanduseSource,
+  getHillshadeSource,
+  getContoursSource,
 } from '../styles/map-style'
-import { layersWithBaseId, PYLON_IMAGE, pylonImage } from '../styles/basemapStack'
+import { addCountryToMap, layersWithBaseId, PYLON_IMAGE, pylonImage } from '../styles/basemapStack'
 import { K_COUNTRIES_AVAILABLE } from '../utils/countryData'
 
 /**
@@ -1535,6 +1539,26 @@ export default function MapView({ auth }: { auth: AuthState }) {
   }
   useEffect(() => { applyScopeRef.current() }, [routeWaypoints, scopePosLat, scopePosLng, region, mapReady])
   useEffect(() => onServedCountriesChange(() => applyScopeRef.current()), [])
+  // A country served after the map was created (enabled while the app is open):
+  // add its basemap/landuse/relief/contour sources + layers in place, no reload.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    const sourceFor = (id: string) => {
+      const [kind, cc] = id.split('@') as [string, string]
+      return kind === 'protomaps' ? getBasemapSource(cc)
+        : kind === 'osm-landuse' ? getLanduseSource(cc)
+          : kind === 'osm-hillshade' ? getHillshadeSource(cc)
+            : getContoursSource(cc)
+    }
+    const addAll = (codes: string[]) => {
+      for (const cc of codes) {
+        try { addCountryToMap(map as never, cc, sourceFor) } catch (err) { console.warn(`[MapView] adding ${cc} to the map failed:`, err) }
+      }
+    }
+    addAll(getServedCountries())
+    return onServedCountriesChange(addAll)
+  }, [mapReady])
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
