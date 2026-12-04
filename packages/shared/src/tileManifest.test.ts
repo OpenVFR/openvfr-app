@@ -290,3 +290,14 @@ describe('mergeNewFiles', () => {
     expect(mod.mergeNewFiles({ 'se-a': h }, m)).toEqual({ 'se-a': h, 'dk-a': h2 })
   })
 })
+
+describe('offline detail levels', () => {
+  it('a level is a prefix only when the manifest lists it and it is smaller than the file', async () => {
+    const { levelPrefix } = await import('./tileManifest')
+    const e = { sha256: 'a'.repeat(64), bytes: 1000, levels: { low: { maxzoom: 10, bytes: 200 }, medium: { maxzoom: 11, bytes: 1000 } } }
+    expect(levelPrefix(e, 'low')).toEqual({ maxzoom: 10, bytes: 200 })
+    expect(levelPrefix(e, 'medium')).toBeNull()
+    expect(levelPrefix(e, 'high')).toBeNull()
+    expect(levelPrefix({ sha256: e.sha256, bytes: 5 }, 'low')).toBeNull()
+  })
+})
