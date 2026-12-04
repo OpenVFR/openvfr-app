@@ -16,7 +16,8 @@
  * Chart styling on top of the Protomaps LIGHT theme:
  *  - towns (built-up areas merged by the pipeline, kind "residential") in
  *    chart yellow with an orange edge, drawn BELOW forest so forest inside or
- *    between estates stays green;
+ *    between estates stays green, and ABOVE the theme's hospital/school/
+ *    university fills (those are town too);
  *  - railways grey + white dashes (the theme's dotted rail reads as nothing);
  *  - power lines (source-layer `power`) as two thin purple lines with pylon
  *    marks, villages/hamlets as small circles with the label beside them;
@@ -96,10 +97,17 @@ export function basemapStack(cc: string): AnyLayer[] {
       return layer
     })
 
+  // Institutional fills (hospital, school/university/college) come AFTER landuse_park in the
+  // theme and would paint grey over the town yellow (seen: the hospital + university block in
+  // central Lund). For VFR they are part of the built-up area: drawn before the town fill instead.
+  const UNDER_TOWN = new Set(['landuse_hospital', 'landuse_school'])
+  const underTown = theme.filter((l) => UNDER_TOWN.has(l.id.slice(0, -sfx.length)))
   const out: AnyLayer[] = []
   for (const l of theme) {
     const base = l.id.slice(0, -sfx.length)
+    if (UNDER_TOWN.has(base)) continue  // emitted before the town fill below
     if (base === 'landuse_park') {
+      out.push(...underTown)
       // towns BELOW forest/park: forest between estates stays green
       out.push(
         { id: `builtup-fill${sfx}`, type: 'fill', source: src, 'source-layer': 'landuse',
