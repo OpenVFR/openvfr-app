@@ -35,6 +35,6 @@ overrides:
   "@expo/fingerprint>minimatch": "^11.0.1"
 
 patchedDependencies:
-  '@expo/ui@58.0.30': patches/@expo__ui@58.0.30.patch
+  '@expo/ui@58.1.0': patches/@expo__ui@58.1.0.patch
   '@maplibre/maplibre-react-native@11.5.1': patches/@maplibre__maplibre-react-native@11.5.1.patch
   react-native-svg@15.16.1: patches/react-native-svg@15.16.1.patch
