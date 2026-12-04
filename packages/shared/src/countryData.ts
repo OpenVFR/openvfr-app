@@ -97,10 +97,36 @@ let _config: CountryDataConfig | null = null
 let _active: string[] = [...DEFAULT_REGION_CODES]
 const _listeners = new Set<(countries: string[]) => void>()
 const _cache = new Map<string, Promise<FeatureCollection>>()
+/** One entry per file URL: a file is fetched once, whatever set of countries it is merged into (panning across a border
+ *  loads only the newly visible country). */
+const _fileCache = new Map<string, Promise<FeatureCollection | null>>()
+let _served: string[] = [...DEFAULT_REGION_CODES]
+const _servedListeners = new Set<(countries: string[]) => void>()
 
 export function configureCountryData(config: CountryDataConfig): void {
   _config = config
   _cache.clear()
+  _fileCache.clear()
+}
+
+/**
+ * Every country the deployment serves (no country picker: the active set is derived from what the map shows, the route
+ * and the own position, see ./countryScope). Search-like features (find an aerodrome, flight logs) load all of these.
+ */
+export function getServedCountries(): string[] {
+  return _served
+}
+
+export function setServedCountries(countries: readonly string[]): void {
+  const next = [...new Set(countries.map(c => c.toLowerCase()))].sort()
+  if (next.length === 0 || next.join(',') === _served.join(',')) return
+  _served = next
+  _servedListeners.forEach(l => l(next))
+}
+
+export function onServedCountriesChange(listener: (countries: string[]) => void): () => void {
+  _servedListeners.add(listener)
+  return () => { _servedListeners.delete(listener) }
 }
 
 /** Countries whose data is loaded and shown. Sorted, de-duplicated. */
@@ -131,7 +157,11 @@ export function onActiveCountriesChange(listener: (countries: string[]) => void)
  * cached. The platform wiring calls it when the tile manifest changes.
  */
 export function invalidateCountryData(): void {
-  if (!_config) { _cache.clear(); return }
+  if (!_config) { _cache.clear(); _fileCache.clear(); return }
+  for (const u of [..._fileCache.keys()]) {
+    const file = (u.split('?')[0] ?? '').split('/').pop() ?? ''
+    if (countryFileUrl(file) !== u) _fileCache.delete(u)
+  }
   for (const key of [..._cache.keys()]) {
     const urls = key.split('|').slice(1)
     const fileOf = (u: string) => (u.split('?')[0] ?? '').split('/').pop() ?? ''
@@ -208,16 +238,28 @@ export async function loadCountryGeojson(
   return loadResolved(kind, snapshot)
 }
 
+/** One file, cached by URL; a failed or malformed load is not cached (the next call retries). */
+function loadFile(url: string): Promise<FeatureCollection | null> {
+  let p = _fileCache.get(url)
+  if (!p) {
+    p = fetchJson(url).then(v => (v && Array.isArray((v as FeatureCollection).features) ? (v as FeatureCollection) : null))
+    p.then(v => { if (v === null && _fileCache.get(url) === p) _fileCache.delete(url) },
+      () => { if (_fileCache.get(url) === p) _fileCache.delete(url) })
+    _fileCache.set(url, p)
+  }
+  return p
+}
+
 function loadResolved(kind: CountryDataset, countries: readonly string[]): Promise<FeatureCollection> {
   const urls = countries.map(c => countryFileUrl(countryDatasetFile(c, kind)))
   const key = `${kind}|${urls.join('|')}`
   let p = _cache.get(key)
   if (!p) {
-    p = Promise.allSettled(urls.map(u => fetchJson(u))).then((results) => {
+    p = Promise.allSettled(urls.map(u => loadFile(u))).then((results) => {
       const ok: FeatureCollection[] = []
       results.forEach((r, i) => {
-        if (r.status === 'fulfilled' && r.value && Array.isArray((r.value as FeatureCollection).features)) {
-          ok.push(r.value as FeatureCollection)
+        if (r.status === 'fulfilled' && r.value) {
+          ok.push(r.value)
         } else {
           console.warn(`[countryData] ${kind} for ${countries[i]} failed to load:`, r.status === 'rejected' ? r.reason : 'not a FeatureCollection')
         }

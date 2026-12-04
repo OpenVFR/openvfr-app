@@ -1,7 +1,7 @@
 import { Fragment, useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import css from './FindFeature.module.css'
-import { loadCountryGeojson, activeCountriesKey } from '@open-vfr/shared/countryData'
+import { loadCountryGeojson, getServedCountries } from '@open-vfr/shared/countryData'
 import { parseBearingDistance, pointFromBearingDistance, describeBearingDistance } from '@open-vfr/shared/bearingDistance'
 import { parseCoordinate, formatCoordinate } from '@open-vfr/shared/coordinateParse'
 import { IconX } from '@tabler/icons-react'
@@ -52,12 +52,13 @@ function parseLatLon(q: string): FindResult | null {
 // ---------------------------------------------------------------------------
 // In-memory search index — loaded once on first keystroke.
 // ---------------------------------------------------------------------------
-// Keyed by the active countries: a new selection rebuilds the index.
+// Search covers EVERY served country (no picker; the active set only follows the map/route/position): keyed by the
+// served list, a change rebuilds the index.
 type IndexFc = { features: { geometry: { coordinates: [number, number] }; properties: Record<string, unknown> }[] }
 let _index: { key: string; promise: Promise<FindResult[]> } | null = null
 
 function loadIndex(): Promise<FindResult[]> {
-  const key = activeCountriesKey()
+  const key = getServedCountries().join(',')
   if (_index?.key === key) return _index.promise
   const promise = buildIndex()
   promise.catch(() => { if (_index?.promise === promise) _index = null })
@@ -67,7 +68,7 @@ function loadIndex(): Promise<FindResult[]> {
 
 function buildIndex(): Promise<FindResult[]> {
   {
-    const aeroP = (loadCountryGeojson('aerodromes') as Promise<unknown> as Promise<IndexFc>)
+    const aeroP = (loadCountryGeojson('aerodromes', getServedCountries()) as Promise<unknown> as Promise<IndexFc>)
       .then((fc: IndexFc) =>
         fc.features.map((f): FindResult => ({
           kind: 'AD',
@@ -79,7 +80,7 @@ function buildIndex(): Promise<FindResult[]> {
         }))
       )
 
-    const navP = (loadCountryGeojson('navaids') as Promise<unknown> as Promise<IndexFc>)
+    const navP = (loadCountryGeojson('navaids', getServedCountries()) as Promise<unknown> as Promise<IndexFc>)
       .then((fc: IndexFc) =>
         fc.features.map((f): FindResult => ({
           kind: (f.properties.kind === 'VOR' || String(f.properties.navaid_type ?? '').startsWith('VOR')) ? 'VOR' : 'NDB',
@@ -91,7 +92,7 @@ function buildIndex(): Promise<FindResult[]> {
         }))
       )
 
-    const wpP = (loadCountryGeojson('waypoints') as Promise<unknown> as Promise<IndexFc>)
+    const wpP = (loadCountryGeojson('waypoints', getServedCountries()) as Promise<unknown> as Promise<IndexFc>)
       .then((fc: IndexFc) =>
         fc.features.map((f): FindResult => ({
           kind: String(f.properties.wp_type ?? '') === 'MRP' ? 'MRP' : 'RP',

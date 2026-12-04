@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   fetchAvailableCountries, resolveSelectedCountries, type AvailableCountry,
 } from '@open-vfr/shared/countries'
-import { setActiveCountries } from '@open-vfr/shared/countryData'
+import { setServedCountries } from '@open-vfr/shared/countryData'
 import { API_BASE_URL } from '../utils/env'
 import { K_COUNTRIES_AVAILABLE as K_AVAILABLE, K_COUNTRIES_SELECTED as K_SELECTED } from '../utils/countryData'
 const REFRESH_MS  = 30 * 60 * 1000
@@ -64,14 +64,14 @@ export function useCountries(): CountriesState {
   const selectedKey = resolveSelectedCountries(saved, available).join(',')
   const selected = useMemo(() => (selectedKey ? selectedKey.split(',') : []), [selectedKey])
 
-  // No country picker online (docs/todo.md, multi-country model): every served
-  // country is active, so aviation data (airspace, aerodromes, ...) of all of them
-  // is loaded and merged (duplicates across countries dropped, countryData.ts).
-  // `selected` is only the home country: start position, hillshade/contours (still
-  // per home country), NOTAM/traffic default region.
+  // No country picker online (multi-country model): this hook only publishes the
+  // SERVED countries (search-like features load all of them). Which ones are active
+  // -- loaded for the map, route and position checks -- MapView derives from the
+  // view, route, own position and home country (@open-vfr/shared/countryScope).
+  // `selected` is only the home country.
   const availableKey = (available ?? []).map(c => c.code).join(',')
   useEffect(() => {
-    setActiveCountries([...selected, ...(availableKey ? availableKey.split(',') : [])])
+    setServedCountries([...selected, ...(availableKey ? availableKey.split(',') : [])])
   }, [selected, availableKey])
 
   return { available, selected, setSelected, chosen: saved.length > 0 }
