@@ -64,8 +64,15 @@ export function useCountries(): CountriesState {
   const selectedKey = resolveSelectedCountries(saved, available).join(',')
   const selected = useMemo(() => (selectedKey ? selectedKey.split(',') : []), [selectedKey])
 
-  // Every country-data consumer follows the effective selection.
-  useEffect(() => { setActiveCountries(selected) }, [selected])
+  // No country picker online (docs/todo.md, multi-country model): every served
+  // country is active, so aviation data (airspace, aerodromes, ...) of all of them
+  // is loaded and merged (duplicates across countries dropped, countryData.ts).
+  // `selected` is only the home country: start position, hillshade/contours (still
+  // per home country), NOTAM/traffic default region.
+  const availableKey = (available ?? []).map(c => c.code).join(',')
+  useEffect(() => {
+    setActiveCountries([...selected, ...(availableKey ? availableKey.split(',') : [])])
+  }, [selected, availableKey])
 
   return { available, selected, setSelected, chosen: saved.length > 0 }
 }

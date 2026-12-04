@@ -43,7 +43,6 @@ import {
   getMapStyle,
   getBasemapSource,
   COUNTRY_GEOJSON_SOURCES,
-  countryGeojsonUrl,
   getLanduseSource,
   getHillshadeSource,
   getContoursSource,
@@ -101,7 +100,7 @@ import { windOverlayAltitude } from '@open-vfr/shared/windGrid'
 import { type AirspaceFeature, type AirspaceSubject, type RegionalNotamHit, airspaceRowKey, notamRowKey } from './AirspacePopup'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
-import { countryDatasetSource, loadCountryGeojson } from '@open-vfr/shared/countryData'
+import { countryDatasetSource, loadCountryGeojson, onActiveCountriesChange } from '@open-vfr/shared/countryData'
 import { useActiveCountries } from '../utils/countryData'
 import { snapIconName, formatObstacleName, formatLandmarkName, obstacleWaypointName } from '@open-vfr/shared/snapLabels'
 import { type PointFeature, pointAirspaceSubject } from './FeaturePopup'
@@ -132,7 +131,6 @@ import LivePlogPanel from './LivePlogPanel'
 import WpActionMenu from './WpActionMenu'
 import LegActionMenu from './LegActionMenu'
 import SideDrawer from './SideDrawer'
-import CountryPrompt from './CountryPrompt'
 import ProfilePanel from './ProfilePanel'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import { magneticBearingDeg, bearingDeg, advancePosition } from '../utils/routeCalc'
@@ -652,7 +650,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // (useCountries). Region-scoped data (regional NOTAMs) takes the whole
   // list. One active country for now (MAX_SELECTED_COUNTRIES); the
   // landuse/hillshade/contour sources below follow it.
-  const { available: availableCountries, selected: selectedRegions, setSelected: setSelectedRegions, chosen: countryChosen } = useCountries()
+  // selectedRegions = the home country (Settings), not a filter: every served country is active (useCountries)
+  const { available: availableCountries, selected: selectedRegions, setSelected: setSelectedRegions } = useCountries()
   const region = selectedRegions[0] ?? DEFAULT_REGION
   // Country the map's per-country sources currently point at (null until
   // the map exists). See the source-swap effects further down.
@@ -4556,9 +4555,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       readd.forEach(({ layer, beforeId }) => map.addLayer(layer, beforeId))
     }
 
-    for (const [sourceId, kind] of Object.entries(COUNTRY_GEOJSON_SOURCES)) {
-      (map.getSource(sourceId) as GeoJSONSource | undefined)?.setData(countryGeojsonUrl(region, kind))
-    }
+    // aviation GeoJSON: merged over all active (= served) countries, see the effect below
 
     // A newly picked country: show it (user action -- never in flight,
     // the picker is locked then).
@@ -4569,6 +4566,26 @@ export default function MapView({ auth }: { auth: AuthState }) {
     }
     appliedRegionRef.current = region
   }, [region, mapReady])
+
+  // Aviation GeoJSON sources (airspace, aerodromes, navaids, ...) = the files of
+  // every active country merged (all served countries, useCountries): no country
+  // has to be picked to see its airspace. The style starts on the home country's
+  // file; this replaces it as soon as the map is ready and whenever the list changes.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    let cancelled = false
+    const apply = () => {
+      for (const [sourceId, kind] of Object.entries(COUNTRY_GEOJSON_SOURCES)) {
+        loadCountryGeojson(kind)
+          .then((fc) => { if (!cancelled) (map.getSource(sourceId) as GeoJSONSource | undefined)?.setData(fc) })
+          .catch((err) => console.warn(`[MapView] ${kind} for the active countries failed:`, err))
+      }
+    }
+    apply()
+    const off = onActiveCountriesChange(apply)
+    return () => { cancelled = true; off() }
+  }, [mapReady])
 
   // Sync ruler points → MapLibre ruler sources.
   useEffect(() => {
@@ -5292,13 +5309,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
   return (
     <div className={css.wrapper}>
       <SideDrawer {...drawerProps} />
-      <CountryPrompt
-        available={availableCountries}
-        selected={selectedRegions}
-        chosen={countryChosen}
-        onChoose={setSelectedRegions}
-        suppressed={flyingMode !== 'off' || !auth.user?.name}
-      />
       <div className={css.mapArea}>
         {routeUndo.editSessionActive && (
           <RouteEditBanner
