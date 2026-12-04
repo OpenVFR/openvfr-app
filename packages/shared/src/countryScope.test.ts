@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { countriesInScope } from './countryScope'
+import { countriesInScope, countriesNearView } from './countryScope'
 
 const served = ['se', 'dk', 'de', 'at']
 
@@ -32,4 +32,15 @@ test('a route leg crossing a third country adds it (legs are sampled)', () => {
 
 test('only served countries are returned, sorted, without duplicates', () => {
   expect(countriesInScope({ served: ['dk', 'SE', 'dk'], home: 'se', position: { lat: 59.9, lng: 10.7 } })).toEqual(['se'])
+})
+
+test("countriesNearView: a neighbour within the prefetch ring, not yet in scope", () => {
+  // Kalmar area, zoom 9: Denmark (Bornholm reaches 15.2 E) is outside the scope margin but inside the prefetch ring
+  const view = [16.0, 56.5, 16.6, 56.9] as const
+  expect(countriesInScope({ served, home: "se", view, zoom: 9 })).toEqual(["se"])
+  expect(countriesNearView(served, view, 9)).toEqual(expect.arrayContaining(["dk", "se"]))
+  expect(countriesNearView(served, view, 9)).not.toContain("at")
+  // zoomed out or no view: nothing
+  expect(countriesNearView(served, view, 5)).toEqual([])
+  expect(countriesNearView(served, null, 9)).toEqual([])
 })
