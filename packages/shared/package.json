@@ -180,6 +180,7 @@
     "./countries": "./src/countries.ts",
     "./countryData": "./src/countryData.ts",
     "./countryScope": "./src/countryScope.ts",
+    "./trafficCells": "./src/trafficCells.ts",
     "./countryList": "./src/countryList.ts",
     "./countryOnboarding": "./src/countryOnboarding.ts",
     "./modalGate": "./src/modalGate.ts",
