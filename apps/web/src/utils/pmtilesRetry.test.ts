@@ -82,6 +82,18 @@ describe('retryPmtiles', () => {
     expect(getPmtilesHealth()).toBe('ok')
   })
 
+  it('a read cancelled after two failed attempts takes its failures back (no notice stuck at "slow")', async () => {
+    const ac = new AbortController()
+    const f = failing(99)
+    let sleeps = 0
+    await expect(retryPmtiles(f.read, {
+      archive: 'a', signal: ac.signal, evict: () => {}, isOnline: online,
+      sleep: async () => { if (++sleeps === 2) { expect(getPmtilesHealth()).toBe('slow'); ac.abort() } },
+    })).rejects.toThrow('boom')
+    expect(f.calls()).toBe(2)
+    expect(getPmtilesHealth()).toBe('ok')
+  })
+
   it('tracks archives separately: a working one does not hide a failing one', async () => {
     await expect(retryPmtiles(failing(99).read, { archive: 'bad', evict: () => {}, sleep: noSleep, isOnline: online })).rejects.toThrow()
     await retryPmtiles(failing(0).read, { archive: 'good', evict: () => {}, sleep: noSleep, isOnline: online })
