@@ -212,24 +212,9 @@ export const SATELLITE_TILES = [
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 ]
 
-// Layer IDs from the @protomaps/basemaps LIGHT theme — used by MapView to
-// hide the vector basemap when switching to satellite mode without a style reload.
 /** Runtime overlays (official chart, curated aerodrome details) are drawn under the first of these that exists: aviation data stays on top. */
 export const OVERLAY_BELOW_LAYERS: readonly string[] = ['airspace-fill-g', 'navaids-vor-icon', 'aerodromes-atc-ring']
 
-export const PROTOMAPS_LAYER_IDS: readonly string[] = [
-  ...(layers('protomaps', LIGHT, { lang: 'sv' }) as StyleSpecification['layers'])
-    .map((l) => l.id)
-    .filter((id): id is string => typeof id === 'string'),
-  // 'protomaps-overview' (shared Europe-wide low-zoom layer, see the
-  // 'protomaps-overview' source/layers in the main style below) uses an
-  // 'ov-' id prefix on the identical layer list -- must also be hidden in
-  // satellite mode or it shows through past the country-detail source's
-  // bbox/zoom range.
-  ...(layers('protomaps-overview', LIGHT, { lang: 'sv' }) as StyleSpecification['layers'])
-    .map((l) => (typeof l.id === 'string' ? `ov-${l.id}` : undefined))
-    .filter((id): id is string => typeof id === 'string'),
-]
 
 // The data's class 'D' mixes ICAO Class D with danger areas (type 'D'); danger
 // areas are drawn with the red restricted layers instead.
@@ -911,8 +896,9 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
       // Source-layer name: 'landuse'  (matches tippecanoe's -l landuse flag)
       // Properties: kind (farmland|residential|commercial|industrial), country
       ...Object.fromEntries(basemapCountries.map((cc) => [landuseSourceId(cc), getLanduseSource(cc)])),
-      'osm-hillshade': getHillshadeSource(country),
-      'osm-contours': getContoursSource(country),
+      // relief + contours per country, like the basemap (each archive is masked to its country)
+      ...Object.fromEntries(basemapCountries.map((cc) => [`osm-hillshade@${cc}`, getHillshadeSource(cc)])),
+      ...Object.fromEntries(basemapCountries.map((cc) => [`osm-contours@${cc}`, getContoursSource(cc)])),
 
       // Layer 10 — OSM aeroway lines (taxiways, aprons, OSM runways)
       // Retired from Postgres/Martin -- static per-country GeoJSON from
@@ -1154,10 +1140,10 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
       // layer at all beyond that zoom (distinct from the source `maxzoom`
       // above, which only bounds which tile is fetched/overzoomed) -- low-
       // res 90m/px relief isn't meaningfully useful this close in anyway.
-      {
-        id: 'hillshade',
+      ...basemapCountries.map((cc) => ({
+        id: `hillshade@${cc}`,
         type: 'hillshade',
-        source: 'osm-hillshade',
+        source: `osm-hillshade@${cc}`,
         maxzoom: 11,
         layout: { visibility: 'none' },
         // BUG FIX (confirmed live + against the raw Copernicus source, not
@@ -1201,7 +1187,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           'hillshade-highlight-color': 'rgba(255,255,255,0.85)',
           'hillshade-accent-color': 'rgba(60,45,30,0.4)',
         },
-      },
+      } as StyleSpecification['layers'][number])),
       // Water cover for hillshade. The DEM shipped to the client has NO
       // alpha and NO NoData: both maplibre-gl and maplibre-native discard
       // DEM alpha in the hillshade shader (`data.a = -1.0`) and decode any
@@ -1227,10 +1213,10 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
       // real elev_m-tagged features) showed no visible lines at any zoom
       // from 0.1 NM to 5 NM. Widened + darkened + upped opacity so lines
       // read clearly against the app's pale/pastel basemap palette.
-      {
-        id: 'contour-line',
+      ...basemapCountries.map((cc) => ({
+        id: `contour-line@${cc}`,
         type: 'line',
-        source: 'osm-contours',
+        source: `osm-contours@${cc}`,
         'source-layer': 'contours',
         minzoom: 8,
         layout: { visibility: 'none', 'line-join': 'round' },
@@ -1239,11 +1225,11 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           // Index contours (multiples of 250m) drawn wider than intermediate ones.
           'line-width': ['case', ['==', ['%', ['round', ['get', 'elev_m']], 250], 0], 2.2, 1.1],
         },
-      },
-      {
-        id: 'contour-label',
+      } as StyleSpecification['layers'][number])),
+      ...basemapCountries.map((cc) => ({
+        id: `contour-label@${cc}`,
         type: 'symbol',
-        source: 'osm-contours',
+        source: `osm-contours@${cc}`,
         'source-layer': 'contours',
         minzoom: 10,
         // Only label index contours (every 250m) to avoid clutter.
@@ -1260,8 +1246,8 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           'text-halo-color': 'rgba(255,255,255,0.8)',
           'text-halo-width': 1,
         },
-      },
-
+      } as StyleSpecification['layers'][number])),
+      
       // ── Layers 2-5: controlled airspace (CTR, TMA/CTA) and RMZ/ATZ/TMZ zones ──
       // Separate layer sets per kind so each has its own toggle
       // (LAYER_GROUPS classCtr / classCtma) and per-class colour.

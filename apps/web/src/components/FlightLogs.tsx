@@ -12,7 +12,7 @@ import SyncRefusedNote from './SyncRefusedNote'
 import { flightLogEventsForLog } from '@open-vfr/shared/flightLogEvents'
 import { formatElapsed, formatUtcTime, type FlownEvent } from '@open-vfr/shared/flightLogProfile'
 import { mergeCandidates, mergeLogs } from '@open-vfr/shared/flightLogRoute'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
+import { loadCountryGeojson, getServedCountries } from '@open-vfr/shared/countryData'
 import { logEndAerodromes, normalizeLogPlace, LOG_PLACE_MAX_CHARS, type LogAerodrome, type LogPlace } from '@open-vfr/shared/flightLogAerodromes'
 import type { AircraftProfileDocType } from '../db'
 import css from './FlightLogs.module.css'
@@ -31,7 +31,7 @@ const EVENT_ICON: Record<FlownEvent['kind'], string> = {
  */
 /** Aerodromes with a code, from the country aerodrome layer (rejects offline). */
 async function loadLogAerodromes(): Promise<LogAerodrome[]> {
-  const fc = await loadCountryGeojson('aerodromes')
+  const fc = await loadCountryGeojson('aerodromes', getServedCountries())  // logged flights may be anywhere
   const aerodromes: LogAerodrome[] = []
   for (const f of fc.features) {
     if (f.geometry?.type !== 'Point') continue
@@ -60,7 +60,7 @@ function LogEvents({ log, aircraft, onPick }: {
   const [events, setEvents] = useState<FlownEvent[] | null>(null)
   useEffect(() => {
     let cancelled = false
-    void flightLogEventsForLog(log, aircraft, () => loadCountryGeojson('airspace'), loadEventNaming)
+    void flightLogEventsForLog(log, aircraft, () => loadCountryGeojson('airspace', getServedCountries()), loadEventNaming)
       .then((ev) => { if (!cancelled) setEvents(ev) })
     return () => { cancelled = true }
   // eslint-disable-next-line react-hooks/exhaustive-deps

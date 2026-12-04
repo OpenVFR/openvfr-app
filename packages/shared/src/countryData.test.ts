@@ -4,6 +4,7 @@ import {
   configureCountryData, setActiveCountries, getActiveCountries, loadCountryGeojson,
   countryDatasetFile, countryArchiveFile, countryCuratedFiles, mergeFeatureCollections, countryDatasetSource,
   onActiveCountriesChange, invalidateCountryData, countryFileUrlReady,
+  getServedCountries, setServedCountries, onServedCountriesChange,
 } from './countryData'
 
 const fc = (...features: FeatureCollection['features']): FeatureCollection => ({ type: 'FeatureCollection', features })
@@ -172,5 +173,33 @@ describe('countryCuratedFiles', () => {
       'se-charts.public.json', 'se-charts.preview.json',
     ])
     expect(countryCuratedFiles('no')[0]).toBe('no-aerodrome-details.geojson')
+  })
+})
+
+describe('multi-country loading', () => {
+  it('fetches each file once, whatever set of countries it is merged into', async () => {
+    await loadCountryGeojson('aerodromes', ['se'])
+    const both = await loadCountryGeojson('aerodromes', ['se', 'dk'])
+    expect(both.features.map(f => (f.properties as { icao: string }).icao).sort()).toEqual(['EKBI', 'EKCH', 'ESSA'])
+    await loadCountryGeojson('aerodromes', ['dk'])
+    expect(fetched).toEqual(['https://tiles/se-aerodromes.geojson', 'https://tiles/dk-aerodromes.geojson'])
+  })
+
+  it('retries a file that failed', async () => {
+    await expect(loadCountryGeojson('aerodromes', ['no'])).rejects.toThrow()
+    await expect(loadCountryGeojson('aerodromes', ['no'])).rejects.toThrow()
+    expect(fetched.filter(u => u.includes('no-')).length).toBe(2)
+  })
+
+  it('keeps a served list apart from the active one, notifying on change only', () => {
+    const seen: string[][] = []
+    const off = onServedCountriesChange(c => seen.push(c))
+    setServedCountries(['SE', 'dk', 'dk'])
+    setServedCountries(['dk', 'se'])
+    setServedCountries([])
+    off()
+    expect(getServedCountries()).toEqual(['dk', 'se'])
+    expect(seen).toEqual([['dk', 'se']])
+    expect(getActiveCountries()).toEqual(['se'])
   })
 })

@@ -9,7 +9,7 @@
  */
 import { useEffect, useState } from 'react'
 import {
-  configureCountryData, setActiveCountries, getActiveCountries, onActiveCountriesChange, invalidateCountryData,
+  configureCountryData, setActiveCountries, setServedCountries, getActiveCountries, onActiveCountriesChange, invalidateCountryData,
 } from '@open-vfr/shared/countryData'
 import { resolveSelectedCountries, type AvailableCountry } from '@open-vfr/shared/countries'
 import { versionedTileUrl, waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
@@ -34,10 +34,14 @@ configureCountryData({
   whenReady: () => waitForTileManifest(TILES_BASE_URL),
 })
 onTileManifestChanged(invalidateCountryData)
-setActiveCountries(resolveSelectedCountries(
+// Start on the home country; MapView then derives the active set from the view, route and position (countryScope).
+const _home = resolveSelectedCountries(
   readJson<string[]>(K_COUNTRIES_SELECTED) ?? [],
   readJson<AvailableCountry[]>(K_COUNTRIES_AVAILABLE),
-))
+)
+setActiveCountries(_home)
+// Served countries from the last known list (search covers all of them from the first second); useCountries refreshes it.
+setServedCountries([..._home, ...(readJson<AvailableCountry[]>(K_COUNTRIES_AVAILABLE) ?? []).map(c => c.code)])
 
 /**
  * Active countries, re-rendering on change. Use the returned key as an
