@@ -250,6 +250,17 @@ function loadFile(url: string): Promise<FeatureCollection | null> {
   return p
 }
 
+/**
+ * Fetches these countries' files of these datasets into the per-file cache without merging or showing them, so a later
+ * loadCountryGeojson that includes them only merges (the map prefetches the countries near the view). Never rejects: a
+ * failed file is not cached and the real load retries it.
+ */
+export async function prefetchCountryFiles(countries: readonly string[], kinds: readonly CountryDataset[]): Promise<void> {
+  if (countries.length === 0 || kinds.length === 0) return
+  try { await countryDataReady() } catch { return }
+  await Promise.allSettled(countries.flatMap(c => kinds.map(k => loadFile(countryFileUrl(countryDatasetFile(c, k))))))
+}
+
 function loadResolved(kind: CountryDataset, countries: readonly string[]): Promise<FeatureCollection> {
   const urls = countries.map(c => countryFileUrl(countryDatasetFile(c, kind)))
   const key = `${kind}|${urls.join('|')}`

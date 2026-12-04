@@ -99,8 +99,8 @@ import { windOverlayAltitude } from '@open-vfr/shared/windGrid'
 import { type AirspaceFeature, type AirspaceSubject, type RegionalNotamHit, airspaceRowKey, notamRowKey } from './AirspacePopup'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
-import { countryDatasetSource, loadCountryGeojson, onActiveCountriesChange, setActiveCountries, getServedCountries, onServedCountriesChange } from '@open-vfr/shared/countryData'
-import { countriesInScope } from '@open-vfr/shared/countryScope'
+import { countryDatasetSource, loadCountryGeojson, prefetchCountryFiles, onActiveCountriesChange, setActiveCountries, getServedCountries, onServedCountriesChange } from '@open-vfr/shared/countryData'
+import { countriesInScope, countriesNearView } from '@open-vfr/shared/countryScope'
 import { holdCells, trafficCells } from '@open-vfr/shared/trafficCells'
 import { useActiveCountries } from '../utils/countryData'
 import { snapIconName, formatObstacleName, formatLandmarkName, obstacleWaypointName } from '@open-vfr/shared/snapLabels'
@@ -1533,12 +1533,17 @@ export default function MapView({ auth }: { auth: AuthState }) {
   applyScopeRef.current = () => {
     const map = mapRef.current
     const b = map?.getBounds()
-    setActiveCountries(countriesInScope({
-      served: getServedCountries(),
-      view: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null,
-      zoom: map?.getZoom(),
-      ...scopeInputRef.current,
-    }))
+    const view = b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] as const : null
+    const served = getServedCountries()
+    const active = countriesInScope({ served, view, zoom: map?.getZoom(), ...scopeInputRef.current })
+    setActiveCountries(active)
+    // Served countries just outside the scope: fetch their aviation files now (cached, not shown), so panning across the
+    // border shows the neighbour's airspace/aerodromes at once instead of after its download. Not on a data-saver link.
+    const near = countriesNearView(served, view, map?.getZoom()).filter((c) => !active.includes(c))
+    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+    if (near.length > 0 && navigator.onLine !== false && !saveData) {
+      void prefetchCountryFiles(near, [...new Set(Object.values(COUNTRY_GEOJSON_SOURCES))])
+    }
   }
   useEffect(() => { applyScopeRef.current() }, [routeWaypoints, scopePosLat, scopePosLng, region, mapReady])
   useEffect(() => onServedCountriesChange(() => applyScopeRef.current()), [])
