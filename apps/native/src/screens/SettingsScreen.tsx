@@ -42,7 +42,7 @@ import { useFlightLogSync } from '../hooks/useFlightLogSync'
 import { qnhFromStationPressure } from '@open-vfr/shared/baroAltitude'
 import { Location } from 'expo-location/next'
 import { API_BASE, TILE_BASE, SITE_BASE } from '../config'
-import { runningUpdateLabel } from '../appUpdates'
+import { runningUpdate } from '../appUpdates'
 import { refreshTileManifest, getCachedTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { airacDataStatus, relativeTime, type AiracDataStatus } from '@open-vfr/shared/airac'
 import { theme, useThemedStyles, useScaledTheme, type ScaledTheme, type ThemeName } from '../styles/theme'
@@ -59,8 +59,8 @@ import { listPasskeys, deletePasskey, renamePasskey, type RegisteredPasskey } fr
 
 const UI_SCALE_OPTIONS = [0.85, 0.9, 1.0, 1.1, 1.2, 1.3, 1.45, 1.6]
 
-// The running app code (self-hosted updates), fixed for this process; null = no updates in this build.
-const UPDATE_LABEL = runningUpdateLabel()
+// The running app update (self-hosted updates), fixed for this process; null = no updates in this build.
+const APP_UPDATE = runningUpdate()
 
 import { getSyncLog } from '../utils/syncLog'
 import { flushBeforeSignOut } from '../sync/cloudSync'
@@ -690,7 +690,7 @@ export function SettingsScreen() {
             value={`${Application.nativeApplicationVersion ?? '?'}${Application.nativeBuildVersion ? ` (${Application.nativeBuildVersion})` : ''}`}
           />
         </TouchableOpacity>
-        {UPDATE_LABEL !== null && <InfoRow label="App code" value={UPDATE_LABEL} />}
+        {APP_UPDATE !== null && <InfoRow label="App update" value={APP_UPDATE.label} />}
         {/* Every source and licence: the map's (i) list, plus the full page. */}
         <TouchableOpacity style={[styles.row, styles.pressable]} onPress={() => Linking.openURL(FULL_CREDITS_LINK.url)}>
           <Text style={styles.rowLabel}>Data sources &amp; licences</Text>
@@ -728,6 +728,7 @@ export function SettingsScreen() {
         ) : (
           <InfoRow label="Server" value={API_BASE} />
         ))}
+        {showDiag && APP_UPDATE !== null && <InfoRow label="Update id" value={APP_UPDATE.detail} />}
         {showDiag && (
           <TouchableOpacity onPress={() => Alert.alert('Sync log', getSyncLog())}>
             <InfoRow label="Diagnostics" value="Sync log \u203a" />
