@@ -50,9 +50,38 @@
 // the change listeners fire (as for a real data update), so caches keyed by
 // URL can drop what they loaded unversioned (see `onTileManifestChanged`).
 
+/** Offline detail level of a PMTiles archive: the first `bytes` of the file hold every tile up to `maxzoom`
+ *  (infra scripts/pmtiles_levels.py). High = the whole file, never listed. */
+export interface TileManifestLevel {
+  maxzoom: number
+  bytes: number
+}
+
+export type OfflineDetailLevel = 'low' | 'medium' | 'high'
+
 export interface TileManifestFileEntry {
   sha256: string
   bytes: number
+  levels?: Partial<Record<'low' | 'medium', TileManifestLevel>>
+}
+
+/** Byte length + max zoom of a file at a detail level, or null when the level is the whole file (High, or the
+ *  manifest lists no levels for it). */
+export function levelPrefix(entry: TileManifestFileEntry | undefined, level: OfflineDetailLevel): TileManifestLevel | null {
+  if (!entry || level === 'high') return null
+  const l = entry.levels?.[level]
+  return l && l.bytes > 0 && l.bytes < entry.bytes ? l : null
+}
+
+function sanitizeLevels(raw: unknown): TileManifestFileEntry['levels'] {
+  if (!raw || typeof raw !== 'object') return undefined
+  const out: NonNullable<TileManifestFileEntry['levels']> = {}
+  for (const k of ['low', 'medium'] as const) {
+    const l = (raw as Record<string, { maxzoom?: unknown; bytes?: unknown }>)[k]
+    const maxzoom = Number(l?.maxzoom), bytes = Number(l?.bytes)
+    if (Number.isInteger(maxzoom) && maxzoom >= 0 && maxzoom < 24 && Number.isFinite(bytes) && bytes > 0) out[k] = { maxzoom, bytes }
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 export interface TileManifestDataset {
@@ -125,7 +154,10 @@ function sanitizeManifest(raw: unknown): TileManifest | null {
   if (!m || typeof m !== 'object' || !m.files || typeof m.files !== 'object') return null
   const files: Record<string, TileManifestFileEntry> = {}
   for (const [name, e] of Object.entries(m.files as Record<string, Partial<TileManifestFileEntry>>)) {
-    if (typeof e?.sha256 === 'string' && SHA256_RE.test(e.sha256)) files[name] = { sha256: e.sha256, bytes: Number(e.bytes) || 0 }
+    if (typeof e?.sha256 === 'string' && SHA256_RE.test(e.sha256)) {
+      const levels = sanitizeLevels(e.levels)
+      files[name] = { sha256: e.sha256, bytes: Number(e.bytes) || 0, ...(levels ? { levels } : {}) }
+    }
   }
   return {
     generated_at: String(m.generated_at ?? ''),
