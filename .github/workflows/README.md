@@ -15,6 +15,10 @@ TestFlight. Untick `submit` for a build-only run.
 `publish-android.yml` / `publish-ios.yml` — submit an artifact from a
 previous build run (by `run_id`) without rebuilding.
 
+`publish-update.yml` — self-hosted app updates (JavaScript and assets without
+a store release; `docs/self-hosting.md` section 5). Off unless the
+`EXPO_UPDATES_BASE` variable is set. See "App updates" below.
+
 ## Required repository configuration
 
 Secrets: `EXPO_TOKEN` (plus the store-submission secrets referenced in each
@@ -129,6 +133,37 @@ a repeat build means one of the above stopped working.
 
 Use an App Store Connect **API key**, not an Apple ID + 2FA — the latter
 can't run unattended in CI.
+
+## App updates (`publish-update.yml`)
+
+| When | What it does |
+|---|---|
+| CI passed on `main` | publishes `main` to the `beta` channel, per platform; skipped when no store build has the current runtime (native code changed: build and submit first) or when the app's files did not change |
+| `build-*.yml`, profile `production`, on `main` or `release` | the store build records its runtime in the bucket (`runtimes/`) and seeds `beta` with its own code if beta has nothing for that runtime yet; fails when the runtime resolved on the publish runner differs from the build's |
+| Run workflow, `publish` | `production` from `release` (the code on release, for the runtime of the production binary), or `beta` from `main` |
+| Run workflow, `rollback-previous` | publishes the channel's previous update again (per platform) |
+| Run workflow, `rollback-to-history` | publishes a given `history/...` key again (keys are in earlier run summaries) |
+| Run workflow, `rollback-to-built-in` | sends clients of the channel back to the bundle built into their binary |
+
+Only `production`-profile builds take updates; preview, development and
+screenshot builds are built with updates off. Every publish checks that the
+signing key belongs to the configured certificate and prints its SHA-256
+fingerprint. The jobs run in the `updates` environment: give it the
+deployment branches `main` and `release` only (and required reviewers if every
+publish should wait for approval).
+
+| Name | Kind | Value |
+|---|---|---|
+| `EXPO_UPDATES_BASE` | variable | https origin of the update host |
+| `EXPO_UPDATES_CODE_SIGNING_CERT` | variable | the signing certificate's PEM text |
+| `R2_UPDATES_ACCOUNT_ID` | variable | Cloudflare account id (S3 endpoint `https://<id>.r2.cloudflarestorage.com`) |
+| `R2_UPDATES_BUCKET` | variable | bucket name |
+| `EXPO_UPDATES_PRIVATE_KEY` | `updates` environment secret | the signing private key (PEM) |
+| `R2_UPDATES_ACCESS_KEY_ID`, `R2_UPDATES_SECRET_ACCESS_KEY` | `updates` environment secrets | R2 API token with Object Read & Write on that bucket only |
+
+Updates are exported with the EAS `production` environment
+(`eas env:pull`), the one the store builds use, so they carry the same
+`EXPO_PUBLIC_*` values as the binaries they replace.
 
 ## First-time setup
 

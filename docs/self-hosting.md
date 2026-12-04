@@ -720,22 +720,30 @@ build; each binary only takes updates built for its exact native setup.
   replace: a channel switch or a rollback can start older JS on data a newer
   update wrote. Keep local storage changes readable by the previous version.
 
-**Publish** (from `apps/native`, same environment as the build):
+**Publish** (from `apps/native`, same environment as the build; CI does this
+with `.github/workflows/publish-update.yml`, see the README next to it):
 
 ```bash
-node scripts/updates/publish.mjs --platform android --channel production --key <private-key.pem>
+node scripts/updates/publish.mjs --platform android --channel production --key <private-key.pem> [--upload]
 ```
 
 It exports the bundle, signs the manifest and writes `dist-updates/bucket/`,
 laid out as the host serves it: `assets/<sha256>` (content-addressed, never
 changed: cache for a year), `m/<channel>/<platform>/<runtime>` (the current
-update, a static `multipart/mixed` file) and `history/...` (plain manifests).
-Upload `assets/` and `history/` first and the `m/` file last;
-`dist-updates/objects.json` lists the content type and cache control to set
-on each object. `--from <history .json>` publishes an earlier update again
-(rollback, or promoting a tested beta update to production: the assets are
-already on the host); `--rollback-to-embedded` sends clients back to the
-built-in bundle.
+update, a static `multipart/mixed` file), `history/...` (plain manifests) and
+`runtimes/<platform>/<runtime>.json` (store builds per runtime,
+`--register-build`). With `--upload` it writes them to an S3-compatible bucket
+(`R2_UPDATES_ACCOUNT_ID` or `R2_UPDATES_ENDPOINT`, `R2_UPDATES_BUCKET`,
+`R2_UPDATES_ACCESS_KEY_ID`, `R2_UPDATES_SECRET_ACCESS_KEY`): assets first, the
+`m/` file last. Otherwise upload them yourself in that order;
+`dist-updates/objects.json` lists the content type and cache control to set on
+each object. The signing key can also come from `EXPO_UPDATES_PRIVATE_KEY`
+(PEM text); it is checked against the certificate the app is built with.
+`--require-build` refuses a runtime no store build has, `--skip-unchanged`
+publishes nothing when the app's files did not change, `--from <history key or
+file>` / `--previous` publish an earlier update again (rollback; the assets are
+already on the host), `--rollback-to-embedded` sends clients back to the
+built-in bundle. The header of `publish.mjs` lists every option.
 
 **Host**: any static host that answers `GET /manifest` with the file
 `m/<expo-channel-name>/<expo-platform>/<expo-runtime-version>` (three

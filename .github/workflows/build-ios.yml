@@ -48,6 +48,9 @@ on:
 
 jobs:
   build_ios:
+    outputs:
+      update_runtime: ${{ steps.update.outputs.runtime }}
+      update_build: ${{ steps.update.outputs.build }}
     runs-on: xcode-27
     timeout-minutes: 60
     defaults:
@@ -133,6 +136,9 @@ jobs:
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           EAS_OWNER: ${{ vars.EAS_OWNER }}
           EAS_LOCAL_BUILD_SKIP_CLEANUP: "1"  # keep the workdir: source maps / symbols are collected below
+          # Self-hosted app updates (publish-update.yml): store builds only.
+          EXPO_UPDATES_BASE: ${{ inputs.profile == 'production' && vars.EXPO_UPDATES_BASE || '' }}
+          EXPO_UPDATES_CODE_SIGNING_CERT: ${{ inputs.profile == 'production' && vars.EXPO_UPDATES_CODE_SIGNING_CERT || '' }}
         run: |
           npx eas-cli build --platform ios --profile ${{ inputs.profile }} --local --non-interactive
           ccache --show-stats
@@ -184,6 +190,7 @@ jobs:
           sha=$(git rev-parse --short=10 HEAD)
           tag="v${name:-unknown}-${code:-unknown}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          { echo "version=$name"; echo "build=$code"; } >> "$GITHUB_OUTPUT"
           {
             echo "### iOS build ${tag}"
             echo "| | |"; echo "|---|---|"
@@ -195,6 +202,34 @@ jobs:
             echo ""
             echo "Symbols: artifact \`ios-${{ inputs.profile }}-${tag}-diagnostics\` (JS source map, dSYM). App Store Connect / TestFlight shows this build as **${name:-?} (${code:-?})**."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Runtime version of this store build (apps/native/app.config.js,
+      # fingerprint): which app updates it can take. Registered in the update
+      # bucket by the app_update job below.
+      - name: App update runtime
+        id: update
+        if: ${{ steps.build.conclusion == 'success' && inputs.profile == 'production' && vars.EXPO_UPDATES_BASE != '' }}
+        env:
+          EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+          EAS_OWNER: ${{ vars.EAS_OWNER }}
+          EXPO_UPDATES_BASE: ${{ vars.EXPO_UPDATES_BASE }}
+          EXPO_UPDATES_CODE_SIGNING_CERT: ${{ vars.EXPO_UPDATES_CODE_SIGNING_CERT }}
+          VERSION: ${{ steps.info.outputs.version }}
+          BUILD: ${{ steps.info.outputs.build }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          # The build ran with the EAS production environment; some of its values
+          # (e.g. PASSKEY_RP_ID) are part of the fingerprint.
+          npx eas-cli env:pull --environment production --path .env.local --non-interactive
+          rt=$(npx expo-updates runtimeversion:resolve --platform ios | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s.slice(s.indexOf("{"))).runtimeVersion))')
+          # The binary carries the runtime it was built with: must be the same.
+          inbin=$(unzip -p "${{ steps.build.outputs.artifact }}" 'Payload/*.app/EXUpdates.bundle/fingerprint' 2>/dev/null | head -c 64 || true)
+          if [ -n "$inbin" ] && [ "$inbin" != "$rt" ]; then echo "::error::binary runtime $inbin, resolved $rt"; exit 1; fi
+          [ -n "$inbin" ] || echo "::warning::no runtime fingerprint found in the binary"
+          echo "runtime=$rt" >> "$GITHUB_OUTPUT"
+          jq -cn --arg v "$VERSION" --arg b "$BUILD" --arg c "$GITHUB_SHA" --arg r "$GITHUB_RUN_ID" --arg ref "$GITHUB_REF_NAME" \
+            '{version:$v, build:$b, commit:$c, run:$r, ref:$ref}' | sed 's/^/build=/' >> "$GITHUB_OUTPUT"
+          echo "| App update runtime | \`$rt\` |" >> "$GITHUB_STEP_SUMMARY"
 
       # Crash diagnostics: Hermes stack frames (p@1:132161) can only be read with
       # the source map of the exact build. Keep it (and the native symbols the
@@ -261,3 +296,16 @@ jobs:
           echo "Name: **OpenVFR**" >> "$GITHUB_STEP_SUMMARY"
           echo "Platform: **iOS**" >> "$GITHUB_STEP_SUMMARY"
           echo "Profile: **${{ inputs.profile }}**" >> "$GITHUB_STEP_SUMMARY"
+
+  # Register this store build's runtime in the update bucket and seed beta
+  # with its code (publish-update.yml). main and release only: the `updates`
+  # environment allows no other branch.
+  app_update:
+    needs: build_ios
+    if: ${{ needs.build_ios.outputs.update_runtime != '' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release') }}
+    uses: ./.github/workflows/publish-update.yml
+    with:
+      platform: ios
+      runtime: ${{ needs.build_ios.outputs.update_runtime }}
+      build: ${{ needs.build_ios.outputs.update_build }}
+    secrets: inherit

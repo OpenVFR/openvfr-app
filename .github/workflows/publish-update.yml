@@ -1,0 +1,196 @@
+name: Publish app update
+
+# Self-hosted app updates for the native app (expo-updates; docs/self-hosting.md
+# section 5, apps/native/scripts/updates/publish.mjs). Off unless the repository
+# variable EXPO_UPDATES_BASE is set, so forks are unaffected.
+#
+#  - After CI passed on main: publish main as a `beta` update for both platforms.
+#    A platform is skipped when no store build has its runtime (native code
+#    changed: needs a store build first) or when nothing changed for the app.
+#  - Run workflow (manual): `publish` (production only from release, beta only
+#    from main), `rollback-previous`, `rollback-to-history <history key>`,
+#    `rollback-to-built-in`.
+#  - Called by build-android.yml / build-ios.yml after a production store build
+#    on main or release: records the build's runtime, and seeds `beta` with this
+#    build's code when beta has nothing for that runtime yet (testers switching
+#    to beta would otherwise wait for a download at every cold start).
+#
+# Everything runs in the `updates` environment (deployment branches main and
+# release). See .github/workflows/README.md for the variables and secrets.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        default: publish
+        options: [publish, rollback-previous, rollback-to-history, rollback-to-built-in]
+      channel:
+        description: Channel (production only from release, beta only from main)
+        type: choice
+        default: beta
+        options: [beta, production]
+      platforms:
+        description: Platforms
+        type: choice
+        default: both
+        options: [both, android, ios]
+      history:
+        description: "rollback-to-history only: the history key (history/<channel>/<platform>/<runtime>/<...>.json, from an earlier run summary); one platform"
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        required: true
+      runtime:
+        description: Runtime version the store build resolved
+        type: string
+        required: true
+      build:
+        description: JSON describing the store build (version, build number, commit, run)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: App update
+    if: >-
+      vars.EXPO_UPDATES_BASE != '' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    environment: updates
+    timeout-minutes: 30
+    # One publish at a time: uploads, history and the m/ file must not interleave.
+    concurrency:
+      group: app-updates
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: apps/native
+    env:
+      EXPO_UPDATES_BASE: ${{ vars.EXPO_UPDATES_BASE }}
+      EXPO_UPDATES_CODE_SIGNING_CERT: ${{ vars.EXPO_UPDATES_CODE_SIGNING_CERT }}
+      EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+      EAS_OWNER: ${{ vars.EAS_OWNER }}
+      R2_UPDATES_ACCOUNT_ID: ${{ vars.R2_UPDATES_ACCOUNT_ID }}
+      R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET }}
+
+    steps:
+      - name: Decide what to do
+        working-directory: .
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          CALL_RUNTIME: ${{ inputs.runtime }}
+          CALL_PLATFORM: ${{ inputs.platform }}
+          IN_ACTION: ${{ inputs.action }}
+          IN_CHANNEL: ${{ inputs.channel }}
+          IN_PLATFORMS: ${{ inputs.platforms }}
+          IN_HISTORY: ${{ inputs.history }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CALL_RUNTIME" ]; then
+            action=register; channel=beta; platforms="$CALL_PLATFORM"; sha="$GITHUB_SHA"
+          elif [ "$EVENT" = workflow_run ]; then
+            action=auto; channel=beta; platforms="android ios"; sha="$RUN_SHA"
+          else
+            action="$IN_ACTION"; channel="$IN_CHANNEL"; sha="$GITHUB_SHA"
+            platforms="$IN_PLATFORMS"; [ "$platforms" = both ] && platforms="android ios"
+            if [ "$channel" = production ] && [ "$REF" != refs/heads/release ]; then
+              echo "::error::production is published from release only (run the workflow on release)"; exit 1
+            fi
+            if [ "$channel" = beta ] && [ "$REF" != refs/heads/main ]; then
+              echo "::error::beta is published from main only (run the workflow on main)"; exit 1
+            fi
+            if [ "$action" = rollback-to-history ]; then
+              case "$IN_HISTORY" in history/"$channel"/android/*.json|history/"$channel"/ios/*.json) ;; *)
+                echo "::error::history must be a history/$channel/<platform>/... key"; exit 1 ;; esac
+              platforms=$(cut -d/ -f3 <<<"$IN_HISTORY")
+            fi
+          fi
+          { echo "ACTION=$action"; echo "CHANNEL=$channel"; echo "PLATFORMS=$platforms"; echo "CHECKOUT_SHA=$sha"; } >> "$GITHUB_ENV"
+          echo "### App update: $action, $channel, $platforms (\`${sha:0:10}\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CHECKOUT_SHA }}
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
+      - name: Check configuration
+        env:
+          HAS_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY != '' }}
+          HAS_R2_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID != '' }}
+          HAS_R2_SECRET: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY != '' }}
+          HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+        run: |
+          missing=""
+          for v in EXPO_UPDATES_CODE_SIGNING_CERT R2_UPDATES_ACCOUNT_ID R2_UPDATES_BUCKET EAS_PROJECT_ID; do [ -n "${!v}" ] || missing="$missing $v"; done
+          [ "$HAS_KEY" = true ] || missing="$missing EXPO_UPDATES_PRIVATE_KEY(secret)"
+          [ "$HAS_R2_ID" = true ] || missing="$missing R2_UPDATES_ACCESS_KEY_ID(secret)"
+          [ "$HAS_R2_SECRET" = true ] || missing="$missing R2_UPDATES_SECRET_ACCESS_KEY(secret)"
+          [ "$HAS_EXPO_TOKEN" = true ] || missing="$missing EXPO_TOKEN(secret)"
+          if [ -n "$missing" ]; then echo "::error::missing:$missing"; exit 1; fi
+
+      # The store builds take their EXPO_PUBLIC_* values from the EAS
+      # `production` environment; an update must be exported with the same ones.
+      - name: Pull the build environment (EAS production)
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx eas-cli env:pull --environment production --path .env.local --non-interactive
+
+      - name: Check the store build's runtime
+        if: env.ACTION == 'register'
+        env:
+          BUILD_RUNTIME: ${{ inputs.runtime }}
+        run: |
+          here=$(npx expo-updates runtimeversion:resolve --platform "$PLATFORMS" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s.slice(s.indexOf("{"))).runtimeVersion))')
+          if [ "$here" != "$BUILD_RUNTIME" ]; then
+            echo "::error::the store build has runtime $BUILD_RUNTIME, this runner resolves $here: updates for this build cannot be published from here (native fingerprint differs between the build and publish environments)"
+            exit 1
+          fi
+
+      - name: Publish
+        env:
+          EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
+          R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
+          R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
+          BUILD_JSON: ${{ inputs.build }}
+          IN_HISTORY: ${{ inputs.history }}
+        run: |
+          set -euo pipefail
+          for p in $PLATFORMS; do
+            pub=(node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --upload --summary "$GITHUB_STEP_SUMMARY")
+            case "$ACTION" in
+              register)
+                "${pub[@]}" --register-build "$BUILD_JSON"
+                "${pub[@]}" --require-build --only-if-empty ;;
+              auto)                 "${pub[@]}" --skip-without-build --skip-unchanged ;;
+              publish)              "${pub[@]}" --require-build --skip-unchanged ;;
+              rollback-previous)    "${pub[@]}" --previous ;;
+              rollback-to-history)  "${pub[@]}" --from "$IN_HISTORY" ;;
+              rollback-to-built-in) "${pub[@]}" --rollback-to-embedded ;;
+              *) echo "::error::unknown action $ACTION"; exit 1 ;;
+            esac
+          done

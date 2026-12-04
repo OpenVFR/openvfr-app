@@ -1,0 +1,109 @@
+// Minimal S3 client (AWS Signature V4, path-style) for the update bucket:
+// Cloudflare R2 or any S3-compatible store. No dependencies: put, head, get,
+// list, delete are all the publish script needs.
+//
+// Environment:
+//   R2_UPDATES_ACCOUNT_ID         Cloudflare account id (endpoint https://<id>.r2.cloudflarestorage.com)
+//   R2_UPDATES_ENDPOINT           instead of the account id: any S3 endpoint (tests: a local MinIO)
+//   R2_UPDATES_BUCKET             bucket name
+//   R2_UPDATES_ACCESS_KEY_ID      S3 credentials (an R2 API token scoped to the bucket)
+//   R2_UPDATES_SECRET_ACCESS_KEY
+
+import { createHash, createHmac } from 'node:crypto'
+
+const sha256hex = (data) => createHash('sha256').update(data).digest('hex')
+const hmac = (key, data) => createHmac('sha256', key).update(data).digest()
+// RFC 3986 encoding per path segment, as SigV4 wants it.
+const encodeKey = (key) => key.split('/').map(s => encodeURIComponent(s).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)).join('/')
+
+export function bucketFromEnv(env = process.env) {
+  const need = (name) => {
+    const v = (env[name] ?? '').trim()
+    if (!v) throw new Error(`${name} is not set`)
+    return v
+  }
+  const endpoint = (env.R2_UPDATES_ENDPOINT ?? '').trim() || `https://${need('R2_UPDATES_ACCOUNT_ID')}.r2.cloudflarestorage.com`
+  return createBucket({
+    endpoint,
+    bucket: need('R2_UPDATES_BUCKET'),
+    accessKeyId: need('R2_UPDATES_ACCESS_KEY_ID'),
+    secretAccessKey: need('R2_UPDATES_SECRET_ACCESS_KEY'),
+    region: (env.R2_UPDATES_REGION ?? '').trim() || 'auto',
+  })
+}
+
+export function createBucket({ endpoint, bucket, accessKeyId, secretAccessKey, region = 'auto' }) {
+  const base = new URL(endpoint.replace(/\/+$/, ''))
+
+  async function request(method, key, { query = {}, body, headers = {} } = {}) {
+    const payload = body ?? Buffer.alloc(0)
+    const now = new Date()
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '')
+    const day = amzDate.slice(0, 8)
+    const path = `${base.pathname === '/' ? '' : base.pathname}/${bucket}${key ? `/${encodeKey(key)}` : ''}`
+    const qs = Object.keys(query).sort().map(k => `${encodeURIComponent(k)}=${encodeURIComponent(query[k])}`).join('&')
+    const all = {
+      ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), String(v)])),
+      host: base.host,
+      'x-amz-date': amzDate,
+      'x-amz-content-sha256': sha256hex(payload),
+    }
+    const names = Object.keys(all).sort()
+    const canonical = [method, path, qs, ...names.map(n => `${n}:${all[n].trim()}`), '', names.join(';'), all['x-amz-content-sha256']].join('\n')
+    const scope = `${day}/${region}/s3/aws4_request`
+    const toSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256hex(canonical)].join('\n')
+    const kSigning = hmac(hmac(hmac(hmac(`AWS4${secretAccessKey}`, day), region), 's3'), 'aws4_request')
+    all.authorization = `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${createHmac('sha256', kSigning).update(toSign).digest('hex')}`
+    delete all.host
+    const res = await fetch(`${base.origin}${path}${qs ? `?${qs}` : ''}`, { method, headers: all, body: body ?? undefined })
+    return res
+  }
+
+  async function fail(res, what) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`${what}: HTTP ${res.status} ${text.slice(0, 300)}`)
+  }
+
+  return {
+    name: bucket,
+    async put(key, data, { contentType, cacheControl } = {}) {
+      const res = await request('PUT', key, {
+        body: Buffer.isBuffer(data) ? data : Buffer.from(data),
+        headers: { ...(contentType ? { 'content-type': contentType } : {}), ...(cacheControl ? { 'cache-control': cacheControl } : {}) },
+      })
+      if (!res.ok) await fail(res, `PUT ${key}`)
+      await res.arrayBuffer()
+    },
+    async exists(key) {
+      const res = await request('HEAD', key)
+      if (res.status === 404) return false
+      if (!res.ok) await fail(res, `HEAD ${key}`)
+      return true
+    },
+    /** Object body as a Buffer, or null when it does not exist. */
+    async get(key) {
+      const res = await request('GET', key)
+      if (res.status === 404) return null
+      if (!res.ok) await fail(res, `GET ${key}`)
+      return Buffer.from(await res.arrayBuffer())
+    },
+    /** All keys under a prefix, sorted. */
+    async list(prefix) {
+      const keys = []
+      let token
+      do {
+        const res = await request('GET', '', { query: { 'list-type': '2', prefix, ...(token ? { 'continuation-token': token } : {}) } })
+        if (!res.ok) await fail(res, `LIST ${prefix}`)
+        const xml = await res.text()
+        for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'"))
+        token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1] : undefined
+      } while (token)
+      return keys.sort()
+    },
+    async delete(key) {
+      const res = await request('DELETE', key)
+      if (!res.ok && res.status !== 404) await fail(res, `DELETE ${key}`)
+      await res.arrayBuffer()
+    },
+  }
+}
