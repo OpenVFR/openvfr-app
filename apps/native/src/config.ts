@@ -253,6 +253,8 @@ export function createProtomapsStyle(
   countries: readonly string[],
   /** pmtiles URL (without the pmtiles:// prefix) of a file, e.g. a downloaded local copy; default: the remote tile URL. */
   archiveUrl: (fileName: string) => string = tileFileUrl,
+  /** Max zoom of a downloaded archive cut to an offline detail level (offlineCache.localMaxzoom); default 12. */
+  maxzoomFor: (fileName: string) => number | undefined = () => undefined,
 ): StyleSpecification {
   // One basemap archive per country (border-cut, they meet without overlap) +
   // the shared Europe overview; the theme stack per country with towns,
@@ -270,7 +272,8 @@ export function createProtomapsStyle(
     sprite:  'https://cdn.jsdelivr.net/gh/protomaps/basemaps-assets@main/sprites/v4/light',
     sources: {
       ...Object.fromEntries(ccs.map(cc => [basemapSourceId(cc), {
-        type: 'vector', url: `pmtiles://${archiveUrl(countryArchiveFile(cc, 'basemap'))}`, maxzoom: 12, attribution,
+        type: 'vector', url: `pmtiles://${archiveUrl(countryArchiveFile(cc, 'basemap'))}`,
+        maxzoom: maxzoomFor(countryArchiveFile(cc, 'basemap')) ?? 12, attribution,
       } as StyleSpecification['sources'][string]])),
       'protomaps-overview': {
         type: 'vector', url: `pmtiles://${archiveUrl('europe-overview.pmtiles')}`, maxzoom: 6, attribution,

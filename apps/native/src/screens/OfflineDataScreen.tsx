@@ -13,10 +13,15 @@ import { TILE_BASE } from '../config'
 import { refreshTileManifest } from '@open-vfr/shared/tileManifest'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import {
-  getCacheStatus, getTotalCacheSizeMb, downloadSelected, clearCache,
-  REQUIRED_ASSETS, OPTIONAL_ASSETS, defaultOptionalSelection, remoteSizeMb, isCached, getStaleCriticalAssets,
-  type DownloadProgress,
+  getCacheStatus, getTotalCacheSizeMb, clearCache,
+  OPTIONAL_ASSETS, defaultOptionalSelection, getStaleCriticalAssets,
+  downloadedCountries, countryStatus, countryLevel, countryDownloadBytes, downloadCountry, clearCountry, DETAIL_LEVELS,
+  type DownloadProgress, type OfflineDetailLevel,
 } from '../utils/offlineCache'
+import { useCountries, useServedCountries } from '../hooks/useCountries'
+import { useRouteContext } from '../context/RouteContext'
+import { activeCountry } from '../config'
+import { countriesInScope } from '@open-vfr/shared/countryScope'
 import { clearProtomapsStyleCache } from '../components/AviationMap'
 
 /** What the Settings row shows: size on disk and whether required data is outdated. */
@@ -50,63 +55,66 @@ export function OfflineDataScreen() {
 
 function OfflineDataBody() {
   const styles = useThemedStyles(makeStyles)
-  const [statuses, setStatuses] = useState(() => getCacheStatus())
-  const [totalMb, setTotalMb]   = useState(() => getTotalCacheSizeMb())
+  const { available } = useCountries()
+  const served = useServedCountries()
+  const { waypoints } = useRouteContext()
+  const [, setTick] = useState(0)
+  const refresh = useCallback(() => setTick(t => t + 1), [])
   const [downloading, setDownloading] = useState(false)
-  const [progress, setProgress] = useState<DownloadProgress | null>(null)
+  const [progress, setProgress] = useState<{ country: string; p: DownloadProgress } | null>(null)
   const [confirmDownload, setConfirmDownload] = useState(false)
-  // Required (flight-safety-critical) aviation data is always included, no
-  // checkbox shown. Optional layers: everything the map needs to look right and
-  // the terrain/MSA model is ticked by default (basemap, landuse, terrain, MSA
-  // grid, water; ~700 MB, covered by the large-download warning); only the
-  // contour lines are an opt-in extra. Already-cached layers start ticked.
+  const [error, setError] = useState<string | null>(null)
+
+  // Countries to keep / download: the downloaded ones + the home country by default. Detail level per country,
+  // default Medium (or what is on the device). Optional layers apply to every chosen country.
+  const downloaded = downloadedCountries()
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set([...downloaded, activeCountry()]))
+  const [levels, setLevels] = useState<Record<string, OfflineDetailLevel>>(() =>
+    Object.fromEntries([...downloaded, activeCountry()].map(c => [c, countryLevel(c) ?? 'medium'])))
+  const levelOf = (c: string): OfflineDetailLevel => levels[c] ?? 'medium'
   const [selectedOptional, setSelectedOptional] = useState<Set<string>>(() => defaultOptionalSelection())
 
-  const toggleOptional = useCallback((key: string) => {
-    setSelectedOptional(prev => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key); else next.add(key)
-      return next
-    })
-  }, [])
+  useFocusEffect(useCallback(() => { refreshTileManifest(TILE_BASE).then(refresh) }, [refresh]))
 
-  const refresh = useCallback(() => {
-    setStatuses(getCacheStatus())
-    setTotalMb(getTotalCacheSizeMb())
-  }, [])
+  const nameOf = (c: string) => available?.find(a => a.code === c)?.name ?? c.toUpperCase()
+  const countries = [...new Set([...served, ...downloaded])].sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+  const statuses = Object.fromEntries(countries.map(c => [c, countryStatus(c)]))
+  const totalMb = Math.round(countries.reduce((s, c) => s + (statuses[c]?.sizeMb ?? 0), 0) * 10) / 10
+  const anyStale = countries.some(c => statuses[c]?.downloaded && statuses[c]?.stale)
+  // Countries the planned route crosses that will not be on the device: offline, the airspace, obstacle and MSA
+  // checks of those legs would have no data.
+  const routeCountries = waypoints.length >= 2 ? countriesInScope({ served: countries, route: waypoints }) : []
+  const routeMissing = routeCountries.filter(c => !chosen.has(c) && !statuses[c]?.downloaded)
+  const mb = (bytes: number | null) => (bytes == null ? '' : `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`)
+  const sizeAt = (c: string) => countryDownloadBytes(c, selectedOptional, levelOf(c))
+  const downloadTotal = [...chosen].reduce<number | null>((s, c) => { const b = sizeAt(c); return s == null || b == null ? null : s + b }, 0)
 
-  // Re-fetch manifest.json on focus (not just app-launch bootstrap) so the
-  // stale/outdated badges above reflect the server's CURRENT state, not
-  // whatever was current whenever the app process last started -- a pilot
-  // could open Settings hours/days into a long-running session.
-  useFocusEffect(useCallback(() => {
-    refreshTileManifest(TILE_BASE).then(refresh)
-  }, [refresh]))
-
-  const allCached = statuses.length > 0 && statuses.every(s => s.cached)
-  const anyCached = statuses.some(s => s.cached)
-  const anyCriticalStale = getStaleCriticalAssets().length > 0
-  // Required data is in place but the elevation model is not: offline flight
-  // then has no terrain/MSA and AGL limits are unchecked against the ground.
-  // That is a safety trade-off worth saying out loud, not a cosmetic one.
-  const hillshadeAsset = OPTIONAL_ASSETS.find(a => a.key === 'hillshade')
-  const requiredCached = REQUIRED_ASSETS.length > 0 && REQUIRED_ASSETS.every(isCached)
-  const terrainMissing = requiredCached && hillshadeAsset != null && !isCached(hillshadeAsset)
+  const toggle = (set: Set<string>, k: string) => { const n = new Set(set); if (n.has(k)) n.delete(k); else n.add(k); return n }
 
   const handleDownload = useCallback(async () => {
     setConfirmDownload(false)
     setDownloading(true)
-    setProgress(null)
-    const keys = [...REQUIRED_ASSETS.map(a => a.key), ...selectedOptional]
+    setError(null)
     try {
-      await downloadSelected(keys, setProgress)
-      clearProtomapsStyleCache()  // pick up freshly cached basemap.pmtiles, if selected
+      for (const c of [...chosen].sort()) {
+        await downloadCountry(c, selectedOptional, levels[c] ?? 'medium', (p) => setProgress({ country: c, p }))
+      }
+      clearProtomapsStyleCache()  // the map picks up the downloaded files
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       setDownloading(false)
       setProgress(null)
       refresh()
     }
-  }, [refresh, selectedOptional])
+  }, [chosen, levels, selectedOptional, refresh])
+
+  const handleRemove = useCallback((c: string) => {
+    clearCountry(c)
+    clearProtomapsStyleCache()
+    setChosen(prev => { const n = new Set(prev); n.delete(c); return n })
+    refresh()
+  }, [refresh])
 
   const handleClear = useCallback(() => {
     clearCache()
@@ -118,74 +126,98 @@ function OfflineDataBody() {
     <>
       <View style={styles.row}>
         <Text style={styles.rowLabel}>Downloaded for offline use</Text>
-        <Text style={styles.infoValue}>{anyCached ? `${totalMb} MB` : 'None'}</Text>
+        <Text style={styles.infoValue}>{totalMb > 0 ? `${totalMb} MB` : 'None'}</Text>
       </View>
 
-      {anyCriticalStale && (
+      {anyStale && (
         <View style={styles.warningBox}>
           <Text style={styles.warningTitle}>⚠️ Offline data outdated</Text>
           <Text style={styles.warningText}>
-            Required aviation data has a newer version on the server than what's
-            downloaded on this device. Reconnect and "Update offline data" below
-            before relying on it in flight.
+            Required aviation data of a downloaded country has a newer version on the server. Reconnect and
+            update it below before relying on it in flight.
           </Text>
         </View>
       )}
 
-      {statuses.map(s => (
-        <View key={s.key} style={styles.row}>
-          <Text style={[styles.rowLabel, { color: theme.textMuted }]}>{s.label}</Text>
-          <Text style={[styles.infoValue, s.cached && s.stale ? { color: theme.statusDanger } : undefined]}>
-            {s.cached ? `${s.stale ? '⚠️ outdated · ' : '✓ '}${s.sizeMb} MB` : '—'}
-          </Text>
-        </View>
-      ))}
-
-      {terrainMissing && hillshadeAsset && !downloading && (
-        <View style={styles.warningBox}>
-          <Text style={styles.warningTitle}>Offline terrain not downloaded</Text>
+      {routeMissing.length > 0 && (
+        <TouchableOpacity
+          style={[styles.warningBox, styles.pressable]}
+          onPress={() => setChosen(prev => new Set([...prev, ...routeMissing]))}
+          accessibilityRole="button"
+          accessibilityHint="Adds these countries to the download"
+        >
+          <Text style={styles.warningTitle}>Route leaves the downloaded countries</Text>
           <Text style={styles.warningText}>
-            {hillshadeAsset.without} Include "{hillshadeAsset.label}" below to
-            add it{remoteSizeMb(hillshadeAsset) != null ? ` (about ${remoteSizeMb(hillshadeAsset)} MB)` : ''}.
+            The planned route crosses {routeMissing.map(c => `${nameOf(c)} (${levelOf(c)}: ${mb(sizeAt(c)) || '?'})`).join(', ')}.
+            Offline, airspace, obstacle and terrain checks there need that country&apos;s data. Tap to add.
           </Text>
-        </View>
+        </TouchableOpacity>
       )}
 
-      <Text style={[styles.rowLabel, { color: theme.textMuted, marginTop: 8 }]}>
-        Optional layers to include next download:
+      <Text style={[styles.rowLabel, { color: theme.textMuted, marginTop: 8, paddingHorizontal: 12 }]}>
+        Countries (Low: overview flying, Medium: standard, High: all roads and paths):
       </Text>
-      <TouchableOpacity
-        style={styles.pressable}
-        onPress={() => setSelectedOptional(
-          selectedOptional.size >= OPTIONAL_ASSETS.length
-            ? new Set()
-            : new Set(OPTIONAL_ASSETS.map(a => a.key)),
-        )}
-        disabled={downloading}
-      >
-        <Text style={[styles.infoValue, { paddingVertical: 6 }]}>
-          {selectedOptional.size >= OPTIONAL_ASSETS.length ? 'Select none' : 'Select all'}
-        </Text>
-      </TouchableOpacity>
+      {countries.map(c => {
+        const st = statuses[c]
+        const on = chosen.has(c)
+        return (
+          <View key={c} style={styles.optionalRow}>
+            <TouchableOpacity
+              style={[styles.optionalHead, styles.pressable]}
+              onPress={() => setChosen(prev => toggle(prev, c))}
+              disabled={downloading}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+            >
+              <Text style={styles.rowLabel}>
+                {nameOf(c)}{c === activeCountry() ? ' (home)' : ''}
+                {st?.downloaded ? ` — on device, ${st.level ?? 'high'}, ${st.sizeMb} MB` : ''}
+              </Text>
+              <Text style={styles.infoValue}>{on ? '☑ Keep / download' : '☐ Skip'}</Text>
+            </TouchableOpacity>
+            {on && (
+              <View style={styles.levelRow}>
+                {DETAIL_LEVELS.map(l => (
+                  <TouchableOpacity
+                    key={l}
+                    style={[styles.levelChip, levelOf(c) === l && styles.levelChipActive]}
+                    onPress={() => setLevels(prev => ({ ...prev, [c]: l }))}
+                    disabled={downloading}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: levelOf(c) === l }}
+                  >
+                    <Text style={styles.levelChipText}>{l[0]!.toUpperCase() + l.slice(1)}</Text>
+                  </TouchableOpacity>
+                ))}
+                <Text style={styles.optionalWithout}>{mb(sizeAt(c))}</Text>
+              </View>
+            )}
+            {st?.downloaded && !downloading && (
+              <TouchableOpacity style={styles.pressable} onPress={() => handleRemove(c)}>
+                <Text style={[styles.optionalWithout, { color: theme.statusDanger }]}>Remove {nameOf(c)} from this device</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )
+      })}
+
+      <Text style={[styles.rowLabel, { color: theme.textMuted, marginTop: 8, paddingHorizontal: 12 }]}>
+        Optional layers (for every country above):
+      </Text>
       {OPTIONAL_ASSETS.map(a => {
         const checked = selectedOptional.has(a.key)
-        const sizeMb = remoteSizeMb(a)
         return (
           <TouchableOpacity
             key={a.key}
             style={[styles.optionalRow, styles.pressable]}
-            onPress={() => toggleOptional(a.key)}
+            onPress={() => setSelectedOptional(prev => toggle(prev, a.key))}
             disabled={downloading}
           >
             <View style={styles.optionalHead}>
-              <Text style={styles.rowLabel}>
-                {a.label}{sizeMb != null ? ` (${sizeMb} MB)` : ''}
-              </Text>
+              <Text style={styles.rowLabel}>{a.label}</Text>
               <Text style={styles.infoValue}>{checked ? '☑ Include' : '☐ Skip'}</Text>
             </View>
-            {a.without && (
-              <Text style={styles.optionalWithout}>Without it: {a.without}</Text>
-            )}
+            {a.without && <Text style={styles.optionalWithout}>Without it: {a.without}</Text>}
           </TouchableOpacity>
         )
       })}
@@ -193,49 +225,46 @@ function OfflineDataBody() {
       {downloading && progress && (
         <View style={styles.warningBox}>
           <Text style={styles.warningText}>
-            Downloading {progress.assetLabel} ({progress.assetIndex}/{progress.assetCount})
-            {progress.totalBytes > 0
-              ? ` — ${Math.round((progress.bytesWritten / progress.totalBytes) * 100)}%`
-              : ''}
+            {nameOf(progress.country)}: {progress.p.assetLabel} ({progress.p.assetIndex}/{progress.p.assetCount})
+            {progress.p.totalBytes > 0 ? ` — ${Math.round((progress.p.bytesWritten / progress.p.totalBytes) * 100)}%` : ''}
           </Text>
+        </View>
+      )}
+      {error && (
+        <View style={styles.warningBox}>
+          <Text style={styles.warningTitle}>Download failed</Text>
+          <Text style={styles.warningText}>{error}</Text>
         </View>
       )}
 
       {confirmDownload && (
         <View style={styles.warningBox}>
-          <Text style={styles.warningTitle}>⚠️ Large download</Text>
+          <Text style={styles.warningTitle}>⚠️ Large download{downloadTotal != null ? ` (about ${mb(downloadTotal)})` : ''}</Text>
           <Text style={styles.warningText}>
-            The basemap alone can be several hundred MB. Use Wi-Fi, not mobile
-            data. Existing offline data will be overwritten with the latest version.
+            Use Wi-Fi, not mobile data. Existing offline data of these countries is replaced with the latest version.
           </Text>
           <View style={styles.warningActions}>
             <TouchableOpacity style={styles.warningBtn} onPress={() => setConfirmDownload(false)}>
               <Text style={styles.warningBtnText}>Cancel</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.warningBtn, styles.warningBtnPrimary]}
-              onPress={handleDownload}
-            >
+            <TouchableOpacity style={[styles.warningBtn, styles.warningBtnPrimary]} onPress={handleDownload}>
               <Text style={[styles.warningBtnText, styles.warningBtnPrimaryText]}>Download</Text>
             </TouchableOpacity>
           </View>
         </View>
       )}
 
-      {!downloading && (
-        <TouchableOpacity
-          style={[styles.row, styles.pressable]}
-          onPress={() => setConfirmDownload(true)}
-        >
+      {!downloading && chosen.size > 0 && (
+        <TouchableOpacity style={[styles.row, styles.pressable]} onPress={() => setConfirmDownload(true)}>
           <Text style={styles.rowLabel}>
-            {allCached ? 'Update offline data' : 'Download for offline use'}
+            {[...chosen].every(c => statuses[c]?.downloaded) ? 'Update offline data' : 'Download for offline use'}
+            {downloadTotal != null ? ` (${mb(downloadTotal)})` : ''}
           </Text>
         </TouchableOpacity>
       )}
-
-      {anyCached && !downloading && (
+      {totalMb > 0 && !downloading && (
         <TouchableOpacity style={[styles.row, styles.pressable]} onPress={handleClear}>
-          <Text style={[styles.rowLabel, { color: theme.statusDanger }]}>Clear offline data</Text>
+          <Text style={[styles.rowLabel, { color: theme.statusDanger }]}>Clear all offline data</Text>
         </TouchableOpacity>
       )}
     </>
@@ -278,6 +307,29 @@ function makeStyles(theme: ScaledTheme) {
     flexDirection:  'row',
     alignItems:     'center',
     justifyContent: 'space-between',
+  },
+  levelRow: {
+    flexDirection: 'row',
+    alignItems:    'center',
+    gap:           theme.space2,
+    marginTop:     theme.space1,
+  },
+  levelChip: {
+    paddingHorizontal: theme.space3,
+    paddingVertical:   theme.space1,
+    borderRadius:      theme.radiusSm,
+    borderWidth:       1,
+    borderColor:       theme.borderSubtle,
+    minHeight:         32,
+    justifyContent:    'center',
+  },
+  levelChipActive: {
+    borderColor:     theme.accentBlue,
+    backgroundColor: theme.surfaceOverlay,
+  },
+  levelChipText: {
+    color:    theme.textSecondary,
+    fontSize: theme.textXs,
   },
   optionalWithout: {
     color:      theme.textMuted,

@@ -22,8 +22,8 @@
  *   se-lakes.geojson (optional — large lakes for the glide-to-land check)
  */
 
-import { File, Directory, Paths } from 'expo-file-system'
-import { getCachedTileManifest } from '@open-vfr/shared/tileManifest'
+import { File, Directory, Paths, FileMode } from 'expo-file-system'
+import { getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
 import { tileFileUrl, tileFileUrlReady, activeCountry } from '../config'
 import { countryDatasetFile, countryArchiveFile, countryMefFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
 
@@ -98,14 +98,22 @@ export async function resolveUriReady(asset: OfflineAsset): Promise<string> {
 // Offline data is one country at a time: switching country means the new
 // country's files must be downloaded (isOfflineReady() turns false); the
 // previous country's files stay on disk until the cache is cleared.
+// One asset list per country: buildAssets(() => cc). OFFLINE_ASSETS below is the HOME country's (a getter on
+// activeCountry(), so existing call sites follow Settings); assetsFor(cc) is any country's (offline per country).
+let cc: () => string = activeCountry
 function dataset(key: string, kind: CountryDataset, label: string, required: boolean, without?: string, defaultOn = false): OfflineAsset {
-  return { key, label, required, without, defaultOn, get fileName() { return countryDatasetFile(activeCountry(), kind) } }
+  const c = cc
+  return { key, label, required, without, defaultOn, get fileName() { return countryDatasetFile(c(), kind) } }
 }
 function archive(key: string, kind: CountryArchive, label: string, without: string, defaultOn = false): OfflineAsset {
-  return { key, label, required: false, without, defaultOn, get fileName() { return countryArchiveFile(activeCountry(), kind) } }
+  const c = cc
+  return { key, label, required: false, without, defaultOn, get fileName() { return countryArchiveFile(c(), kind) } }
 }
 
-export const OFFLINE_ASSETS: OfflineAsset[] = [
+function buildAssets(country: () => string): OfflineAsset[] {
+  cc = country
+  const c = country
+  return [
   archive('basemap', 'basemap', 'Basemap (large)',
     'No roads, towns, lakes or coastline under the aviation layers at map zooms; only the coarse Europe overview.', true),
   // Shared Europe-wide low-zoom overview (z0-6) -- small (generalization
@@ -127,7 +135,7 @@ export const OFFLINE_ASSETS: OfflineAsset[] = [
   // maximum MSA without the large hillshade DEM above (see mefGrid.ts).
   { key: 'mef', label: 'Terrain maximum grid (MSA)', required: false, defaultOn: true,
     without: 'Offline: the minimum safe altitude only looks at terrain under the route line, not the corridor either side of it, unless the large terrain elevation file is downloaded.',
-    get fileName() { return countryMefFile(activeCountry()) } },
+    get fileName() { return countryMefFile(c()) } },
   dataset('airspace',         'airspace',         'Airspace',              true),
   dataset('aerodromes',       'aerodromes',       'Aerodromes',            true),
   dataset('navaids',          'navaids',          'Navaids',               true),
@@ -139,11 +147,22 @@ export const OFFLINE_ASSETS: OfflineAsset[] = [
   // Circuits, noise-sensitive areas, holdings and club-map features: drawn by the aerodrome details layer. Always downloaded
   // with the aerodromes (their curated fields are in that file), but may be absent: see `bundledWith`.
   { key: 'aerodromeDetails', label: 'Aerodrome details (circuits, areas)', required: false, bundledWith: 'aerodromes',
-    get fileName() { return countryDatasetFile(activeCountry(), 'aerodromeDetails') } },
+    get fileName() { return countryDatasetFile(c(), 'aerodromeDetails') } },
   dataset('aeroways',         'aeroways',         'Taxiways & aprons',     false,
     'No taxiways or aprons drawn at the aerodromes (runways are unaffected).', true),
   dataset('lakes',            'lakes',            'Large lakes (glide check)', false, undefined, true),
-]
+  ]
+}
+
+export const OFFLINE_ASSETS: OfflineAsset[] = buildAssets(activeCountry)
+
+const _assetsByCountry = new Map<string, OfflineAsset[]>()
+/** The offline asset list of any country (fixed file names). */
+export function assetsFor(country: string): OfflineAsset[] {
+  let a = _assetsByCountry.get(country)
+  if (!a) { a = buildAssets(() => country); _assetsByCountry.set(country, a) }
+  return a
+}
 
 /** Optional assets to tick in the download UI: the defaults plus whatever is already cached
  *  (so a re-download refreshes what the pilot has rather than silently dropping it). */
@@ -213,10 +232,6 @@ export function isCached(asset: OfflineAsset): boolean {
   return f.exists && (f.size ?? 0) > 0
 }
 
-/** Returns the cached local URI if present and non-empty, else the (versioned)
- *  remote URL — safe default for any consumer. A stale 0-byte/partial local
- *  file must fall through to the remote URL, not be handed to the map
- *  renderer as-is (see isCached doc comment). */
 /** A file by name: the downloaded copy (file:// URI) when cached, else its versioned remote URL. For per-country files
  *  of countries other than the active one (the map draws every served country's basemap, landuse, relief, contours). */
 export function resolveFileUri(fileName: string): string {
@@ -224,6 +239,10 @@ export function resolveFileUri(fileName: string): string {
   return f.exists && (f.size ?? 0) > 0 ? f.uri : remoteUrlFor(fileName)
 }
 
+/** Returns the cached local URI if present and non-empty, else the (versioned)
+ *  remote URL — safe default for any consumer. A stale 0-byte/partial local
+ *  file must fall through to the remote URL, not be handed to the map
+ *  renderer as-is (see isCached doc comment). */
 export function resolveUri(asset: OfflineAsset): string {
   const f = new File(getCacheDir(), asset.fileName)
   return f.exists && (f.size ?? 0) > 0 ? f.uri : remoteUrlFor(asset.fileName)
@@ -292,6 +311,9 @@ export interface DownloadProgress {
 export async function downloadAssets(
   assets: OfflineAsset[],
   onProgress?: (p: DownloadProgress) => void,
+  /** Detail level for the archives that can be cut (LEVELED_KEYS): only the prefix holding zoom <= the level's
+   *  maxzoom is downloaded (one Range request), then the file's header max zoom is set to it. Default high (whole). */
+  level: OfflineDetailLevel = 'high',
 ): Promise<void> {
   const dir = getCacheDir()
   // Files that travel with a chosen asset (the aerodrome details with the aerodromes) come along.
@@ -306,7 +328,10 @@ export async function downloadAssets(
     const dest  = new File(dir, `${asset.fileName}.part`)
     if (dest.exists) dest.delete()
     let announcedBytes = 0
+    const entry = getCachedTileManifest()?.files?.[asset.fileName]
+    const prefix = LEVELED_KEYS.has(asset.key) ? levelPrefix(entry, level) : null
     const task = File.createDownloadTask(await remoteUrlForReady(asset.fileName), dest, {
+      ...(prefix ? { headers: { Range: `bytes=0-${prefix.bytes - 1}` } } : {}),
       onProgress: ({ bytesWritten, totalBytes }) => {
         if (totalBytes > 0) announcedBytes = totalBytes
         onProgress?.({
@@ -332,7 +357,11 @@ export async function downloadAssets(
       // magic number exception". When the manifest publishes the expected
       // size, require an exact match; otherwise fall back to the size the
       // server announced for this transfer.
-      const expectedBytes = getCachedTileManifest()?.files?.[asset.fileName]?.bytes ?? announcedBytes
+      // A level download is complete at the prefix length; a server that ignored the Range sent the whole file,
+      // which is fine too (it is just High).
+      const fullBytes = entry?.bytes ?? announcedBytes
+      const gotWhole = !!prefix && !!fullBytes && dest.size === fullBytes
+      const expectedBytes = prefix && !gotWhole ? prefix.bytes : fullBytes
       if (expectedBytes && dest.size !== expectedBytes) {
         const got = dest.size
         dest.delete()
@@ -345,8 +374,10 @@ export async function downloadAssets(
       // asset just isn't tracked for staleness until the next successful
       // download -- never blocks or fails the download itself.
       // Complete and checked: only now does it replace the copy that was there.
+      if (prefix && !gotWhole) patchMaxZoom(dest, prefix.maxzoom)
       if (final.exists) final.delete()
       dest.move(final)
+      setLocalMaxzoom(asset.fileName, prefix && !gotWhole ? prefix.maxzoom : null)
       const serverHash = getCachedTileManifest()?.files?.[asset.fileName]?.sha256
       if (serverHash) {
         const sidecar = readSidecar()
@@ -472,4 +503,133 @@ export function getStaleCriticalAssets(): OfflineAsset[] {
 export function clearCache(): void {
   const dir = getCacheDir()
   for (const entry of dir.list()) entry.delete()
+}
+
+
+// ── Offline per country + detail levels ────────────────────────────────────
+// Each served country can be downloaded on its own, at Low (zoom <= 10) /
+// Medium (<= 11) / High (whole file) for the archives below: a level is the
+// first part of the SAME file on the tile host (manifest files[name].levels,
+// infra scripts/pmtiles_levels.py), so nothing extra is stored on R2. The
+// downloaded copy's header max zoom is set to the level, and its max zoom is
+// recorded here: the map gives the source that maxzoom, so MapLibre overzooms
+// instead of asking the file for tiles it does not have.
+
+export type { OfflineDetailLevel }
+export const LEVELED_KEYS: ReadonlySet<string> = new Set(['basemap', 'landuse', 'contours'])
+export const DETAIL_LEVELS: readonly OfflineDetailLevel[] = ['low', 'medium', 'high']
+
+const LEVELS_SIDECAR_NAME = 'downloaded-levels.json'
+
+function readLevels(): Record<string, number> {
+  const f = new File(getCacheDir(), LEVELS_SIDECAR_NAME)
+  if (!f.exists) return {}
+  try { return JSON.parse(f.textSync()) as Record<string, number> } catch { return {} }
+}
+
+function setLocalMaxzoom(fileName: string, maxzoom: number | null): void {
+  const levels = readLevels()
+  if (maxzoom == null) delete levels[fileName]; else levels[fileName] = maxzoom
+  const f = new File(getCacheDir(), LEVELS_SIDECAR_NAME)
+  if (f.exists) f.delete()
+  f.write(JSON.stringify(levels))
+}
+
+/** Max zoom of a downloaded archive cut to a detail level; undefined for a whole file or one not downloaded. */
+export function localMaxzoom(fileName: string): number | undefined {
+  const f = new File(getCacheDir(), fileName)
+  if (!f.exists || (f.size ?? 0) === 0) return undefined
+  return readLevels()[fileName]
+}
+
+/** PMTiles v3 header byte 101 = max zoom. */
+function patchMaxZoom(file: File, maxzoom: number): void {
+  const h = file.open(FileMode.ReadWrite)
+  try {
+    h.offset = 101
+    h.writeBytesSync(new Uint8Array([maxzoom]))
+  } finally {
+    h.close()
+  }
+}
+
+/** The level a country's basemap was downloaded at (null: not downloaded). */
+export function countryLevel(country: string): OfflineDetailLevel | null {
+  const file = countryArchiveFile(country, 'basemap')
+  const f = new File(getCacheDir(), file)
+  if (!f.exists || (f.size ?? 0) === 0) return null
+  const z = readLevels()[file]
+  return z == null ? 'high' : z <= 10 ? 'low' : 'medium'
+}
+
+/** Countries with their required aviation data on the device, sorted. */
+export function downloadedCountries(): string[] {
+  const out = new Set<string>()
+  for (const e of getCacheDir().list()) {
+    const m = /^([a-z]{2})-airspace\.geojson$/.exec(e.name)
+    if (m && assetsFor(m[1]!).filter(a => a.required).every(isCached)) out.add(m[1]!)
+  }
+  return [...out].sort()
+}
+
+export interface CountryOfflineStatus {
+  country: string
+  downloaded: boolean
+  level: OfflineDetailLevel | null
+  sizeMb: number
+  /** Required data has a newer version on the server. */
+  stale: boolean
+}
+
+export function countryStatus(country: string): CountryOfflineStatus {
+  const assets = assetsFor(country).filter(a => a.key !== 'basemapOverview')
+  let bytes = 0
+  for (const a of assets) {
+    const f = new File(getCacheDir(), a.fileName)
+    if (f.exists) bytes += f.size ?? 0
+  }
+  return {
+    country,
+    downloaded: assets.filter(a => a.required).every(isCached),
+    level: countryLevel(country),
+    sizeMb: Math.round(bytes / (1024 * 1024) * 10) / 10,
+    stale: assets.filter(a => a.required).some(isStale),
+  }
+}
+
+/** Download size (bytes) of a country at a level with the given optional keys, from the manifest; null before it loaded. */
+export function countryDownloadBytes(country: string, optionalKeys: ReadonlySet<string>, level: OfflineDetailLevel): number | null {
+  const files = getCachedTileManifest()?.files
+  if (!files) return null
+  let bytes = 0
+  for (const a of assetsFor(country)) {
+    if (a.key === 'basemapOverview') continue
+    if (!a.required && !optionalKeys.has(a.key) && !(a.bundledWith && optionalKeys.has(a.bundledWith))) continue
+    const e = files[a.fileName]
+    if (!e) continue
+    bytes += (LEVELED_KEYS.has(a.key) ? levelPrefix(e, level)?.bytes : undefined) ?? e.bytes
+  }
+  return bytes
+}
+
+/** Download one country: its required data, the chosen optional layers (archives at `level`), and the shared overview. */
+export async function downloadCountry(
+  country: string,
+  optionalKeys: ReadonlySet<string>,
+  level: OfflineDetailLevel,
+  onProgress?: (p: DownloadProgress) => void,
+): Promise<void> {
+  const assets = assetsFor(country).filter(a => a.required || optionalKeys.has(a.key))
+  await downloadAssets(assets, onProgress, level)
+}
+
+/** Remove one country's files (the shared overview stays while another country is downloaded). */
+export function clearCountry(country: string): void {
+  const keepOverview = downloadedCountries().some(c => c !== country)
+  for (const a of assetsFor(country)) {
+    if (a.key === 'basemapOverview' && keepOverview) continue
+    const f = new File(getCacheDir(), a.fileName)
+    if (f.exists) f.delete()
+    setLocalMaxzoom(a.fileName, null)
+  }
 }

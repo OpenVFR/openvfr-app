@@ -69,7 +69,7 @@ import type { RouteWaypoint } from '../utils/routeCalc'
 import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../utils/routeCalc'
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { OFFLINE_ASSETS, resolveUri, resolveFileUri, loadAssetJson } from '../utils/offlineCache'
+import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom, loadAssetJson } from '../utils/offlineCache'
 import { countryArchiveFile } from '@open-vfr/shared/countryData'
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
@@ -740,7 +740,7 @@ function aircraftGeoJSON(pos: GpsPosition): FeatureCollection {
 const FARMLAND_CREAM = 'rgba(232, 240, 218, 0.85)'
 
 /** One map country's archive URLs (pmtiles://, downloaded copy when cached), see AviationMap's countryArchives. */
-interface CountryArchiveUrls { cc: string; landuse: string; hillshade: string; contours: string }
+interface CountryArchiveUrls { cc: string; landuse: string; hillshade: string; contours: string; landuseMaxzoom: number; contoursMaxzoom: number }
 
 const LANDUSE_FILLS = [
   { k: 'farmland',    kind: 'farmland',    col: FARMLAND_CREAM },
@@ -758,11 +758,11 @@ let _protomapsStyle: ReturnType<typeof createProtomapsStyle> | null = null
 let _protomapsStyleKey = ''
 function getProtomapsStyle(countries: readonly string[]) {
   const files = [...countries.map(cc => countryArchiveFile(cc, 'basemap')), 'europe-overview.pmtiles']
-  const key = files.map(f => `${f}:${resolveFileUri(f).startsWith('file://') ? 'L' : 'R'}`).join(',')
+  const key = files.map(f => `${f}:${resolveFileUri(f).startsWith('file://') ? 'L' + (localMaxzoom(f) ?? '') : 'R'}`).join(',')
   if (!_protomapsStyle || key !== _protomapsStyleKey) {
     _protomapsStyleKey = key
     _protomapsStyle = {
-      ...createProtomapsStyle(countries, resolveFileUri),
+      ...createProtomapsStyle(countries, resolveFileUri, localMaxzoom),
       // No symbol fade / paint transitions. MapLibre fades symbols for 300 ms
       // after every placement change, rendering at display rate meanwhile, and
       // each GeoJSON update (aircraft, trajectory, traffic) changes placement:
@@ -1359,12 +1359,12 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             below all aviation overlays. Lazy-mounted -- see landuseMounted
             comment above; only pays its ~87MB source cost once showLanduse
             has been true at least once this session (true by default). */}
-        {landuseMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, landuse }) => (
+        {landuseMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, landuse, landuseMaxzoom }) => (
         <VectorSource
           key={`osm-landuse@${cc}`}
           id={`osm-landuse@${cc}`}
           url={landuse}
-          maxzoom={12}
+          maxzoom={landuseMaxzoom}
           // Attribution parity with web's getLanduseSource() (map-style.ts) —
           // MapLibre Native's (i) attribution dialog only lists what each
           // mounted source declares; without this the dialog was silently
@@ -1572,13 +1572,13 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             toggled via layout.visibility. Lazy-mounted -- see contoursMounted
             comment above; ~234MB source, only pays that cost once contours
             has actually been turned on this session. */}
-        {contoursMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, contours }) => (
+        {contoursMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, contours, contoursMaxzoom }) => (
         <VectorSource
           key={`osm-contours@${cc}`}
           id={`osm-contours@${cc}`}
           url={contours}
           minzoom={6}
-          maxzoom={12}
+          maxzoom={contoursMaxzoom}
           // Attribution parity with web's getContoursSource() — same
           // Copernicus DEM source as osm-hillshade above.
           attribution={`Copernicus DEM GLO-30, ${COPERNICUS_GLO30_NOTICE}`}
@@ -2421,6 +2421,9 @@ export const AviationMap = React.memo(function AviationMap({
     landuse:   countryArchivePmtilesUrl(cc, 'landuse', resolveFileUri),
     hillshade: countryArchivePmtilesUrl(cc, 'hillshade', resolveFileUri),
     contours:  countryArchivePmtilesUrl(cc, 'contours', resolveFileUri),
+    // a downloaded copy cut to an offline detail level has no deeper tiles: overzoom from its max zoom
+    landuseMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'landuse')) ?? 12,
+    contoursMaxzoom: localMaxzoom(countryArchiveFile(cc, 'contours')) ?? 12,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [mapCountryList, manifestReady])
   const onViewportChangeRef = useRef(onViewportChange)
