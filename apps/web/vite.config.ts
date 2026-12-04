@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { Agent as HttpAgent } from 'node:http'
+import { Agent as HttpsAgent } from 'node:https'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -281,6 +283,13 @@ export default defineConfig({
       ...(DEV_TILES_TARGET ? { '/tiles': {
         target: DEV_TILES_TARGET,
         changeOrigin: true,
+        // Kept-alive connections, and up to 3 s per address instead of Node's 250 ms happy-eyeballs attempt: a map view
+        // fires dozens of range reads at once, and a fresh connect through Docker Desktop's host gateway
+        // (host.docker.internal, the local tile overlay) now and then stalls for seconds -- every read that needed a new
+        // connection then failed with ETIMEDOUT (502) and the map showed "Map data is slow to load". Dev server only.
+        agent: new (DEV_TILES_TARGET.startsWith('https:') ? HttpsAgent : HttpAgent)({
+          keepAlive: true, maxSockets: 32, autoSelectFamilyAttemptTimeout: 3000,
+        }),
         rewrite: (path: string) => withDevTilesKey(path.replace(/^\/tiles/, '')),
         // Strip If-Range before forwarding. Every tile URL here is content-
         // hashed (?v=<sha256 prefix>, see tileManifest.ts) -- a URL never
