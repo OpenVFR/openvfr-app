@@ -26,6 +26,7 @@
  * No-op in builds without updates (EXPO_UPDATES_BASE unset, dev builds).
  */
 import * as Updates from 'expo-updates'
+import * as Application from 'expo-application'
 import { UPDATE_CHANNEL_HEADER, BETA_UPDATE_CHANNEL } from '../updateChannels'
 import type { AppEnvironmentId } from '@open-vfr/shared/appEnvironment'
 
@@ -73,7 +74,7 @@ export function applyUpdateChannel(env: AppEnvironmentId): void {
 
 /**
  * The app update this process runs, for Settings > About: null without
- * updates; `label` = its version and publish date ("0.23.7 · 5 Dec 2026"), or
+ * updates; `label` = its publish date ("5 Dec 2026"), with its version in front when that differs from the installed one, or
  * "As installed" for the bundle built into the binary, plus " · beta" on the
  * beta channel; `detail` = update id and runtime, for testers and bug reports.
  */
@@ -111,6 +112,7 @@ export function runningUpdate(): { label: string; detail: string } | null {
   // The commit's version (scripts/version.mjs, written by publish.mjs): the
   // same number the web app built from that commit shows.
   const version = (Updates.manifest as { extra?: { openvfr?: { version?: unknown } } } | undefined)?.extra?.openvfr?.version
-  const prefix = typeof version === 'string' && version ? `${version} \u00b7 ` : ''
+  // The version row above already shows the installed version: name the update's only when it differs.
+  const prefix = typeof version === 'string' && version && version !== Application.nativeApplicationVersion ? `${version} \u00b7 ` : ''
   return { label: `${prefix}${date}${channel}`, detail: `${Updates.updateId} \u00b7 runtime ${runtime} \u00b7 ${at.toISOString()}` }
 }

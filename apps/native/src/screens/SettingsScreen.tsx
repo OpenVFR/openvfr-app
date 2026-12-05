@@ -687,10 +687,11 @@ export function SettingsScreen() {
         >
           <InfoRow
             label="Version"
-            value={`${Application.nativeApplicationVersion ?? '?'}${Application.nativeBuildVersion ? ` (${Application.nativeBuildVersion})` : ''}`}
+            value={Application.nativeApplicationVersion ?? '?'}
           />
         </TouchableOpacity>
-        {APP_UPDATE !== null && <InfoRow label="App update" value={APP_UPDATE.label} />}
+        {APP_UPDATE !== null && <InfoRow label="Updates" value={APP_UPDATE.label} />}
+        {showDiag && Application.nativeBuildVersion ? <InfoRow label="Build number" value={Application.nativeBuildVersion} /> : null}
         {/* Every source and licence: the map's (i) list, plus the full page. */}
         <TouchableOpacity style={[styles.row, styles.pressable]} onPress={() => Linking.openURL(FULL_CREDITS_LINK.url)}>
           <Text style={styles.rowLabel}>Data sources &amp; licences</Text>
@@ -728,7 +729,7 @@ export function SettingsScreen() {
         ) : (
           <InfoRow label="Server" value={API_BASE} />
         ))}
-        {showDiag && APP_UPDATE !== null && <InfoRow label="Update id" value={APP_UPDATE.detail} />}
+        {showDiag && APP_UPDATE !== null && <InfoRow label="Update details" value={APP_UPDATE.detail} />}
         {showDiag && (
           <TouchableOpacity onPress={() => Alert.alert('Sync log', getSyncLog())}>
             <InfoRow label="Diagnostics" value="Sync log \u203a" />
