@@ -92,8 +92,13 @@ async function checkAndDownload(): Promise<boolean> {
 }
 
 export function AppUpdateGate(): null {
-  const { isUpdatePending, downloadedUpdate } = Updates.useUpdates()
-  const urgentKey = isUpdatePending && isUrgentUpdate(downloadedUpdate) ? updateKey(downloadedUpdate) : null
+  const { isUpdatePending, downloadedUpdate, isUpdateAvailable, availableUpdate } = Updates.useUpdates()
+  // A roll back to the built-in bundle found by the cold-start check is only
+  // reported as available, never as pending (expo-updates 58, Android startup
+  // procedure), although it is already stored and used from the next start.
+  const rollbackFound = isUpdateAvailable && availableUpdate?.type === Updates.UpdateInfoType.ROLLBACK
+  const urgentKey = isUpdatePending && isUrgentUpdate(downloadedUpdate) ? updateKey(downloadedUpdate)
+    : rollbackFound ? updateKey(availableUpdate) : null
   const urgentRef = useRef(urgentKey)
   urgentRef.current = urgentKey
 
