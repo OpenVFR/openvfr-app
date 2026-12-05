@@ -52,7 +52,7 @@ import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { trafficCells } from '@open-vfr/shared/trafficCells'
 import { useCountries, useActiveCountry, useServedCountries } from '../hooks/useCountries'
-import { setActiveCountries, getServedCountries } from '@open-vfr/shared/countryData'
+import { setActiveCountries, getServedCountries, countryDatasetFile } from '@open-vfr/shared/countryData'
 import { countriesInScope } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
@@ -60,7 +60,7 @@ import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { NotificationCenter } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
-import { tileUrlReady, fetchTile, activeCountry } from '../config'
+import { tileUrlReady, fetchTile, activeCountry, tileFileUrlReady } from '../config'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
 import { localInfo } from '@open-vfr/shared/aerodromeDetails'
 import { setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
@@ -1520,10 +1520,19 @@ function MapScreenForCountry() {
       if (link.center) setFindDestFlyTarget({ lat: link.center.lat, lng: link.center.lng, zoom: link.zoom, nonce: Date.now() })
       if (link.ad) {
         const icao = link.ad
-        fetchTile('aerodromes')
-          .then(r => (r.ok ? r.json() : null))
-          .then((fc: GeoJSON.FeatureCollection | null) => {
-            const f = fc?.features.find(x => String((x.properties ?? {}).icao ?? '').toUpperCase() === icao)
+        // Any served country's aerodrome (no country picker: EKCH must be found while the home country is SE). The active
+        // country first (the usual case, one file), then the other served countries one by one until the ICAO is found.
+        ;(async () => {
+          const order = [activeCountry(), ...getServedCountries().filter(cc => cc !== activeCountry())]
+          for (const cc of order) {
+            const r = await fetch(await tileFileUrlReady(countryDatasetFile(cc, 'aerodromes'))).catch(() => null)
+            const fc = r?.ok ? (await r.json().catch(() => null)) as GeoJSON.FeatureCollection | null : null
+            const hit = fc?.features.find(x => String((x.properties ?? {}).icao ?? '').toUpperCase() === icao)
+            if (hit) return hit
+          }
+          return null
+        })()
+          .then((f) => {
             if (!f || f.geometry.type !== 'Point') return
             const [lng, lat] = (f.geometry as Point).coordinates
             setFindDestFlyTarget({ lat, lng, zoom: link.zoom, nonce: Date.now() })

@@ -1365,7 +1365,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             has been true at least once this session (true by default). */}
         {landuseMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, landuse, landuseMaxzoom }) => (
         <VectorSource
-          key={`osm-landuse@${cc}`}
+          // keyed by URL too: MapLibre RN does not re-read a mounted source's url, a new key remounts it (its layers keep
+          // their place via beforeId)
+          key={`osm-landuse@${cc}|${landuse}`}
           id={`osm-landuse@${cc}`}
           url={landuse}
           maxzoom={landuseMaxzoom}
@@ -2421,6 +2423,13 @@ export const AviationMap = React.memo(function AviationMap({
   // One entry per map country; the downloaded copy of a file when cached (offline), else its versioned remote URL.
   const mapCountriesKey = (mapCountries && mapCountries.length > 0 ? mapCountries : [activeCountry()]).join(',')
   const mapCountryList = useMemo(() => mapCountriesKey.split(','), [mapCountriesKey])
+  // Which of these archives are downloaded (and to which level): part of the memo key, so a download or delete gives the
+  // sources their new URL (local file <-> remote) instead of the URL of the first render -- found on device: after
+  // downloading DK, osm-landuse@dk kept fetching the remote file (offline: blank landuse) until an app restart.
+  const archiveFilesKey = mapCountryList.flatMap(cc => (['landuse', 'hillshade', 'contours'] as const).map(k => {
+    const f = countryArchiveFile(cc, k)
+    return resolveFileUri(f).startsWith('file://') ? `${f}:L${localMaxzoom(f) ?? ''}` : `${f}:R`
+  })).join(',')
   const countryArchives = useMemo<CountryArchiveUrls[]>(() => mapCountryList.map(cc => ({
     cc,
     landuse:   countryArchivePmtilesUrl(cc, 'landuse', resolveFileUri),
@@ -2430,7 +2439,7 @@ export const AviationMap = React.memo(function AviationMap({
     landuseMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'landuse')) ?? 12,
     contoursMaxzoom: localMaxzoom(countryArchiveFile(cc, 'contours')) ?? 12,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  })), [mapCountryList, manifestReady])
+  })), [mapCountryList, manifestReady, archiveFilesKey])
   const onViewportChangeRef = useRef(onViewportChange)
   onViewportChangeRef.current = onViewportChange
 
