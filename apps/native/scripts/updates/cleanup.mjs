@@ -14,30 +14,37 @@
 //     runtimes as recent. Older runtimes keep only what is live.
 // Kept untouched: a channel/platform/runtime without state/ (no record of what
 // is live) and any channel not in updateChannels.js.
+// Stops before deleting anything when what m/ serves and what state/ records
+// disagree (a publish that failed between the two writes), or a kept entry
+// cannot be read; the message names the group. After a successful run it
+// writes gc/last-success.json ({ at, deleted, bucketBytes }), so a cleanup that
+// keeps failing or stops running can be noticed (age of that object).
 // Other history entries are deleted. An asset no kept update refers to is
 // recorded in gc/unreferenced.json and deleted by the first run at least
 // --grace-hours (24) after the run that recorded it: a device may still be
 // downloading an update that was just replaced. Assets are never deleted by age.
 // Any inconsistency about what is live stops the run before deleting anything.
 //
-//   node scripts/updates/cleanup.mjs [--dry-run] [--summary <file>] [--keep-beta 3] [--keep-production 5]
-//        [--keep-runtimes 3] [--grace-hours 24]
+//   node scripts/updates/cleanup.mjs [--dry-run] [--summary <file>] [--keep-<channel> N] (beta 3,
+//        production 5) [--keep-runtimes 3] [--grace-hours 24]
 // Bucket access: the R2_UPDATES_* variables (bucket.mjs).
 
 import { appendFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { createRequire } from 'node:module'
 import { bucketFromEnv } from './bucket.mjs'
+import { NO_CACHE, servedBy } from './format.mjs'
 
 const require = createRequire(import.meta.url)
 const { UPDATE_CHANNELS } = require('../../updateChannels.js')
 
+// Rollback targets kept per channel (default); a channel without one keeps 3.
+const KEEP_DEFAULTS = { beta: 3, production: 5 }
 const { values: args } = parseArgs({
   options: {
     'dry-run': { type: 'boolean', default: false },
     summary: { type: 'string' },
-    'keep-beta': { type: 'string', default: '3' },
-    'keep-production': { type: 'string', default: '5' },
+    ...Object.fromEntries(UPDATE_CHANNELS.map(c => [`keep-${c}`, { type: 'string', default: String(KEEP_DEFAULTS[c] ?? 3) }])),
     'keep-runtimes': { type: 'string', default: '3' },
     'grace-hours': { type: 'string', default: '24' },
   },
@@ -53,8 +60,7 @@ function intOption(name, min) {
   if (!/^\d+$/.test(raw ?? '') || Number(raw) < min) fail(`--${name} must be a whole number >= ${min} (got "${raw}")`)
   return Number(raw)
 }
-const keep = { beta: intOption('keep-beta', 0), production: intOption('keep-production', 0) }
-for (const c of UPDATE_CHANNELS) if (!(c in keep)) fail(`no retention option for channel ${c}`)
+const keep = Object.fromEntries(UPDATE_CHANNELS.map(c => [c, intOption(`keep-${c}`, 0)]))
 const keepRuntimes = intOption('keep-runtimes', 1)
 const graceMs = intOption('grace-hours', 0) * 3600_000
 const dry = args['dry-run']
@@ -119,6 +125,14 @@ for (const [g, keys] of groups) {
       keepSet.add(k)
     }
     if (live.kind === 'update' && !live.historyKey) fail(`state/${g}.json: live update without historyKey: nothing deleted`)
+    // What clients actually get must be what state/ says is live.
+    const m = await bucket.get(`m/${g}`)
+    const served = m ? servedBy(m) : null
+    const agrees = live.kind === 'embedded' ? served?.kind === 'embedded' : served?.kind === 'update' && served.id === live.id
+    if (!agrees) {
+      fail(`m/${g} serves ${JSON.stringify(served)}, state/${g}.json records ${live.kind} ${live.id ?? ''}: ` +
+        'a publish stopped between the two writes; publish again (or repair state/), nothing deleted')
+    }
     if (isRecent(platform, runtime)) {
       let originals = 0
       for (const key of [...keys].reverse()) {
@@ -160,7 +174,9 @@ const line = `${dry ? 'would delete' : 'deleted'} ${historyDeleted} history entr
   `${Object.keys(nextMarks).length} unreferenced assets in their grace period; bucket ${mb(totalBytes)} before`
 if (!dry) {
   for (const key of toDelete) await bucket.delete(key)
-  await bucket.put('gc/unreferenced.json', JSON.stringify(nextMarks, null, 2), { contentType: 'application/json', cacheControl: 'private, max-age=0' })
+  await bucket.put('gc/unreferenced.json', JSON.stringify(nextMarks, null, 2), { contentType: 'application/json', cacheControl: NO_CACHE })
+  await bucket.put('gc/last-success.json', JSON.stringify({ at: new Date().toISOString(), deleted: toDelete.length, bucketBytes: totalBytes }),
+    { contentType: 'application/json', cacheControl: NO_CACHE })
 }
 log(line)
 if (args.summary) appendFileSync(args.summary, `- cleanup: ${line}\n`)

@@ -1,0 +1,19 @@
+name: Pull the EAS build environment
+description: >-
+  Write apps/native/.env.local from the EAS `production` environment, the one
+  the store builds use, so the app config (and with it the update runtime and
+  the EXPO_PUBLIC_* values in an update) matches the store builds. The one place
+  that pins the eas-cli version for these steps. (Not a dependency of
+  apps/native: adding it changes pnpm's install paths and with them the native
+  fingerprint.)
+inputs:
+  expo-token:
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: apps/native
+      env:
+        EXPO_TOKEN: ${{ inputs.expo-token }}
+      run: npx --yes eas-cli@27.11.0 env:pull --environment production --path .env.local --non-interactive

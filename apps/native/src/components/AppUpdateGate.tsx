@@ -19,7 +19,8 @@
  *  - Nothing of this while a flight is active (isFlightActive). An update is
  *    restarted into at most once, across processes (RESTART_FILE): if it fails
  *    to launch and expo-updates falls back to older code, it is not retried
- *    on every start.
+ *    on every start. No restart when that record cannot be written; a restart
+ *    that is refused (reloadAsync fails) clears it again.
  *  The route in progress is saved on the device and survives a restart; its
  *  undo history does not.
  *
@@ -57,24 +58,31 @@ function lastRestartedInto(): string | null {
   }
 }
 
-function rememberRestart(key: string): void {
+/** Record `key` (or clear the record with null); false when that failed. */
+function rememberRestart(key: string | null): boolean {
   try {
     const f = new File(Paths.document, RESTART_FILE)
     if (f.exists) f.delete()
-    f.write(JSON.stringify({ key }))
+    if (key !== null) f.write(JSON.stringify({ key }))
+    return true
   } catch (e) {
     console.warn('[appUpdates] could not record the restart:', e)
+    return false
   }
 }
 
 function restartIntoUpdate(key: string | null, why: string): void {
   if (restarting || !key || isFlightActive()) return
   if (lastRestartedInto() === key) return  // tried before: not again
+  // Without the record, an update that fails to launch could restart the app
+  // on every start: no record, no restart (it is used from the next cold start).
+  if (!rememberRestart(key)) return
   restarting = true
-  rememberRestart(key)
   console.log(`[appUpdates] restarting into an urgent update (${why})`)
   Updates.reloadAsync().catch((e) => {
+    // Not restarted: forget it, so a later safe moment can try again.
     restarting = false
+    rememberRestart(null)
     console.warn('[appUpdates] restart failed:', e)
   })
 }

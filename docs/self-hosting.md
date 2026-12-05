@@ -756,7 +756,10 @@ that in a step without secrets, `--prepared` signs and uploads.
 publishes nothing when the live update has the same files, `--from <history key
 or file>` / `--previous` publish an earlier update again (rollback; the assets
 are already on the host; a rollback pins the code it left, which
-`--respect-pin` then does not publish again), `--rollback-to-embedded` sends
+`--respect-pin` then does not publish again; a rollback takes the runtime from
+the history key or `--runtime`, so an older store build can still be rolled
+back), `--verify-live` (with `--go-live`) reads the update back through the
+public host and fails unless it is served as published, `--rollback-to-embedded` sends
 clients back to the built-in bundle, `--urgent` marks a new update or a
 rollback as urgent (see above). The header of `publish.mjs` lists every
 option.
@@ -792,8 +795,11 @@ entries are deleted. Assets no kept update refers to are deleted by the first
 run at least 24 hours after the run that found them unreferenced (a device may
 still be downloading a replaced update); never by age (an unchanged asset is
 still used by today's update). If what `state/` says is live is missing or
-unreadable, it deletes nothing. Run it only when no publish runs at the same
-time (publishing skips assets that already exist). Options: `--keep-beta`,
-`--keep-production`, `--keep-runtimes`, `--grace-hours` (whole numbers). One
+unreadable, or the `m/` object serves something else (a publish stopped
+between the two writes), it deletes nothing and names the group. Each
+successful run writes `gc/last-success.json`: an old one means the cleanup
+keeps failing or no longer runs. Run it only when no publish runs at the same
+time (publishing skips assets that already exist). Options: `--keep-<channel>`
+(beta 3, production 5), `--keep-runtimes`, `--grace-hours` (whole numbers). One
 update costs about the size of its JavaScript bundle per platform (several MB);
 images and fonts are stored once.

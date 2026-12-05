@@ -9,15 +9,26 @@ name: Publish app update
 #    changed: needs a store build first) or when nothing changed for the app.
 #  - Run workflow (manual): `publish` (production only from release, beta only
 #    from main), `rollback-previous`, `rollback-to-history <history key>`,
-#    `rollback-to-built-in`, `cleanup`; `urgent` makes apps restart into it at the next
-#    safe moment (never in flight) instead of the next cold start.
+#    `rollback-to-built-in`, `cleanup`; `urgent` makes apps restart into it at
+#    the next safe moment (never in flight) instead of the next cold start.
+#    Rollbacks take the runtime from the history key or the `rollback_runtime` input
+#    (default: what the checked-out code resolves).
 #  - Called by build-android.yml / build-ios.yml after a production store build
 #    on main or release: records the build's runtime, and seeds `beta` with this
 #    build's code when beta has nothing for that runtime yet (testers switching
 #    to beta would otherwise wait for a download at every cold start).
+#  - Every publish ends with a bucket cleanup (retention per channel and
+#    runtime, unreferenced assets deleted after a 24 h grace period).
 #
-#  - Every run ends with a bucket cleanup (retention per channel and runtime,
-#    unreferenced assets deleted after a 24 h grace period).
+# Serialisation: the jobs that write m/, state/, history/ and run the cleanup
+# share the concurrency group `app-updates`. GitHub keeps only ONE pending run
+# per group (a newly queued run cancels the pending one), so:
+#  - registering a store build only touches runtimes/<platform>/... and runs
+#    outside the group (job `register`): it is never cancelled by queueing;
+#  - the automatic beta publish does not queue at all when another publish is
+#    running or waiting: it skips (the next push to main, or a manual publish,
+#    brings beta up to date), so it can never replace a waiting manual run.
+#  A seed or manual run that is replaced shows as cancelled; run it again.
 #
 # Everything runs in the `updates` environment (deployment branches main and
 # release). See .github/workflows/README.md for the variables and secrets.
@@ -52,6 +63,10 @@ on:
         description: "rollback-to-history only: the history key (history/<channel>/<platform>/<runtime>/<...>.json, from an earlier run summary); one platform"
         type: string
         default: ""
+      rollback_runtime:
+        description: "rollback-previous / rollback-to-built-in only: the runtime to roll back (an older store build's, from the run summaries); empty = the checked-out code's"
+        type: string
+        default: ""
   workflow_call:
     inputs:
       platform:
@@ -69,39 +84,37 @@ on:
 permissions:
   contents: read
 
+env:
+  EXPO_UPDATES_BASE: ${{ vars.EXPO_UPDATES_BASE }}
+  EXPO_UPDATES_CODE_SIGNING_CERT: ${{ vars.EXPO_UPDATES_CODE_SIGNING_CERT }}
+  EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+  EAS_OWNER: ${{ vars.EAS_OWNER }}
+  R2_UPDATES_ACCOUNT_ID: ${{ vars.R2_UPDATES_ACCOUNT_ID }}
+  R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET }}
+
 jobs:
-  update:
-    name: App update
+  decide:
+    name: Decide
     if: >-
       vars.EXPO_UPDATES_BASE != '' &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
-    environment: updates
-    timeout-minutes: 30
-    # One publish at a time: uploads, history and the m/ file must not interleave.
-    concurrency:
-      group: app-updates
-      cancel-in-progress: false
-    defaults:
-      run:
-        working-directory: apps/native
-    env:
-      EXPO_UPDATES_BASE: ${{ vars.EXPO_UPDATES_BASE }}
-      EXPO_UPDATES_CODE_SIGNING_CERT: ${{ vars.EXPO_UPDATES_CODE_SIGNING_CERT }}
-      EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
-      EAS_OWNER: ${{ vars.EAS_OWNER }}
-      R2_UPDATES_ACCOUNT_ID: ${{ vars.R2_UPDATES_ACCOUNT_ID }}
-      R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET }}
-      EAS_CLI_VERSION: 27.11.0
-
+    permissions:
+      contents: read
+      actions: read   # the busy check below
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      channel: ${{ steps.decide.outputs.channel }}
+      platforms: ${{ steps.decide.outputs.platforms }}
+      sha: ${{ steps.decide.outputs.sha }}
     steps:
       - name: Decide what to do
-        working-directory: .
+        id: decide
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          CALL_RUNTIME: ${{ inputs.runtime }}
           CALL_PLATFORM: ${{ inputs.platform }}
           IN_ACTION: ${{ inputs.action }}
           IN_CHANNEL: ${{ inputs.channel }}
@@ -110,7 +123,8 @@ jobs:
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          if [ -n "$CALL_RUNTIME" ]; then
+          # Called by a build workflow (event_name is then the caller's): `platform` is set.
+          if [ -n "$CALL_PLATFORM" ]; then
             action=register; channel=beta; platforms="$CALL_PLATFORM"; sha="$GITHUB_SHA"
           elif [ "$EVENT" = workflow_run ]; then
             action=auto; channel=beta; platforms="android ios"; sha="$RUN_SHA"
@@ -123,7 +137,6 @@ jobs:
               platforms=""; channel=all
             elif [ "$channel" = production ] && [ "$REF" != refs/heads/release ]; then
               echo "::error::production is published from release only (run the workflow on release)"; exit 1
-            fi
             elif [ "$channel" = beta ] && [ "$REF" != refs/heads/main ]; then
               echo "::error::beta is published from main only (run the workflow on main)"; exit 1
             fi
@@ -133,42 +146,123 @@ jobs:
               platforms=$(cut -d/ -f3 <<<"$IN_HISTORY")
             fi
           fi
-          { echo "ACTION=$action"; echo "CHANNEL=$channel"; echo "PLATFORMS=$platforms"; echo "CHECKOUT_SHA=$sha"; } >> "$GITHUB_ENV"
-          echo "### App update: $action, $channel, $platforms (\`${sha:0:10}\`)" >> "$GITHUB_STEP_SUMMARY"
 
+          if [ "$action" = auto ]; then
+            # Only main's current head: CI runs can finish out of order, and an
+            # older commit must not replace a newer one on beta.
+            head=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+            if [ -z "$head" ]; then echo "::error::could not read main's head"; exit 1; fi
+            if [ "$head" != "$sha" ]; then
+              echo "main moved on to ${head:0:10}; its own run publishes" | tee -a "$GITHUB_STEP_SUMMARY"
+              action=none
+            fi
+          fi
+          if [ "$action" = auto ]; then
+            # Never queue behind another publish (see the header): skip instead.
+            busy=0
+            for wf in publish-update.yml build-android.yml build-ios.yml; do
+              for st in in_progress queued waiting pending requested; do
+                for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?status=$st&per_page=50" --jq '.workflow_runs[].id'); do
+                  [ "$id" = "$GITHUB_RUN_ID" ] && continue
+                  n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                    --jq '[.jobs[] | select((.name | test("App update")) and (.status != "completed"))] | length')
+                  busy=$((busy + n))
+                done
+              done
+            done
+            if [ "$busy" -gt 0 ]; then
+              echo "another app update publish is running or waiting: skipped (the next push to main, or a manual publish on main, updates beta)" | tee -a "$GITHUB_STEP_SUMMARY"
+              action=none
+            fi
+          fi
+          { echo "action=$action"; echo "channel=$channel"; echo "platforms=$platforms"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
+          echo "### App update: $action, $channel, ${platforms:-all} (\`${sha:0:10}\`)" >> "$GITHUB_STEP_SUMMARY"
+
+  # A store build's runtime, recorded outside the concurrency group: it only
+  # touches runtimes/<platform>/<runtime>.json, and must never be cancelled by
+  # queueing (every later automatic publish depends on it).
+  register:
+    name: Register store build
+    needs: decide
+    if: needs.decide.outputs.action == 'register'
+    runs-on: ubuntu-latest
+    environment: updates
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/native
+    steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.CHECKOUT_SHA }}
+          ref: ${{ needs.decide.outputs.sha }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Install dependencies
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+      - name: Pull the build environment (EAS production)
+        uses: ./.github/actions/eas-env-pull
+        with:
+          expo-token: ${{ secrets.EXPO_TOKEN }}
+      - name: Check the store build's runtime and prepare (no secrets)
+        env:
+          PLATFORM: ${{ needs.decide.outputs.platforms }}
+          BUILD_RUNTIME: ${{ inputs.runtime }}
+        run: |
+          node scripts/updates/runtime.mjs --platform "$PLATFORM" --expect "$BUILD_RUNTIME"
+          node scripts/updates/publish.mjs --platform "$PLATFORM" --channel beta --prepare --skip-export --out "$RUNNER_TEMP/updates"
+      - name: Register
+        env:
+          PLATFORM: ${{ needs.decide.outputs.platforms }}
+          BUILD_JSON: ${{ inputs.build }}
+          R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
+          R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
+        run: >-
+          node scripts/updates/publish.mjs --platform "$PLATFORM" --channel beta --prepared "$RUNNER_TEMP/updates"
+          --out "$RUNNER_TEMP/updates" --upload --register-build "$BUILD_JSON" --summary "$GITHUB_STEP_SUMMARY"
+
+  update:
+    name: App update
+    needs: [decide, register]
+    if: >-
+      always() && needs.decide.result == 'success' && needs.decide.outputs.action != 'none' &&
+      (needs.register.result == 'success' || needs.register.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: updates
+    timeout-minutes: 30
+    concurrency:
+      group: app-updates
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: apps/native
+    env:
+      ACTION: ${{ needs.decide.outputs.action }}
+      CHANNEL: ${{ needs.decide.outputs.channel }}
+      PLATFORMS: ${{ needs.decide.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.decide.outputs.sha }}
           fetch-depth: 0  # the update's version counts commits since the nearest version tag
 
-      # Automatic beta: only main's current head. CI runs can finish out of
-      # order; an older commit must not replace a newer one on beta.
-      - name: Still main's head?
-        if: env.ACTION == 'auto'
-        working-directory: .
-        run: |
-          head=$(git ls-remote origin refs/heads/main | cut -f1)
-          if [ "$head" != "$CHECKOUT_SHA" ]; then
-            echo "main moved on to ${head:0:10}; its own run publishes" | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "ACTION=none" >> "$GITHUB_ENV"
-          fi
-
       - uses: pnpm/action-setup@v6
-        if: env.ACTION != 'none'
 
       - uses: actions/setup-node@v7
-        if: env.ACTION != 'none'
         with:
           node-version: 26
           cache: pnpm
 
       - name: Install dependencies
-        if: env.ACTION != 'none' && env.ACTION != 'cleanup'
+        if: env.ACTION != 'cleanup'
         working-directory: .
         run: pnpm install --frozen-lockfile
 
       - name: Check configuration
-        if: env.ACTION != 'none'
         env:
           HAS_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY != '' }}
           HAS_R2_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID != '' }}
@@ -190,61 +284,57 @@ jobs:
       # The store builds take their EXPO_PUBLIC_* values from the EAS
       # `production` environment; an update must be exported with the same ones.
       - name: Pull the build environment (EAS production)
-        if: env.ACTION != 'none' && env.ACTION != 'cleanup'
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@${{ env.EAS_CLI_VERSION }} env:pull --environment production --path .env.local --non-interactive
-
-      - name: Check the store build's runtime
-        if: env.ACTION == 'register'
-        env:
-          BUILD_RUNTIME: ${{ inputs.runtime }}
-        run: node scripts/updates/runtime.mjs --platform "$PLATFORMS" --expect "$BUILD_RUNTIME"
+        if: env.ACTION != 'cleanup'
+        uses: ./.github/actions/eas-env-pull
+        with:
+          expo-token: ${{ secrets.EXPO_TOKEN }}
 
       # Everything that runs third-party code (config plugins, Metro, Babel,
-      # expo-updates) happens here, without any secret.
+      # expo-updates) happens here, without any secret. Rollbacks need no export.
       - name: Prepare (runtime, config, export; no secrets)
-        if: env.ACTION != 'none' && env.ACTION != 'cleanup'
+        if: env.ACTION != 'cleanup'
         run: |
+          set -euo pipefail
+          noexport=(); case "$ACTION" in rollback-*) noexport=(--skip-export) ;; esac
           for p in $PLATFORMS; do
-            node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepare --out "$RUNNER_TEMP/updates" --summary "$GITHUB_STEP_SUMMARY"
+            node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepare "${noexport[@]}" --out "$RUNNER_TEMP/updates" --summary "$GITHUB_STEP_SUMMARY"
           done
 
       # Only publish.mjs and bucket.mjs run with the secrets: no child process.
-      # Both platforms are staged first; then both go live, back to back.
+      # Both platforms are staged first; then both go live, back to back, and
+      # each is read back through the public update host.
       - name: Publish
-        if: env.ACTION != 'none' && env.ACTION != 'cleanup'
+        if: env.ACTION != 'cleanup'
         env:
           EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
           R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
           R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
-          BUILD_JSON: ${{ inputs.build }}
           IN_HISTORY: ${{ inputs.history }}
           IN_URGENT: ${{ inputs.urgent }}
+          IN_RUNTIME: ${{ inputs.rollback_runtime }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/updates"
           urgent=(); [ "$IN_URGENT" = true ] && urgent=(--urgent)
+          runtime=(); [ -n "$IN_RUNTIME" ] && runtime=(--runtime "$IN_RUNTIME")
           for p in $PLATFORMS; do
             pub=(node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepared "$out" --out "$out" --upload --stage-only --summary "$GITHUB_STEP_SUMMARY")
             case "$ACTION" in
-              register)
-                "${pub[@]}" --register-build "$BUILD_JSON"
-                "${pub[@]}" --require-build --only-if-empty ;;
+              register)             "${pub[@]}" --require-build --only-if-empty ;;
               auto)                 "${pub[@]}" --skip-without-build --skip-unchanged --respect-pin ;;
               publish)              "${pub[@]}" --require-build --skip-unchanged "${urgent[@]}" ;;
-              rollback-previous)    "${pub[@]}" --previous "${urgent[@]}" ;;
+              rollback-previous)    "${pub[@]}" --previous "${urgent[@]}" "${runtime[@]}" ;;
               rollback-to-history)  "${pub[@]}" --from "$IN_HISTORY" "${urgent[@]}" ;;
-              rollback-to-built-in) "${pub[@]}" --rollback-to-embedded ;;
+              rollback-to-built-in) "${pub[@]}" --rollback-to-embedded "${runtime[@]}" ;;
               *) echo "::error::unknown action $ACTION"; exit 1 ;;
             esac
           done
           went=""
           for p in $PLATFORMS; do
-            if node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepared "$out" --out "$out" --upload --go-live --summary "$GITHUB_STEP_SUMMARY"; then
+            if node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepared "$out" --out "$out" --upload --go-live --verify-live --summary "$GITHUB_STEP_SUMMARY"; then
               went="$went $p"
             else
-              echo "::error::$p did not go live (live now:${went:- none}). The platforms may run different code: run this workflow again, or roll back${went}."
+              echo "::error::$p did not go live or failed the read-back (live now:${went:- none}). The platforms may run different code: run this workflow again, or roll back${went}."
               exit 1
             fi
           done
@@ -252,17 +342,16 @@ jobs:
       # Keeps the bucket small: retention per channel, assets deleted only after
       # a grace period (scripts/updates/cleanup.mjs). Same job, so same
       # concurrency group as publishing; only after the earlier steps succeeded.
-      # This step gets bucket access only, no signing key. After a publish the
-      # update is already live: a failure here only warns (run the workflow
-      # again with action=cleanup), the job stays green.
+      # Bucket access only, no signing key. After a publish the update is
+      # already live: a failure here only warns (the job stays green; run the
+      # workflow again with action=cleanup, which does fail red).
       - name: Clean up the bucket
-        if: env.ACTION != 'none'
         continue-on-error: ${{ env.ACTION != 'cleanup' }}
         env:
           R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
           R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
         run: |
           node scripts/updates/cleanup.mjs --summary "$GITHUB_STEP_SUMMARY" || {
-            echo "::warning::bucket cleanup failed; what was published is live. Run this workflow with action=cleanup to retry."
+            echo "::warning::bucket cleanup failed (reason above); what was published is live. Run this workflow with action=cleanup to retry."
             exit 1
           }

@@ -166,7 +166,24 @@ fallback for local builds. Checkouts need the tags and full history
 
 Steps that run third-party code (config plugins, the bundler) run before
 any secret is in the environment (`publish.mjs --prepare`); the signing and
-upload step runs only `publish.mjs` and `bucket.mjs`. Both platforms are
+upload step runs only `publish.mjs` and `bucket.mjs`. After going live, each
+platform's update is read back through the public host with the app's request
+headers (status, `expo-protocol-version`, content type, update id): a broken or
+missing host rule fails the run instead of silently serving nothing.
+
+Serialisation: the jobs that write the live update and run the cleanup share
+the concurrency group `app-updates`. GitHub keeps only one *pending* run per
+group (a newly queued run cancels the waiting one), so registering a store
+build runs in its own job outside the group, and the automatic beta publish
+skips (does not queue) when another publish is running or waiting. A seed or
+manual run that gets replaced shows as cancelled: run it again (for a seed,
+"Re-run failed jobs" on the build run; the next automatic publish from main also
+fills beta for a registered runtime). Rollbacks take the runtime from the
+history key, or `rollback_runtime` (an older store build's runtime, from the
+run summaries). The `eas-cli` version for these jobs is pinned in one place,
+`.github/actions/eas-env-pull` (not a dependency of `apps/native`: adding it
+changes pnpm's install paths and with them the native fingerprint); the version
+step and the major tag are the shared actions `app-version` and `tag-major`. Both platforms are
 staged before either goes live; if one then fails to go live, the run fails
 and says which one is live. Automatic beta publishing only publishes main's
 current head and does not publish code a rollback moved away from (publish it

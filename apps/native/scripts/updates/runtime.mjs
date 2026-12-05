@@ -16,7 +16,7 @@
 // the publishing secrets (childEnv).
 
 import { execFileSync } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -50,13 +50,20 @@ const FINGERPRINT_PATHS = {
   ios: ['Payload/*.app/EXUpdates.bundle/fingerprint'],
 }
 
-/** The runtime recorded inside a built binary, or null when none is found. */
+/**
+ * The runtime recorded inside a built binary, or null when the binary has no
+ * fingerprint file. A missing file or unzip, or an unreadable archive, throws.
+ */
 export function runtimeInArtifact(platform, file) {
+  if (!existsSync(file)) throw new Error(`artifact ${file} not found`)
   for (const p of FINGERPRINT_PATHS[platform]) {
     try {
       const v = execFileSync('unzip', ['-p', file, p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
       if (v) return v
-    } catch { /* not in this archive layout */ }
+    } catch (e) {
+      // unzip exits 11 when no member matches: not in this archive layout.
+      if (e.status !== 11) throw new Error(`unzip ${file}: ${e.code === 'ENOENT' ? 'unzip is not installed' : `exit ${e.status ?? e.code}`}`)
+    }
   }
   return null
 }
@@ -76,7 +83,8 @@ if (isMain) {
     die(`expected runtime ${a.expect}, this checkout resolves ${rt} (native fingerprint differs between the build and publish environments)`)
   }
   if (a.artifact) {
-    const inBin = runtimeInArtifact(a.platform, a.artifact)
+    let inBin
+    try { inBin = runtimeInArtifact(a.platform, a.artifact) } catch (e) { die(e.message) }
     if (inBin === null) console.log(`::warning::no runtime fingerprint found in ${a.artifact}`)
     else if (inBin !== rt) die(`the binary has runtime ${inBin}, this checkout resolves ${rt}`)
   }

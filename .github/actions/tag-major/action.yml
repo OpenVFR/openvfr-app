@@ -1,0 +1,26 @@
+name: Tag a new major
+description: >-
+  Create the lightweight tag v<version> on the built commit (a new major,
+  build-*.yml `new_major`). Both platform builds may run it: an existing tag,
+  including one created concurrently, counts as success.
+inputs:
+  version:
+    required: true
+  token:
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: v${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        if out=$(gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" 2>&1); then
+          echo "tagged $TAG at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+        elif grep -q "Reference already exists" <<<"$out"; then
+          echo "$TAG exists already"
+        else
+          echo "::error::could not create $TAG: $out"; exit 1
+        fi

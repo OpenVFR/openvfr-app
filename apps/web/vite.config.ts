@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -60,10 +61,13 @@ function appVersion(): string {
   const fixed = (process.env['APP_VERSION'] ?? '').trim()
   if (fixed) return fixed
   const fallback = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }).version
-  const script = new URL('../../scripts/version.mjs', import.meta.url).pathname
+  const script = fileURLToPath(new URL('../../scripts/version.mjs', import.meta.url))
   const args = process.env['WORKERS_CI_COMMIT_SHA'] ? [script, '--fetch'] : [script]
   try {
-    return execFileSync('node', args, { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    const v = execFileSync('node', args, { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    if (/^\d+\.\d+\.\d+$/.test(v)) return v
+    console.warn(`[version] using package.json's ${fallback}: scripts/version.mjs gave "${v}"`)
+    return fallback
   } catch (e) {
     console.warn(`[version] using package.json's ${fallback}: ${String((e as { stderr?: unknown }).stderr ?? e).trim()}`)
     return fallback
