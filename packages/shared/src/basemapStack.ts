@@ -171,11 +171,13 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
           } } as AnyLayer,
         { id: `power-minor${sfx}`, type: 'line', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'minor_line'], minzoom: 12,
           paint: { 'line-color': POWER_PURPLE, 'line-opacity': 0.5, 'line-width': 0.8 } } as AnyLayer,
-        // Pylons stand upright whatever the line's direction (viewport-aligned), the line through their cross-arm, every ~80-120 px.
-        ...(pylons ? [{ id: `power-pylons${sfx}`, type: 'symbol', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'line'], minzoom: 10.5,
+        // Pylons stand upright whatever the line's direction (viewport-aligned), the line through their cross-arm, every ~110-130 px, from z11.5.
+        ...(pylons ? [{ id: `power-pylons${sfx}`, type: 'symbol', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'line'], minzoom: 11.5,
           layout: {
-            'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10.5, 80, 14, 120],
-            'icon-image': PYLON_IMAGE, 'icon-size': ['interpolate', ['linear'], ['zoom'], 10.5, 0.6, 12, 0.85, 14, 1.15],
+            'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 11.5, 110, 14, 130],
+            'icon-image': PYLON_IMAGE, 'icon-size': ['interpolate', ['linear'], ['zoom'], 11.5, 0.75, 12, 0.85, 14, 1.15],
+            // Always drawn, never blocking labels. Only from z11.5: below that, parallel lines and crossings turned into
+            // clusters of pylons; the line alone (thicker >= 220 kV) is enough there.
             'icon-allow-overlap': true, 'icon-ignore-placement': true,
             'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport',
             // centred on the line, shifted down so the line runs through the cross-arm (where the wires hang), not
