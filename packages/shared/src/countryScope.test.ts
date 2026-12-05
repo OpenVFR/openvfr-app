@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { countriesInScope, countriesNearView, routeOfflineGaps } from './countryScope'
+import { countriesInScope, countriesNearView, routeOfflineGaps, retainRecentCountries } from './countryScope'
 
 const served = ['se', 'dk', 'de', 'at']
 
@@ -51,4 +51,15 @@ test("routeOfflineGaps: what is stored counts, not what is ticked", () => {
   expect(routeOfflineGaps(["de", "dk", "se"], downloaded, new Set(["se"]))).toEqual({ notSelected: ["de"], notDownloaded: ["se"] })
   // everything on the device: nothing to say
   expect(routeOfflineGaps(["dk"], downloaded, new Set())).toEqual({ notSelected: [], notDownloaded: [] })
+})
+
+test("retainRecentCountries: kept for keepMs after leaving the scope, then dropped", () => {
+  let s = retainRecentCountries({}, ["se", "dk"], 0, 1000)
+  expect(s.countries).toEqual(["dk", "se"])
+  s = retainRecentCountries(s.lastSeen, ["se"], 500, 1000)   // DK left the scope 500 ms ago: kept
+  expect(s.countries).toEqual(["dk", "se"])
+  s = retainRecentCountries(s.lastSeen, ["se"], 1200, 1000)  // more than keepMs: dropped
+  expect(s.countries).toEqual(["se"])
+  s = retainRecentCountries(s.lastSeen, ["se", "dk"], 1300, 1000) // back in scope: mounted again
+  expect(s.countries).toEqual(["dk", "se"])
 })

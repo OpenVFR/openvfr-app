@@ -394,6 +394,10 @@ export type AviationMapProps = {
   /** Countries whose basemap/landuse/relief/contours the map draws (every served country; each archive is cut at its
    *  border, so they meet without overlap). Default: the home country. */
   mapCountries?: string[]
+  /** Countries whose LANDUSE source is mounted (a subset of mapCountries; default: all of them). Each landuse source keeps
+   *  its own tile cache once used, so MapScreen passes only the countries in or near the scope (+ a few minutes, shared
+   *  retainRecentCountries). Landuse can come and go mid-session safely: its layers are placed by beforeId. */
+  landuseCountries?: string[]
   /** After every camera change: visible bounds [w, s, e, n] and zoom (MapScreen derives the active countries). */
   onViewportChange?: (bounds: readonly [number, number, number, number], zoom: number) => void
   /** Distance the map extends beyond its parent at the top / bottom, so it renders
@@ -1244,6 +1248,7 @@ const AerodromeDetailsLayers = React.memo(function AerodromeDetailsLayers({ data
 
 const StaticMapLayers = React.memo(function StaticMapLayers({
   distanceUnit,
+  landuseCountries,
   aerodromesData,
   airspaceCeilingFt,
   airspaceData,
@@ -1360,7 +1365,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             below all aviation overlays. Lazy-mounted -- see landuseMounted
             comment above; only pays its ~87MB source cost once showLanduse
             has been true at least once this session (true by default). */}
-        {landuseMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, landuse, landuseMaxzoom }) => (
+        {landuseMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc }) => !landuseCountries || landuseCountries.includes(cc)).map(({ cc, landuse, landuseMaxzoom }) => (
         <VectorSource
           // keyed by URL too: MapLibre RN does not re-read a mounted source's url, a new key remounts it (its layers keep
           // their place via beforeId)
@@ -2223,6 +2228,7 @@ export const AviationMap = React.memo(function AviationMap({
   onRulerTap,
   onMapReady,
   mapCountries,
+  landuseCountries,
   onViewportChange,
   bleedTop = 0,
   bleedBottom = 0,
@@ -3830,6 +3836,7 @@ export const AviationMap = React.memo(function AviationMap({
           basemapMode={basemapMode}
           contoursMounted={contoursMounted}
           countryArchives={countryArchives}
+          landuseCountries={landuseCountries}
           hillshadeMounted={hillshadeMounted}
           landmarksData={landmarksData}
           landuseMounted={landuseMounted}
