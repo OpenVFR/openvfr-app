@@ -21,7 +21,7 @@ import {
 import { useCountries, useServedCountries } from '../hooks/useCountries'
 import { useRouteContext } from '../context/RouteContext'
 import { activeCountry } from '../config'
-import { countriesInScope } from '@open-vfr/shared/countryScope'
+import { countriesInScope, routeOfflineGaps } from '@open-vfr/shared/countryScope'
 import { clearProtomapsStyleCache } from '../components/AviationMap'
 
 /** What the Settings row shows: size on disk and whether required data is outdated. */
@@ -84,7 +84,8 @@ function OfflineDataBody() {
   // Countries the planned route crosses that will not be on the device: offline, the airspace, obstacle and MSA
   // checks of those legs would have no data.
   const routeCountries = waypoints.length >= 2 ? countriesInScope({ served: countries, route: waypoints }) : []
-  const routeMissing = routeCountries.filter(c => !chosen.has(c) && !statuses[c]?.downloaded)
+  // What is stored counts, not what is ticked (the home country is pre-ticked even if never downloaded): shared routeOfflineGaps.
+  const { notSelected: routeMissing, notDownloaded: routeNotYet } = routeOfflineGaps(routeCountries, c => !!statuses[c]?.downloaded, chosen)
   const mb = (bytes: number | null) => (bytes == null ? '' : `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`)
   const sizeAt = (c: string) => countryDownloadBytes(c, selectedOptional, levelOf(c))
   const downloadTotal = [...chosen].reduce<number | null>((s, c) => { const b = sizeAt(c); return s == null || b == null ? null : s + b }, 0)
@@ -152,6 +153,17 @@ function OfflineDataBody() {
             Offline, airspace, obstacle and terrain checks there need that country&apos;s data. Tap to add.
           </Text>
         </TouchableOpacity>
+      )}
+
+      {routeNotYet.length > 0 && (
+        <View style={styles.warningBox}>
+          <Text style={styles.warningTitle}>Route countries not downloaded yet</Text>
+          <Text style={styles.warningText}>
+            The planned route crosses {routeNotYet.map(c => `${nameOf(c)} (${levelOf(c)}: ${mb(sizeAt(c)) || '?'})`).join(', ')}, selected
+            below but not on this device. Tap "Download for offline use" before flying: offline, airspace, obstacle and terrain checks there
+            need that country&apos;s data.
+          </Text>
+        </View>
       )}
 
       <Text style={[styles.rowLabel, { color: theme.textMuted, marginTop: 8, paddingHorizontal: 12 }]}>
