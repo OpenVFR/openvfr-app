@@ -192,7 +192,7 @@ by hand to override).
 Only `production`-profile builds take updates; preview, development and
 screenshot builds are built with updates off. Every publish checks that the
 signing key belongs to the configured certificate and prints its SHA-256
-fingerprint. The jobs run in the `updates` environment: give it the
+fingerprint. Run workflow with action `check-key` does only that check (about a minute, nothing is published): use it before the first store build and after changing the secret or the certificate. The jobs run in the `updates` environment: give it the
 deployment branches `main` and `release` only (and required reviewers if every
 publish should wait for approval).
 

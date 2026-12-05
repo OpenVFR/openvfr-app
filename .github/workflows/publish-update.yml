@@ -9,7 +9,8 @@ name: Publish app update
 #    changed: needs a store build first) or when nothing changed for the app.
 #  - Run workflow (manual): `publish` (production only from release, beta only
 #    from main), `rollback-previous`, `rollback-to-history <history key>`,
-#    `rollback-to-built-in`, `cleanup`; `urgent` makes apps restart into it at
+#    `rollback-to-built-in`, `cleanup`, `check-key` (publishes nothing: checks
+#    that the signing secret belongs to the certificate variable); `urgent` makes apps restart into it at
 #    the next safe moment (never in flight) instead of the next cold start.
 #    Rollbacks take the runtime from the history key or the `rollback_runtime` input
 #    (default: what the checked-out code resolves).
@@ -44,7 +45,7 @@ on:
         description: What to do
         type: choice
         default: publish
-        options: [publish, rollback-previous, rollback-to-history, rollback-to-built-in, cleanup]
+        options: [publish, rollback-previous, rollback-to-history, rollback-to-built-in, cleanup, check-key]
       channel:
         description: Channel (production only from release, beta only from main)
         type: choice
@@ -133,7 +134,7 @@ jobs:
             platforms="$IN_PLATFORMS"; [ "$platforms" = both ] && platforms="android ios"
             # Cleanup covers every channel: no channel/branch rule (the
             # environment still allows main and release only).
-            if [ "$action" = cleanup ]; then
+            if [ "$action" = cleanup ] || [ "$action" = check-key ]; then
               platforms=""; channel=all
             elif [ "$channel" = production ] && [ "$REF" != refs/heads/release ]; then
               echo "::error::production is published from release only (run the workflow on release)"; exit 1
@@ -225,11 +226,42 @@ jobs:
           node scripts/updates/publish.mjs --platform "$PLATFORM" --channel beta --prepared "$RUNNER_TEMP/updates"
           --out "$RUNNER_TEMP/updates" --upload --register-build "$BUILD_JSON" --summary "$GITHUB_STEP_SUMMARY"
 
+  # Manual check-key: nothing is published. Compares the signing secret with the
+  # certificate variable (what a store build's seed step does after its 30-60
+  # minute build). Node built-ins only: no checkout, no install.
+  check-key:
+    name: Check signing key
+    needs: decide
+    if: needs.decide.outputs.action == 'check-key'
+    runs-on: ubuntu-latest
+    environment: updates
+    timeout-minutes: 5
+    steps:
+      - name: Check the signing key against the certificate
+        env:
+          EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
+        run: |
+          [ -n "$EXPO_UPDATES_CODE_SIGNING_CERT" ] && [ -n "$EXPO_UPDATES_PRIVATE_KEY" ] || { echo "::error::EXPO_UPDATES_CODE_SIGNING_CERT (variable) and EXPO_UPDATES_PRIVATE_KEY (secret) are both needed"; exit 1; }
+          node --input-type=module -e '
+            import { X509Certificate, createPrivateKey, createPublicKey } from "node:crypto"
+            import { appendFileSync } from "node:fs"
+            const cert = new X509Certificate(process.env.EXPO_UPDATES_CODE_SIGNING_CERT)
+            const key = createPrivateKey(process.env.EXPO_UPDATES_PRIVATE_KEY.replace(/\\n/g, "\n"))
+            const spki = (k) => k.export({ type: "spki", format: "der" })
+            if (!spki(createPublicKey(key)).equals(spki(cert.publicKey))) {
+              console.log(`::error::the signing key does not belong to the certificate (${cert.fingerprint256})`); process.exit(1)
+            }
+            const msg = `signing key matches the certificate ${cert.fingerprint256}, valid until ${cert.validTo}`
+            console.log(msg)
+            if (new Date(cert.validTo) < new Date()) { console.log("::error::the certificate has expired"); process.exit(1) }
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, msg + "\n")
+          '
+
   update:
     name: App update
     needs: [decide, register]
     if: >-
-      always() && needs.decide.result == 'success' && needs.decide.outputs.action != 'none' &&
+      always() && needs.decide.result == 'success' && needs.decide.outputs.action != 'none' && needs.decide.outputs.action != 'check-key' &&
       (needs.register.result == 'success' || needs.register.result == 'skipped')
     runs-on: ubuntu-latest
     environment: updates
