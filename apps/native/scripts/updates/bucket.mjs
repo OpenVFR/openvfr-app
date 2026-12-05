@@ -1,6 +1,7 @@
 // Minimal S3 client (AWS Signature V4, path-style) for the update bucket:
-// Cloudflare R2 or any S3-compatible store. No dependencies: put, head, get,
-// list, delete are all the publish script needs.
+// Cloudflare R2 or any S3-compatible store. No dependencies. Used by
+// publish.mjs (put, exists, get, list) and cleanup.mjs (listDetailed with
+// object sizes, delete).
 //
 // Environment:
 //   R2_UPDATES_ACCOUNT_ID         Cloudflare account id (endpoint https://<id>.r2.cloudflarestorage.com)
@@ -116,13 +117,24 @@ export function createBucket({ endpoint, bucket, accessKeyId, secretAccessKey, r
     },
     /** All keys under a prefix, sorted. */
     async list(prefix) {
-      const keys = []
+      return (await this.listDetailed(prefix)).map(o => o.key)
+    },
+    /** All objects under a prefix with their size in bytes, sorted by key. */
+    async listDetailed(prefix) {
+      const objects = []
       let token
       do {
         const res = await request('GET', '', { query: { 'list-type': '2', prefix, ...(token ? { 'continuation-token': token } : {}) } })
         if (!res.ok) await fail(res, `LIST ${prefix}`)
         const xml = await res.text()
-        for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'"))
+        for (const c of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+          const key = c[1].match(/<Key>([^<]*)<\/Key>/)?.[1]
+          if (!key) throw new Error(`LIST ${prefix}: an entry without a key`)
+          objects.push({
+            key: key.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'"),
+            size: Number(c[1].match(/<Size>(\d+)<\/Size>/)?.[1] ?? 0),
+          })
+        }
         token = undefined
         if (/<IsTruncated>true<\/IsTruncated>/.test(xml)) {
           token = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1]
@@ -130,7 +142,7 @@ export function createBucket({ endpoint, bucket, accessKeyId, secretAccessKey, r
           if (!token) throw new Error(`LIST ${prefix}: truncated listing without a continuation token`)
         }
       } while (token)
-      return keys.sort()
+      return objects.sort((x, y) => (x.key < y.key ? -1 : x.key > y.key ? 1 : 0))
     },
     async delete(key) {
       const res = await request('DELETE', key)

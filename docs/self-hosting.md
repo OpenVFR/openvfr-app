@@ -699,8 +699,13 @@ build; each binary only takes updates built for its exact native setup.
 **Build** (`apps/native/app.config.js`, set like the other build variables):
 
 - `EXPO_UPDATES_BASE`: https origin of the update host. The app checks
-  `<base>/manifest` once per cold start, never waits for it, and uses a new
-  update from the next cold start.
+  `<base>/manifest` once per cold start (and again on return to the
+  foreground after an hour or more in the background), never waits for it,
+  and uses a new update from the next cold start. An update published with
+  `--urgent`, and a roll back to the built-in bundle, are applied at the next
+  safe moment instead: the app restarts into it when it was just opened or
+  comes back from the background, never while a flight is active, and at most
+  once per update (`apps/native/src/components/AppUpdateGate.tsx`).
 - `EXPO_UPDATES_CODE_SIGNING_CERT`: the signing certificate, as its PEM text
   (handy as a CI variable; written to the gitignored
   `apps/native/.updates-certificate.pem` when the config loads) or as a path
@@ -752,7 +757,8 @@ publishes nothing when the live update has the same files, `--from <history key
 or file>` / `--previous` publish an earlier update again (rollback; the assets
 are already on the host; a rollback pins the code it left, which
 `--respect-pin` then does not publish again), `--rollback-to-embedded` sends
-clients back to the built-in bundle. The header of `publish.mjs` lists every
+clients back to the built-in bundle, `--urgent` marks a new update or a
+rollback as urgent (see above). The header of `publish.mjs` lists every
 option.
 
 **Host**: any static host that answers `GET /manifest` with the file
@@ -775,9 +781,19 @@ built-in bundle is not used as a fallback, so the first start after
 switching waits for the beta download; publish a `beta` update for every
 runtime your testers have.
 
-**Garbage collection**: never delete an asset by age (an unchanged asset is
-still used by today's update). Delete only assets no kept manifest
-(`m/` and the `history/` entries you keep) refers to, never while a publish
-runs (publishing skips assets that already exist, so a concurrent cleanup
-could remove one a new manifest needs), and only assets unreferenced for at
-least a week (clients may still be downloading an update that just went out).
+**Cleanup**: `node scripts/updates/cleanup.mjs [--dry-run]` (bucket variables as
+for `--upload`; CI runs it after every successful publish). Per channel,
+platform and runtime it keeps the live update and its original, plus the
+newest 3 (beta) / 5 (production) original updates as rollback targets; the
+latter only for the 3 newest runtimes per platform by registered store build
+(all runtimes when a platform has none registered); older runtimes keep only
+what is live, so old installs still get their last update. Other history
+entries are deleted. Assets no kept update refers to are deleted by the first
+run at least 24 hours after the run that found them unreferenced (a device may
+still be downloading a replaced update); never by age (an unchanged asset is
+still used by today's update). If what `state/` says is live is missing or
+unreadable, it deletes nothing. Run it only when no publish runs at the same
+time (publishing skips assets that already exist). Options: `--keep-beta`,
+`--keep-production`, `--keep-runtimes`, `--grace-hours` (whole numbers). One
+update costs about the size of its JavaScript bundle per platform (several MB);
+images and fonts are stored once.

@@ -125,8 +125,9 @@ Legend: **Yes** = available, **Partial** = available with differences
 - **Updates.** The web app updates itself when you reload. Native updates
   come through the app store. Small fixes can also arrive as an app update
   without the store: it downloads in the background while the app is open
-  and is used the next time you start the app (never in the middle of a
-  session). A version the server no longer supports asks
+  and is used the next time you start the app. An important fix restarts
+  the app instead, within a second, when you have just opened it or come
+  back to it; never while a flight is running. Your current route is kept. A version the server no longer supports asks
   you to update before it can be used (see
   [Troubleshooting](./troubleshooting.md#install-update-and-reset)).
 

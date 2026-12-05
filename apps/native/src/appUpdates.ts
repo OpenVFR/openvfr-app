@@ -17,14 +17,33 @@
  *    testers have, or each of their cold starts does that wait.
  *  - Back to the default channel: its last update (or the built-in bundle)
  *    runs from the next cold start, no download needed.
- * Nothing here polls or reloads: the only update check is the one
- * expo-updates makes at cold start.
+ * By default the only update check is the one expo-updates makes at cold
+ * start, and a new update is used from the next cold start.
+ * components/AppUpdateGate.tsx adds a check on return to the foreground after
+ * an hour or more, and restarts into urgent updates at a safe moment (never in
+ * flight), using isUrgentUpdate and PROCESS_STARTED_AT from here. No polling.
  *
  * No-op in builds without updates (EXPO_UPDATES_BASE unset, dev builds).
  */
 import * as Updates from 'expo-updates'
 import { UPDATE_CHANNEL_HEADER, BETA_UPDATE_CHANNEL } from '../updateChannels'
 import type { AppEnvironmentId } from '@open-vfr/shared/appEnvironment'
+
+/** When this JS process started (module load, before the first render). */
+export const PROCESS_STARTED_AT = Date.now()
+
+/**
+ * An update to apply at the next safe moment instead of the next cold start
+ * (components/AppUpdateGate.tsx): published with --urgent
+ * (extra.openvfr.urgent in the signed manifest), or a roll back to the
+ * built-in bundle (always urgent: the update it replaces was bad).
+ */
+export function isUrgentUpdate(update: Updates.UpdateInfo | undefined): boolean {
+  if (!update) return false
+  if (update.type === Updates.UpdateInfoType.ROLLBACK) return true
+  const extra = (update.manifest as { extra?: { openvfr?: { urgent?: unknown } } } | undefined)?.extra
+  return extra?.openvfr?.urgent === true
+}
 
 type ChannelChoice = 'beta' | 'built-in'
 

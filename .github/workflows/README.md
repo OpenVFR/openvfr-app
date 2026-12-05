@@ -143,7 +143,9 @@ can't run unattended in CI.
 | Run workflow, `publish` | `production` from `release` (the code on release, for the runtime of the production binary), or `beta` from `main` |
 | Run workflow, `rollback-previous` | publishes the channel's previous update again (per platform) |
 | Run workflow, `rollback-to-history` | publishes a given `history/...` key again (keys are in earlier run summaries) |
-| Run workflow, `rollback-to-built-in` | sends clients of the channel back to the bundle built into their binary |
+| Run workflow, `rollback-to-built-in` | sends clients of the channel back to the bundle built into their binary (always urgent) |
+| Run workflow, `cleanup` (and after every successful publish) | bucket cleanup: per channel/platform/runtime the live update + newest 3 (beta) / 5 (production) originals, for the 3 newest runtimes per platform; unreferenced assets deleted after a 24 h grace period (`scripts/updates/cleanup.mjs`). After a publish a failing cleanup only warns: the update is live; run `cleanup` again |
+| `urgent` (with `publish` and the rollbacks) | apps restart into the update at the next safe moment (just opened, or back in the foreground; never in flight) instead of using it from the next cold start |
 
 Steps that run third-party code (config plugins, the bundler) run before
 any secret is in the environment (`publish.mjs --prepare`); the signing and

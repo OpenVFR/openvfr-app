@@ -40,6 +40,8 @@ import { UpdateRequired } from './components/UpdateRequired'
 import { EnvironmentBanner, useEnvironmentDeepLink } from './components/EnvironmentSwitch'
 import { PasskeyPromptModal } from './components/PasskeyPromptModal'
 import { SystemMessages } from './components/SystemMessages'
+import { AppUpdateGate } from './components/AppUpdateGate'
+import * as Updates from 'expo-updates'
 
 function AppShell() {
   const styles = useThemedStyles(makeStyles)
@@ -101,6 +103,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      {Updates.isEnabled && <AppUpdateGate />}
       <KeyboardProvider>
       <AuthProvider>
         <SettingsProvider>

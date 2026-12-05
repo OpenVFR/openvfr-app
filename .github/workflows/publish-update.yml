@@ -9,11 +9,15 @@ name: Publish app update
 #    changed: needs a store build first) or when nothing changed for the app.
 #  - Run workflow (manual): `publish` (production only from release, beta only
 #    from main), `rollback-previous`, `rollback-to-history <history key>`,
-#    `rollback-to-built-in`.
+#    `rollback-to-built-in`, `cleanup`; `urgent` makes apps restart into it at the next
+#    safe moment (never in flight) instead of the next cold start.
 #  - Called by build-android.yml / build-ios.yml after a production store build
 #    on main or release: records the build's runtime, and seeds `beta` with this
 #    build's code when beta has nothing for that runtime yet (testers switching
 #    to beta would otherwise wait for a download at every cold start).
+#
+#  - Every run ends with a bucket cleanup (retention per channel and runtime,
+#    unreferenced assets deleted after a 24 h grace period).
 #
 # Everything runs in the `updates` environment (deployment branches main and
 # release). See .github/workflows/README.md for the variables and secrets.
@@ -29,7 +33,7 @@ on:
         description: What to do
         type: choice
         default: publish
-        options: [publish, rollback-previous, rollback-to-history, rollback-to-built-in]
+        options: [publish, rollback-previous, rollback-to-history, rollback-to-built-in, cleanup]
       channel:
         description: Channel (production only from release, beta only from main)
         type: choice
@@ -40,6 +44,10 @@ on:
         type: choice
         default: both
         options: [both, android, ios]
+      urgent:
+        description: "Urgent: apps restart into it at the next safe moment (back in the foreground or just opened, never in flight) instead of the next cold start. publish and rollbacks; rollback-to-built-in is always urgent"
+        type: boolean
+        default: false
       history:
         description: "rollback-to-history only: the history key (history/<channel>/<platform>/<runtime>/<...>.json, from an earlier run summary); one platform"
         type: string
@@ -109,10 +117,14 @@ jobs:
           else
             action="$IN_ACTION"; channel="$IN_CHANNEL"; sha="$GITHUB_SHA"
             platforms="$IN_PLATFORMS"; [ "$platforms" = both ] && platforms="android ios"
-            if [ "$channel" = production ] && [ "$REF" != refs/heads/release ]; then
+            # Cleanup covers every channel: no channel/branch rule (the
+            # environment still allows main and release only).
+            if [ "$action" = cleanup ]; then
+              platforms=""; channel=all
+            elif [ "$channel" = production ] && [ "$REF" != refs/heads/release ]; then
               echo "::error::production is published from release only (run the workflow on release)"; exit 1
             fi
-            if [ "$channel" = beta ] && [ "$REF" != refs/heads/main ]; then
+            elif [ "$channel" = beta ] && [ "$REF" != refs/heads/main ]; then
               echo "::error::beta is published from main only (run the workflow on main)"; exit 1
             fi
             if [ "$action" = rollback-to-history ]; then
@@ -150,7 +162,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        if: env.ACTION != 'none'
+        if: env.ACTION != 'none' && env.ACTION != 'cleanup'
         working-directory: .
         run: pnpm install --frozen-lockfile
 
@@ -163,17 +175,21 @@ jobs:
           HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
         run: |
           missing=""
-          for v in EXPO_UPDATES_CODE_SIGNING_CERT R2_UPDATES_ACCOUNT_ID R2_UPDATES_BUCKET EAS_PROJECT_ID; do [ -n "${!v}" ] || missing="$missing $v"; done
-          [ "$HAS_KEY" = true ] || missing="$missing EXPO_UPDATES_PRIVATE_KEY(secret)"
+          # Bucket access: every action. Signing, export: everything but cleanup.
+          for v in R2_UPDATES_ACCOUNT_ID R2_UPDATES_BUCKET; do [ -n "${!v}" ] || missing="$missing $v"; done
           [ "$HAS_R2_ID" = true ] || missing="$missing R2_UPDATES_ACCESS_KEY_ID(secret)"
           [ "$HAS_R2_SECRET" = true ] || missing="$missing R2_UPDATES_SECRET_ACCESS_KEY(secret)"
-          [ "$HAS_EXPO_TOKEN" = true ] || missing="$missing EXPO_TOKEN(secret)"
+          if [ "$ACTION" != cleanup ]; then
+            for v in EXPO_UPDATES_CODE_SIGNING_CERT EAS_PROJECT_ID; do [ -n "${!v}" ] || missing="$missing $v"; done
+            [ "$HAS_KEY" = true ] || missing="$missing EXPO_UPDATES_PRIVATE_KEY(secret)"
+            [ "$HAS_EXPO_TOKEN" = true ] || missing="$missing EXPO_TOKEN(secret)"
+          fi
           if [ -n "$missing" ]; then echo "::error::missing:$missing"; exit 1; fi
 
       # The store builds take their EXPO_PUBLIC_* values from the EAS
       # `production` environment; an update must be exported with the same ones.
       - name: Pull the build environment (EAS production)
-        if: env.ACTION != 'none'
+        if: env.ACTION != 'none' && env.ACTION != 'cleanup'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: npx --yes eas-cli@${{ env.EAS_CLI_VERSION }} env:pull --environment production --path .env.local --non-interactive
@@ -187,7 +203,7 @@ jobs:
       # Everything that runs third-party code (config plugins, Metro, Babel,
       # expo-updates) happens here, without any secret.
       - name: Prepare (runtime, config, export; no secrets)
-        if: env.ACTION != 'none'
+        if: env.ACTION != 'none' && env.ACTION != 'cleanup'
         run: |
           for p in $PLATFORMS; do
             node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepare --out "$RUNNER_TEMP/updates" --summary "$GITHUB_STEP_SUMMARY"
@@ -196,16 +212,18 @@ jobs:
       # Only publish.mjs and bucket.mjs run with the secrets: no child process.
       # Both platforms are staged first; then both go live, back to back.
       - name: Publish
-        if: env.ACTION != 'none'
+        if: env.ACTION != 'none' && env.ACTION != 'cleanup'
         env:
           EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
           R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
           R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
           BUILD_JSON: ${{ inputs.build }}
           IN_HISTORY: ${{ inputs.history }}
+          IN_URGENT: ${{ inputs.urgent }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/updates"
+          urgent=(); [ "$IN_URGENT" = true ] && urgent=(--urgent)
           for p in $PLATFORMS; do
             pub=(node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepared "$out" --out "$out" --upload --stage-only --summary "$GITHUB_STEP_SUMMARY")
             case "$ACTION" in
@@ -213,9 +231,9 @@ jobs:
                 "${pub[@]}" --register-build "$BUILD_JSON"
                 "${pub[@]}" --require-build --only-if-empty ;;
               auto)                 "${pub[@]}" --skip-without-build --skip-unchanged --respect-pin ;;
-              publish)              "${pub[@]}" --require-build --skip-unchanged ;;
-              rollback-previous)    "${pub[@]}" --previous ;;
-              rollback-to-history)  "${pub[@]}" --from "$IN_HISTORY" ;;
+              publish)              "${pub[@]}" --require-build --skip-unchanged "${urgent[@]}" ;;
+              rollback-previous)    "${pub[@]}" --previous "${urgent[@]}" ;;
+              rollback-to-history)  "${pub[@]}" --from "$IN_HISTORY" "${urgent[@]}" ;;
               rollback-to-built-in) "${pub[@]}" --rollback-to-embedded ;;
               *) echo "::error::unknown action $ACTION"; exit 1 ;;
             esac
@@ -229,3 +247,21 @@ jobs:
               exit 1
             fi
           done
+
+      # Keeps the bucket small: retention per channel, assets deleted only after
+      # a grace period (scripts/updates/cleanup.mjs). Same job, so same
+      # concurrency group as publishing; only after the earlier steps succeeded.
+      # This step gets bucket access only, no signing key. After a publish the
+      # update is already live: a failure here only warns (run the workflow
+      # again with action=cleanup), the job stays green.
+      - name: Clean up the bucket
+        if: env.ACTION != 'none'
+        continue-on-error: ${{ env.ACTION != 'cleanup' }}
+        env:
+          R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
+          R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
+        run: |
+          node scripts/updates/cleanup.mjs --summary "$GITHUB_STEP_SUMMARY" || {
+            echo "::warning::bucket cleanup failed; what was published is live. Run this workflow with action=cleanup to retry."
+            exit 1
+          }

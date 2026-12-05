@@ -33,7 +33,11 @@
 //   --respect-pin                do nothing while the channel is rolled back away from these files
 //   --from <history key|file>    publish an earlier update again (rollback)
 //   --previous                   roll back to the update before the live one
-//   --rollback-to-embedded       send clients back to the bundle built into the binary
+//   --rollback-to-embedded       send clients back to the bundle built into the binary (always
+//                                urgent in the app: applied at the next safe moment)
+//   --urgent                     the app restarts into this update at the next safe moment (back
+//                                in the foreground or just opened, never in flight) instead of
+//                                using it from the next cold start; with a new update or a rollback
 //   --register-build <json>      record a store build of this runtime (nothing is published)
 //   --out <dir> (dist-updates)  --summary <file>  --base <origin>  --runtime <v>
 
@@ -86,6 +90,7 @@ const { values: args } = parseArgs({
     'only-if-empty': { type: 'boolean', default: false },
     'skip-unchanged': { type: 'boolean', default: false },
     'respect-pin': { type: 'boolean', default: false },
+    urgent: { type: 'boolean', default: false },
     'register-build': { type: 'string' },
     summary: { type: 'string' },
   },
@@ -107,6 +112,11 @@ if (modes.length > 1) fail('use only one of --from, --previous, --rollback-to-em
 const needsBucket = args.previous || args['skip-unchanged'] || args['respect-pin'] || args['require-build'] || args['skip-without-build'] ||
   args['only-if-empty'] || args['register-build'] || args['stage-only'] || args['go-live']
 if (needsBucket && !args.upload) fail('this option needs --upload')
+if (args.urgent && (args['rollback-to-embedded'] || args['register-build'] || args.prepare || args['go-live'])) {
+  fail('--urgent goes with a new update, --from or --previous (a roll back to the built-in bundle is always urgent)')
+}
+// Set per publish, never inherited from the update a rollback copies.
+const urgentMark = args.urgent ? { urgent: true } : {}
 
 const outDir = path.resolve(args.out)
 const localBucket = path.join(outDir, 'bucket')
@@ -177,6 +187,11 @@ if (args.prepared) {
   exportDir = path.join(dir, 'export')
 } else {
   prep = prepare()
+}
+// --prepare already applied --runtime; a different one here would publish a
+// bundle exported for one runtime under another's keys.
+if (args.prepared && args.runtime && args.runtime !== prep.runtimeVersion) {
+  fail(`--runtime ${args.runtime} differs from the prepared runtime ${prep.runtimeVersion}`)
 }
 const runtimeVersion = prep.runtimeVersion
 const base = (args.base ?? prep.base).trim().replace(/\/+$/, '')
@@ -282,7 +297,7 @@ function buildManifest() {
     // Constants.expoConfig in the running update comes from expoClient.
     // bundle: the export's file name, a hash of the JavaScript source (the
     // compiled bytecode differs per export: Hermes embeds a temporary path).
-    extra: { expoClient: prep.expoClient, openvfr: { commit: prep.commit, bundle: path.basename(meta.bundle) } },
+    extra: { expoClient: prep.expoClient, openvfr: { commit: prep.commit, bundle: path.basename(meta.bundle), ...urgentMark } },
   }
 }
 
@@ -351,9 +366,10 @@ if (args['rollback-to-embedded']) {
     // Same update again (its assets are already on the host), with a new id
     // and time (clients only take an update newer than the one they run),
     // signed again (the manifest bytes changed).
+    const { urgent: _inherited, ...srcOpenvfr } = src.extra?.openvfr ?? {}
     manifest = {
       ...src, id: randomUUID(), createdAt: new Date().toISOString(),
-      extra: { ...src.extra, openvfr: { ...src.extra?.openvfr, rollbackOf: sourceKey ?? ref } },
+      extra: { ...src.extra, openvfr: { ...srcOpenvfr, rollbackOf: sourceKey ?? ref, ...urgentMark } },
     }
     if (manifest.runtimeVersion !== runtimeVersion) fail(`${ref} is for runtime ${manifest.runtimeVersion}, this app config resolves to ${runtimeVersion}`)
     for (const a of [manifest.launchAsset, ...manifest.assets]) {
@@ -365,7 +381,8 @@ if (args['rollback-to-embedded']) {
   } else {
     manifest = buildManifest()
     const files = filesOf(manifest)
-    if (args['skip-unchanged'] && live?.files === files) {
+    // Same files but now urgent (the live one is not): publish, the flag matters.
+    if (args['skip-unchanged'] && live?.files === files && (!args.urgent || live?.urgent)) {
       done('unchanged: same files as the live update', `- **${platform}** ${args.channel}, runtime \`${runtimeVersion}\`: unchanged, nothing published`)
     }
     if (args['respect-pin'] && state?.pinned?.files === files) {
@@ -374,6 +391,7 @@ if (args['rollback-to-embedded']) {
     }
     what = `update ${manifest.id}, commit ${prep.commit.slice(0, 10)}`
   }
+  if (args.urgent) what += ' (urgent)'
   signingKey = loadSigningKey()
   const json = JSON.stringify(manifest)
   body = multipart([part('manifest', json, true), part('extensions', JSON.stringify({ assetRequestHeaders: {} }), false)])
@@ -384,6 +402,7 @@ if (args['rollback-to-embedded']) {
     live: {
       kind: 'update', id: manifest.id, historyKey, sourceKey: rollback ? (sourceKey ?? historyKey) : historyKey,
       files, commit: manifest.extra?.openvfr?.commit ?? null, at: manifest.createdAt,
+      ...(args.urgent ? { urgent: true } : {}),
     },
     // A rollback pins the code it rolled back from (auto mode won't publish it
     // again); publishing new code clears the pin.
