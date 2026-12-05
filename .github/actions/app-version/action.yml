@@ -23,8 +23,8 @@ runs:
         if [ "$NEW_MAJOR" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
           echo "::error::a new major is started from main only"; exit 1
         fi
-        flag=(); [ "$NEW_MAJOR" = true ] && flag=(--new-major)
-        v=$(node scripts/version.mjs "${flag[@]}")
+        # No empty-array expansion: macOS runners have bash 3.2, where "${flag[@]}" is an error under set -u.
+        if [ "$NEW_MAJOR" = true ]; then v=$(node scripts/version.mjs --new-major); else v=$(node scripts/version.mjs); fi
         if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
           echo "::error::scripts/version.mjs gave no version (got '$v')"; exit 1
         fi
