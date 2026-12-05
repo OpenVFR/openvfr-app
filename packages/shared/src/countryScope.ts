@@ -108,3 +108,21 @@ export function routeOfflineGaps(
     notDownloaded: missing.filter((c) => chosen.has(c)),
   }
 }
+
+/** How long a country's optional map sources stay mounted after it left the scope (native: landuse/relief/contours). */
+export const OVERLAY_KEEP_MS = 3 * 60_000
+
+/**
+ * Countries whose optional per-country map sources stay mounted: every country in `current` now, plus those seen in it
+ * within `keepMs` (so panning back and forth over a border does not remount them every time). Each source keeps its own
+ * tile cache once used -- on a release build ~100-200 MB per visited country never came back (device test 2026-12-05) --
+ * so countries out of scope for longer are dropped. Pure: returns the updated last-seen map and the sorted list.
+ */
+export function retainRecentCountries(
+  lastSeen: Readonly<Record<string, number>>, current: readonly string[], now: number, keepMs = OVERLAY_KEEP_MS,
+): { lastSeen: Record<string, number>; countries: string[] } {
+  const next: Record<string, number> = {}
+  for (const [cc, t] of Object.entries(lastSeen)) if (now - t < keepMs) next[cc] = t
+  for (const cc of current) next[cc] = now
+  return { lastSeen: next, countries: Object.keys(next).sort() }
+}
