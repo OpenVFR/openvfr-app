@@ -3,6 +3,7 @@
  * Uses @maplibre/maplibre-react-native v11 API (named exports, Layer component).
  */
 
+import { PYLON_IMAGE } from '@open-vfr/shared/basemapStack'
 import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
 import { NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
@@ -4323,6 +4324,8 @@ export const AviationMap = React.memo(function AviationMap({
           'wind-barb-90':     require('../../assets/poi_icons/wind-barb-90.png'),
           'wind-barb-95':     require('../../assets/poi_icons/wind-barb-95.png'),
           'wind-barb-100':    require('../../assets/poi_icons/wind-barb-100.png'),
+          // power-line pylons of the basemap stack (@2x/@3x carry the scale: scripts/gen-pylon-icon.mjs)
+          [PYLON_IMAGE]:      require('../../assets/poi_icons/power-pylon.png'),
           'obs-wind-turbine': require('../../assets/poi_icons/obs-wind-turbine.png'),
           'obs-tower':        require('../../assets/poi_icons/obs-tower.png'),
           'obs-chimney':      require('../../assets/poi_icons/obs-chimney.png'),
