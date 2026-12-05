@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -50,8 +51,25 @@ const withDevTilesKey = (path: string): string =>
   DEV_TILES_KEY ? addTileKey(path.replace(/([?&])ovk=[^&#]*&?/, '$1').replace(/[?&]$/, ''), DEV_TILES_KEY) : path
 const DEV_TRAFFIC_TARGET = env['VITE_DEV_TRAFFIC_TARGET'] || DEV_API_TARGET || ''
 
-// Shown under Settings -> App (same number as the native app's About).
-const APP_VERSION = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }).version
+// Shown under Settings -> App: the commit's version from the release tags and
+// commit count (scripts/version.mjs), the same number the native app and the
+// api get for this commit. Cloudflare Workers Builds (WORKERS_CI_COMMIT_SHA set)
+// clones shallow and without tags: fetch them first. APP_VERSION overrides;
+// package.json's version is the fallback (no git, no reachable tag).
+function appVersion(): string {
+  const fixed = (process.env['APP_VERSION'] ?? '').trim()
+  if (fixed) return fixed
+  const fallback = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }).version
+  const script = new URL('../../scripts/version.mjs', import.meta.url).pathname
+  const args = process.env['WORKERS_CI_COMMIT_SHA'] ? [script, '--fetch'] : [script]
+  try {
+    return execFileSync('node', args, { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  } catch (e) {
+    console.warn(`[version] using package.json's ${fallback}: ${String((e as { stderr?: unknown }).stderr ?? e).trim()}`)
+    return fallback
+  }
+}
+const APP_VERSION = appVersion()
 
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },

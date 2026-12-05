@@ -45,8 +45,9 @@ export function commitVersion(sha = 'HEAD') {
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   try {
     if (args.fetch) {
-      try { git('fetch', '--unshallow', '--quiet', 'origin') } catch { /* already complete */ }
-      git('fetch', '--tags', '--force', '--quiet', 'origin')
+      // Explicit refspec: the clone's own branch refspec may not exist upstream.
+      const shallow = git('rev-parse', '--is-shallow-repository') === 'true'
+      git('fetch', '--quiet', '--force', ...(shallow ? ['--unshallow'] : []), 'origin', '+refs/tags/*:refs/tags/*')
     }
     const v = commitVersion(args.sha)
     console.log(args['new-major'] ? `${v.major + 1}.0.0` : `${v.major}.${v.minor}.${v.patch}`)
