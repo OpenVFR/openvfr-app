@@ -3,7 +3,7 @@
  * pylon image (canvas) and adding a country to a running maplibre-gl map.
  */
 import {
-  basemapSourceId, countrySourceIds, POWER_PURPLE, styleCountries, type AnyLayer,
+  basemapSourceId, countrySourceIds, POWER_COLOR, styleCountries, type AnyLayer,
 } from '@open-vfr/shared/basemapStack'
 
 export * from '@open-vfr/shared/basemapStack'
@@ -30,7 +30,7 @@ export function pylonImage(): { width: number; height: number; data: Uint8Clampe
   g.strokeStyle = 'rgba(255,255,255,0.85)'
   g.lineWidth = 5
   frame(false)
-  g.strokeStyle = POWER_PURPLE
+  g.strokeStyle = POWER_COLOR
   g.lineWidth = 2.4
   frame(true)
   const img = g.getImageData(0, 0, S, S)
