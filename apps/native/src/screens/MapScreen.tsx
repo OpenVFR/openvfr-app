@@ -52,7 +52,7 @@ import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { trafficCells } from '@open-vfr/shared/trafficCells'
 import { useCountries, useActiveCountry, useServedCountries } from '../hooks/useCountries'
 import { setActiveCountries, getServedCountries, countryDatasetFile } from '@open-vfr/shared/countryData'
-import { countriesInScope } from '@open-vfr/shared/countryScope'
+import { countriesInScope, countriesNearView, retainRecentCountries } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
@@ -840,16 +840,33 @@ function MapScreenForCountry() {
   waypointsRef.current = waypoints
   const scopePosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
   const scopePosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
+  // Landuse sources mounted: the countries in scope or within the prefetch ring of the view (mounted a little before
+  // they come into view), kept for OVERLAY_KEEP_MS after leaving -- each source holds its tile cache for good once used
+  // (release build: ~100-200 MB per visited country, device test 2026-12-05).
+  const [landuseCountries, setLanduseCountries] = React.useState<string[]>(() => [activeCountry()])
+  const landuseSeenRef = React.useRef<Record<string, number>>({})
   const applyScope = React.useCallback(() => {
-    setActiveCountries(countriesInScope({
-      served: getServedCountries(),
-      view: viewportRef.current?.bounds ?? null,
-      zoom: viewportRef.current?.zoom,
+    const served = getServedCountries()
+    const view = viewportRef.current?.bounds ?? null
+    const zoom = viewportRef.current?.zoom
+    const scope = countriesInScope({
+      served,
+      view,
+      zoom,
       route: waypointsRef.current,
       position: scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null,
       home: activeCountry(),
-    }))
+    })
+    setActiveCountries(scope)
+    const r = retainRecentCountries(landuseSeenRef.current, [...new Set([...scope, ...countriesNearView(served, view, zoom)])], Date.now())
+    landuseSeenRef.current = r.lastSeen
+    setLanduseCountries(prev => (prev.join(',') === r.countries.join(',') ? prev : r.countries))
   }, [scopePosLat, scopePosLng])
+  // drops countries left a while ago even when the camera does not move
+  React.useEffect(() => {
+    const t = setInterval(() => applyScope(), 60_000)
+    return () => clearInterval(t)
+  }, [applyScope])
   React.useEffect(() => { applyScope() }, [applyScope, waypoints, servedCountries, selectedCountries])
   const scopeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const handleViewportChange = React.useCallback((bounds: readonly [number, number, number, number], zoom: number) => {
@@ -2189,6 +2206,7 @@ function MapScreenForCountry() {
           onRulerTap={setRulerPoints}
           onMapReady={handleMapReady}
           mapCountries={servedCountries}
+          landuseCountries={landuseCountries}
           onViewportChange={handleViewportChange}
           bleedTop={insets.top}
           bleedBottom={bottomStackPresent ? 0 : insets.bottom}
