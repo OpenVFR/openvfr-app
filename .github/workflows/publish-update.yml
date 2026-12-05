@@ -78,7 +78,7 @@ on:
         type: string
         required: true
       build:
-        description: JSON describing the store build (version, build number, commit, run)
+        description: The store build (version, build number, commit, run) as base64 of a JSON object
         type: string
         required: true
 
@@ -219,12 +219,14 @@ jobs:
       - name: Register
         env:
           PLATFORM: ${{ needs.decide.outputs.platforms }}
-          BUILD_JSON: ${{ inputs.build }}
+          BUILD_B64: ${{ inputs.build }}
           R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
           R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
-        run: >-
-          node scripts/updates/publish.mjs --platform "$PLATFORM" --channel beta --prepared "$RUNNER_TEMP/updates"
-          --out "$RUNNER_TEMP/updates" --upload --register-build "$BUILD_JSON" --summary "$GITHUB_STEP_SUMMARY"
+        run: |
+          BUILD_JSON=$(printf '%s' "$BUILD_B64" | base64 -d)
+          [ -n "$BUILD_JSON" ] || { echo "::error::no build description passed by the store build"; exit 1; }
+          node scripts/updates/publish.mjs --platform "$PLATFORM" --channel beta --prepared "$RUNNER_TEMP/updates" \
+            --out "$RUNNER_TEMP/updates" --upload --register-build "$BUILD_JSON" --summary "$GITHUB_STEP_SUMMARY"
 
   # Manual check-key: nothing is published. Compares the signing secret with the
   # certificate variable (what a store build's seed step does after its 30-60

@@ -93,7 +93,9 @@ if (isMain) {
       version: a.version ?? '', build: a.build ?? '', commit: process.env.GITHUB_SHA ?? '',
       run: process.env.GITHUB_RUN_ID ?? '', ref: process.env.GITHUB_REF_NAME ?? '',
     })
-    appendFileSync(process.env.GITHUB_OUTPUT, `runtime=${rt}\nbuild=${build}\n`)
+    // base64: GitHub drops a step output that contains the text of any secret ("Skip output ... since it may contain secret"),
+    // and short values here (the branch name, the build number) can be part of one. The register job decodes it.
+    appendFileSync(process.env.GITHUB_OUTPUT, `runtime=${rt}\nbuild=${Buffer.from(build).toString('base64')}\n`)
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `| App update runtime | \`${rt}\` |\n`)
   }
   console.log(rt)
