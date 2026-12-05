@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { countriesInScope, countriesNearView } from './countryScope'
+import { countriesInScope, countriesNearView, routeOfflineGaps } from './countryScope'
 
 const served = ['se', 'dk', 'de', 'at']
 
@@ -43,4 +43,12 @@ test("countriesNearView: a neighbour within the prefetch ring, not yet in scope"
   // zoomed out or no view: nothing
   expect(countriesNearView(served, view, 5)).toEqual([])
   expect(countriesNearView(served, null, 9)).toEqual([])
+})
+
+test("routeOfflineGaps: what is stored counts, not what is ticked", () => {
+  const downloaded = (c: string) => c === "dk"
+  // home SE pre-ticked but never downloaded, DE not ticked, DK on the device
+  expect(routeOfflineGaps(["de", "dk", "se"], downloaded, new Set(["se"]))).toEqual({ notSelected: ["de"], notDownloaded: ["se"] })
+  // everything on the device: nothing to say
+  expect(routeOfflineGaps(["dk"], downloaded, new Set())).toEqual({ notSelected: [], notDownloaded: [] })
 })

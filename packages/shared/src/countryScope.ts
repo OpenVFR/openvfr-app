@@ -90,3 +90,21 @@ export function countriesInScope(input: ScopeInput): string[] {
   }
   return [...out].sort()
 }
+
+/**
+ * Countries a planned route crosses that are NOT on the device, for the offline screen's warning. What counts is what is
+ * stored, not what is ticked: a country ticked for download (the home country is pre-ticked) but never downloaded has
+ * no data in the air either.
+ *  - `notSelected`: not downloaded and not ticked -> "route leaves the downloaded countries, tap to add";
+ *  - `notDownloaded`: ticked but not downloaded yet -> "selected, not downloaded yet: download before flying".
+ * A country downloaded at a lower detail level than ticked is NOT reported: it still shows the country (only less detail).
+ */
+export function routeOfflineGaps(
+  routeCountries: readonly string[], downloaded: (cc: string) => boolean, chosen: ReadonlySet<string>,
+): { notSelected: string[]; notDownloaded: string[] } {
+  const missing = routeCountries.filter((c) => !downloaded(c))
+  return {
+    notSelected: missing.filter((c) => !chosen.has(c)),
+    notDownloaded: missing.filter((c) => chosen.has(c)),
+  }
+}
