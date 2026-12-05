@@ -10,6 +10,12 @@
 //                      Optional; only needed when the logged-in account differs
 //                      from the project owner.
 //
+//   APP_VERSION     -- the version name (X.Y.Z), set by the build workflows from
+//                      the release tags (scripts/version.mjs at the repo root).
+//                      Unset = app.json's version (local builds). The build
+//                      number stays with EAS (remote versioning). Not part of
+//                      the update runtime (fingerprint).
+//
 //   PASSKEY_RP_ID   -- the WebAuthn RP ID domain (the API's
 //                      BETTER_AUTH_RP_ID), declared as the iOS associated
 //                      domain `webcredentials:<PASSKEY_RP_ID>` so passkeys
@@ -90,8 +96,11 @@ function updatesConfig() {
   }
 }
 
+const appVersion = (process.env.APP_VERSION || '').trim()
+if (appVersion && !/^\d+\.\d+\.\d+$/.test(appVersion)) throw new Error(`APP_VERSION must be X.Y.Z (got ${appVersion})`)
+
 module.exports = ({ config }) => {
-  const base = { ...appJson.expo, ...config }
+  const base = { ...appJson.expo, ...config, ...(appVersion ? { version: appVersion } : {}) }
   const projectId = process.env.EAS_PROJECT_ID
   const owner     = process.env.EAS_OWNER
   const rpId      = (process.env.PASSKEY_RP_ID || '').trim() || 'openvfr.org'

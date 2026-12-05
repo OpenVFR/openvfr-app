@@ -73,7 +73,7 @@ export function applyUpdateChannel(env: AppEnvironmentId): void {
 
 /**
  * The app update this process runs, for Settings > About: null without
- * updates; `label` = when the running update was published (local time), or
+ * updates; `label` = its version and publish date ("0.23.7 · 5 Dec 2026"), or
  * "As installed" for the bundle built into the binary, plus " · beta" on the
  * beta channel; `detail` = update id and runtime, for testers and bug reports.
  */
@@ -87,6 +87,9 @@ export function runningUpdate(): { label: string; detail: string } | null {
   }
   const at = Updates.createdAt
   const date = at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-  const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  return { label: `${date}, ${time}${channel}`, detail: `${Updates.updateId} \u00b7 runtime ${runtime}` }
+  // The commit's version (scripts/version.mjs, written by publish.mjs): the
+  // same number the web app built from that commit shows.
+  const version = (Updates.manifest as { extra?: { openvfr?: { version?: unknown } } } | undefined)?.extra?.openvfr?.version
+  const prefix = typeof version === 'string' && version ? `${version} \u00b7 ` : ''
+  return { label: `${prefix}${date}${channel}`, detail: `${Updates.updateId} \u00b7 runtime ${runtime} \u00b7 ${at.toISOString()}` }
 }

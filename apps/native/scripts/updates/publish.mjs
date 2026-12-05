@@ -154,6 +154,12 @@ function prepare() {
   if (!certPath) fail('no updates.codeSigningCertificate in the app config')
   let commit = 'unknown'
   try { commit = run('git', ['rev-parse', 'HEAD']).trim() } catch { /* not a checkout */ }
+  // The commit's version (scripts/version.mjs): what the web app and the api
+  // built from this commit show too. Settings > About shows it for the update.
+  let version = null
+  try { version = run('node', [path.join(APP_DIR, '../../scripts/version.mjs')]).trim() } catch {
+    log('no version tag reachable: the update carries no version (fetch the tags and full history)')
+  }
   return {
     platform,
     runtimeVersion: args.runtime ?? resolveRuntime(platform),
@@ -161,6 +167,7 @@ function prepare() {
     base: expoClient.updates.url.replace(/\/manifest$/, ''),
     certPem: readFileSync(path.join(APP_DIR, certPath), 'utf8'),
     commit,
+    version,
   }
 }
 
@@ -297,7 +304,7 @@ function buildManifest() {
     // Constants.expoConfig in the running update comes from expoClient.
     // bundle: the export's file name, a hash of the JavaScript source (the
     // compiled bytecode differs per export: Hermes embeds a temporary path).
-    extra: { expoClient: prep.expoClient, openvfr: { commit: prep.commit, bundle: path.basename(meta.bundle), ...urgentMark } },
+    extra: { expoClient: prep.expoClient, openvfr: { commit: prep.commit, version: prep.version, bundle: path.basename(meta.bundle), ...urgentMark } },
   }
 }
 
@@ -389,7 +396,7 @@ if (args['rollback-to-embedded']) {
       done('skipped: the channel was rolled back away from exactly these files; publish by hand to override',
         `- **${platform}** ${args.channel}: skipped, rolled back away from this code (commit \`${String(state.pinned.commit).slice(0, 10)}\`); publish by hand to override`)
     }
-    what = `update ${manifest.id}, commit ${prep.commit.slice(0, 10)}`
+    what = `update ${manifest.id}${prep.version ? ` (${prep.version})` : ''}, commit ${prep.commit.slice(0, 10)}`
   }
   if (args.urgent) what += ' (urgent)'
   signingKey = loadSigningKey()

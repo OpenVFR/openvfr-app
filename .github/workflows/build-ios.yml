@@ -40,6 +40,11 @@ on:
           - development
           - preview
           - production
+      new_major:
+        required: false
+        default: false
+        type: boolean
+        description: Start a new major version (<major+1>.0.0; main only). Tagged after a good build; tick it for both platforms. The minor and patch come from the release tags and commit count (scripts/version.mjs).
       submit:
         required: false
         default: true
@@ -49,6 +54,7 @@ on:
 jobs:
   build_ios:
     outputs:
+      version: ${{ steps.version.outputs.version }}
       update_runtime: ${{ steps.update.outputs.runtime }}
       update_build: ${{ steps.update.outputs.build }}
     runs-on: xcode-27
@@ -60,6 +66,25 @@ jobs:
     steps:
       - name: Checking out branch
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the version counts commits since the nearest version tag
+
+      # Version name from the release tags and commit count, the same number the
+      # web app and the api images get for this commit (scripts/version.mjs). The
+      # build number stays with EAS (remote versioning).
+      - name: Version
+        id: version
+        working-directory: .
+        env:
+          NEW_MAJOR: ${{ inputs.new_major }}
+        run: |
+          if [ "$NEW_MAJOR" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::a new major is started from main only"; exit 1
+          fi
+          flag=(); [ "$NEW_MAJOR" = true ] && flag=(--new-major)
+          v=$(node scripts/version.mjs "${flag[@]}")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version: **$v**" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: pnpm/action-setup@v6
 
@@ -136,6 +161,7 @@ jobs:
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           EAS_OWNER: ${{ vars.EAS_OWNER }}
           EAS_LOCAL_BUILD_SKIP_CLEANUP: "1"  # keep the workdir: source maps / symbols are collected below
+          APP_VERSION: ${{ steps.version.outputs.version }}
           # Self-hosted app updates (publish-update.yml): store builds only.
           EXPO_UPDATES_BASE: ${{ inputs.profile == 'production' && vars.EXPO_UPDATES_BASE || '' }}
           EXPO_UPDATES_CODE_SIGNING_CERT: ${{ inputs.profile == 'production' && vars.EXPO_UPDATES_CODE_SIGNING_CERT || '' }}
@@ -301,3 +327,24 @@ jobs:
       runtime: ${{ needs.build_ios.outputs.update_runtime }}
       build: ${{ needs.build_ios.outputs.update_build }}
     secrets: inherit
+
+  # A new major starts at a tag on the built commit (lightweight: annotated tags
+  # are promote's next-minor marks). Both platform builds may create it.
+  tag_major:
+    needs: build_ios
+    if: ${{ inputs.new_major && needs.build_ios.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag v${{ needs.build_ios.outputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.build_ios.outputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "$TAG exists already"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+            echo "tagged $TAG at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          fi

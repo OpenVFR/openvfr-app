@@ -139,6 +139,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.CHECKOUT_SHA }}
+          fetch-depth: 0  # the update's version counts commits since the nearest version tag
 
       # Automatic beta: only main's current head. CI runs can finish out of
       # order; an older commit must not replace a newer one on beta.

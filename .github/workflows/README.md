@@ -134,6 +134,23 @@ a repeat build means one of the above stopped working.
 Use an App Store Connect **API key**, not an Apple ID + 2FA — the latter
 can't run unattended in CI.
 
+## Versions
+
+The version name comes from git, not from a committed file
+(`scripts/version.mjs`): the nearest `v<major>.<minor>.<patch>` tag at or
+before the commit gives major and minor, the patch counts the commits since it.
+**Promote to release** tags each released commit with the next minor, so `main`
+is always one minor line ahead of production (testers `0.23.x`, production
+`0.22.x`), and a hotfix on `release` stays on the production line. Every part
+built from a commit gets the same number: store builds (`APP_VERSION` into
+`apps/native/app.config.js`), app updates (shown in Settings > About next to
+the store version) and the api images. The build number stays with EAS
+(remote versioning). `new_major` in the build dialogs starts `<major+1>.0.0`
+from main and tags it after a good build (tick it for both platforms). Do not
+bump the versions in `app.json` / `package.json` by hand: they are only the
+fallback for local builds. Checkouts need the tags and full history
+(`fetch-depth: 0`).
+
 ## App updates (`publish-update.yml`)
 
 | When | What it does |
