@@ -251,22 +251,14 @@ jobs:
           EAS_OWNER: ${{ vars.EAS_OWNER }}
           EXPO_UPDATES_BASE: ${{ vars.EXPO_UPDATES_BASE }}
           EXPO_UPDATES_CODE_SIGNING_CERT: ${{ vars.EXPO_UPDATES_CODE_SIGNING_CERT }}
-          VERSION: ${{ steps.info.outputs.version }}
-          BUILD: ${{ steps.info.outputs.build }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           # The build ran with the EAS production environment; some of its values
-          # (e.g. PASSKEY_RP_ID) are part of the fingerprint.
-          npx eas-cli env:pull --environment production --path .env.local --non-interactive
-          rt=$(npx expo-updates runtimeversion:resolve --platform android | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s.slice(s.indexOf("{"))).runtimeVersion))')
-          # The binary carries the runtime it was built with: must be the same.
-          inbin=$(unzip -p "${{ steps.build.outputs.artifact }}" base/assets/fingerprint assets/fingerprint 2>/dev/null | head -c 64 || true)
-          if [ -n "$inbin" ] && [ "$inbin" != "$rt" ]; then echo "::error::binary runtime $inbin, resolved $rt"; exit 1; fi
-          [ -n "$inbin" ] || echo "::warning::no runtime fingerprint found in the binary"
-          echo "runtime=$rt" >> "$GITHUB_OUTPUT"
-          jq -cn --arg v "$VERSION" --arg b "$BUILD" --arg c "$GITHUB_SHA" --arg r "$GITHUB_RUN_ID" --arg ref "$GITHUB_REF_NAME" \
-            '{version:$v, build:$b, commit:$c, run:$r, ref:$ref}' | sed 's/^/build=/' >> "$GITHUB_OUTPUT"
-          echo "| App update runtime | \`$rt\` |" >> "$GITHUB_STEP_SUMMARY"
+          # (e.g. PASSKEY_RP_ID) are part of the fingerprint. Same eas-cli as
+          # publish-update.yml.
+          npx --yes eas-cli@27.11.0 env:pull --environment production --path .env.local --non-interactive
+          node scripts/updates/runtime.mjs --platform android --artifact "${{ steps.build.outputs.artifact }}" \
+            --github-output --version "${{ steps.info.outputs.version }}" --build "${{ steps.info.outputs.build }}"
 
       # Crash diagnostics: Hermes stack frames (p@1:132161) can only be read with
       # the source map of the exact build. Keep it (and the native symbols the

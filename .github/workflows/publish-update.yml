@@ -85,6 +85,7 @@ jobs:
       EAS_OWNER: ${{ vars.EAS_OWNER }}
       R2_UPDATES_ACCOUNT_ID: ${{ vars.R2_UPDATES_ACCOUNT_ID }}
       R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET }}
+      EAS_CLI_VERSION: 27.11.0
 
     steps:
       - name: Decide what to do
@@ -127,18 +128,34 @@ jobs:
         with:
           ref: ${{ env.CHECKOUT_SHA }}
 
+      # Automatic beta: only main's current head. CI runs can finish out of
+      # order; an older commit must not replace a newer one on beta.
+      - name: Still main's head?
+        if: env.ACTION == 'auto'
+        working-directory: .
+        run: |
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$head" != "$CHECKOUT_SHA" ]; then
+            echo "main moved on to ${head:0:10}; its own run publishes" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ACTION=none" >> "$GITHUB_ENV"
+          fi
+
       - uses: pnpm/action-setup@v6
+        if: env.ACTION != 'none'
 
       - uses: actions/setup-node@v7
+        if: env.ACTION != 'none'
         with:
           node-version: 26
           cache: pnpm
 
       - name: Install dependencies
+        if: env.ACTION != 'none'
         working-directory: .
         run: pnpm install --frozen-lockfile
 
       - name: Check configuration
+        if: env.ACTION != 'none'
         env:
           HAS_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY != '' }}
           HAS_R2_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID != '' }}
@@ -156,22 +173,30 @@ jobs:
       # The store builds take their EXPO_PUBLIC_* values from the EAS
       # `production` environment; an update must be exported with the same ones.
       - name: Pull the build environment (EAS production)
+        if: env.ACTION != 'none'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx eas-cli env:pull --environment production --path .env.local --non-interactive
+        run: npx --yes eas-cli@${{ env.EAS_CLI_VERSION }} env:pull --environment production --path .env.local --non-interactive
 
       - name: Check the store build's runtime
         if: env.ACTION == 'register'
         env:
           BUILD_RUNTIME: ${{ inputs.runtime }}
-        run: |
-          here=$(npx expo-updates runtimeversion:resolve --platform "$PLATFORMS" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s.slice(s.indexOf("{"))).runtimeVersion))')
-          if [ "$here" != "$BUILD_RUNTIME" ]; then
-            echo "::error::the store build has runtime $BUILD_RUNTIME, this runner resolves $here: updates for this build cannot be published from here (native fingerprint differs between the build and publish environments)"
-            exit 1
-          fi
+        run: node scripts/updates/runtime.mjs --platform "$PLATFORMS" --expect "$BUILD_RUNTIME"
 
+      # Everything that runs third-party code (config plugins, Metro, Babel,
+      # expo-updates) happens here, without any secret.
+      - name: Prepare (runtime, config, export; no secrets)
+        if: env.ACTION != 'none'
+        run: |
+          for p in $PLATFORMS; do
+            node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepare --out "$RUNNER_TEMP/updates" --summary "$GITHUB_STEP_SUMMARY"
+          done
+
+      # Only publish.mjs and bucket.mjs run with the secrets: no child process.
+      # Both platforms are staged first; then both go live, back to back.
       - name: Publish
+        if: env.ACTION != 'none'
         env:
           EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
           R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
@@ -180,17 +205,27 @@ jobs:
           IN_HISTORY: ${{ inputs.history }}
         run: |
           set -euo pipefail
+          out="$RUNNER_TEMP/updates"
           for p in $PLATFORMS; do
-            pub=(node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --upload --summary "$GITHUB_STEP_SUMMARY")
+            pub=(node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepared "$out" --out "$out" --upload --stage-only --summary "$GITHUB_STEP_SUMMARY")
             case "$ACTION" in
               register)
                 "${pub[@]}" --register-build "$BUILD_JSON"
                 "${pub[@]}" --require-build --only-if-empty ;;
-              auto)                 "${pub[@]}" --skip-without-build --skip-unchanged ;;
+              auto)                 "${pub[@]}" --skip-without-build --skip-unchanged --respect-pin ;;
               publish)              "${pub[@]}" --require-build --skip-unchanged ;;
               rollback-previous)    "${pub[@]}" --previous ;;
               rollback-to-history)  "${pub[@]}" --from "$IN_HISTORY" ;;
               rollback-to-built-in) "${pub[@]}" --rollback-to-embedded ;;
               *) echo "::error::unknown action $ACTION"; exit 1 ;;
             esac
+          done
+          went=""
+          for p in $PLATFORMS; do
+            if node scripts/updates/publish.mjs --platform "$p" --channel "$CHANNEL" --prepared "$out" --out "$out" --upload --go-live --summary "$GITHUB_STEP_SUMMARY"; then
+              went="$went $p"
+            else
+              echo "::error::$p did not go live (live now:${went:- none}). The platforms may run different code: run this workflow again, or roll back${went}."
+              exit 1
+            fi
           done

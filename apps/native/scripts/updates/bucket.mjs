@@ -8,8 +8,16 @@
 //   R2_UPDATES_BUCKET             bucket name
 //   R2_UPDATES_ACCESS_KEY_ID      S3 credentials (an R2 API token scoped to the bucket)
 //   R2_UPDATES_SECRET_ACCESS_KEY
+//   R2_UPDATES_REGION             signing region; default `auto` (R2). Other S3 stores may need theirs
+//
+// Every request has a timeout; requests are retried with backoff on network
+// errors and 5xx/429 (all operations used here are idempotent).
 
 import { createHash, createHmac } from 'node:crypto'
+
+const TIMEOUT_MS = 60_000
+const ATTEMPTS = 4
+const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 
 const sha256hex = (data) => createHash('sha256').update(data).digest('hex')
 const hmac = (key, data) => createHmac('sha256', key).update(data).digest()
@@ -35,7 +43,25 @@ export function bucketFromEnv(env = process.env) {
 export function createBucket({ endpoint, bucket, accessKeyId, secretAccessKey, region = 'auto' }) {
   const base = new URL(endpoint.replace(/\/+$/, ''))
 
-  async function request(method, key, { query = {}, body, headers = {} } = {}) {
+  // Signed again for every attempt (the signature carries the time).
+  async function request(method, key, opts = {}) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await requestOnce(method, key, opts)
+        if ((res.status >= 500 || res.status === 429) && attempt < ATTEMPTS) {
+          await res.arrayBuffer().catch(() => {})
+          await sleep(1000 * 2 ** (attempt - 1))
+          continue
+        }
+        return res
+      } catch (e) {
+        if (attempt >= ATTEMPTS) throw new Error(`${method} ${key || '(bucket)'}: ${e.message}`)
+        await sleep(1000 * 2 ** (attempt - 1))
+      }
+    }
+  }
+
+  async function requestOnce(method, key, { query = {}, body, headers = {} } = {}) {
     const payload = body ?? Buffer.alloc(0)
     const now = new Date()
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '')
@@ -55,8 +81,9 @@ export function createBucket({ endpoint, bucket, accessKeyId, secretAccessKey, r
     const kSigning = hmac(hmac(hmac(hmac(`AWS4${secretAccessKey}`, day), region), 's3'), 'aws4_request')
     all.authorization = `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${createHmac('sha256', kSigning).update(toSign).digest('hex')}`
     delete all.host
-    const res = await fetch(`${base.origin}${path}${qs ? `?${qs}` : ''}`, { method, headers: all, body: body ?? undefined })
-    return res
+    return fetch(`${base.origin}${path}${qs ? `?${qs}` : ''}`, {
+      method, headers: all, body: body ?? undefined, signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
   }
 
   async function fail(res, what) {
@@ -96,7 +123,12 @@ export function createBucket({ endpoint, bucket, accessKeyId, secretAccessKey, r
         if (!res.ok) await fail(res, `LIST ${prefix}`)
         const xml = await res.text()
         for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'"))
-        token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1] : undefined
+        token = undefined
+        if (/<IsTruncated>true<\/IsTruncated>/.test(xml)) {
+          token = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1]
+          // A partial list would make callers pick the wrong newest entry.
+          if (!token) throw new Error(`LIST ${prefix}: truncated listing without a continuation token`)
+        }
       } while (token)
       return keys.sort()
     },

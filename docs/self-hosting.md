@@ -711,8 +711,11 @@ build; each binary only takes updates built for its exact native setup.
   --certificate-common-name "<your name>"`. Keep the private key out of the
   repo (a CI secret); the app accepts only updates signed with it.
 - The runtime version is a fingerprint of the native setup and of this
-  config: build and publish with the same values (the update URL, the
-  certificate path and `EAS_PROJECT_ID` count; `EXPO_PUBLIC_*` values do not).
+  config: build and publish with the same values of every variable
+  `app.config.js` reads (`EXPO_UPDATES_BASE`, `EXPO_UPDATES_CODE_SIGNING_CERT`,
+  `EAS_PROJECT_ID`, `EAS_OWNER`, `PASSKEY_RP_ID`, ...). `EXPO_PUBLIC_*` values
+  do not change it, but the update carries them: publish with the build's.
+  `node scripts/updates/runtime.mjs --platform <p>` prints it.
   Install dependencies from the lockfile before publishing: native packages
   count by name and version, the pnpm patches in `patches/` by content
   (`apps/native/fingerprint.config.js`).
@@ -729,26 +732,38 @@ node scripts/updates/publish.mjs --platform android --channel production --key <
 
 It exports the bundle, signs the manifest and writes `dist-updates/bucket/`,
 laid out as the host serves it: `assets/<sha256>` (content-addressed, never
-changed: cache for a year), `m/<channel>/<platform>/<runtime>` (the current
-update, a static `multipart/mixed` file), `history/...` (plain manifests) and
+changed: cache for a year), `m/<channel>/<platform>/<runtime>` (the live
+update, a static `multipart/mixed` file), `state/...` (what is live, and a
+rollback pin), `history/...` (every published manifest) and
 `runtimes/<platform>/<runtime>.json` (store builds per runtime,
 `--register-build`). With `--upload` it writes them to an S3-compatible bucket
 (`R2_UPDATES_ACCOUNT_ID` or `R2_UPDATES_ENDPOINT`, `R2_UPDATES_BUCKET`,
-`R2_UPDATES_ACCESS_KEY_ID`, `R2_UPDATES_SECRET_ACCESS_KEY`): assets first, the
-`m/` file last. Otherwise upload them yourself in that order;
-`dist-updates/objects.json` lists the content type and cache control to set on
-each object. The signing key can also come from `EXPO_UPDATES_PRIVATE_KEY`
-(PEM text); it is checked against the certificate the app is built with.
+`R2_UPDATES_ACCESS_KEY_ID`, `R2_UPDATES_SECRET_ACCESS_KEY`, optional
+`R2_UPDATES_REGION`, default `auto`): assets and history first, then `m/`,
+then `state/`. Otherwise upload them yourself in the order listed in
+`dist-updates/objects-<platform>-<channel>.json`, with the content types it
+lists (the `m/` object must be served as `multipart/mixed; boundary=...`
+exactly). The signing key can also come from `EXPO_UPDATES_PRIVATE_KEY` (PEM
+text); it is checked against the certificate the app is built with, and no
+child process (bundler, config plugins) ever sees it: `--prepare` does all of
+that in a step without secrets, `--prepared` signs and uploads.
 `--require-build` refuses a runtime no store build has, `--skip-unchanged`
-publishes nothing when the app's files did not change, `--from <history key or
-file>` / `--previous` publish an earlier update again (rollback; the assets are
-already on the host), `--rollback-to-embedded` sends clients back to the
-built-in bundle. The header of `publish.mjs` lists every option.
+publishes nothing when the live update has the same files, `--from <history key
+or file>` / `--previous` publish an earlier update again (rollback; the assets
+are already on the host; a rollback pins the code it left, which
+`--respect-pin` then does not publish again), `--rollback-to-embedded` sends
+clients back to the built-in bundle. The header of `publish.mjs` lists every
+option.
 
 **Host**: any static host that answers `GET /manifest` with the file
 `m/<expo-channel-name>/<expo-platform>/<expo-runtime-version>` (three
-request headers) and adds the response headers `expo-protocol-version: 1`
-and `expo-sfv-version: 0`. `apps/native/scripts/updates/nginx.conf` does
+request headers; check each before it becomes a path: platform `ios` or
+`android`, no `/` or `..` anywhere), served as
+`multipart/mixed; boundary=openvfr-update-part-7c1e5a9d` with
+`cache-control: private, max-age=0`, and adds the response headers
+`expo-protocol-version: 1` and `expo-sfv-version: 0`; and serves
+`assets/<hash>` with its content type and
+`cache-control: public, max-age=31536000, immutable`. `apps/native/scripts/updates/nginx.conf` does
 this; behind a CDN, either do not cache `/manifest` or include the three
 headers in the cache key. A 404 means "no update" and the app keeps what it
 has.
@@ -762,4 +777,7 @@ runtime your testers have.
 
 **Garbage collection**: never delete an asset by age (an unchanged asset is
 still used by today's update). Delete only assets no kept manifest
-(`m/` and the `history/` entries you keep) refers to.
+(`m/` and the `history/` entries you keep) refers to, never while a publish
+runs (publishing skips assets that already exist, so a concurrent cleanup
+could remove one a new manifest needs), and only assets unreferenced for at
+least a week (clients may still be downloading an update that just went out).

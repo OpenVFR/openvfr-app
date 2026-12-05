@@ -145,6 +145,14 @@ can't run unattended in CI.
 | Run workflow, `rollback-to-history` | publishes a given `history/...` key again (keys are in earlier run summaries) |
 | Run workflow, `rollback-to-built-in` | sends clients of the channel back to the bundle built into their binary |
 
+Steps that run third-party code (config plugins, the bundler) run before
+any secret is in the environment (`publish.mjs --prepare`); the signing and
+upload step runs only `publish.mjs` and `bucket.mjs`. Both platforms are
+staged before either goes live; if one then fails to go live, the run fails
+and says which one is live. Automatic beta publishing only publishes main's
+current head and does not publish code a rollback moved away from (publish it
+by hand to override).
+
 Only `production`-profile builds take updates; preview, development and
 screenshot builds are built with updates off. Every publish checks that the
 signing key belongs to the configured certificate and prints its SHA-256
