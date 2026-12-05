@@ -171,13 +171,16 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
           } } as AnyLayer,
         { id: `power-minor${sfx}`, type: 'line', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'minor_line'], minzoom: 12,
           paint: { 'line-color': POWER_PURPLE, 'line-opacity': 0.5, 'line-width': 0.8 } } as AnyLayer,
-        // Pylons stand upright on the line whatever its direction (viewport-aligned), every ~80-120 px.
+        // Pylons stand upright whatever the line's direction (viewport-aligned), the line through their cross-arm, every ~80-120 px.
         ...(pylons ? [{ id: `power-pylons${sfx}`, type: 'symbol', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'line'], minzoom: 10.5,
           layout: {
             'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10.5, 80, 14, 120],
-            'icon-image': PYLON_IMAGE, 'icon-size': ['interpolate', ['linear'], ['zoom'], 10.5, 0.6, 12, 0.75, 14, 1.0],
+            'icon-image': PYLON_IMAGE, 'icon-size': ['interpolate', ['linear'], ['zoom'], 10.5, 0.6, 12, 0.85, 14, 1.15],
             'icon-allow-overlap': true, 'icon-ignore-placement': true,
-            'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport', 'icon-anchor': 'bottom',
+            'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport',
+            // centred on the line, shifted down so the line runs through the cross-arm (where the wires hang), not
+            // through the legs: the glyph is 32x32 at pixelRatio 2, its arm at y=10 vs the centre 16 -> 6 px / 2 = 3
+            'icon-anchor': 'center', 'icon-offset': [0, 3],
           } } as AnyLayer] : []),
         ...VILLAGE_KINDS.map((kd, i) => ({
           id: `village-circle-${kd}${sfx}`, type: 'circle', source: src, 'source-layer': 'places', minzoom: i === 0 ? 9 : 11,
