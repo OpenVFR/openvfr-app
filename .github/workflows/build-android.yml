@@ -337,6 +337,13 @@ jobs:
   # environment allows no other branch.
   app_update:
     needs: build_android
+    # A called workflow can never get more than its caller grants, and this
+    # repository's default token is contents: read only. publish-update.yml's
+    # Decide job asks for actions: read (its busy check): without this grant
+    # GitHub rejects the whole build run at start-up.
+    permissions:
+      contents: read
+      actions: read
     if: ${{ needs.build_android.outputs.update_runtime != '' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release') }}
     uses: ./.github/workflows/publish-update.yml
     with:
