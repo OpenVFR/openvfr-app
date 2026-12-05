@@ -695,12 +695,13 @@ function makeStyles(theme: ScaledTheme) {
     paddingHorizontal: theme.space4,
     gap:               theme.space3,
   },
-  info:   { flex: 1, gap: theme.scale(4) },
+  info:   { flex: 1, minWidth: 0, gap: theme.scale(4) },
   name:   { color: theme.textPrimary, fontSize: theme.textMd - 1, fontWeight: '600' },
   badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.space2 },
-  // Altitude range left, type / class chips right-aligned.
-  badgesSplit: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.space2 },
-  chipsRight:  { flexDirection: 'row', alignItems: 'center', gap: theme.space2 },
+  // Altitude range left, type / class chips right-aligned. On a narrow phone (iPhone SE) at a large text size they do not fit on one line:
+  // the chips then wrap below the altitude range (still right-aligned) instead of running off the edge.
+  badgesSplit: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: theme.space2, rowGap: theme.scale(4) },
+  chipsRight:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.space2, marginLeft: 'auto', flexShrink: 1 },
 
   badge: {
     borderWidth: 1, borderRadius: 4,
