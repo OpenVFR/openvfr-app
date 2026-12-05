@@ -283,7 +283,7 @@ export function createProtomapsStyle(
       ...(layers('protomaps-overview', LIGHT, { lang: 'en' }) as StyleSpecification['layers']).map(
         (l) => (['background', 'earth', 'water'].includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
       ),
-      ...(interleaveStacks(ccs.map(cc => basemapStack(cc, { landuse: false, pylons: false }))) as unknown as StyleSpecification['layers']),
+      ...(interleaveStacks(ccs.map(cc => basemapStack(cc, { landuse: false, pylons: true }))) as unknown as StyleSpecification['layers']),
     ],
   }
 }
