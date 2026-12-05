@@ -24,6 +24,12 @@ describe('buildReportProblemMailto', () => {
     expect(m.body).toContain('What is wrong or missing:')
   })
 
+  it('adds the running app update only when there is one', () => {
+    expect(parse(buildReportProblemMailto({ icao: 'ESTL' })).body).not.toContain('Update:')
+    const m = parse(buildReportProblemMailto({ icao: 'ESTL', appUpdate: '0.23.7 · 5 Dec 2026 · beta; abc · runtime 1234' }))
+    expect(m.body).toContain('Update: 0.23.7 · 5 Dec 2026 · beta; abc · runtime 1234')
+  })
+
   it('says unknown when the versions are not known and encodes special characters', () => {
     const url = buildReportProblemMailto({ icao: 'ESMS', name: 'A&B #1 å' })
     expect(url).not.toMatch(/[ &]B/) // the "&" of the name must not split the query

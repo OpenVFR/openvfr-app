@@ -77,6 +77,27 @@ export function applyUpdateChannel(env: AppEnvironmentId): void {
  * "As installed" for the bundle built into the binary, plus " · beta" on the
  * beta channel; `detail` = update id and runtime, for testers and bug reports.
  */
+/**
+ * The running app update for a "Report a problem" email (the same text for
+ * every user: version, channel, update id, runtime, ISO date). Null for the
+ * code built into the app, without updates, or if anything about it is unreadable.
+ */
+export function updateForReport(): string | null {
+  try {
+    if (!Updates.isEnabled || Updates.isEmbeddedLaunch || !Updates.updateId || !Updates.createdAt) return null
+    const version = (Updates.manifest as { extra?: { openvfr?: { version?: unknown } } } | undefined)?.extra?.openvfr?.version
+    return [
+      typeof version === 'string' ? version : null,
+      Updates.channel === BETA_UPDATE_CHANNEL ? 'beta' : null,
+      Updates.updateId,
+      `runtime ${(Updates.runtimeVersion ?? '?').slice(0, 10)}`,
+      Updates.createdAt.toISOString(),
+    ].filter(Boolean).join(' \u00b7 ')
+  } catch {
+    return null
+  }
+}
+
 export function runningUpdate(): { label: string; detail: string } | null {
   if (!Updates.isEnabled) return null
   const beta = Updates.channel === BETA_UPDATE_CHANNEL

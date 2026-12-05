@@ -15,6 +15,8 @@ export interface ReportProblemContext {
   name?: string | null
   /** App version name, e.g. "0.9.0". */
   appVersion?: string | null
+  /** Native app: the running app update (version, channel, id, runtime, date); null/absent for the code built into the app. */
+  appUpdate?: string | null
   /** "web" | "android" | "ios". */
   platform?: string | null
   /** The tile manifest's `generated_at` (ISO): which data the user was looking at. */
@@ -29,6 +31,7 @@ export function buildReportProblemMailto(ctx: ReportProblemContext): string {
   const lines = [
     `Aerodrome: ${icao}${name && name !== icao ? ` (${name})` : ''}`,
     `App: ${[ctx.platform, ctx.appVersion].filter(Boolean).join(' ') || 'unknown'}`,
+    ...(ctx.appUpdate ? [`Update: ${ctx.appUpdate}`] : []),
     `Data: ${data || 'unknown'}`,
     '',
     'What is wrong or missing:',

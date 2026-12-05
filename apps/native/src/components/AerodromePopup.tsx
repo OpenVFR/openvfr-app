@@ -21,6 +21,7 @@ import { formatCallsign } from '@open-vfr/shared/callsignFormat'
 import * as Application from 'expo-application'
 import { buildReportProblemMailto, REPORT_PROBLEM_EMAIL } from '@open-vfr/shared/reportProblem'
 import { openExternal } from '../utils/openExternal'
+import { updateForReport } from '../appUpdates'
 import { getCachedTileManifest } from '@open-vfr/shared/tileManifest'
 import { AppIcon } from './AppIcon'
 import { RouteActionPill } from './RouteActionPill'
@@ -490,6 +491,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
               <Pressable
                 onPress={() => {
                   openExternal(buildReportProblemMailto({
+                    appUpdate: updateForReport(),
                     icao: feature?.icao, localId: (feature as { local_id?: string | null } | undefined)?.local_id, name: feature?.name, appVersion: Application.nativeApplicationVersion,
                     platform: Platform.OS, dataGeneratedAt: getCachedTileManifest()?.generated_at,
                   }), 'the mail app', `Write to ${REPORT_PROBLEM_EMAIL} instead.`)
