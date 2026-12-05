@@ -266,6 +266,9 @@ jobs:
       - name: Pull the build environment (EAS production)
         if: ${{ steps.build.conclusion == 'success' && inputs.profile == 'production' && vars.EXPO_UPDATES_BASE != '' }}
         uses: ./.github/actions/eas-env-pull
+        env:
+          EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+          EAS_OWNER: ${{ vars.EAS_OWNER }}
         with:
           expo-token: ${{ secrets.EXPO_TOKEN }}
 
