@@ -11,19 +11,30 @@ export * from '@open-vfr/shared/basemapStack'
 /** The pylon mark used by `power-pylons@cc`: a small chevron drawn on a canvas (registered on styleimagemissing). */
 export function pylonImage(): { width: number; height: number; data: Uint8ClampedArray } | null {
   if (typeof document === 'undefined') return null
+  // A lattice pylon seen from the side (legs, waist bar, cross-arm with insulators), drawn at 2x (pixelRatio 2), with a
+  // white halo so it reads on forest, fields and towns alike.
+  const S = 32
   const c = document.createElement('canvas')
-  c.width = c.height = 24
+  c.width = c.height = S
   const g = c.getContext('2d')
   if (!g) return null
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  const frame = (withArms: boolean) => {
+    g.beginPath()
+    g.moveTo(10, 29); g.lineTo(14.5, 12); g.lineTo(16, 4); g.lineTo(17.5, 12); g.lineTo(22, 29)
+    g.moveTo(6, 10); g.lineTo(26, 10)
+    if (withArms) { g.moveTo(12, 21); g.lineTo(20, 21); g.moveTo(6, 10); g.lineTo(6, 13); g.moveTo(26, 10); g.lineTo(26, 13) }
+    g.stroke()
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.85)'
+  g.lineWidth = 5
+  frame(false)
   g.strokeStyle = POWER_PURPLE
-  g.lineWidth = 2.5
-  g.beginPath()
-  g.moveTo(6, 4)
-  g.lineTo(18, 12)
-  g.lineTo(6, 20)
-  g.stroke()
-  const img = g.getImageData(0, 0, 24, 24)
-  return { width: 24, height: 24, data: img.data }
+  g.lineWidth = 2.4
+  frame(true)
+  const img = g.getImageData(0, 0, S, S)
+  return { width: S, height: S, data: img.data }
 }
 
 /**
