@@ -34,7 +34,7 @@ export type AnyLayer = { id: string; type: string; source?: string; 'source-laye
 export const FARMLAND_CREAM = 'rgba(242,237,200,1)'
 export const TOWN_YELLOW = '#f7d64a'
 export const TOWN_EDGE = '#d99a1e'
-export const POWER_PURPLE = '#8e4fc4'
+export const POWER_PURPLE = '#6b4a86'
 export const PYLON_IMAGE = 'ovfr-pylon'
 
 export const basemapSourceId = (cc: string) => `protomaps@${cc}`
@@ -156,25 +156,28 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
     if (l.type === 'symbol' && !out.some((x) => x.id === `power-line${sfx}`)) {
       // first symbol layer: lines and point symbols go just below all labels
       out.push(
+        // Chart convention: one thin line (thicker for >= 220 kV) with small upright pylon glyphs along it -- reads as
+        // a power line at a glance, unlike the earlier purple double line, which looked like a road. Muted purple, below
+        // every label, so it stays out of the way of roads, rail and the aviation layers.
         { id: `power-line${sfx}`, type: 'line', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'line'],
-          // from z10, one zoom after the railways (z8 casing): at z9 the lines (in the data from z9) competed with
-          // roads and rail for attention while adding little; the Low offline level (z<=10) still shows them
+          // from z10, one zoom after the railways (z8 casing); the Low offline level (z<=10) still shows them
           minzoom: 10,
           paint: {
-            'line-color': POWER_PURPLE, 'line-opacity': 0.9,
-            'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 12, 1.0, 14, 1.3],
-            'line-gap-width': ['interpolate', ['linear'], ['zoom'],
-              10, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 1.6, 0.9],
-              12, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 3.0, 2.2],
-              14, 3.5],
+            'line-color': POWER_PURPLE, 'line-opacity': 0.8,
+            'line-width': ['interpolate', ['linear'], ['zoom'],
+              10, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 0.9, 0.6],
+              12, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 1.5, 1.0],
+              14, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 2.1, 1.4]],
           } } as AnyLayer,
         { id: `power-minor${sfx}`, type: 'line', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'minor_line'], minzoom: 12,
-          paint: { 'line-color': POWER_PURPLE, 'line-opacity': 0.55, 'line-width': 0.8 } } as AnyLayer,
+          paint: { 'line-color': POWER_PURPLE, 'line-opacity': 0.5, 'line-width': 0.8 } } as AnyLayer,
+        // Pylons stand upright on the line whatever its direction (viewport-aligned), every ~80-120 px.
         ...(pylons ? [{ id: `power-pylons${sfx}`, type: 'symbol', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'line'], minzoom: 10.5,
           layout: {
-            'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10.5, 70, 14, 110],
-            'icon-image': PYLON_IMAGE, 'icon-size': ['interpolate', ['linear'], ['zoom'], 10.5, 0.55, 14, 0.9],
-            'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-rotate': 90,
+            'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10.5, 80, 14, 120],
+            'icon-image': PYLON_IMAGE, 'icon-size': ['interpolate', ['linear'], ['zoom'], 10.5, 0.6, 12, 0.75, 14, 1.0],
+            'icon-allow-overlap': true, 'icon-ignore-placement': true,
+            'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport', 'icon-anchor': 'bottom',
           } } as AnyLayer] : []),
         ...VILLAGE_KINDS.map((kd, i) => ({
           id: `village-circle-${kd}${sfx}`, type: 'circle', source: src, 'source-layer': 'places', minzoom: i === 0 ? 9 : 11,
