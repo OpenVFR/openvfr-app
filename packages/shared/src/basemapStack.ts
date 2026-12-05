@@ -20,8 +20,8 @@
  *    between estates stays green, and ABOVE the theme's hospital/school/
  *    university fills (those are town too);
  *  - railways grey + white dashes (the theme's dotted rail reads as nothing);
- *  - power lines (source-layer `power`) as two thin purple lines with pylon
- *    marks, villages/hamlets as small circles with the label beside them;
+ *  - power lines (source-layer `power`) as one thin dark-grey line (thicker >= 220 kV) with upright pylon
+ *    glyphs from z11.5, villages/hamlets as small circles with the label beside them;
  *  - labels in the LOCAL name (`name`), + a Latin second line for non-Latin
  *    scripts; country and sea names in English.
  */
@@ -34,7 +34,9 @@ export type AnyLayer = { id: string; type: string; source?: string; 'source-laye
 export const FARMLAND_CREAM = 'rgba(242,237,200,1)'
 export const TOWN_YELLOW = '#f7d64a'
 export const TOWN_EDGE = '#d99a1e'
-export const POWER_PURPLE = '#6b4a86'
+// Dark neutral grey, as on topographic maps and VFR charts: ground infrastructure, not aeronautical information
+// (purple/magenta is the airspace colour -- a purple power line could be taken for a CTR boundary).
+export const POWER_COLOR = '#4d4d4d'
 export const PYLON_IMAGE = 'ovfr-pylon'
 
 export const basemapSourceId = (cc: string) => `protomaps@${cc}`
@@ -157,20 +159,20 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
       // first symbol layer: lines and point symbols go just below all labels
       out.push(
         // Chart convention: one thin line (thicker for >= 220 kV) with small upright pylon glyphs along it -- reads as
-        // a power line at a glance, unlike the earlier purple double line, which looked like a road. Muted purple, below
+        // a power line at a glance, unlike the earlier purple double line, which looked like a road. Dark grey (POWER_COLOR), below
         // every label, so it stays out of the way of roads, rail and the aviation layers.
         { id: `power-line${sfx}`, type: 'line', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'line'],
           // from z10, one zoom after the railways (z8 casing); the Low offline level (z<=10) still shows them
           minzoom: 10,
           paint: {
-            'line-color': POWER_PURPLE, 'line-opacity': 0.8,
+            'line-color': POWER_COLOR, 'line-opacity': 0.75,
             'line-width': ['interpolate', ['linear'], ['zoom'],
               10, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 0.9, 0.6],
               12, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 1.5, 1.0],
               14, ['case', ['>=', ['coalesce', ['get', 'voltage_kv'], 0], 220], 2.1, 1.4]],
           } } as AnyLayer,
         { id: `power-minor${sfx}`, type: 'line', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'minor_line'], minzoom: 12,
-          paint: { 'line-color': POWER_PURPLE, 'line-opacity': 0.5, 'line-width': 0.8 } } as AnyLayer,
+          paint: { 'line-color': POWER_COLOR, 'line-opacity': 0.5, 'line-width': 0.8 } } as AnyLayer,
         // Pylons stand upright whatever the line's direction (viewport-aligned), the line through their cross-arm, every ~110-130 px, from z11.5.
         ...(pylons ? [{ id: `power-pylons${sfx}`, type: 'symbol', source: src, 'source-layer': 'power', filter: ['==', ['get', 'kind'], 'line'], minzoom: 11.5,
           layout: {
