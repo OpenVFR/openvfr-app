@@ -41,6 +41,7 @@ import { EnvironmentBanner, useEnvironmentDeepLink } from './components/Environm
 import { PasskeyPromptModal } from './components/PasskeyPromptModal'
 import { SystemMessages } from './components/SystemMessages'
 import { AppUpdateGate } from './components/AppUpdateGate'
+import { AppUpdateBanner } from './components/AppUpdateBanner'
 import * as Updates from 'expo-updates'
 
 function AppShell() {
@@ -77,6 +78,7 @@ function AppShell() {
         {state.status === 'authenticated' && !!state.user.name && <AppNavigator />}
         {state.status === 'authenticated' && !!state.user.name && <PasskeyPromptModal />}
         <SystemMessages />
+        {Updates.isEnabled && <AppUpdateBanner />}
         <EnvironmentBanner />
       </SafeAreaProvider>
     </GestureHandlerRootView>

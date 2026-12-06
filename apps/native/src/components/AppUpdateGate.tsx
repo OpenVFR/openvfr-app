@@ -24,6 +24,8 @@
  *  The route in progress is saved on the device and survives a restart; its
  *  undo history does not.
  *
+ * components/AppUpdateBanner.tsx tells the pilot (never in flight) that a downloaded update is ready, with Restart / Later.
+ *
  * Event-driven only (AppState, expo-updates state events): no timers, no
  * polling. Mount only when updates are enabled (Updates.isEnabled).
  */
