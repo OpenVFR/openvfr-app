@@ -794,7 +794,11 @@ built-in bundle is not used as a fallback, so the first start after
 switching waits for the staging download; publish a `staging` update for every
 runtime your testers have. (`staging` was called `beta` until 2026-12-06; the
 name is still accepted so that phones remembering it move over, see
-`updateChannels.js`.)
+`updateChannelNames.js`.) Note: `app.config.js` loads `updateChannels.js`, and the native
+fingerprint (the runtime) covers the files the config loads, so **any edit to
+`updateChannels.js`, even a comment, gives every build a new runtime** and needs new
+store builds. Anything the JavaScript or the scripts alone use goes in a file the
+config does not load.
 
 **Cleanup**: `node scripts/updates/cleanup.mjs [--dry-run]` (bucket variables as
 for `--upload`; CI runs it after every successful publish). Per channel,

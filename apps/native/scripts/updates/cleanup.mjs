@@ -36,7 +36,7 @@ import { bucketFromEnv } from './bucket.mjs'
 import { NO_CACHE, servedBy } from './format.mjs'
 
 const require = createRequire(import.meta.url)
-const { UPDATE_CHANNELS } = require('../../updateChannels.js')
+const { UPDATE_CHANNELS } = require('../../updateChannelNames.js')
 
 // Rollback targets kept per channel (default); a channel without one keeps 3.
 const KEEP_DEFAULTS = { staging: 3, beta: 3, production: 5 }   // beta: the staging channel's old name, kept while phones still ask for it

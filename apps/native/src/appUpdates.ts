@@ -27,7 +27,8 @@
  */
 import * as Updates from 'expo-updates'
 import * as Application from 'expo-application'
-import { UPDATE_CHANNEL_HEADER, UPDATE_NO_CACHE_HEADERS, DEFAULT_UPDATE_CHANNEL, STAGING_UPDATE_CHANNEL, LEGACY_BETA_UPDATE_CHANNEL } from '../updateChannels'
+import { UPDATE_CHANNEL_HEADER, UPDATE_NO_CACHE_HEADERS, DEFAULT_UPDATE_CHANNEL } from '../updateChannels'
+import { STAGING_UPDATE_CHANNEL, LEGACY_BETA_UPDATE_CHANNEL } from '../updateChannelNames'
 import type { AppEnvironmentId } from '@open-vfr/shared/appEnvironment'
 
 /** When this JS process started (module load, before the first render). */

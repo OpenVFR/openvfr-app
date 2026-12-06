@@ -61,7 +61,8 @@ const secretEnv = Object.fromEntries(SECRET_ENV.map(k => [k, process.env[k]]))
 for (const k of SECRET_ENV) delete process.env[k]
 
 const require = createRequire(import.meta.url)
-const { UPDATE_CHANNELS, UPDATE_CHANNEL_HEADER, CODE_SIGNING_KEY_ID } = require('../../updateChannels.js')
+const { UPDATE_CHANNEL_HEADER, CODE_SIGNING_KEY_ID } = require('../../updateChannels.js')
+const { UPDATE_CHANNELS } = require('../../updateChannelNames.js')
 
 const MIME = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
