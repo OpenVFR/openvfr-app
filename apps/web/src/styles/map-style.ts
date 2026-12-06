@@ -725,6 +725,13 @@ function supNotStarted(nowMs: number = Date.now()): ExpressionSpecification {
   ] as unknown as ExpressionSpecification
 }
 
+/** The shared Europe-wide overview layers (ids 'ov-*'; all but background/earth/water stop at z7). */
+function overviewLayers(): StyleSpecification['layers'] {
+  return (layers('protomaps-overview', LIGHT, { lang: 'en' }) as StyleSpecification['layers']).map(
+    (l) => ((['background', 'earth', 'water'] as string[]).includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
+  )
+}
+
 /**
  * @param country      the active country (aviation data, hillshade, contours)
  * @param mapCountries every country whose basemap + landuse archives are drawn
@@ -971,9 +978,10 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
       // background/earth/water stay on at EVERY zoom: they are what shows
       // where no country archive has tiles (open sea beyond the 12 nm
       // territorial sea, a country we do not serve past the 50 km border strip).
-      ...(layers('protomaps-overview', LIGHT, { lang: 'en' }) as StyleSpecification['layers']).map(
-        (l) => ((['background', 'earth', 'water'] as string[]).includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
-      ),
+      // Its LABELS (symbol layers) are not here: below the country stacks' fills
+      // (landcover/landuse at 0.85) they were washed out at z5-7. They are
+      // inserted above the country fills instead, see overviewLabels below.
+      ...overviewLayers().filter((l) => l.type !== 'symbol'),
 
       // ── Layer 1: Protomaps basemap ───────────────────────────────────────
       // Pass lang:'sv' so the label layers (places_locality, roads_labels_major,
@@ -1028,8 +1036,11 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         // so basemap text stays on top of them.
         const firstSymbolIdx = withLanduse.findIndex((l: { type?: string }) => l.type === 'symbol')
         const runwayInsertAt = firstSymbolIdx !== -1 ? firstSymbolIdx : withLanduse.length
+        const overviewLabels = overviewLayers().filter((l) => l.type === 'symbol')
         return [
           ...withLanduse.slice(0, runwayInsertAt),
+          // Overview labels (z<7): above every country fill, below the country labels
+          ...overviewLabels,
           // ── Taxiways / aprons (OSM, static GeoJSON from R2) ──
           {
             id: 'taxiway-line',
@@ -1261,15 +1272,15 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
       },
       {
         id: 'airspace-border-g', type: 'line', source: 'ofm', filter: ZONE_FILTER,
-        paint: { 'line-color': AC.gBorder, 'line-width': 1.0, 'line-dasharray': [2, 2] },
+        paint: { 'line-color': AC.gBorder, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.2, 10, 1.8, 13, 2.4], 'line-dasharray': [3, 2] },
       },
       {
         id: 'airspace-label-g', type: 'symbol', source: 'ofm', filter: ZONE_FILTER,
         layout: {
           'symbol-placement': 'line', 'text-offset': [0, 1], 'text-field': AIRSPACE_ZONE_LABEL_TEXT_FIELD,
-          'text-size': 9, 'text-justify': 'center', 'symbol-spacing': 200, 'text-font': ['Noto Sans Regular'],
+          'text-size': 10.5, 'text-justify': 'center', 'symbol-spacing': 250, 'text-font': ['Noto Sans Medium'],
         },
-        paint: { 'text-color': AC.gBorder, 'text-halo-color': '#ffffff', 'text-halo-width': 1.2 },
+        paint: { 'text-color': AC.gLabel, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 2 },
       },
 
       // ── Layer 6: Restricted (R / TRA) ──────────────────────────────────
