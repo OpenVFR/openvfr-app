@@ -739,7 +739,7 @@ export function SettingsScreen() {
             wrap
             value={updateCheckError
               ? `Failed: ${String(updateCheckError.message).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 120)}`
-              : lastUpdateCheck ? `OK at ${lastUpdateCheck.toLocaleTimeString()}` : 'No check since the app restarted (a restart from the update banner does not check; the next cold start does)'}
+              : lastUpdateCheck ? `OK at ${lastUpdateCheck.toLocaleTimeString()}` : 'Not checked yet (the check runs shortly after the app starts)'}
           />
         )}
         {showDiag && (
