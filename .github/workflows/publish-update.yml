@@ -124,8 +124,10 @@ jobs:
           IN_PLATFORMS: ${{ inputs.platforms }}
           IN_HISTORY: ${{ inputs.history }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          BUILD_B64: ${{ inputs.build }}
         run: |
           set -euo pipefail
+          reason=""
           # Called by a build workflow (event_name is then the caller's): `platform` is set.
           if [ -n "$CALL_PLATFORM" ]; then
             action=register; channel=beta; platforms="$CALL_PLATFORM"; sha="$GITHUB_SHA"
@@ -156,7 +158,7 @@ jobs:
             head=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
             if [ -z "$head" ]; then echo "::error::could not read main's head"; exit 1; fi
             if [ "$head" != "$sha" ]; then
-              echo "main moved on to ${head:0:10}; its own run publishes" | tee -a "$GITHUB_STEP_SUMMARY"
+              reason="Not published: main moved on to \`${head:0:10}\`, whose own run publishes."
               action=none
             fi
           fi
@@ -168,7 +170,7 @@ jobs:
             if [ -n "$prev" ] && [ "$prev" != "$sha" ]; then
               if files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$prev...$sha" --jq '.files[].filename' 2>/dev/null) && [ -n "$files" ]; then
                 if ! grep -E '^(apps/native/|packages/|scripts/version\.mjs$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<<"$files" >/dev/null; then
-                  echo "no app code changed since ${prev:0:10} ($(wc -l <<<"$files") files: docs, CI or other apps): not publishing" | tee -a "$GITHUB_STEP_SUMMARY"
+                  reason="Not published: no app code changed since \`${prev:0:10}\` ($(wc -l <<<"$files") files, only docs, CI or other apps)."
                   action=none
                 fi
               fi
@@ -188,12 +190,35 @@ jobs:
               done
             done
             if [ "$busy" -gt 0 ]; then
-              echo "another app update publish is running or waiting: skipped (the next push to main, or a manual publish on main, updates beta)" | tee -a "$GITHUB_STEP_SUMMARY"
+              reason="Not published: another app update publish or store build is running or waiting. The next push to main, or a manual publish on main, updates beta."
               action=none
             fi
           fi
           { echo "action=$action"; echo "channel=$channel"; echo "platforms=$platforms"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
-          echo "### App update: $action, $channel, ${platforms:-all} (\`${sha:0:10}\`)" >> "$GITHUB_STEP_SUMMARY"
+          # The summary of this decision: what ran, for which commit, and why it will or will not publish.
+          subject=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '.commit.message | split("\n")[0]' 2>/dev/null || true)
+          case "$action" in
+            auto)     title="Publishing to beta"; trigger="CI passed on main"; reason="Exporting both platforms. A platform without a store build for its runtime, or with unchanged code, is skipped further down." ;;
+            publish)  title="Publishing to $channel"; trigger="manual run by $GITHUB_ACTOR"; reason="Manual publish." ;;
+            register) title="Registering a store build"; trigger="store build of $platforms"
+                      bj=$(printf '%s' "$BUILD_B64" | base64 -d 2>/dev/null || true)
+                      bv=$(jq -r '.version // empty' <<<"$bj" 2>/dev/null || true); bn=$(jq -r '.build // empty' <<<"$bj" 2>/dev/null || true)
+                      [ -n "$bv" ] && trigger="$trigger, version $bv${bn:+ ($bn)}"
+                      reason="Records the build's runtime so updates can reach it; seeds beta with this build's code if beta has nothing for the runtime." ;;
+            check-key) title="Checking the signing key"; trigger="manual run by $GITHUB_ACTOR"; reason="Nothing is published." ;;
+            cleanup)  title="Cleaning up the bucket"; trigger="manual run by $GITHUB_ACTOR"; reason="Nothing is published." ;;
+            none)     title="Not published"; trigger="CI passed on main" ;;
+            *)        title="${action//-/ } on $channel"; trigger="manual run by $GITHUB_ACTOR"; reason="Manual run." ;;
+          esac
+          {
+            echo "### App update: $title"
+            echo "| | |"; echo "|---|---|"
+            echo "| Commit | \`${sha:0:10}\` ${subject} |"
+            echo "| Trigger | $trigger |"
+            [ "$action" != check-key ] && [ "$action" != cleanup ] && echo "| Channel | $channel |"
+            [ -n "$platforms" ] && echo "| Platforms | $platforms |"
+            echo "| Outcome | ${reason:-} |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # A store build's runtime, recorded outside the concurrency group: it only
   # touches runtimes/<platform>/<runtime>.json, and must never be cancelled by
