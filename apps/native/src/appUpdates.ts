@@ -27,7 +27,7 @@
  */
 import * as Updates from 'expo-updates'
 import * as Application from 'expo-application'
-import { UPDATE_CHANNEL_HEADER, BETA_UPDATE_CHANNEL } from '../updateChannels'
+import { UPDATE_CHANNEL_HEADER, UPDATE_NO_CACHE_HEADERS, BETA_UPDATE_CHANNEL } from '../updateChannels'
 import type { AppEnvironmentId } from '@open-vfr/shared/appEnvironment'
 
 /** When this JS process started (module load, before the first render). */
@@ -64,7 +64,8 @@ export function applyUpdateChannel(env: AppEnvironmentId): void {
   if (want === applied) return
   try {
     // null = back to the request headers built into the binary.
-    Updates.setUpdateRequestHeadersOverride(want === 'beta' ? { [UPDATE_CHANNEL_HEADER]: BETA_UPDATE_CHANNEL } : null)
+    // The override replaces the whole header map: keep the no-cache header in it.
+    Updates.setUpdateRequestHeadersOverride(want === 'beta' ? { ...UPDATE_NO_CACHE_HEADERS, [UPDATE_CHANNEL_HEADER]: BETA_UPDATE_CHANNEL } : null)
     applied = want
   } catch (e) {
     // Dev clients refuse overrides; they load JS from Metro anyway.

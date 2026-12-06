@@ -42,7 +42,7 @@
 const fs = require('fs')
 const path = require('path')
 const appJson = require('./app.json')
-const { UPDATE_CHANNEL_HEADER, DEFAULT_UPDATE_CHANNEL, CODE_SIGNING_KEY_ID, CODE_SIGNING_ALG } = require('./updateChannels')
+const { UPDATE_NO_CACHE_HEADERS, UPDATE_CHANNEL_HEADER, DEFAULT_UPDATE_CHANNEL, CODE_SIGNING_KEY_ID, CODE_SIGNING_ALG } = require('./updateChannels')
 
 // Optional tile host key (EXPO_PUBLIC_TILE_KEY, src/config.ts). The app ignores a malformed one with only a console warning,
 // i.e. a release build would run keyless and every tile request would get 403: fail the build instead. Same pattern as
@@ -89,7 +89,7 @@ function updatesConfig() {
       fallbackToCacheTimeout: 0,
       // Every store binary is built for the default channel; testers switch at
       // runtime (src/appUpdates.ts). The key must be declared here for that.
-      requestHeaders: { [UPDATE_CHANNEL_HEADER]: DEFAULT_UPDATE_CHANNEL },
+      requestHeaders: { ...UPDATE_NO_CACHE_HEADERS, [UPDATE_CHANNEL_HEADER]: DEFAULT_UPDATE_CHANNEL },
       codeSigningCertificate: certPath,
       codeSigningMetadata: { keyid: CODE_SIGNING_KEY_ID, alg: CODE_SIGNING_ALG },
     },

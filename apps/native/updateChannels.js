@@ -9,7 +9,14 @@
 // DEFAULT_UPDATE_CHANNEL; a tester on the second backend switches to
 // BETA_UPDATE_CHANNEL at runtime.
 
+// The update check goes through an OkHttp client with a disk cache (Android) that keys on the URL: /manifest is one entry for every
+// channel. A 404 cached while the phone was on a channel with no update (production, before its first publish) came back as a
+// 304 after the switch to beta, so the phone never saw its update. This request header makes the client neither read nor store
+// the manifest response. It is part of the build's request headers, so a channel switch has to send it too (appUpdates.ts).
+const NO_CACHE_HEADER = { 'cache-control': 'no-store' }
+
 module.exports = {
+  UPDATE_NO_CACHE_HEADERS: NO_CACHE_HEADER,
   UPDATE_CHANNEL_HEADER: 'expo-channel-name',
   DEFAULT_UPDATE_CHANNEL: 'production',
   BETA_UPDATE_CHANNEL: 'beta',

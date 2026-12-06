@@ -777,6 +777,16 @@ this; behind a CDN, either do not cache `/manifest` or include the three
 headers in the cache key. A 404 means "no update" and the app keeps what it
 has.
 
+**The app's own HTTP cache**: on Android, expo-updates checks through an OkHttp
+client with a disk cache keyed by URL, and `/manifest` is one URL for every
+channel. A 404 stored while the phone asked for a channel with no update came
+back as a `304` (the stored copy's date as `If-Modified-Since`) after the switch
+to `beta`, and the phone never saw its update. The builds therefore send
+`cache-control: no-store` with every update request (`updates.requestHeaders`
+in `app.config.js`, repeated in the channel override in `src/appUpdates.ts`), so
+the manifest is never read from or stored in that cache. Builds from before
+this need a fresh install or any later response for that URL to recover.
+
 **Channels**: every binary asks for `production`. When the build has a
 second backend (`EXPO_PUBLIC_STAGING_API_BASE`), switching the app to it
 also switches the update channel to `beta`, and back. Under `beta` the
