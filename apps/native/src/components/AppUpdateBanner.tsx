@@ -2,6 +2,7 @@
  * "Update ready" banner: a downloaded app update (expo-updates) that is not in use yet. The pilot restarts into it
  * ("Restart") or leaves it ("Later").
  *
+ *  - Not for an update with the same version as the running code (appUpdates.isSameCodeAsRunning).
  *  - Never in flight (isFlightActive): nothing here may ask for attention while flying, and a restart then is refused anyway.
  *  - "Later" hides it until the next real return from the background (at least MIN_BACKGROUND_MS away: a dialog or picker is not a
  *    return, same rule as AppUpdateGate). The update is used from the next cold start whatever the pilot chooses.
@@ -14,13 +15,14 @@ import { AppState, Text, TouchableOpacity, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Updates from 'expo-updates'
 import { useFlightActive } from '../utils/flightActive'
+import { isSameCodeAsRunning } from '../appUpdates'
 import { theme } from '../styles/theme'
 
 const MIN_BACKGROUND_MS = 5 * 1000
 
 export function AppUpdateBanner() {
   const insets = useSafeAreaInsets()
-  const { isUpdatePending } = Updates.useUpdates()
+  const { isUpdatePending, downloadedUpdate } = Updates.useUpdates()
   const flying = useFlightActive()
   const [later, setLater] = useState(false)
   const [restarting, setRestarting] = useState(false)
@@ -38,7 +40,8 @@ export function AppUpdateBanner() {
     return () => sub.remove()
   }, [])
 
-  if (!isUpdatePending || later || flying) return null
+  // Not for an update with the code that already runs (a store build and its seeded update differ only in id).
+  if (!isUpdatePending || later || flying || isSameCodeAsRunning(downloadedUpdate)) return null
 
   const restart = () => {
     setRestarting(true)

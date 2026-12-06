@@ -79,6 +79,29 @@ export function applyUpdateChannel(env: AppEnvironmentId): void {
  * "As installed" for the bundle built into the binary, plus " · beta" on the
  * beta channel; `detail` = update id and runtime, for testers and bug reports.
  */
+const versionOf = (m: unknown): string | null => {
+  const v = (m as { extra?: { openvfr?: { version?: unknown } } } | undefined)?.extra?.openvfr?.version
+  return typeof v === 'string' && v ? v : null
+}
+
+/**
+ * True when a downloaded update is the code that already runs: the commit's version (scripts/version.mjs: nearest tag + commits
+ * since, so one version is one commit on main) equals the running update's, or, for the code built into the binary, the
+ * installed version. A store build and the update seeded from the same commit have different ids, so expo-updates reports the
+ * seed as new; there is nothing for the user to restart into. A rollback (no manifest) is never "the same".
+ */
+export function isSameCodeAsRunning(downloaded: Updates.UpdateInfo | undefined): boolean {
+  try {
+    if (!downloaded || downloaded.type === Updates.UpdateInfoType.ROLLBACK) return false
+    const pending = versionOf(downloaded.manifest)
+    if (!pending) return false
+    const running = Updates.isEmbeddedLaunch ? Application.nativeApplicationVersion : versionOf(Updates.manifest)
+    return running !== null && running === pending
+  } catch {
+    return false
+  }
+}
+
 /**
  * The running app update for a "Report a problem" email (the same text for
  * every user: version, channel, update id, runtime, ISO date). Null for the
