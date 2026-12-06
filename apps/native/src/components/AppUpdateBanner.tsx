@@ -2,6 +2,7 @@
  * "Update ready" banner: a downloaded app update (expo-updates) that is not in use yet. The pilot restarts into it
  * ("Restart") or leaves it ("Later").
  *
+ *  - Not for an urgent update: AppUpdateGate restarts into it by itself (a card would flash and vanish).
  *  - Not for an update with the same version as the running code (appUpdates.isSameCodeAsRunning).
  *  - Never in flight (isFlightActive): nothing here may ask for attention while flying, and a restart then is refused anyway.
  *  - "Later" hides it until the next real return from the background (at least MIN_BACKGROUND_MS away: a dialog or picker is not a
@@ -15,7 +16,7 @@ import { AppState, Text, TouchableOpacity, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Updates from 'expo-updates'
 import { useFlightActive } from '../utils/flightActive'
-import { isSameCodeAsRunning } from '../appUpdates'
+import { isSameCodeAsRunning, isUrgentUpdate } from '../appUpdates'
 import { theme } from '../styles/theme'
 
 const MIN_BACKGROUND_MS = 5 * 1000
@@ -41,7 +42,8 @@ export function AppUpdateBanner() {
   }, [])
 
   // Not for an update with the code that already runs (a store build and its seeded update differ only in id).
-  if (!isUpdatePending || later || flying || isSameCodeAsRunning(downloadedUpdate)) return null
+  // An urgent update (and a roll back to the built-in bundle) is restarted into by AppUpdateGate at the next safe moment: no card, it would flash and vanish.
+  if (!isUpdatePending || later || flying || isSameCodeAsRunning(downloadedUpdate) || isUrgentUpdate(downloadedUpdate)) return null
 
   const restart = () => {
     setRestarting(true)
