@@ -43,6 +43,7 @@ import { qnhFromStationPressure } from '@open-vfr/shared/baroAltitude'
 import { Location } from 'expo-location/next'
 import { API_BASE, TILE_BASE, SITE_BASE } from '../config'
 import { runningUpdate } from '../appUpdates'
+import * as Updates from 'expo-updates'
 import { refreshTileManifest, getCachedTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { airacDataStatus, relativeTime, type AiracDataStatus } from '@open-vfr/shared/airac'
 import { theme, useThemedStyles, useScaledTheme, type ScaledTheme, type ThemeName } from '../styles/theme'
@@ -74,6 +75,7 @@ export function SettingsScreen() {
   const navigation           = useNavigation()
   const offline              = useOfflineSummary()
   const { settings, update } = useSettingsContext()
+  const { checkError: updateCheckError, lastCheckForUpdateTimeSinceRestart: lastUpdateCheck } = Updates.useUpdates()
   const airspaceLevels = resolveAirspaceLevels(settings.alertAirspaceLevels)
   const { state, signOut, registerPasskey, requestAccountDeletion } = useAuthContext()
   const { logs: flightLogs, deleteSimulatedLogs } = useFlightLogSync()
@@ -730,6 +732,15 @@ export function SettingsScreen() {
           <InfoRow label="Server" value={API_BASE} />
         ))}
         {showDiag && APP_UPDATE !== null && <InfoRow label="Update details" value={APP_UPDATE.detail} />}
+        {/* The last update check since the app started: when it ran and how it ended (an HTTP status or network error says why no update arrived). */}
+        {showDiag && APP_UPDATE !== null && (
+          <InfoRow
+            label="Update check"
+            value={updateCheckError
+              ? `Failed: ${String(updateCheckError.message).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 120)}`
+              : lastUpdateCheck ? `OK at ${lastUpdateCheck.toLocaleTimeString()}` : 'Not checked yet'}
+          />
+        )}
         {showDiag && (
           <TouchableOpacity onPress={() => Alert.alert('Sync log', getSyncLog())}>
             <InfoRow label="Diagnostics" value="Sync log \u203a" />
