@@ -726,16 +726,17 @@ export function SettingsScreen() {
         {/* Tap Version 5 times: for testers and bug reports, not for pilots. */}
         {showDiag && (envSwitch.available ? (
           <TouchableOpacity onPress={envSwitch.openPicker} testID="settings-server">
-            <InfoRow label="Server" value={`${appEnvironmentLabel(ACTIVE_ENVIRONMENT)} \u00b7 ${API_BASE} \u203a`} />
+            <InfoRow label="Server" value={`${appEnvironmentLabel(ACTIVE_ENVIRONMENT)} \u00b7 ${API_BASE} \u203a`} wrap />
           </TouchableOpacity>
         ) : (
-          <InfoRow label="Server" value={API_BASE} />
+          <InfoRow label="Server" value={API_BASE} wrap />
         ))}
-        {showDiag && APP_UPDATE !== null && <InfoRow label="Update details" value={APP_UPDATE.detail} />}
+        {showDiag && APP_UPDATE !== null && <InfoRow label="Update details" value={APP_UPDATE.detail} wrap />}
         {/* The last update check since the app started: when it ran and how it ended (an HTTP status or network error says why no update arrived). */}
         {showDiag && APP_UPDATE !== null && (
           <InfoRow
             label="Update check"
+            wrap
             value={updateCheckError
               ? `Failed: ${String(updateCheckError.message).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 120)}`
               : lastUpdateCheck ? `OK at ${lastUpdateCheck.toLocaleTimeString()}` : 'Not checked yet'}
@@ -743,7 +744,7 @@ export function SettingsScreen() {
         )}
         {showDiag && (
           <TouchableOpacity onPress={() => Alert.alert('Sync log', getSyncLog())}>
-            <InfoRow label="Diagnostics" value="Sync log \u203a" />
+            <InfoRow label="Diagnostics" value={'Sync log \u203a'} />
           </TouchableOpacity>
         )}
       </Section>
