@@ -26,8 +26,8 @@ describe('buildReportProblemMailto', () => {
 
   it('adds the running app update only when there is one', () => {
     expect(parse(buildReportProblemMailto({ icao: 'ESTL' })).body).not.toContain('Update:')
-    const m = parse(buildReportProblemMailto({ icao: 'ESTL', appUpdate: '0.23.7 · 5 Dec 2026 · beta; abc · runtime 1234' }))
-    expect(m.body).toContain('Update: 0.23.7 · 5 Dec 2026 · beta; abc · runtime 1234')
+    const m = parse(buildReportProblemMailto({ icao: 'ESTL', appUpdate: '0.23.7 · 5 Dec 2026 · staging; abc · runtime 1234' }))
+    expect(m.body).toContain('Update: 0.23.7 · 5 Dec 2026 · staging; abc · runtime 1234')
   })
 
   it('says unknown when the versions are not known and encodes special characters', () => {

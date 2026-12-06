@@ -781,7 +781,7 @@ has.
 client with a disk cache keyed by URL, and `/manifest` is one URL for every
 channel. A 404 stored while the phone asked for a channel with no update came
 back as a `304` (the stored copy's date as `If-Modified-Since`) after the switch
-to `beta`, and the phone never saw its update. The builds therefore send
+to the second channel, and the phone never saw its update. The builds therefore send
 `cache-control: no-store` with every update request (`updates.requestHeaders`
 in `app.config.js`, repeated in the channel override in `src/appUpdates.ts`), so
 the manifest is never read from or stored in that cache. Builds from before
@@ -789,15 +789,17 @@ this need a fresh install or any later response for that URL to recover.
 
 **Channels**: every binary asks for `production`. When the build has a
 second backend (`EXPO_PUBLIC_STAGING_API_BASE`), switching the app to it
-also switches the update channel to `beta`, and back. Under `beta` the
+also switches the update channel to `staging`, and back. Under `staging` the
 built-in bundle is not used as a fallback, so the first start after
-switching waits for the beta download; publish a `beta` update for every
-runtime your testers have.
+switching waits for the staging download; publish a `staging` update for every
+runtime your testers have. (`staging` was called `beta` until 2026-12-06; the
+name is still accepted so that phones remembering it move over, see
+`updateChannels.js`.)
 
 **Cleanup**: `node scripts/updates/cleanup.mjs [--dry-run]` (bucket variables as
 for `--upload`; CI runs it after every successful publish). Per channel,
 platform and runtime it keeps the live update and its original, plus the
-newest 3 (beta) / 5 (production) original updates as rollback targets; the
+newest 3 (staging) / 5 (production) original updates as rollback targets; the
 latter only for the 3 newest runtimes per platform by registered store build
 (all runtimes when a platform has none registered); older runtimes keep only
 what is live, so old installs still get their last update. Other history
@@ -810,6 +812,6 @@ between the two writes), it deletes nothing and names the group. Each
 successful run writes `gc/last-success.json`: an old one means the cleanup
 keeps failing or no longer runs. Run it only when no publish runs at the same
 time (publishing skips assets that already exist). Options: `--keep-<channel>`
-(beta 3, production 5), `--keep-runtimes`, `--grace-hours` (whole numbers). One
+(staging 3, production 5), `--keep-runtimes`, `--grace-hours` (whole numbers). One
 update costs about the size of its JavaScript bundle per platform (several MB);
 images and fonts are stored once.

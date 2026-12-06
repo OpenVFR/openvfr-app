@@ -155,13 +155,13 @@ fallback for local builds. Checkouts need the tags and full history
 
 | When | What it does |
 |---|---|
-| CI passed on `main` | publishes `main` to the `beta` channel, per platform; skipped when no store build has the current runtime (native code changed: build and submit first) or when the app's files did not change |
-| `build-*.yml`, profile `production`, on `main` or `release` | the store build records its runtime in the bucket (`runtimes/`) and seeds `beta` with its own code if beta has nothing for that runtime yet; fails when the runtime resolved on the publish runner differs from the build's |
-| Run workflow, `publish` | `production` from `release` (the code on release, for the runtime of the production binary), or `beta` from `main` |
+| CI passed on `main` | publishes `main` to the `staging` channel, per platform; skipped when no store build has the current runtime (native code changed: build and submit first) or when the app's files did not change |
+| `build-*.yml`, profile `production`, on `main` or `release` | the store build records its runtime in the bucket (`runtimes/`) and seeds `staging` with its own code if staging has nothing for that runtime yet; fails when the runtime resolved on the publish runner differs from the build's |
+| Run workflow, `publish` | `production` from `release` (the code on release, for the runtime of the production binary), or `staging` from `main` (`beta` is the old name of staging, kept only to move phones that still ask for it) |
 | Run workflow, `rollback-previous` | publishes the channel's previous update again (per platform) |
 | Run workflow, `rollback-to-history` | publishes a given `history/...` key again (keys are in earlier run summaries) |
 | Run workflow, `rollback-to-built-in` | sends clients of the channel back to the bundle built into their binary (always urgent) |
-| Run workflow, `cleanup` (and after every successful publish) | bucket cleanup: per channel/platform/runtime the live update + newest 3 (beta) / 5 (production) originals, for the 3 newest runtimes per platform; unreferenced assets deleted after a 24 h grace period (`scripts/updates/cleanup.mjs`). After a publish a failing cleanup only warns: the update is live; run `cleanup` again |
+| Run workflow, `cleanup` (and after every successful publish) | bucket cleanup: per channel/platform/runtime the live update + newest 3 (staging) / 5 (production) originals, for the 3 newest runtimes per platform; unreferenced assets deleted after a 24 h grace period (`scripts/updates/cleanup.mjs`). After a publish a failing cleanup only warns: the update is live; run `cleanup` again |
 | `urgent` (with `publish` and the rollbacks) | apps restart into the update at the next safe moment (just opened, or back in the foreground; never in flight) instead of using it from the next cold start |
 
 Steps that run third-party code (config plugins, the bundler) run before
@@ -174,18 +174,18 @@ missing host rule fails the run instead of silently serving nothing.
 Serialisation: the jobs that write the live update and run the cleanup share
 the concurrency group `app-updates`. GitHub keeps only one *pending* run per
 group (a newly queued run cancels the waiting one), so registering a store
-build runs in its own job outside the group, and the automatic beta publish
+build runs in its own job outside the group, and the automatic staging publish
 skips (does not queue) when another publish is running or waiting. A seed or
 manual run that gets replaced shows as cancelled: run it again (for a seed,
 "Re-run failed jobs" on the build run; the next automatic publish from main also
-fills beta for a registered runtime). Rollbacks take the runtime from the
+fills staging for a registered runtime). Rollbacks take the runtime from the
 history key, or `rollback_runtime` (an older store build's runtime, from the
 run summaries). The `eas-cli` version for these jobs is pinned in one place,
 `.github/actions/eas-env-pull` (not a dependency of `apps/native`: adding it
 changes pnpm's install paths and with them the native fingerprint); the version
 step and the major tag are the shared actions `app-version` and `tag-major`. Both platforms are
 staged before either goes live; if one then fails to go live, the run fails
-and says which one is live. Automatic beta publishing only publishes main's
+and says which one is live. Automatic staging publishing only publishes main's
 current head and does not publish code a rollback moved away from (publish it
 by hand to override).
 

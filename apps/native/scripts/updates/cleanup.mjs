@@ -6,7 +6,7 @@
 //
 // What stays, per channel / platform / runtime:
 //   - always: the live update (state/...) and the original it was copied from
-//   - per channel: the newest --keep-beta (3) / --keep-production (5) original
+//   - per channel: the newest --keep-staging (3) / --keep-production (5) original
 //     updates (not rollback copies), what --previous can go back to
 //   - runtime limit: those rollback targets only for the newest --keep-runtimes
 //     (3) runtimes per platform, ordered by their newest registered store build
@@ -25,7 +25,7 @@
 // downloading an update that was just replaced. Assets are never deleted by age.
 // Any inconsistency about what is live stops the run before deleting anything.
 //
-//   node scripts/updates/cleanup.mjs [--dry-run] [--summary <file>] [--keep-<channel> N] (beta 3,
+//   node scripts/updates/cleanup.mjs [--dry-run] [--summary <file>] [--keep-<channel> N] (staging 3,
 //        production 5) [--keep-runtimes 3] [--grace-hours 24]
 // Bucket access: the R2_UPDATES_* variables (bucket.mjs).
 
@@ -39,7 +39,7 @@ const require = createRequire(import.meta.url)
 const { UPDATE_CHANNELS } = require('../../updateChannels.js')
 
 // Rollback targets kept per channel (default); a channel without one keeps 3.
-const KEEP_DEFAULTS = { beta: 3, production: 5 }
+const KEEP_DEFAULTS = { staging: 3, beta: 3, production: 5 }   // beta: the staging channel's old name, kept while phones still ask for it
 const { values: args } = parseArgs({
   options: {
     'dry-run': { type: 'boolean', default: false },

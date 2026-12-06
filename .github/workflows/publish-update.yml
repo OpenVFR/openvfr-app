@@ -4,12 +4,12 @@ name: Publish app update
 # section 5, apps/native/scripts/updates/publish.mjs). Off unless the repository
 # variable EXPO_UPDATES_BASE is set, so forks are unaffected.
 #
-#  - After CI passed on main: publish main as a `beta` update for both platforms.
+#  - After CI passed on main: publish main as a `staging` update for both platforms.
 #    A platform is skipped when no store build has its runtime (native code
 #    changed: needs a store build first) or when nothing changed for the app.
 #    A push that touches no app code (apps/native, packages, lockfile; only docs, CI,
 #    other apps) is not published at all (Decide job).
-#  - Run workflow (manual): `publish` (production only from release, beta only
+#  - Run workflow (manual): `publish` (production only from release, staging only
 #    from main), `rollback-previous`, `rollback-to-history <history key>`,
 #    `rollback-to-built-in`, `cleanup`, `check-key` (publishes nothing: checks
 #    that the signing secret belongs to the certificate variable); `urgent` makes apps restart into it at
@@ -17,9 +17,9 @@ name: Publish app update
 #    Rollbacks take the runtime from the history key or the `rollback_runtime` input
 #    (default: what the checked-out code resolves).
 #  - Called by build-android.yml / build-ios.yml after a production store build
-#    on main or release: records the build's runtime, and seeds `beta` with this
-#    build's code when beta has nothing for that runtime yet (testers switching
-#    to beta would otherwise wait for a download at every cold start).
+#    on main or release: records the build's runtime, and seeds `staging` with this
+#    build's code when staging has nothing for that runtime yet (testers switching
+#    to staging would otherwise wait for a download at every cold start).
 #  - Every publish ends with a bucket cleanup (retention per channel and
 #    runtime, unreferenced assets deleted after a 24 h grace period).
 #
@@ -28,9 +28,9 @@ name: Publish app update
 # per group (a newly queued run cancels the pending one), so:
 #  - registering a store build only touches runtimes/<platform>/... and runs
 #    outside the group (job `register`): it is never cancelled by queueing;
-#  - the automatic beta publish does not queue at all when another publish is
+#  - the automatic staging publish does not queue at all when another publish is
 #    running or waiting: it skips (the next push to main, or a manual publish,
-#    brings beta up to date), so it can never replace a waiting manual run.
+#    brings staging up to date), so it can never replace a waiting manual run.
 #  A seed or manual run that is replaced shows as cancelled; run it again.
 #
 # Everything runs in the `updates` environment (deployment branches main and
@@ -49,10 +49,10 @@ on:
         default: publish
         options: [publish, rollback-previous, rollback-to-history, rollback-to-built-in, cleanup, check-key]
       channel:
-        description: Channel (production only from release, beta only from main)
+        description: Channel (production only from release, staging only from main; beta = the old name of staging, only to move phones over)
         type: choice
-        default: beta
-        options: [beta, production]
+        default: staging
+        options: [staging, production, beta]
       platforms:
         description: Platforms
         type: choice
@@ -130,9 +130,9 @@ jobs:
           reason=""
           # Called by a build workflow (event_name is then the caller's): `platform` is set.
           if [ -n "$CALL_PLATFORM" ]; then
-            action=register; channel=beta; platforms="$CALL_PLATFORM"; sha="$GITHUB_SHA"
+            action=register; channel=staging; platforms="$CALL_PLATFORM"; sha="$GITHUB_SHA"
           elif [ "$EVENT" = workflow_run ]; then
-            action=auto; channel=beta; platforms="android ios"; sha="$RUN_SHA"
+            action=auto; channel=staging; platforms="android ios"; sha="$RUN_SHA"
           else
             action="$IN_ACTION"; channel="$IN_CHANNEL"; sha="$GITHUB_SHA"
             platforms="$IN_PLATFORMS"; [ "$platforms" = both ] && platforms="android ios"
@@ -142,8 +142,8 @@ jobs:
               platforms=""; channel=all
             elif [ "$channel" = production ] && [ "$REF" != refs/heads/release ]; then
               echo "::error::production is published from release only (run the workflow on release)"; exit 1
-            elif [ "$channel" = beta ] && [ "$REF" != refs/heads/main ]; then
-              echo "::error::beta is published from main only (run the workflow on main)"; exit 1
+            elif { [ "$channel" = staging ] || [ "$channel" = beta ]; } && [ "$REF" != refs/heads/main ]; then
+              echo "::error::staging is published from main only (run the workflow on main)"; exit 1
             fi
             if [ "$action" = rollback-to-history ]; then
               case "$IN_HISTORY" in history/"$channel"/android/*.json|history/"$channel"/ios/*.json) ;; *)
@@ -154,7 +154,7 @@ jobs:
 
           if [ "$action" = auto ]; then
             # Only main's current head: CI runs can finish out of order, and an
-            # older commit must not replace a newer one on beta.
+            # older commit must not replace a newer one on staging.
             head=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
             if [ -z "$head" ]; then echo "::error::could not read main's head"; exit 1; fi
             if [ "$head" != "$sha" ]; then
@@ -190,7 +190,7 @@ jobs:
               done
             done
             if [ "$busy" -gt 0 ]; then
-              reason="Not published: another app update publish or store build is running or waiting. The next push to main, or a manual publish on main, updates beta."
+              reason="Not published: another app update publish or store build is running or waiting. The next push to main, or a manual publish on main, updates staging."
               action=none
             fi
           fi
@@ -198,17 +198,17 @@ jobs:
           # The summary of this decision: what ran, for which commit, and why it will or will not publish.
           subject=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '.commit.message | split("\n")[0]' 2>/dev/null || true)
           case "$action" in
-            auto)     title="Publishing to beta"; trigger="CI passed on main"; reason="Exporting both platforms. A platform without a store build for its runtime, or with unchanged code, is skipped further down." ;;
+            auto)     title="Publishing to staging"; trigger="CI passed on main"; reason="Exporting both platforms. A platform without a store build for its runtime, or with unchanged code, is skipped further down." ;;
             publish)  title="Publishing to $channel"; trigger="manual run by $GITHUB_ACTOR"; reason="Manual publish." ;;
             register) title="Registering a store build"; trigger="store build of $platforms"
                       bj=$(printf '%s' "$BUILD_B64" | base64 -d 2>/dev/null || true)
                       bv=$(jq -r '.version // empty' <<<"$bj" 2>/dev/null || true); bn=$(jq -r '.build // empty' <<<"$bj" 2>/dev/null || true)
                       [ -n "$bv" ] && trigger="$trigger, version $bv${bn:+ ($bn)}"
-                      reason="Records the build's runtime so updates can reach it; seeds beta with this build's code if beta has nothing for the runtime."
+                      reason="Records the build's runtime so updates can reach it; seeds staging with this build's code if staging has nothing for the runtime."
                       # The seed is the build's own commit: newer app code on main reaches the build with the next publish.
                       mainhead=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main 2>/dev/null | cut -f1 || true)
                       if [ "$REF" = refs/heads/main ] && [ -n "$mainhead" ] && [ "$mainhead" != "$sha" ]; then
-                        reason="$reason **main is ahead** (\`${mainhead:0:10}\`): newer app code reaches this build with the next push that touches app code, or run Publish app update (publish, beta)."
+                        reason="$reason **main is ahead** (\`${mainhead:0:10}\`): newer app code reaches this build with the next push that touches app code, or run Publish app update (publish, staging)."
                       fi ;;
             check-key) title="Checking the signing key"; trigger="manual run by $GITHUB_ACTOR"; reason="Nothing is published." ;;
             cleanup)  title="Cleaning up the bucket"; trigger="manual run by $GITHUB_ACTOR"; reason="Nothing is published." ;;
@@ -261,7 +261,7 @@ jobs:
           BUILD_RUNTIME: ${{ inputs.runtime }}
         run: |
           node scripts/updates/runtime.mjs --platform "$PLATFORM" --expect "$BUILD_RUNTIME"
-          node scripts/updates/publish.mjs --platform "$PLATFORM" --channel beta --prepare --skip-export --out "$RUNNER_TEMP/updates"
+          node scripts/updates/publish.mjs --platform "$PLATFORM" --channel staging --prepare --skip-export --out "$RUNNER_TEMP/updates"
       - name: Register
         env:
           PLATFORM: ${{ needs.decide.outputs.platforms }}
@@ -271,7 +271,7 @@ jobs:
         run: |
           BUILD_JSON=$(printf '%s' "$BUILD_B64" | base64 -d)
           [ -n "$BUILD_JSON" ] || { echo "::error::no build description passed by the store build"; exit 1; }
-          node scripts/updates/publish.mjs --platform "$PLATFORM" --channel beta --prepared "$RUNNER_TEMP/updates" \
+          node scripts/updates/publish.mjs --platform "$PLATFORM" --channel staging --prepared "$RUNNER_TEMP/updates" \
             --out "$RUNNER_TEMP/updates" --upload --register-build "$BUILD_JSON" --summary "$GITHUB_STEP_SUMMARY"
 
   # Manual check-key: nothing is published. Compares the signing secret with the

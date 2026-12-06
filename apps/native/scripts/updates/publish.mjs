@@ -20,7 +20,7 @@
 //    third-party code), then `--prepared <out>` in the step with the secrets:
 //    only this script and bucket.mjs run there, no child process.
 //
-//   --platform android|ios  --channel production|beta
+//   --platform android|ios  --channel production|staging  (beta: the old name of staging, until every phone has moved)
 //   --prepare                    write <out>/prepared-<platform>/ (prepared.json + export) and exit
 //   --skip-export                with --prepare: no export (rollbacks, registering a build)
 //   --prepared <out>             use what --prepare wrote

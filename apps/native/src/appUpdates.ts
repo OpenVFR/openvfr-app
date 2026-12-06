@@ -3,17 +3,17 @@
  * and what to show as the running app code.
  *
  * The channel follows the backend environment (src/environment.ts): the
- * second ("staging") backend gets the beta channel, the default backend the
- * channel built into the binary. Beta app code is written against the staging
+ * second ("staging") backend gets the staging channel, the default backend the
+ * channel built into the binary. Staging app code is written against the staging
  * api, so the two are switched together and take effect at the same restart.
  *
  * How a switch behaves (expo-updates 58, tested on Android):
  *  - Downloaded updates are kept per channel; the launcher only starts updates
  *    fetched with the current channel, or the bundle built into the binary.
- *  - Under the beta override the built-in bundle counts as the default
- *    channel's, so with no beta update on the device yet the first cold start
- *    after switching waits for the beta download (offline: it gives up at once
- *    and starts the built-in bundle). Publish a beta update for every runtime
+ *  - Under the staging override the built-in bundle counts as the default
+ *    channel's, so with no staging update on the device yet the first cold start
+ *    after switching waits for the staging download (offline: it gives up at once
+ *    and starts the built-in bundle). Publish a staging update for every runtime
  *    testers have, or each of their cold starts does that wait.
  *  - Back to the default channel: its last update (or the built-in bundle)
  *    runs from the next cold start, no download needed.
@@ -27,7 +27,7 @@
  */
 import * as Updates from 'expo-updates'
 import * as Application from 'expo-application'
-import { UPDATE_CHANNEL_HEADER, UPDATE_NO_CACHE_HEADERS, BETA_UPDATE_CHANNEL } from '../updateChannels'
+import { UPDATE_CHANNEL_HEADER, UPDATE_NO_CACHE_HEADERS, DEFAULT_UPDATE_CHANNEL, STAGING_UPDATE_CHANNEL, LEGACY_BETA_UPDATE_CHANNEL } from '../updateChannels'
 import type { AppEnvironmentId } from '@open-vfr/shared/appEnvironment'
 
 /** When this JS process started (module load, before the first render). */
@@ -46,13 +46,14 @@ export function isUrgentUpdate(update: Updates.UpdateInfo | undefined): boolean 
   return extra?.openvfr?.urgent === true
 }
 
-type ChannelChoice = 'beta' | 'built-in'
+const channelFor = (env: AppEnvironmentId): string => (env === 'staging' ? STAGING_UPDATE_CHANNEL : DEFAULT_UPDATE_CHANNEL)
 
-const choiceFor = (env: AppEnvironmentId): ChannelChoice => (env === 'staging' ? 'beta' : 'built-in')
+/** The staging channel, under its current name or the old one (a phone that still remembers `beta` as its override). */
+const isStagingChannel = (c: string | null | undefined): boolean => c === STAGING_UPDATE_CHANNEL || c === LEGACY_BETA_UPDATE_CHANNEL
 
-// The header override in effect for the next update check (Updates.channel is
-// the value this process started with and does not change).
-let applied: ChannelChoice = Updates.channel === BETA_UPDATE_CHANNEL ? 'beta' : 'built-in'
+// The channel the next update check asks for (Updates.channel is the value this
+// process started with and does not change).
+let applied: string = Updates.channel ?? DEFAULT_UPDATE_CHANNEL
 
 /**
  * Make the next update check use the channel for `env`. Called at startup and
@@ -60,12 +61,12 @@ let applied: ChannelChoice = Updates.channel === BETA_UPDATE_CHANNEL ? 'beta' : 
  */
 export function applyUpdateChannel(env: AppEnvironmentId): void {
   if (!Updates.isEnabled) return
-  const want = choiceFor(env)
-  if (want === applied) return
+  const want = channelFor(env)
+  if (want === applied) return   // a remembered `beta` is not `staging`: it is switched once, to the new name
   try {
     // null = back to the request headers built into the binary.
     // The override replaces the whole header map: keep the no-cache header in it.
-    Updates.setUpdateRequestHeadersOverride(want === 'beta' ? { ...UPDATE_NO_CACHE_HEADERS, [UPDATE_CHANNEL_HEADER]: BETA_UPDATE_CHANNEL } : null)
+    Updates.setUpdateRequestHeadersOverride(want === DEFAULT_UPDATE_CHANNEL ? null : { ...UPDATE_NO_CACHE_HEADERS, [UPDATE_CHANNEL_HEADER]: want })
     applied = want
   } catch (e) {
     // Dev clients refuse overrides; they load JS from Metro anyway.
@@ -76,8 +77,8 @@ export function applyUpdateChannel(env: AppEnvironmentId): void {
 /**
  * The app update this process runs, for Settings > About: null without
  * updates; `label` = its publish date ("5 Dec 2026"), with its version in front when that differs from the installed one, or
- * "As installed" for the bundle built into the binary, plus " · beta" on the
- * beta channel; `detail` = short update id (first 8 characters), runtime and publish time (UTC), for testers; reports use
+ * "As installed" for the bundle built into the binary, plus " · staging" on the
+ * staging channel; `detail` = short update id (first 8 characters), runtime and publish time (UTC), for testers; reports use
  * updateForReport (full id).
  */
 const versionOf = (m: unknown): string | null => {
@@ -114,7 +115,7 @@ export function updateForReport(): string | null {
     const version = (Updates.manifest as { extra?: { openvfr?: { version?: unknown } } } | undefined)?.extra?.openvfr?.version
     return [
       typeof version === 'string' ? version : null,
-      Updates.channel === BETA_UPDATE_CHANNEL ? 'beta' : null,
+      isStagingChannel(Updates.channel) ? 'staging' : null,
       Updates.updateId,
       `runtime ${(Updates.runtimeVersion ?? '?').slice(0, 10)}`,
       Updates.createdAt.toISOString(),
@@ -126,9 +127,9 @@ export function updateForReport(): string | null {
 
 export function runningUpdate(): { label: string; detail: string } | null {
   if (!Updates.isEnabled) return null
-  const beta = Updates.channel === BETA_UPDATE_CHANNEL
+  const staging = isStagingChannel(Updates.channel)
   const runtime = (Updates.runtimeVersion ?? '?').slice(0, 10)
-  const channel = beta ? ' \u00b7 beta' : ''
+  const channel = staging ? ' \u00b7 staging' : ''
   if (Updates.isEmbeddedLaunch || !Updates.updateId || !Updates.createdAt) {
     return { label: `As installed${channel}`, detail: `built-in \u00b7 runtime ${runtime}` }
   }
