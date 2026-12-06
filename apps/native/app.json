@@ -100,7 +100,9 @@
         {
           "image": "./assets/splash.png",
           "resizeMode": "contain",
-          "backgroundColor": "#0a0e16"
+          "backgroundColor": "#0a0e16",
+          "imageWidth": 260,
+          "ios": { "image": "./assets/splash-ios.png" }
         }
       ]
     ]
