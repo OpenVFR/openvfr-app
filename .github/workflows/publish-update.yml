@@ -204,7 +204,12 @@ jobs:
                       bj=$(printf '%s' "$BUILD_B64" | base64 -d 2>/dev/null || true)
                       bv=$(jq -r '.version // empty' <<<"$bj" 2>/dev/null || true); bn=$(jq -r '.build // empty' <<<"$bj" 2>/dev/null || true)
                       [ -n "$bv" ] && trigger="$trigger, version $bv${bn:+ ($bn)}"
-                      reason="Records the build's runtime so updates can reach it; seeds beta with this build's code if beta has nothing for the runtime." ;;
+                      reason="Records the build's runtime so updates can reach it; seeds beta with this build's code if beta has nothing for the runtime."
+                      # The seed is the build's own commit: newer app code on main reaches the build with the next publish.
+                      mainhead=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main 2>/dev/null | cut -f1 || true)
+                      if [ "$REF" = refs/heads/main ] && [ -n "$mainhead" ] && [ "$mainhead" != "$sha" ]; then
+                        reason="$reason **main is ahead** (\`${mainhead:0:10}\`): newer app code reaches this build with the next push that touches app code, or run Publish app update (publish, beta)."
+                      fi ;;
             check-key) title="Checking the signing key"; trigger="manual run by $GITHUB_ACTOR"; reason="Nothing is published." ;;
             cleanup)  title="Cleaning up the bucket"; trigger="manual run by $GITHUB_ACTOR"; reason="Nothing is published." ;;
             none)     title="Not published"; trigger="CI passed on main" ;;
