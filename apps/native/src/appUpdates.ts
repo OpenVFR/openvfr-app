@@ -77,7 +77,8 @@ export function applyUpdateChannel(env: AppEnvironmentId): void {
  * The app update this process runs, for Settings > About: null without
  * updates; `label` = its publish date ("5 Dec 2026"), with its version in front when that differs from the installed one, or
  * "As installed" for the bundle built into the binary, plus " · beta" on the
- * beta channel; `detail` = update id and runtime, for testers and bug reports.
+ * beta channel; `detail` = short update id (first 8 characters), runtime and publish time (UTC), for testers; reports use
+ * updateForReport (full id).
  */
 const versionOf = (m: unknown): string | null => {
   const v = (m as { extra?: { openvfr?: { version?: unknown } } } | undefined)?.extra?.openvfr?.version
@@ -138,5 +139,5 @@ export function runningUpdate(): { label: string; detail: string } | null {
   const version = (Updates.manifest as { extra?: { openvfr?: { version?: unknown } } } | undefined)?.extra?.openvfr?.version
   // The version row above already shows the installed version: name the update's only when it differs.
   const prefix = typeof version === 'string' && version && version !== Application.nativeApplicationVersion ? `${version} \u00b7 ` : ''
-  return { label: `${prefix}${date}${channel}`, detail: `${Updates.updateId} \u00b7 runtime ${runtime} \u00b7 ${at.toISOString()}` }
+  return { label: `${prefix}${date}${channel}`, detail: `${Updates.updateId.slice(0, 8)} \u00b7 runtime ${runtime} \u00b7 ${at.toISOString().slice(0, 16).replace('T', ' ')}Z` }
 }
