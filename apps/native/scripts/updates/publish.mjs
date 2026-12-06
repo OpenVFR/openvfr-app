@@ -392,6 +392,10 @@ async function runGoLive() {
   const p = JSON.parse(readFileSync(pendingFile, 'utf8'))
   await goLive(bucketFromEnv({ ...process.env, ...secretEnv }), p)
   rmSync(pendingFile)
+  // For summary.mjs: one small record per platform and channel that went live.
+  writeFileSync(path.join(outDir, `live-${platform}-${args.channel}.json`), JSON.stringify({
+    platform, channel: args.channel, runtime: p.runtimeVersion, served: p.served, ...p.info, at: new Date().toISOString(),
+  }))
   const checked = args['verify-live'] ? `; ${await verifyLive(p)}` : ''
   return result(`live: ${p.what}${checked}`, `- **${platform}** ${args.channel}, runtime \`${p.runtimeVersion}\`: ${p.what}${checked}`)
 }
@@ -416,7 +420,9 @@ async function runPublish() {
     const doc = existing ? JSON.parse(existing.toString('utf8')) : { platform, runtimeVersion, builds: [] }
     doc.builds.push(build)
     await bucket.put(keys.runtime, JSON.stringify(doc, null, 2), { contentType: 'application/json', cacheControl: NO_CACHE })
-    return result(`registered a store build for this runtime (${doc.builds.length} so far)`, `- **${platform}**: store build registered for runtime \`${runtimeVersion}\``)
+    const label = `${build.version || '?'}${build.build ? ` (${build.build})` : ''}`
+    return result(`registered a store build for this runtime (${doc.builds.length} so far)`,
+      `- **${platform}**: store build **${label}**${build.commit ? `, commit \`${String(build.commit).slice(0, 10)}\`` : ''} registered for runtime \`${runtimeVersion}\` (${doc.builds.length} build${doc.builds.length === 1 ? '' : 's'} with it)`)
   }
   if ((args['require-build'] || args['skip-without-build']) && !await bucket.exists(keys.runtime)) {
     const msg = `no store build has runtime ${runtimeVersion}: an update would reach nobody. Native code changed since the last store build? Build and submit first.`
@@ -465,7 +471,13 @@ async function runPublish() {
 
   writeLocal(keys.target, body)
   writeLocal(keys.state, JSON.stringify(nextState, null, 2))
-  const pending = { target: keys.target, stateKey: keys.state, runtimeVersion, what, base, served }
+  const mo = nextState?.live ? (historyKey ? JSON.parse(readFileSync(path.join(localBucket, historyKey), 'utf8')) : null)?.extra?.openvfr : null
+  const info = {
+    action: args['rollback-to-embedded'] ? 'rollback to built-in' : isRollback ? 'rollback' : 'publish',
+    version: mo?.version ?? ctx.prep.version ?? null, commit: mo?.commit ?? ctx.prep.commit ?? null,
+    urgent: Boolean(args.urgent || args['rollback-to-embedded']),
+  }
+  const pending = { target: keys.target, stateKey: keys.state, runtimeVersion, what, base, served, info }
 
   if (!bucket) {
     mkdirSync(outDir, { recursive: true })

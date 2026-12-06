@@ -389,6 +389,12 @@ jobs:
             fi
           done
 
+      # What went live: version, update id, runtime, commit, restart behaviour, one row per platform and channel.
+      # No secrets, only the records publish.mjs --go-live wrote (nothing when nothing went live).
+      - name: Summary
+        if: ${{ always() && env.ACTION != 'cleanup' }}
+        run: node scripts/updates/summary.mjs --out "$RUNNER_TEMP/updates" --summary "$GITHUB_STEP_SUMMARY"
+
       # Keeps the bucket small: retention per channel, assets deleted only after
       # a grace period (scripts/updates/cleanup.mjs). Same job, so same
       # concurrency group as publishing; only after the earlier steps succeeded.
