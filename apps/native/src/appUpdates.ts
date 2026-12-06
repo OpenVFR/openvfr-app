@@ -28,7 +28,7 @@
 import * as Updates from 'expo-updates'
 import * as Application from 'expo-application'
 import { UPDATE_CHANNEL_HEADER, UPDATE_NO_CACHE_HEADERS, DEFAULT_UPDATE_CHANNEL } from '../updateChannels'
-import { STAGING_UPDATE_CHANNEL, LEGACY_BETA_UPDATE_CHANNEL } from '../updateChannelNames'
+import { STAGING_UPDATE_CHANNEL } from '../updateChannelNames'
 import type { AppEnvironmentId } from '@open-vfr/shared/appEnvironment'
 
 /** When this JS process started (module load, before the first render). */
@@ -49,8 +49,7 @@ export function isUrgentUpdate(update: Updates.UpdateInfo | undefined): boolean 
 
 const channelFor = (env: AppEnvironmentId): string => (env === 'staging' ? STAGING_UPDATE_CHANNEL : DEFAULT_UPDATE_CHANNEL)
 
-/** The staging channel, under its current name or the old one (a phone that still remembers `beta` as its override). */
-const isStagingChannel = (c: string | null | undefined): boolean => c === STAGING_UPDATE_CHANNEL || c === LEGACY_BETA_UPDATE_CHANNEL
+const isStagingChannel = (c: string | null | undefined): boolean => c === STAGING_UPDATE_CHANNEL
 
 // The channel the next update check asks for (Updates.channel is the value this
 // process started with and does not change).
@@ -63,7 +62,7 @@ let applied: string = Updates.channel ?? DEFAULT_UPDATE_CHANNEL
 export function applyUpdateChannel(env: AppEnvironmentId): void {
   if (!Updates.isEnabled) return
   const want = channelFor(env)
-  if (want === applied) return   // a remembered `beta` is not `staging`: it is switched once, to the new name
+  if (want === applied) return   // any other remembered value (the old `beta`) is not the wanted channel: it is switched once
   try {
     // null = back to the request headers built into the binary.
     // The override replaces the whole header map: keep the no-cache header in it.

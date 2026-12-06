@@ -157,7 +157,7 @@ fallback for local builds. Checkouts need the tags and full history
 |---|---|
 | CI passed on `main` | publishes `main` to the `staging` channel, per platform; skipped when no store build has the current runtime (native code changed: build and submit first) or when the app's files did not change |
 | `build-*.yml`, profile `production`, on `main` or `release` | the store build records its runtime in the bucket (`runtimes/`) and seeds `staging` with its own code if staging has nothing for that runtime yet; fails when the runtime resolved on the publish runner differs from the build's |
-| Run workflow, `publish` | `production` from `release` (the code on release, for the runtime of the production binary), or `staging` from `main` (`beta` is the old name of staging, kept only to move phones that still ask for it) |
+| Run workflow, `publish` | `production` from `release` (the code on release, for the runtime of the production binary), or `staging` from `main` |
 | Run workflow, `rollback-previous` | publishes the channel's previous update again (per platform) |
 | Run workflow, `rollback-to-history` | publishes a given `history/...` key again (keys are in earlier run summaries) |
 | Run workflow, `rollback-to-built-in` | sends clients of the channel back to the bundle built into their binary (always urgent) |

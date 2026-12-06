@@ -792,9 +792,8 @@ second backend (`EXPO_PUBLIC_STAGING_API_BASE`), switching the app to it
 also switches the update channel to `staging`, and back. Under `staging` the
 built-in bundle is not used as a fallback, so the first start after
 switching waits for the staging download; publish a `staging` update for every
-runtime your testers have. (`staging` was called `beta` until 2026-12-06; the
-name is still accepted so that phones remembering it move over, see
-`updateChannelNames.js`.) Note: `app.config.js` loads `updateChannels.js`, and the native
+runtime your testers have. (`staging` was called `beta` until 2026-12-06; a phone that still remembers the old name is switched to `staging` by the app, see
+`src/appUpdates.ts`. The channel names live in `updateChannelNames.js`.) Note: `app.config.js` loads `updateChannels.js`, and the native
 fingerprint (the runtime) covers the files the config loads, so **any edit to
 `updateChannels.js`, even a comment, gives every build a new runtime** and needs new
 store builds. Anything the JavaScript or the scripts alone use goes in a file the

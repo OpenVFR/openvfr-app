@@ -49,10 +49,10 @@ on:
         default: publish
         options: [publish, rollback-previous, rollback-to-history, rollback-to-built-in, cleanup, check-key]
       channel:
-        description: Channel (production only from release, staging only from main; beta = the old name of staging, only to move phones over)
+        description: Channel (production only from release, staging only from main)
         type: choice
         default: staging
-        options: [staging, production, beta]
+        options: [staging, production]
       platforms:
         description: Platforms
         type: choice
@@ -142,7 +142,7 @@ jobs:
               platforms=""; channel=all
             elif [ "$channel" = production ] && [ "$REF" != refs/heads/release ]; then
               echo "::error::production is published from release only (run the workflow on release)"; exit 1
-            elif { [ "$channel" = staging ] || [ "$channel" = beta ]; } && [ "$REF" != refs/heads/main ]; then
+            elif [ "$channel" = staging ] && [ "$REF" != refs/heads/main ]; then
               echo "::error::staging is published from main only (run the workflow on main)"; exit 1
             fi
             if [ "$action" = rollback-to-history ]; then
