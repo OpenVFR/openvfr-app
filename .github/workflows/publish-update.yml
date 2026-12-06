@@ -7,6 +7,8 @@ name: Publish app update
 #  - After CI passed on main: publish main as a `beta` update for both platforms.
 #    A platform is skipped when no store build has its runtime (native code
 #    changed: needs a store build first) or when nothing changed for the app.
+#    A push that touches no app code (apps/native, packages, lockfile; only docs, CI,
+#    other apps) is not published at all (Decide job).
 #  - Run workflow (manual): `publish` (production only from release, beta only
 #    from main), `rollback-previous`, `rollback-to-history <history key>`,
 #    `rollback-to-built-in`, `cleanup`, `check-key` (publishes nothing: checks
@@ -156,6 +158,20 @@ jobs:
             if [ "$head" != "$sha" ]; then
               echo "main moved on to ${head:0:10}; its own run publishes" | tee -a "$GITHUB_STEP_SUMMARY"
               action=none
+            fi
+          fi
+          if [ "$action" = auto ]; then
+            # Nothing that goes into the app changed since the last finished publish run (docs, CI, other apps only): nothing to
+            # export. Anything unclear (no earlier run, a compare that fails, a long file list) publishes as before.
+            prev=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish-update.yml/runs?branch=main&event=workflow_run&status=success&per_page=10" \
+              --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID)][0].head_sha // empty" 2>/dev/null || true)
+            if [ -n "$prev" ] && [ "$prev" != "$sha" ]; then
+              if files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$prev...$sha" --jq '.files[].filename' 2>/dev/null) && [ -n "$files" ]; then
+                if ! grep -E '^(apps/native/|packages/|scripts/version\.mjs$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<<"$files" >/dev/null; then
+                  echo "no app code changed since ${prev:0:10} ($(wc -l <<<"$files") files: docs, CI or other apps): not publishing" | tee -a "$GITHUB_STEP_SUMMARY"
+                  action=none
+                fi
+              fi
             fi
           fi
           if [ "$action" = auto ]; then
