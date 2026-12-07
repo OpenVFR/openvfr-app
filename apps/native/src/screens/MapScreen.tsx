@@ -52,7 +52,9 @@ import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { trafficCells } from '@open-vfr/shared/trafficCells'
 import { useCountries, useActiveCountry, useServedCountries } from '../hooks/useCountries'
-import { setActiveCountries, getServedCountries, countryDatasetFile } from '@open-vfr/shared/countryData'
+import { setActiveCountries, setSafetyCountries, getServedCountries, countryDatasetFile } from '@open-vfr/shared/countryData'
+import { useAviationAutoSave } from '../hooks/useAviationAutoSave'
+import { airacNoticeText } from '@open-vfr/shared/deviceAviationData'
 import { countriesInScope, countriesNearView, retainRecentCountries } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
@@ -60,8 +62,8 @@ import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { NotificationCenter } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
-import { tileUrlReady, activeCountry, tileFileUrlReady } from '../config'
-import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { activeCountry, tileFileUrlReady } from '../config'
+import { tileDataSourceReady } from '../utils/geoJsonCache'
 import { localInfo } from '@open-vfr/shared/aerodromeDetails'
 import { setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { parseMapLink, hasMapLink } from '@open-vfr/shared/deepLink'
@@ -836,6 +838,8 @@ function MapScreenForCountry() {
   // AviationMap after every camera change (not every frame); the shared
   // setActiveCountries only notifies when the SET changes.
   const servedCountries = useServedCountries()
+  // The safety set's aviation files on the device, kept up to date (see the hook).
+  useAviationAutoSave()
   const viewportRef = React.useRef<{ bounds: readonly [number, number, number, number]; zoom: number } | null>(null)
   const waypointsRef = React.useRef(waypoints)
   waypointsRef.current = waypoints
@@ -850,14 +854,11 @@ function MapScreenForCountry() {
     const served = getServedCountries()
     const view = viewportRef.current?.bounds ?? null
     const zoom = viewportRef.current?.zoom
-    const scope = countriesInScope({
-      served,
-      view,
-      zoom,
-      route: waypointsRef.current,
-      position: scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null,
-      home: activeCountry(),
-    })
+    const position = scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null
+    const scope = countriesInScope({ served, view, zoom, route: waypointsRef.current, position, home: activeCountry() })
+    // Safety set (no view): their aviation files are kept on the device (useAviationAutoSave), so a dropped connection in
+    // flight cannot take airspace and obstacles away. Set before the active set: the cache pruning reads both.
+    setSafetyCountries(countriesInScope({ served, route: waypointsRef.current, position, home: activeCountry() }))
     setActiveCountries(scope)
     const r = retainRecentCountries(landuseSeenRef.current, [...new Set([...scope, ...countriesNearView(served, view, zoom)])], Date.now())
     landuseSeenRef.current = r.lastSeen
@@ -1218,9 +1219,8 @@ function MapScreenForCountry() {
     const [lng, lat] = info.lngLat ?? [0, 0]
     let airspaces: AirspaceFeatureProps[] = []
     try {
-      const airspaceUrl = await tileUrlReady('airspace')
       // Not waited on for long: the first lookup loads the whole airspace file, and a tap must not seem dead on a slow link.
-      airspaces = await withTimeout(queryAirspaceAtPoint(lng, lat, { key: airspaceUrl, load: () => loadTileGeoJson('airspace') }), AIRSPACE_LOOKUP_TIMEOUT_MS, [])
+      airspaces = await withTimeout(queryAirspaceAtPoint(lng, lat, await tileDataSourceReady('airspace')), AIRSPACE_LOOKUP_TIMEOUT_MS, [])
     } catch { /* the feature sheet alone is still right */ }
     if (seq !== tapSeqRef.current) return
     if (airspaces.length === 0 && notamHits.length === 0) { setFeatureInfo(info); return }
@@ -1408,10 +1408,9 @@ function MapScreenForCountry() {
     // Independent of the altitude-ceiling filter and per-class layer toggles —
     // those only control what's drawn on the map, not what's reported here.
     // Always query the full dataset directly.
-    // Through loadTileGeoJson: the same parsed copy the alerts use, and the downloaded file when offline
+    // Through the shared tile data (geoJsonCache): the same parsed copy the alerts use, and the stored file when offline
     // (a plain fetch here found nothing in flight without mobile data).
-    const airspaceUrl = await tileUrlReady('airspace')
-    const airspaces = await queryAirspaceAtPoint(tapLng, tapLat, { key: airspaceUrl, load: () => loadTileGeoJson('airspace') })
+    const airspaces = await queryAirspaceAtPoint(tapLng, tapLat, await tileDataSourceReady('airspace'))
     if (seq !== tapSeqRef.current) return
     // NOTAMs naming a tapped charted area by designator (their circle is
     // hidden, see notamAirspaceMatches) -- attached as sibling cards, same as
@@ -1566,8 +1565,12 @@ function MapScreenForCountry() {
   // Outdated-AIRAC warning (re-checked on app foreground). Session-only
   // dismissal keyed on the exact outdated set so a newly superseded cycle
   // re-shows it.
-  const { outdatedAirac, currentAirac, checking: airacChecking, recheck: recheckAirac } = useDataFreshness()
+  const { outdatedAirac: publishedOutdated, expiredOnDevice, lastCheck: manifestLastCheck, currentAirac, checking: airacChecking, recheck: recheckAirac } = useDataFreshness()
+  // One notice for both: data published from an old cycle, and stored copies (used offline) whose cycle has ended.
+  const outdatedAirac = React.useMemo(() => [...publishedOutdated, ...expiredOnDevice], [publishedOutdated, expiredOnDevice])
   const outdatedAiracKey = outdatedAirac.map(o => `${o.country}:${o.cycle}`).join(',')
+  const airacNotice = React.useMemo(() => airacNoticeText(publishedOutdated, expiredOnDevice, currentAirac, manifestLastCheck),
+    [publishedOutdated, expiredOnDevice, currentAirac, manifestLastCheck])
   const [dismissedAiracKey, setDismissedAiracKey] = useState<string | null>(null)
   const circuitFocus = useCircuitFocus()
   const [snapPicker, setSnapPicker] = useState<{ candidates: SnapCandidate[]; onPick: (wp: RouteWaypoint) => void } | null>(null)
@@ -2370,7 +2373,7 @@ function MapScreenForCountry() {
           <View style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: bannerTopAt(firstBannerRow) }]}>
             <AppIcon name="warning" size={13} color={theme.statusWarn} />
             <Text style={styles.pastTrackBannerTxt} numberOfLines={2}>
-              Airspace data outdated — {outdatedAirac.map(o => `${o.country.toUpperCase()} AIRAC ${o.cycle}`).join(', ')} (current {currentAirac}). Verify against official AIP.
+              {airacNotice}
             </Text>
             <TouchableOpacity onPress={recheckAirac} disabled={airacChecking} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <AppIcon name="refresh" size={15} color={airacChecking ? theme.textFaint : theme.textMuted} />

@@ -100,6 +100,7 @@ import { projectTrafficMarks, trafficOpacity, type RadarTrafficTarget } from '@o
 import { API_BASE } from '../config'
 import { getOfflineDem } from '../utils/terrainDem'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { useTileDataTick } from '../utils/tileDerived'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { AppIcon } from './AppIcon'
 import type { RouteWeatherStation } from '../hooks/useWeatherAlongRoute'
@@ -1438,9 +1439,10 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     return { rocSlFpm, rocCeilingFpm: rocCeilingFpm ?? 50, serviceCeilingFt: serviceCeilingFt || 15000, climbIas, descentFpm, descentIas }
   }, [aircraftProfile])
 
-  // Load GeoJSON once per app lifetime (module-level cache above) — cheap on
-  // every mount after the first, since repeat calls just resolve an
-  // already-settled promise instead of re-fetching/re-parsing.
+  // Load GeoJSON from the shared cache (geoJsonCache) -- cheap on every mount after the first, since repeat calls just
+  // resolve an already-settled promise. Again when the active countries or the data change (a route into another
+  // country brings its airspace and obstacles).
+  const dataTick = useTileDataTick()
   useEffect(() => {
     loadTileGeoJson('airspace').then(setAirspaceGeo).catch(() => setProfileDataFailed(true))
     loadTileGeoJson('obstacles').then(setObstacleGeo).catch(() => setProfileDataFailed(true))
@@ -1453,7 +1455,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
         loadTileGeoJson('navaids').catch(none),
       ]).then(([aerodromes, reporting, navaids]) => setPoiSets({ aerodromes, reporting, navaids }))
     }
-  }, [])
+  }, [dataTick])
 
   // Fetch terrain profile whenever the route changes
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')

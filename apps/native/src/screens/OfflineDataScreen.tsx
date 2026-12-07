@@ -14,7 +14,8 @@ import { refreshTileManifest } from '@open-vfr/shared/tileManifest'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import {
   getCacheStatus, getTotalCacheSizeMb, clearCache,
-  OPTIONAL_ASSETS, defaultOptionalSelection, getStaleCriticalAssets,
+  OPTIONAL_ASSETS, defaultOptionalSelection,
+  deviceAviation, autoSavedCountries, hasAviationOnDevice, lastManifestCheck,
   downloadedCountries, countryStatus, countryLevel, countryDownloadBytes, downloadCountry, clearCountry, DETAIL_LEVELS,
   type DownloadProgress, type OfflineDetailLevel,
 } from '../utils/offlineCache'
@@ -23,8 +24,10 @@ import { useRouteContext } from '../context/RouteContext'
 import { activeCountry } from '../config'
 import { countriesInScope, routeOfflineGaps } from '@open-vfr/shared/countryScope'
 import { clearProtomapsStyleCache } from '../components/AviationMap'
+import { expiredOnDevice, agoText } from '@open-vfr/shared/deviceAviationData'
 
-/** What the Settings row shows: size on disk and whether required data is outdated. */
+/** What the Settings row shows: size on disk and whether the stored aviation data of any country (downloaded or saved
+ *  automatically) has a newer version or is from an ended AIRAC cycle. */
 export function useOfflineSummary(): { value: string; outdated: boolean } {
   const [, setTick] = useState(0)
   useFocusEffect(useCallback(() => {
@@ -33,8 +36,9 @@ export function useOfflineSummary(): { value: string; outdated: boolean } {
     refreshTileManifest(TILE_BASE).then(() => setTick(t => t + 1))
   }, []))
   const statuses = getCacheStatus()
-  const outdated = getStaleCriticalAssets().length > 0
-  const any = statuses.some(x => x.cached)
+  const stored = deviceAviation()
+  const outdated = stored.some(d => d.updateAvailable) || expiredOnDevice(stored).length > 0
+  const any = statuses.some(x => x.cached) || stored.length > 0
   return { value: any ? `${getTotalCacheSizeMb()} MB` : 'None', outdated }
 }
 
@@ -81,6 +85,9 @@ function OfflineDataBody() {
   const statuses = Object.fromEntries(countries.map(c => [c, countryStatus(c)]))
   const totalMb = Math.round(countries.reduce((s, c) => s + (statuses[c]?.sizeMb ?? 0), 0) * 10) / 10
   const anyStale = countries.some(c => statuses[c]?.downloaded && statuses[c]?.stale)
+  const autoSaved = autoSavedCountries()
+  const expired = expiredOnDevice(deviceAviation())
+  const lastCheck = lastManifestCheck()
   // Countries the planned route crosses that will not be on the device: offline, the airspace, obstacle and MSA
   // checks of those legs would have no data.
   const routeCountries = waypoints.length >= 2 ? countriesInScope({ served: countries, route: waypoints }) : []
@@ -134,10 +141,31 @@ function OfflineDataBody() {
         <View style={styles.warningBox}>
           <Text style={styles.warningTitle}>⚠️ Offline data outdated</Text>
           <Text style={styles.warningText}>
-            Required aviation data of a downloaded country has a newer version on the server. Reconnect and
-            update it below before relying on it in flight.
+            Aviation data of a downloaded country has a newer version on the server. It is updated automatically
+            when the app is online and not in flight; or download it again below.
           </Text>
         </View>
+      )}
+
+      {expired.length > 0 && (
+        <View style={styles.warningBox}>
+          <Text style={styles.warningTitle}>⚠️ Stored airspace expired</Text>
+          <Text style={styles.warningText}>
+            {expired.map(e => `${nameOf(e.country)}: AIRAC ${e.cycle}`).join(', ')}. Connect to update before relying on it in
+            flight, or verify against the AIP.
+          </Text>
+        </View>
+      )}
+
+      <View style={styles.row}>
+        <Text style={styles.rowLabel}>Last checked for new data</Text>
+        <Text style={styles.infoValue}>{lastCheck != null ? agoText(lastCheck) : 'Never'}</Text>
+      </View>
+      {autoSaved.length > 0 && (
+        <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>
+          Aviation data kept automatically (own position, route, home country; no map): {autoSaved.map(nameOf).join(', ')}.
+          Removed again after two months without use.
+        </Text>
       )}
 
       {routeMissing.length > 0 && (
@@ -150,7 +178,9 @@ function OfflineDataBody() {
           <Text style={styles.warningTitle}>Route leaves the downloaded countries</Text>
           <Text style={styles.warningText}>
             The planned route crosses {routeMissing.map(c => `${nameOf(c)} (${levelOf(c)}: ${mb(sizeAt(c)) || '?'})`).join(', ')}.
-            Offline, airspace, obstacle and terrain checks there need that country&apos;s data. Tap to add.
+            {routeMissing.every(hasAviationOnDevice)
+              ? ' Its aviation data is on the device, but offline the map shows only the overview there (no roads, towns or terrain).'
+              : ' Offline, airspace, obstacle and terrain checks there need that country\'s data.'} Tap to add.
           </Text>
         </TouchableOpacity>
       )}

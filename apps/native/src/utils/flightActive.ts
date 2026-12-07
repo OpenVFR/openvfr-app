@@ -17,6 +17,12 @@ export function setFlightActive(v: boolean): void {
 /** Non-reactive read, for code outside React (the update gate). */
 export function isFlightActive(): boolean { return active }
 
+/** Called when a flight starts or ends (outside React: the automatic data save waits for the landing to update). */
+export function onFlightActiveChange(listener: (v: boolean) => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
 export function useFlightActive(): boolean {
   const [v, setV] = useState(active)
   useEffect(() => {

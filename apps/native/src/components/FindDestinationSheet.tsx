@@ -17,7 +17,8 @@ import { View, Text, TouchableOpacity, FlatList } from 'react-native'
 import Slider from '@react-native-community/slider'
 import { AppIcon } from './AppIcon'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { fetchTile } from '../config'
+import { getServedCountries } from '@open-vfr/shared/countryData'
+import { loadTileGeoJson } from '../utils/geoJsonCache'
 import type { AircraftProfileDocType } from '../db'
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import { parseBearingDistance, pointFromBearingDistance, describeBearingDistance } from '@open-vfr/shared/bearingDistance'
@@ -25,7 +26,7 @@ import { parseCoordinate, formatCoordinate } from '@open-vfr/shared/coordinatePa
 import { NativeSheet, useSheetMaxHeight } from './NativeSheet'
 import { ClearableTextInput } from './ClearableTextInput'
 import {
-  parseAerodromesGeoJson, filterAndSortAerodromes, computeGlideRangeNm,
+  parseAerodromesGeoJson, filterAndSortAerodromes, computeGlideRangeNm, type AerodromeFeatureCollectionLike,
   aerodromeToWaypoint, isRouteEnd, hasAvgas, hasJet, isHard, isGrass, fmtBrg, fmtDist,
   type AerodromeEntry, type AerodromeResult, type FuelFilter, type SurfaceFilter,
 } from '@open-vfr/shared/findDestination'
@@ -138,9 +139,9 @@ export function FindDestinationSheet({ center, homeIcao, aircraftProfile, onFlyT
   // ── Load once, on first open ────────────────────────────────────────────
   React.useEffect(() => {
     if (!open || aerodromes.length > 0) return
-    fetchTile('aerodromes')
-      .then(r => r.json())
-      .then(fc => setAerodromes(parseAerodromesGeoJson(fc)))
+    // Every served country's aerodromes (a destination may be across a border), like web's destination finder.
+    loadTileGeoJson('aerodromes', getServedCountries())
+      .then(fc => setAerodromes(parseAerodromesGeoJson(fc as unknown as AerodromeFeatureCollectionLike)))
       .catch(() => {})
   }, [open, aerodromes.length])
 
