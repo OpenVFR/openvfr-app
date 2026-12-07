@@ -11,14 +11,14 @@
  */
 
 import { useEffect, useState, useRef } from 'react'
-import { createTileDerived, useTileDerived } from '../utils/tileDerived'
+import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
 import { distanceNm } from '../utils/routeCalc'
 import type { GpsPosition } from '../utils/gpsTypes'
 
 type CachedAerodrome = { icao: string; lat: number; lng: number; elevationFt: number }
 
 // Derived per versioned URL (utils/tileDerived): a new file version or another country loads again.
-const loadAerodromes = createTileDerived('aerodromes', (fc): CachedAerodrome[] => {
+const loadAerodromes = createSafetyTileDerived('aerodromes', (fc): CachedAerodrome[] => {
   const arr: CachedAerodrome[] = []
   for (const f of fc.features) {
     if (f.geometry.type !== 'Point') continue

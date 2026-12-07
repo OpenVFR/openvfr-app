@@ -102,9 +102,10 @@ export async function loadCountryGeoJson(cc: string, key: TileKey): Promise<GeoJ
 
 // ── Merged over countries ──
 
-/** Merged collections by data key; only the latest few per dataset are kept (each holds every feature of its set). */
+/** Merged collections by data key, least recently used first; a few per dataset are kept (each holds every feature of
+ *  its set): the map's (active set), the route/position readers' (safety set), and one spare while a set changes. */
 const _merged = new Map<string, Promise<GeoJSON.FeatureCollection>>()
-const MERGED_PER_DATASET = 2
+const MERGED_PER_DATASET = 3
 
 /** Identifies what loadTileGeoJson(key, countries) returns now: changes when the set, a file version or the local/remote
  *  choice changes. For caches of derived data (airspace index, station list, ...). */
@@ -123,7 +124,11 @@ export async function loadTileGeoJson(key: TileKey, countries: readonly string[]
   await waitForTileManifest(TILE_BASE)
   const mergedKey = tileDataKey(key, set)
   let p = _merged.get(mergedKey)
-  if (!p) {
+  if (p) {
+    // Most recently used: move to the end, so a set in use is never the one evicted.
+    _merged.delete(mergedKey)
+    _merged.set(mergedKey, p)
+  } else {
     p = Promise.allSettled(set.map(cc => loadCountryGeoJson(cc, key))).then((results) => {
       const ok: GeoJSON.FeatureCollection[] = []
       results.forEach((r, i) => {
@@ -140,6 +145,17 @@ export async function loadTileGeoJson(key: TileKey, countries: readonly string[]
     for (const old of ofKey.slice(0, Math.max(0, ofKey.length - MERGED_PER_DATASET))) _merged.delete(old)
   }
   return p
+}
+
+/**
+ * One dataset for the SAFETY set (route + position + home, never the view): for readers about the flight -- alerts, the
+ * vertical profile, MSA, the pre-flight check. Panning the map does not change it, so their heavy derived work (profile,
+ * MSA) is not redone for a set change that does not concern the route. The home country stands in while the set is not
+ * known yet (first moments after start).
+ */
+export function loadSafetyGeoJson(key: TileKey): Promise<GeoJSON.FeatureCollection> {
+  const safety = getSafetyCountries()
+  return loadTileGeoJson(key, safety.length > 0 ? safety : getActiveCountries())
 }
 
 /** A key + loader pair for the shared modules that keep a derived cache (airspace query/index, full rings, stations). */

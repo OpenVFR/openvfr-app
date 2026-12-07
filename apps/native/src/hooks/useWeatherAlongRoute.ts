@@ -14,7 +14,7 @@ import { distanceAlongRouteNm, routeLengthNm } from '@open-vfr/shared/virtualRad
 import { distanceNm } from '@open-vfr/shared/routeCalc'
 import { fetchWxNearest, decodeMetar, type MetarDecoded, type WxStationCandidate } from '@open-vfr/shared/fetchWx'
 import { API_BASE } from '../config'
-import { createTileDerived, useTileDerived } from '../utils/tileDerived'
+import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
 import { authHeaders } from '../utils/authClient'
 
 const BUFFER_NM    = 15
@@ -62,7 +62,7 @@ interface AerodromeRecord { icao: string; name: string; lat: number; lng: number
 // The parsed aerodrome list, cached per versioned URL and shared by every hook instance (utils/tileDerived) --
 // MapScreen runs this hook twice (planned route + Map Ruler line), and the nationwide aerodromes GeoJSON shouldn't be
 // fetched and parsed once per instance on a memory-constrained device. A failed load is retried next time.
-const loadAerodromes = createTileDerived('aerodromes', (fc): AerodromeRecord[] => {
+const loadAerodromes = createSafetyTileDerived('aerodromes', (fc): AerodromeRecord[] => {
   const arr: AerodromeRecord[] = []
   for (const f of fc.features) {
     if (f.geometry.type !== 'Point') continue

@@ -14,7 +14,7 @@ import { useState, useEffect, useRef } from 'react'
 import type { GpsPosition, FlyingMode } from '../utils/gpsTypes'
 import type { RouteWaypoint } from '../types/db'
 import { distanceNm } from '../utils/routeCalc'
-import { createTileDerived } from '../utils/tileDerived'
+import { createSafetyTileDerived } from '../utils/tileDerived'
 
 // ── Public types ─────────────────────────────────────────────────────────────
 
@@ -60,7 +60,7 @@ const COMM_PRIORITY = COMM_SERVICES
 
 // Derived per versioned URL (utils/tileDerived): a new file version or another country loads again. A failed
 // load gives an empty list this time and is retried on the next call.
-const aerodromesDerived = createTileDerived('aerodromes', (fc): CachedAerodrome[] => fc.features
+const aerodromesDerived = createSafetyTileDerived('aerodromes', (fc): CachedAerodrome[] => fc.features
       .filter(f => f.geometry.type === 'Point')
       .map(f => {
         const g = f.geometry as GeoJSON.Point
@@ -78,7 +78,7 @@ const aerodromesDerived = createTileDerived('aerodromes', (fc): CachedAerodrome[
       .filter(a => a.freqs.length > 0))
 const loadAerodromes = (): Promise<CachedAerodrome[]> => aerodromesDerived().catch(() => [])
 
-const navaidsDerived = createTileDerived('navaids', (fc): CachedNavaid[] => fc.features
+const navaidsDerived = createSafetyTileDerived('navaids', (fc): CachedNavaid[] => fc.features
       .filter(f => f.geometry.type === 'Point')
       .map(f => {
         const g = f.geometry as GeoJSON.Point

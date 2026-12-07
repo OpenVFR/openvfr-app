@@ -21,7 +21,7 @@ import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
 import { resolveAirspaceLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
-import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { loadSafetyGeoJson } from '../utils/geoJsonCache'
 import { useMefGrids } from './useMefGrids'
 import { useAppActive } from './useAppActive'
 import { useCountries, useServedCountries } from './useCountries'
@@ -86,8 +86,9 @@ export function usePreflightCheck(opts: {
     if (!active) return
     let alive = true
     setAirspaceFailed(false); setAerodromesFailed(false)
-    loadTileGeoJson('airspace').then((d) => alive && setAirspaceGeo(d)).catch(() => { if (alive) { setAirspaceGeo(EMPTY_FC); setAirspaceFailed(true) } })
-    loadTileGeoJson('aerodromes').then((d) => alive && setAerodromeGeo(d)).catch(() => { if (alive) { setAerodromeGeo(null); setAerodromesFailed(true) } })
+    // The safety set (route + position + home): panning the map does not redo the check.
+    loadSafetyGeoJson('airspace').then((d) => alive && setAirspaceGeo(d)).catch(() => { if (alive) { setAirspaceGeo(EMPTY_FC); setAirspaceFailed(true) } })
+    loadSafetyGeoJson('aerodromes').then((d) => alive && setAerodromeGeo(d)).catch(() => { if (alive) { setAerodromeGeo(null); setAerodromesFailed(true) } })
     return () => { alive = false }
   }, [active, dataTick])
 
@@ -99,7 +100,7 @@ export function usePreflightCheck(opts: {
   useEffect(() => {
     if (!active) return
     let alive = true
-    loadTileGeoJson('lakes').then((d) => alive && setLakes(d)).catch(() => { if (alive) setLakes(null) })
+    loadSafetyGeoJson('lakes').then((d) => alive && setLakes(d)).catch(() => { if (alive) setLakes(null) })
     return () => { alive = false }
   }, [active, dataTick])
   const margins = settings.msaMargins

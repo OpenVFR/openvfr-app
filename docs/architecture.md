@@ -180,7 +180,10 @@ countries to load (`packages/shared/src/countryScope.ts`):
   alerts, the vertical profile and lookups read these countries' files merged (`countryData.mergeFeatureCollections`,
   exact cross-border duplicates dropped). Web: `@open-vfr/shared/countryData`; native: `apps/native/src/utils/geoJsonCache.ts`
   (`loadTileGeoJson`, `tileDataSource`) and `hooks/useTileData.ts` for the map sources.
-- **Safety set** = the active set without the view (route + position + home). On native its aviation files (a few MB per
+- **Safety set** = the active set without the view (route + position + home). Native readers about the flight -- alerts,
+  vertical profile, MSA, pre-flight, nearest aerodrome, route weather, live PLOG -- read this set
+  (`loadSafetyGeoJson`, `createSafetyTileDerived`), so panning the map never rebuilds their derived data; the map layers
+  and tap lookups read the active set. On native its aviation files (a few MB per
   country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a dropped
   connection in flight leaves airspace, obstacles and alerts working. Rules (pure, tested) in
   `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored copies

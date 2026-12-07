@@ -4,10 +4,10 @@
  */
 
 import { useMemo } from 'react'
-import { createTileDerived, useTileDerived } from '../utils/tileDerived'
+import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
 
 // Derived per versioned URL (utils/tileDerived): a new file version or another country loads again.
-const loadAerodromes = createTileDerived('aerodromes', (fc): Array<{ icao: string; lat: number; lng: number }> => {
+const loadAerodromes = createSafetyTileDerived('aerodromes', (fc): Array<{ icao: string; lat: number; lng: number }> => {
   const out: Array<{ icao: string; lat: number; lng: number }> = []
   for (const f of fc.features) {
     if (f.geometry.type !== 'Point') continue
