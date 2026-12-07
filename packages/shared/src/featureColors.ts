@@ -108,6 +108,8 @@ export const DETAIL_KIND_COLOR: Record<DetailKind, string> = {
   model_area: '#14b8a6',
   circuit_leg: '#38bdf8',
   arrival_route: '#ec4899',
+  departure_route: '#6366f1',
+  route: '#f97316',
   reporting_point: '#a3e635',
   holding: '#0ca678',
   taxiway: '#94a3b8',

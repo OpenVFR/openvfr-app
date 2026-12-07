@@ -110,6 +110,24 @@ describe('arrival routes', () => {
     expect(routeLayer.paint['line-color']).toBe(DETAIL_KIND_COLOR.arrival_route)
     expect(JSON.stringify(staticColorLayers().find(l => l.id === 'ad-circuit-line-powered')!.filter)).toContain('arrival_route')
   })
+  it('has a fly-out twin: its own kind and colour, drawn and switched like the fly-in', () => {
+    const out = { ...route, properties: { ...route.properties, kind: 'departure_route', name: 'Departure RWY 09' } }
+    const fc = parseAerodromeDetails({ type: 'FeatureCollection', features: [out] })!
+    expect(fc.features[0]!.properties.kind).toBe('departure_route')
+    expect(buildDetailsMapData(fc.features, []).features[0]!.properties).toMatchObject({ clabel: 'Departure 09', label: '' })
+    const layer = staticColorLayers().find(l => l.id === 'ad-circuit-line-route-departure_route')!
+    expect(layer.paint['line-color']).toBe(DETAIL_KIND_COLOR.departure_route)
+    expect(DETAIL_KIND_COLOR.departure_route).not.toBe(DETAIL_KIND_COLOR.arrival_route)
+    expect(JSON.stringify(staticColorLayers().find(l => l.id === 'ad-circuit-line-powered')!.filter)).toContain('departure_route')   // never drawn by a group layer
+    expect(localAreaInfo({ aerodrome: 'ESTT', kind: 'departure_route', name: 'Departure RWY 09' })).toMatchObject({ kindLabel: 'Departure route' })
+    // a line flown both ways (or without a stated direction) is a plain route, not forced to be an arrival or a departure
+    const both = { ...route, properties: { ...route.properties, kind: 'route', name: 'Route via H', oneWay: false } }
+    const bc = parseAerodromeDetails({ type: 'FeatureCollection', features: [both] })!
+    expect(bc.features[0]!.properties.kind).toBe('route')
+    expect(buildDetailsMapData(bc.features, []).features[0]!.properties).toMatchObject({ clabel: 'Route via H', label: '' })
+    expect(staticColorLayers().find(l => l.id === 'ad-circuit-line-route-route')!.paint['line-color']).toBe(DETAIL_KIND_COLOR.route)
+    expect(localAreaInfo({ aerodrome: 'ESTT', kind: 'route', name: 'Route via H' })).toMatchObject({ kindLabel: 'Arrival and departure route' })
+  })
   it('opens a tap popup', () => {
     expect(localAreaInfo({ aerodrome: 'ESTT', kind: 'arrival_route', name: 'Fly-in and join' })).toMatchObject({ kindLabel: 'Arrival route', name: 'Fly-in and join' })
   })

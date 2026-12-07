@@ -12,6 +12,7 @@ import type { Feature, FeatureCollection, Geometry } from 'geojson'
 import {
   AREA_KINDS, CIRCUIT_GROUPS, CIRCUIT_GROUP_COLOR, DETAIL_KIND_COLOR, directionFeatures, isBothWaysLoop, formatLimit, formatLimits, holdingOrbitFeatures, schematicCircuitFeatures,
   type DetailFeature, type DetailKind, type DetailProps,
+  ROUTE_KINDS,
 } from './aerodromeDetails'
 import { RUNWAY_COLORS } from './featureColors'
 
@@ -46,7 +47,10 @@ const AREA_LABEL_COLOR = '#1f2937'
 const CIRCUIT_LABEL_OFFSET: Expr = ['interpolate', ['linear'], ['zoom'], 14, ['literal', [0, -1]], 16, ['literal', [0, -1.3]], 17, ['literal', [0, -1.8]], 18, ['literal', [0, -2.6]], 20, ['literal', [0, -6]]]
 const CIRCUIT_LABEL_SIZE: Expr = ['interpolate', ['linear'], ['zoom'], 11.5, 12, 14, 14]
 // A circuit for gliders, ultralights, helicopters or gyros is drawn thinner than the one for ordinary powered aircraft, so the main one stands out where several overlap.
-const ARRIVAL: Expr = ['==', ['get', 'kind'], 'arrival_route']
+// (ARRIVAL stands for any route line: a fly-in, a fly-out or a route flown both ways; they differ only in colour)
+const ROUTE_KIND_LIST = ['arrival_route', 'departure_route', 'route']
+const ARRIVAL: Expr = ['in', ['get', 'kind'], ['literal', ROUTE_KIND_LIST]]
+const ROUTE_COLOR: Expr = ['match', ['get', 'kind'], 'departure_route', DETAIL_KIND_COLOR.departure_route, 'route', DETAIL_KIND_COLOR.route, DETAIL_KIND_COLOR.arrival_route]
 // A fly-in route is the quietest line on the map: the circuit is what the pilot flies, the route only leads to it (thin like the secondary circuits, and fainter).
 const SECONDARY: Expr = ['any', ARRIVAL, ['in', ['get', 'aircraft'], ['literal', ['glider', 'ultralight', 'helicopter', 'gyro']]]]
 const ROUTE_FAINT: Expr = ['case', ARRIVAL, 0.55, 1]
@@ -60,13 +64,13 @@ const COLOR: Expr = ['match', ['get', 'kind'],
 // Circuits are coloured by the aircraft group they are for (a club map draws powered, glider and ultralight circuits
 // in different colours); no group = everyone = the powered colour.
 // A fly-in route is not a circuit: it has its own colour whatever it is for (pink, DETAIL_KIND_COLOR.arrival_route).
-const CIRCUIT_COLOR: Expr = ['case', ARRIVAL, DETAIL_KIND_COLOR.arrival_route, ['match', ['get', 'aircraft'],
+const CIRCUIT_COLOR: Expr = ['case', ARRIVAL, ROUTE_COLOR, ['match', ['get', 'aircraft'],
   ...CIRCUIT_GROUPS.filter(g => g !== 'powered').flatMap(g => [g, CIRCUIT_GROUP_COLOR[g]]), CIRCUIT_GROUP_COLOR.powered]]
 const DASHED: Expr = ['any', ['get', 'approximate'], ['get', 'pending']]
 const IS_AREA: Expr = ['in', ['get', 'kind'], ['literal', [...AREA_KINDS]]]
 // An arrival route (the fly-in drawn on a club map) is drawn, labelled, switched and focused like a circuit
-const IS_CIRCUIT: Expr = ['in', ['get', 'kind'], ['literal', ['circuit_leg', 'arrival_route']]]
-const NOT_CIRCUIT: Expr = ['!', ['in', ['get', 'kind'], ['literal', ['circuit_leg', 'arrival_route']]]]
+const IS_CIRCUIT: Expr = ['in', ['get', 'kind'], ['literal', ['circuit_leg', ...ROUTE_KIND_LIST]]]
+const NOT_CIRCUIT: Expr = ['!', ['in', ['get', 'kind'], ['literal', ['circuit_leg', ...ROUTE_KIND_LIST]]]]
 const IS_RUNWAY: Expr = ['==', ['get', 'kind'], 'runway']
 const IS_HOLDING: Expr = ['==', ['get', 'kind'], 'holding']
 const IS_RP: Expr = ['==', ['get', 'kind'], 'reporting_point']
@@ -180,10 +184,10 @@ export const DETAIL_LAYERS: readonly DetailLayerSpec[] = [
 ]
 
 const KINDS_OF_GROUP: Record<DetailLayerSpec['group'], DetailKind[]> = {
-  circuits: ['circuit_leg', 'arrival_route'],
+  circuits: ['circuit_leg', 'arrival_route', 'departure_route', 'route'],
   holdings: ['holding'],
   reportingPoints: ['reporting_point'],
-  details: (Object.keys(DETAIL_KIND_COLOR) as DetailKind[]).filter(k => k !== 'circuit_leg' && k !== 'arrival_route' && k !== 'holding' && k !== 'reporting_point' && k !== 'runway'),
+  details: (Object.keys(DETAIL_KIND_COLOR) as DetailKind[]).filter(k => k !== 'circuit_leg' && k !== 'arrival_route' && k !== 'departure_route' && k !== 'route' && k !== 'holding' && k !== 'reporting_point' && k !== 'runway'),
 }
 
 /**
@@ -206,9 +210,14 @@ export function staticColorLayers(specs: readonly DetailLayerSpec[] = DETAIL_LAY
       })), {
         ...l,
         id: `${l.id}-route`,
-        filter: ['all', l.filter, ARRIVAL] as Expr,
+        filter: ['all', l.filter, ['==', ['get', 'kind'], 'arrival_route']] as Expr,
         paint: { ...l.paint, ...Object.fromEntries(groupKeys.map(k => [k, DETAIL_KIND_COLOR.arrival_route])) },
-      }]
+      }, ...(['departure_route', 'route'] as const).map(kind => ({
+        ...l,
+        id: `${l.id}-route-${kind}`,
+        filter: ['all', l.filter, ['==', ['get', 'kind'], kind]] as Expr,
+        paint: { ...l.paint, ...Object.fromEntries(groupKeys.map(k => [k, DETAIL_KIND_COLOR[kind]])) },
+      }))]
     }
     const keys = [...Object.keys(l.paint)].filter(k => l.paint[k] === COLOR)
     if (!keys.length) return [l]
@@ -316,14 +325,14 @@ export function buildDetailsMapData(
   return {
     type: 'FeatureCollection',
     features: all.map(f => {
-      const named = f.properties.kind !== 'circuit_leg' && f.properties.kind !== 'arrival_route' && f.properties.kind !== 'holding' && !(f.properties.kind === 'runway' && f.geometry.type === 'Point')      // a runway's end numbers are drawn by their own layer
+      const named = f.properties.kind !== 'circuit_leg' && !ROUTE_KINDS.has(f.properties.kind as DetailKind) && f.properties.kind !== 'holding' && !(f.properties.kind === 'runway' && f.geometry.type === 'Point')      // a runway's end numbers are drawn by their own layer
         && (f.geometry.type === 'Point' || AREA_KINDS.has(f.properties.kind as DetailKind))
       const area = named ? mapAreaLabel(f.properties, false) : ''
       return { ...f, properties: {
         ...f.properties,
         ...(isBothWaysLoop(f as DetailFeature) ? { oneWay: false } : {}),      // flown the other way round from the other end: no one-way marks of its own
         label: area ? [area, f.properties.pending ? '(unreviewed)' : null].filter(Boolean).join('\n') : '',
-        clabel: f.properties.kind === 'circuit_leg' || f.properties.kind === 'arrival_route' ? circuitLabel(f.properties.name, f.properties.aircraft) : '',
+        clabel: f.properties.kind === 'circuit_leg' || ROUTE_KINDS.has(f.properties.kind as DetailKind) ? circuitLabel(f.properties.name, f.properties.aircraft) : '',
         // flat copies for the tap popup (a rendered feature returns nested values as JSON text)
         limits: formatLimits(f.properties.floor, f.properties.ceiling) ?? '',
         below: belowText(f.properties.floor, f.properties.ceiling) ?? '',

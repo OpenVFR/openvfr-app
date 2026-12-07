@@ -396,7 +396,7 @@ Always on, no build flag: nothing is drawn unless the files below exist (and the
 deployment may publish `<cc>-aerodrome-details.geojson` (local geometry per
 aerodrome: `noise_sensitive`, `avoid_area`, `glider_area`, `parachute_area`,
 `model_area` areas with optional `floor`/`ceiling` `{ref: AGL|AMSL|FL|UNL, ft}`,
-`circuit_leg` lines, `arrival_route` lines (a fly-in drawn on a club map; drawn, labelled and switched like a circuit), extra `reporting_point`s, `taxiway`, `parking`; each with
+`circuit_leg` lines, `arrival_route` and `departure_route` lines (a fly-in / fly-out drawn on a club map or a VFR chart; drawn, labelled and switched like a circuit, in their own colours), extra `reporting_point`s, `taxiway`, `parking`; each with
 `icao` or `local_id`, `name`, `remarks`, `geometry_quality`
 (`exact` | `approximate` + `accuracy_m`) and `provenance`) and add
 local-information fields to `<cc>-aerodromes.geojson`: `circuits`

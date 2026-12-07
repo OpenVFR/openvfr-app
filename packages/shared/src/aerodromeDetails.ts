@@ -21,11 +21,14 @@ export { CIRCUIT_GROUP_COLOR, DETAIL_KIND_COLOR }   // the palettes live in feat
 
 export type DetailKind =
   | 'noise_sensitive' | 'avoid_area' | 'glider_area' | 'parachute_area' | 'model_area'
-  | 'circuit_leg' | 'arrival_route' | 'reporting_point' | 'holding' | 'taxiway' | 'parking' | 'runway' | 'other'
+  | 'circuit_leg' | 'arrival_route' | 'departure_route' | 'route' | 'reporting_point' | 'holding' | 'taxiway' | 'parking' | 'runway' | 'other'
+
+/** The kinds that are a route to or from an aerodrome (a line, not a circuit): drawn, labelled and switched like a circuit, in their own colours. */
+export const ROUTE_KINDS: ReadonlySet<DetailKind> = new Set<DetailKind>(['arrival_route', 'departure_route', 'route'])
 
 const KINDS: readonly DetailKind[] = [
   'noise_sensitive', 'avoid_area', 'glider_area', 'parachute_area', 'model_area',
-  'circuit_leg', 'arrival_route', 'reporting_point', 'holding', 'taxiway', 'parking', 'runway',
+  'circuit_leg', 'arrival_route', 'departure_route', 'route', 'reporting_point', 'holding', 'taxiway', 'parking', 'runway',
 ]
 
 /** Areas a pilot keeps out of or flies differently near. */
@@ -39,6 +42,8 @@ export const DETAIL_KIND_LABEL: Record<DetailKind, string> = {
   model_area: 'Model flying area',
   circuit_leg: 'Circuit',
   arrival_route: 'Arrival route',
+  departure_route: 'Departure route',
+  route: 'Arrival and departure route',      // one line flown both in and out (or a route the source does not say the direction of)
   reporting_point: 'Reporting point',
   holding: 'Holding',
   taxiway: 'Taxiway',
@@ -713,6 +718,8 @@ const KIND_NOTE: Partial<Record<DetailKind, string>> = {
   parachute_area: 'Parachute jumping.',
   model_area: 'Model aircraft flying.',
   arrival_route: 'Fly-in route drawn on the club map.',
+  departure_route: 'Fly-out route drawn on the club map.',
+  route: 'Route drawn on the chart.',
 }
 
 export interface LocalAreaInfo {
@@ -743,7 +750,7 @@ export interface LocalAreaInfo {
 export function localAreaInfo(p: Record<string, unknown> | null | undefined): LocalAreaInfo | null {
   if (!p) return null
   const kind = p['kind'] as DetailKind
-  if (!(AREA_KINDS.has(kind) || kind === 'circuit_leg' || kind === 'arrival_route') || p['role'] === 'turn' || p['role'] === 'label') return null
+  if (!(AREA_KINDS.has(kind) || kind === 'circuit_leg' || ROUTE_KINDS.has(kind)) || p['role'] === 'turn' || p['role'] === 'label') return null
   const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
   const acc = Number(p['accuracy_m'])
   return {
