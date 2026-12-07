@@ -185,9 +185,12 @@ countries to load (`packages/shared/src/countryScope.ts`):
   (`loadSafetyGeoJson`, `createSafetyTileDerived`), so panning the map never rebuilds their derived data; the map layers
   and tap lookups read the active set -- except the heavy point layers (obstacles, landmarks, taxiways: Germany alone
   24 MB), which the map also reads for the safety set only: a view touching a large country pulled its whole files and
-  froze the JS thread on a device. The countries in view that are NOT in the safety set get them from display tiles
-  instead (`<cc>-obstacles|landmarks|aeroways.pmtiles`, `PointTileLayers` in AviationMap: the same layer sets, ids
-  `<id>@cc`, tap and snap included), only what the view needs. On native the safety set's aviation files (a few MB per
+  froze the JS thread on a device. On native the map draws these three from their display tiles for EVERY country that
+  has them (`<cc>-obstacles|landmarks|aeroways.pmtiles`, `PointTileLayers` in AviationMap: the same layer sets, ids
+  `<id>@cc`, tap and snap included; the stored copy when on the device -- the tiles travel with their dataset in the
+  offline download and the automatic save), only what the view needs; the safety set's GeoJSON is for the alerts and the
+  declutter, and is drawn only for a country without tiles. As GeoJSON sources the safety countries' points alone cost
+  ~300 MB natively (release, device). On web the countries in view outside the safety set use the tiles. On native the safety set's aviation files (a few MB per
   country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a
   dropped connection in flight leaves airspace, obstacles and alerts working. Rules (pure, tested) in
   `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored
@@ -203,7 +206,8 @@ countries to load (`packages/shared/src/countryScope.ts`):
   only where code needs features (ATC ring, details, declutter). Release build, Galaxy Tab A11 (8 GB), tour Lund ->
   Copenhagen -> Hamburg -> Salzburg -> Lund, total PSS: objects 1038 / 1175 / 1526 / 1966 / 1852 MB; files 813-848 /
   936-983 / 1240-1302 / 1615-1648 / 1651-1705 MB (two runs); Hermes heap only 44-72 MB, the rest is native map memory
-  (tile caches, indexes, GL). Basemap mounted by view (below): 947-964 / 1065-1080 / 1357-1386 / 1671-1674 / 1583-1624
+  (tile caches, indexes, GL). Heavy layers from tiles for every country (all four served countries' tiles available):
+  585 / 731 / 1082 / 1380 / 1321 MB -- the start back at the single-country release's 584 MB. Basemap mounted by view (below): 947-964 / 1065-1080 / 1357-1386 / 1671-1674 / 1583-1624
   MB with four countries (the cap of 6 mounts them all: ~+100 MB at start, lower at the end); the gain grows with the
   number of served countries and on devices up to 4 GB (cap 3).
 - A camera move by code (map link, search result, locate) feeds the scope an approximate view at once
