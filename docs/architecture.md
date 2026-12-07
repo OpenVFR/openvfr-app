@@ -194,6 +194,17 @@ countries to load (`packages/shared/src/countryScope.ts`):
 - **Freshness:** each stored airspace file records its AIRAC cycle, so an expired copy is detected by date alone, offline
   (`useDataFreshness`: map notice, pre-flight prompt, Offline data screen with the last online check).
 
+Basemap on native: by default every served country's basemap stack is in the style (sources + ~70 layers each); each
+source keeps its own tile cache once used, the main memory growth with several countries. A country downloaded at Low
+or Medium also gets its remote archive above that level when the style is built online (`aboveLevelStack`, layers
+`<id>+hi`), so a small download costs no detail online. **Experimental, `EXPO_PUBLIC_BASEMAP_BY_VIEW=1`:** the style holds
+only the overview and one hidden placeholder layer per stack position (`basemapSlotLayers`, `slot:<base id>`); each
+country's stack is a `VectorSource` + layers mounted while the country is in the scope or near the view, every layer
+inserted below its slot (so any set of countries keeps the interleaved order, no style reload), capped by device memory
+(`capMapCountries`: 3 below 4 GB, else 6; the safety set always in). Relief, contours and the water cover follow the same
+set. Off by default until tried on Android and iOS: component layers go through the bridge's style setters, which aborted
+iOS on data-driven colours (GeoJSON layers), and the theme has many.
+
 Terrain on native: the offline DEM is one `CompositeDem` (`@open-vfr/shared/terrainDem`) over every downloaded
 country's hillshade archive (home first; a null from one falls through to the next, archives overlap at borders), and
 the minimum-altitude grids (MEF) are those of the active countries; the MEF file is part of the automatically saved set.

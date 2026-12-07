@@ -5,7 +5,7 @@
  * The aviation data is served by the web Vite dev server (port 5173).
  */
 import { layers, LIGHT } from '@protomaps/basemaps'
-import { aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, interleaveStacks } from '@open-vfr/shared/basemapStack'
+import { aboveLevelStack, basemapAboveSourceId, basemapSlotLayers, basemapSourceId, basemapStack, interleaveStacks } from '@open-vfr/shared/basemapStack'
 import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec'
 
 import { Platform } from 'react-native'
@@ -241,6 +241,17 @@ export const SATELLITE_STYLE = {
   transition: { duration: 0, delay: 0 },
 }
 
+export const BASEMAP_ATTRIBUTION = '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>'
+
+/**
+ * EXPO_PUBLIC_BASEMAP_BY_VIEW=1 (experimental, default off): each country's basemap is a source + layers mounted only
+ * while the country is near the view, the route or the own position (capped by device memory), instead of every served
+ * country in the style. Frees the per-country tile caches, the main memory growth with several countries. Off by default
+ * until tried on Android and iOS: component layers go through the bridge's style setters, which aborted iOS on
+ * data-driven colours for GeoJSON layers, and the basemap theme has many data-driven colours. Read at startup.
+ */
+export const BASEMAP_BY_VIEW: boolean = process.env.EXPO_PUBLIC_BASEMAP_BY_VIEW === '1'
+
 /**
  * Protomaps basemap style — identical to the web PWA.
  * Tiles are served from the Vite dev server (same PMTiles file).
@@ -262,6 +273,9 @@ export function createProtomapsStyle(
    * (once per mount, or after a download); a start without a connection leaves it out until then.
    */
   onlineAboveLevel = false,
+  /** BASEMAP_BY_VIEW: no per-country basemap in the style, only the overview and the slot placeholders (AviationMap
+   *  mounts each country's stack near the view below its slots). */
+  slotsOnly = false,
 ): StyleSpecification {
   // One basemap archive per country (border-cut, they meet without overlap) +
   // the shared Europe overview; the theme stack per country with towns,
@@ -270,8 +284,8 @@ export function createProtomapsStyle(
   // AviationMap (lazily, the cold-start memory spike) -- not in the style.
   // Overview background/earth/water stay on at every zoom: open sea beyond the
   // archives, and countries we do not serve.
-  const ccs = [...new Set(countries.map(c => c.toLowerCase()))]
-  const attribution = '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>'
+  const ccs = slotsOnly ? [] : [...new Set(countries.map(c => c.toLowerCase()))]
+  const attribution = BASEMAP_ATTRIBUTION
   // Countries with a cut-down stored basemap that get the remote archive above its level: country -> first remote zoom.
   const above = new Map<string, number>()
   if (onlineAboveLevel) {
@@ -307,7 +321,7 @@ export function createProtomapsStyle(
       ...(layers('protomaps-overview', LIGHT, { lang: 'en' }) as StyleSpecification['layers']).map(
         (l) => (['background', 'earth', 'water'].includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
       ),
-      ...(interleaveStacks(stacks) as unknown as StyleSpecification['layers']),
+      ...((slotsOnly ? basemapSlotLayers() : interleaveStacks(stacks)) as unknown as StyleSpecification['layers']),
     ],
   }
 }
