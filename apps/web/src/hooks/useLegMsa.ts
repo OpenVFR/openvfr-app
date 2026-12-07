@@ -16,9 +16,9 @@ import {
   getMsaLookup, terrainAt, type TerrainPoint,
 } from '@open-vfr/shared/virtualRadarCalc'
 import { legSpans, legMsaList, type LegSpan } from '@open-vfr/shared/legLevelDrag'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
+import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
 import { getRemoteDem } from '../utils/terrainDem'
-import { useActiveCountries } from '../utils/countryData'
+import { useSafetyCountries } from '../utils/countryData'
 import { API_BASE_URL } from '../utils/env'
 import { useMsaMargins } from '../db/useSettings'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
@@ -39,11 +39,12 @@ export function useLegMsa(waypoints: RouteWaypoint[]): LegMsa {
   const [landmarkGeo, setLandmarkGeo] = useState<GeoJSON.FeatureCollection | null>(null)
   const [margins] = useMsaMargins()
   const grids = useMefGrids()
-  const { key: countriesKey } = useActiveCountries()
+  // The safety set (route + position + home): panning the map does not reload them or pull in the countries in view.
+  const { key: countriesKey } = useSafetyCountries()
 
   useEffect(() => {
-    loadCountryGeojson('obstacles').then(setObstacleGeo).catch(() => setObstacleGeo(EMPTY_FC))
-    loadCountryGeojson('landmarks').then(setLandmarkGeo).catch(() => setLandmarkGeo(EMPTY_FC))
+    loadSafetyCountryGeojson('obstacles').then(setObstacleGeo).catch(() => setObstacleGeo(EMPTY_FC))
+    loadSafetyCountryGeojson('landmarks').then(setLandmarkGeo).catch(() => setLandmarkGeo(EMPTY_FC))
   }, [countriesKey])
 
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')

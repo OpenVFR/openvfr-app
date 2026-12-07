@@ -35,7 +35,7 @@ import type { RouteWeatherStation } from '../hooks/useWeatherAlongRoute'
 import { ownSurfaceConditions } from '@open-vfr/shared/crosswindCheck'
 import type { LegOverride, AircraftProfileDocType } from '../db/index'
 import css from './PreflightWarnings.module.css'
-import { loadCountryGeojson, activeCountriesKey } from '@open-vfr/shared/countryData'
+import { loadSafetyCountryGeojson, activeCountriesKey, getSafetyCountries } from '@open-vfr/shared/countryData'
 import { IconCheck } from '@tabler/icons-react'
 import type { AssistantReview } from '@open-vfr/shared/types'
 
@@ -50,10 +50,12 @@ const _geo: Partial<Record<GeoKind, { key: string; p: Promise<GeoJSON.FeatureCol
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
 function loadGeo(kind: GeoKind): Promise<GeoJSON.FeatureCollection> {
-  const key = activeCountriesKey()   // a new country selection drops the cached data
+  // The safety set (route + position + home): the check is about the route, not the countries in view. A new set drops
+  // the cached data.
+  const key = getSafetyCountries().join(',') || activeCountriesKey()
   const cur = _geo[kind]
   if (cur && cur.key === key) return cur.p
-  const p = loadCountryGeojson(kind)
+  const p = loadSafetyCountryGeojson(kind)
   p.catch(() => { if (_geo[kind]?.p === p) delete _geo[kind] })
   _geo[kind] = { key, p }
   return p

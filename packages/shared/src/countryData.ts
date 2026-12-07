@@ -182,6 +182,16 @@ export function onSafetyCountriesChange(listener: (countries: string[]) => void)
 }
 
 /**
+ * One dataset for the safety set (route + position + home), for readers about the flight (profile, MSA, obstacle and
+ * airspace warnings): panning the map neither reloads it nor pulls in the countries in view (a view touching Germany
+ * pulled its 20 MB of obstacles and landmarks into every such reader). The active set stands in while no safety set is
+ * known yet (the first moments after start).
+ */
+export function loadSafetyCountryGeojson(kind: CountryDataset): Promise<FeatureCollection> {
+  return loadCountryGeojson(kind, _safety.length > 0 ? _safety : _active)
+}
+
+/**
  * Drops the cached datasets loaded from a URL that is no longer the current one for its file (an older version, or an
  * unversioned fallback from a start without the manifest), so the next load fetches them again; unchanged files stay
  * cached. The platform wiring calls it when the tile manifest changes.
