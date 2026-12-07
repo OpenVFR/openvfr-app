@@ -11,7 +11,7 @@ Deep-reference document for the project's technical design. Covers the full tech
 | **Frontend Shell** | React PWA + Vite (TypeScript, CSS Modules) | React Native (Expo) |
 | **Map Engine** | MapLibre GL JS + `@protomaps/basemaps` v4 | MapLibre Native |
 | **Map Tile Format** | PMTiles (Cloud-Optimized, HTTP Range Requests) | PMTiles |
-| **Tile Storage** | Server-side static file (nginx) / OPFS (offline) | Device File System |
+| **Tile Storage** | Server-side static files, no offline copy (the web app needs a connection for map data) | Device File System (per-country downloads + automatically kept aviation data) |
 | **Aviation Data** | Static GeoJSON files served by Vite / nginx | *Same* |
 | **Landuse / Landcover** | Static per-country PMTiles (`osm-landuse` vector source) | *Same* |
 | **Local DB (Relational)** | RxDB via IndexedDB | AsyncStorage (RxDB-via-SQLite deferred — see `docs/native.md` §7) |

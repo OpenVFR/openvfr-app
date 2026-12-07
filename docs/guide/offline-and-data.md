@@ -10,13 +10,18 @@ sidebar:
 | Works offline | Needs a connection |
 |---|---|
 | The app itself (once installed or downloaded) | Weather (METAR, TAF, model wind), NOTAMs, air traffic |
-| The map and aviation data you have already loaded | Forecast wind for a route (offline: still air) |
-| Planning, routes, aircraft, places, flight logs on the device | Sync between devices |
-| Terrain along the route, when the terrain data is on the device | Signing in |
+| Native: the map and aviation data on the device (see below) | Web: map and aviation data |
+| Planning, routes, aircraft, places, flight logs on the device | Forecast wind for a route (offline: still air) |
+| Terrain along the route, when the terrain data is on the device | Sync between devices, signing in |
 
-Anything you have loaded stays usable; live data shows its age. Short
-connection gaps are tolerated: requests are retried, and the last good
-value is kept instead of a blank.
+Live data shows its age. Short connection gaps are tolerated: requests are
+retried, and the last good value is kept instead of a blank.
+
+**The web app is for planning with a connection.** It keeps no map or
+aviation data for offline use: what is already on screen stays, anything
+else does not load, and a notice on the map says *Offline: map and aviation
+data need a connection*. To fly without a connection, use the native app
+with its offline data.
 
 ## Countries
 

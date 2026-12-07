@@ -19,11 +19,14 @@ import './index.css'
 import App from './App.tsx'
 
 // The last manifest is kept in localStorage (a few KB): on a weak or hanging
-// connection, or offline, the app goes on with the stored versions after a
-// short grace instead of unversioned URLs, which the service worker's
-// aviation-data cache (versioned URLs only) does not hold. A fresh manifest
-// replaces it on arrival. localStorage can throw on access: then no fallback.
+// connection the app goes on with the stored versions after a short grace
+// instead of unversioned URLs (the browser's HTTP cache holds the versioned
+// ones). A fresh manifest replaces it on arrival. localStorage can throw on
+// access: then no fallback.
 try { enableTileManifestPersistence(window.localStorage) } catch { /* no stored fallback */ }
+// Earlier versions kept the aviation GeoJSON in a service-worker cache; the web app no longer caches map data (it needs a
+// connection for it, see vite.config.ts). Free that storage once; deleting a cache that is not there is a no-op.
+if ('caches' in window) void caches.delete('aviation-data').catch(() => undefined)
 // Fire-and-forget -- fast (a few KB). Fetches that need versioned URLs wait
 // for it (bounded) through versionedTileUrlReady / loadCountryGeojson.
 void loadTileManifest(TILES_BASE_URL)
