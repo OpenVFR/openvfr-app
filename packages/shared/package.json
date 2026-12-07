@@ -177,6 +177,7 @@
     "./countries": "./src/countries.ts",
     "./countryData": "./src/countryData.ts",
     "./countryScope": "./src/countryScope.ts",
+    "./deviceAviationData": "./src/deviceAviationData.ts",
     "./trafficCells": "./src/trafficCells.ts",
     "./basemapStack": "./src/basemapStack.ts",
     "./countryList": "./src/countryList.ts",
