@@ -70,6 +70,14 @@ export function countryPointTilesFile(country: string, kind: CountryPointTiles):
   return `${country}-${kind}.pmtiles`
 }
 
+/**
+ * The airspace of every served country as one display archive (pipeline airspace_tiles.py, source layer `airspace`, z4-10,
+ * cross-border duplicates removed). Not per country: one source keeps the airspace layer set as it is. The per-country
+ * GeoJSON stays for the alerts, the profile and the tap lookup.
+ */
+export const AIRSPACE_TILES_FILE = 'airspace.pmtiles'
+export const AIRSPACE_TILES_LAYER = 'airspace'
+
 /** File name of one country's grid-maximum-elevation file, e.g. 'se' -> 'se-mef.mef' (see infra scripts/mef_format.py). */
 export function countryMefFile(country: string): string {
   return `${country}-mef.mef`
