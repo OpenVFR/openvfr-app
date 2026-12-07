@@ -9,6 +9,7 @@ apps/web/public/tiles/*.mbtiles
 apps/web/public/tiles/*.geojson
 apps/web/public/tiles/manifest.json
 apps/web/public/tiles/search-index.json
+apps/web/public/tiles/.*-airspace-tiles.sha256
 
 # Environment
 .env
