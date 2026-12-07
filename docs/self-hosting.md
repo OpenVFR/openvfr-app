@@ -46,11 +46,13 @@ native reads the same files over HTTP from wherever you serve them (see
 | `se-landuse.pmtiles` | PMTiles | Landuse polygons (farmland/residential/etc.), tiled |
 | `se-hillshade.pmtiles` | PMTiles (raster-dem, Terrarium encoding) | Relief shading |
 | `se-contours.pmtiles` | PMTiles (vector) | Elevation isolines |
+| `se-obstacles.pmtiles`, `se-landmarks.pmtiles`, `se-aeroways.pmtiles` | PMTiles (vector), optional | The same three datasets tiled for display (source layers `obstacles` z8-12, `landmarks` z10-12, `aeroways` z12-14, every feature kept). The native app draws these for countries in view that are not on the route, under the own position or home; without them it draws only the GeoJSON of those countries |
+| `search-index.json` | JSON, optional | Every country's aerodromes, navaids and reporting points, only what a search result shows: `{"v":1,"countries":[...],"items":[[kind,id,name,sub,cc,lng,lat],...]}` (format in `packages/shared/src/searchIndex.ts`). Search, flight-log place names and the aerodrome link use it; without it they load every country's files |
 | `manifest.json` | JSON | Content hashes per file, for cache-busting (see `packages/shared/src/tileManifest.ts`) |
 
-Every file except `europe-overview.pmtiles` and `manifest.json` is per country
+Every file except `europe-overview.pmtiles`, `search-index.json` and `manifest.json` is per country
 (`se-*` = Sweden, `no-*` = Norway, ...). The apps load the files of the
-**active country** chosen in Settings (one at a time; see below); see
+countries they need (view, route, own position, home country; see `docs/architecture.md`); see
 `apps/web/src/styles/map-style.ts` / `@open-vfr/shared/countryData` for the
 wiring and `docs/architecture.md`'s data table for the property schema each
 file needs.
@@ -144,6 +146,9 @@ The general shape of a data-prep pipeline for each dataset type:
    then either encode as Terrarium-RGB PNG raster-dem PMTiles (hillshade)
    or extract vector isolines with `gdal_contour` and tile with tippecanoe
    (contours, source-layer `contours`, `elev_m` property).
+5b. **Display tiles and search index** (optional): tile obstacles, landmarks and taxiways with tippecanoe without
+   dropping anything (`-r1 --no-feature-limit --no-tile-size-limit`, zooms as in the table above), and write
+   `search-index.json` from the aerodromes, navaids and waypoints files.
 6. **Manifest**: compute a sha256 per output file and write `manifest.json`
    in the shape `packages/shared/src/tileManifest.ts` expects, so the app's
    cache-busting/update-check logic works.

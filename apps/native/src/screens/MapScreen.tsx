@@ -52,10 +52,10 @@ import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { trafficCells } from '@open-vfr/shared/trafficCells'
 import { useCountries, useActiveCountry, useServedCountries } from '../hooks/useCountries'
-import { setActiveCountries, setSafetyCountries, getServedCountries, countryDatasetFile } from '@open-vfr/shared/countryData'
+import { setActiveCountries, setSafetyCountries, getServedCountries } from '@open-vfr/shared/countryData'
 import { useAviationAutoSave } from '../hooks/useAviationAutoSave'
 import { airacNoticeText } from '@open-vfr/shared/deviceAviationData'
-import { countriesInScope, countriesNearView, retainRecentCountries, capMapCountries } from '@open-vfr/shared/countryScope'
+import { countriesInScope, countriesNearView, retainRecentCountries, capMapCountries, approxViewBounds } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
@@ -63,7 +63,8 @@ import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { NotificationCenter } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { activeCountry, tileFileUrlReady, BASEMAP_BY_VIEW } from '../config'
-import { tileDataSourceReady } from '../utils/geoJsonCache'
+import { tileDataSourceReady, loadCountryGeoJson } from '../utils/geoJsonCache'
+import { SEARCH_INDEX_FILE, aerodromeCountry, loadSearchIndex, searchIndexPublished } from '@open-vfr/shared/searchIndex'
 import { localInfo } from '@open-vfr/shared/aerodromeDetails'
 import { setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { parseMapLink, hasMapLink } from '@open-vfr/shared/deepLink'
@@ -1444,6 +1445,16 @@ function MapScreenForCountry() {
   // this via flyToTarget; nonce forces the effect even on a repeat tap of
   // the same aerodrome (identical lat/lng wouldn't otherwise re-trigger it).
   const [findDestFlyTarget, setFindDestFlyTarget] = useState<{ lat: number; lng: number; zoom?: number; nonce: number } | null>(null)
+  // A camera move by code (a map link, a search result, the locate button) did not report the viewport on device: the
+  // active countries stayed those of the old view until the pilot panned (seen with openvfr://map?c=55.62,12.65 from
+  // Sweden: no Danish data until a pan). Feed the scope the target's approximate view at once; the real camera event,
+  // when it comes, replaces it.
+  React.useEffect(() => {
+    if (!findDestFlyTarget) return
+    const zoom = findDestFlyTarget.zoom ?? viewportRef.current?.zoom ?? 10
+    handleViewportChange(approxViewBounds({ lat: findDestFlyTarget.lat, lng: findDestFlyTarget.lng }, zoom, windowWidth, windowHeight), zoom)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [findDestFlyTarget?.nonce])
   // Fallback centre when no GPS/sim fix yet: home airfield, else Stockholm
   // -- mirrors web's FindDestPanel wiring in MapView.tsx.
   const mapCentreForFindDest = homeCoord
@@ -1541,13 +1552,17 @@ function MapScreenForCountry() {
       if (link.center) setFindDestFlyTarget({ lat: link.center.lat, lng: link.center.lng, zoom: link.zoom, nonce: Date.now() })
       if (link.ad) {
         const icao = link.ad
-        // Any served country's aerodrome (no country picker: EKCH must be found while the home country is SE). The active
-        // country first (the usual case, one file), then the other served countries one by one until the ICAO is found.
+        // Any served country's aerodrome (no country picker: EKCH must be found while the home country is SE). The search
+        // index names its country, so only that file is loaded; without an index (older deployment), the home country
+        // first, then the other served countries one by one until the ICAO is found. Through the shared cache: a stored
+        // copy is read first, so the link also works offline for a country on the device.
         ;(async () => {
-          const order = [activeCountry(), ...getServedCountries().filter(cc => cc !== activeCountry())]
+          const indexed = searchIndexPublished()
+            ? aerodromeCountry((await loadSearchIndex(await tileFileUrlReady(SEARCH_INDEX_FILE))) ?? [], icao)
+            : null
+          const order = indexed ? [indexed] : [activeCountry(), ...getServedCountries().filter(cc => cc !== activeCountry())]
           for (const cc of order) {
-            const r = await fetch(await tileFileUrlReady(countryDatasetFile(cc, 'aerodromes'))).catch(() => null)
-            const fc = r?.ok ? (await r.json().catch(() => null)) as GeoJSON.FeatureCollection | null : null
+            const fc = await loadCountryGeoJson(cc, 'aerodromes').catch(() => null)
             const hit = fc?.features.find(x => String((x.properties ?? {}).icao ?? '').toUpperCase() === icao)
             if (hit) return hit
           }

@@ -28,8 +28,9 @@ function reloadPmtilesSources(map: maplibregl.Map): void {
  *  - every attempt failed while online: reloaded after 15 s, then 30 s, 60 s, at most every 2 minutes, only while the
  *    failure lasts (no timer runs when all is well);
  *  - the person taps Retry.
- * Offline it says that instead: the web app keeps no map data for offline use (it needs a connection for map and aviation
- * data; flying without one is what the native app's offline data is for), so what is not on screen yet will not load.
+ * Offline it says that instead: the web app keeps no map data of its own for offline use (flying without a connection is
+ * what the native app's offline data is for). What was loaded earlier can still come from the browser's cache (the
+ * data files are versioned and cached for a long time), anything else does not load.
  * Retry timing and health tracking: utils/pmtilesRetry.ts.
  */
 export default function MapDataNotice({ map }: { map: maplibregl.Map | null }) {
@@ -63,7 +64,7 @@ export default function MapDataNotice({ map }: { map: maplibregl.Map | null }) {
   if (!online) {
     return (
       <div className={`${css.notice} ${css.failed}`} role="status" data-testid="map-offline-notice">
-        <span>Offline: map and aviation data need a connection</span>
+        <span>Offline: only map data loaded earlier is available</span>
       </div>
     )
   }

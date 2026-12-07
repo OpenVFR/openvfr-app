@@ -185,7 +185,14 @@ countries to load (`packages/shared/src/countryScope.ts`):
   (`loadSafetyGeoJson`, `createSafetyTileDerived`), so panning the map never rebuilds their derived data; the map layers
   and tap lookups read the active set -- except the heavy point layers (obstacles, landmarks, taxiways: Germany alone
   24 MB), which the map also reads for the safety set only: a view touching a large country pulled its whole files and
-  froze the JS thread on a device. Showing them by view needs tiled data (open). On native its aviation files (a few MB per
+  froze the JS thread on a device. The countries in view that are NOT in the safety set get them from display tiles
+  instead (`<cc>-obstacles|landmarks|aeroways.pmtiles`, `PointTileLayers` in AviationMap: the same layer sets, ids
+  `<id>@cc`, tap and snap included), only what the view needs.
+- **Search index** (`search-index.json`, `@open-vfr/shared/searchIndex`): every served country's aerodromes, navaids and
+  reporting points without their details; web search and flight-log place names, and the native aerodrome link (which
+  then loads only that country's file). Without it the apps fall back to the per-country files.
+- A camera move by code (map link, search result, locate) feeds the scope an approximate view at once
+  (`approxViewBounds`): native did not report the viewport for it, so the countries stayed those of the old view. On native its aviation files (a few MB per
   country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a dropped
   connection in flight leaves airspace, obstacles and alerts working. Rules (pure, tested) in
   `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored copies
