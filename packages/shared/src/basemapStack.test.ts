@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { aboveLevelStack, basemapStack, basemapAboveSourceId, basemapSourceId, interleaveStacks, layersWithBaseId } from './basemapStack'
+import { aboveLevelStack, basemapStack, basemapAboveSourceId, basemapSourceId, basemapSlotLayers, interleaveStacks, layersWithBaseId, stackBaseId, stackSlotId } from './basemapStack'
 
 describe('aboveLevelStack', () => {
   const stack = basemapStack('dk', { landuse: false, pylons: true })
@@ -28,5 +28,24 @@ describe('aboveLevelStack', () => {
     expect(all[i + 1]!.id).toBe('water@dk+hi')
     expect(layersWithBaseId(all, 'water')).toEqual(['water@dk', 'water@dk+hi'])
     expect(all.filter((l) => l.source === basemapSourceId('dk'))).toHaveLength(stack.length)
+  })
+})
+
+describe('slots (stacks mounted at runtime)', () => {
+  it('one hidden placeholder per stack position, landuse included, ids unique', () => {
+    const slots = basemapSlotLayers()
+    expect(slots).toHaveLength(basemapStack('xx', { landuse: true, pylons: true }).length)
+    expect(new Set(slots.map((s) => s.id)).size).toBe(slots.length)
+    expect(slots.every((s) => s.type === 'background' && s.layout?.visibility === 'none')).toBe(true)
+    expect(slots.some((s) => s.id === 'slot:landuse-fill')).toBe(true)
+  })
+  it('every country layer (and its +hi copy) has its slot, in the same order as interleaving', () => {
+    const slotIndex = new Map(basemapSlotLayers().map((s, i) => [s.id, i]))
+    const stack = basemapStack('dk', { landuse: false, pylons: true })
+    const idx = stack.map((l) => slotIndex.get(stackSlotId(l.id)))
+    expect(idx.every((i) => i != null)).toBe(true)
+    expect([...idx].sort((a, b) => a! - b!)).toEqual(idx)
+    expect(stackSlotId('water@dk+hi')).toBe('slot:water')
+    expect(stackBaseId('village-circle-village@at')).toBe('village-circle-village')
   })
 })

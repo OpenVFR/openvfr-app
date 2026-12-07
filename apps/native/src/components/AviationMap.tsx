@@ -3,7 +3,9 @@
  * Uses @maplibre/maplibre-react-native v11 API (named exports, Layer component).
  */
 
-import { PYLON_IMAGE } from '@open-vfr/shared/basemapStack'
+import {
+  PYLON_IMAGE, aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, stackSlotId, type AnyLayer,
+} from '@open-vfr/shared/basemapStack'
 import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
 import { NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
@@ -54,6 +56,8 @@ import { chooseSnapTarget, sortSnapCandidates, snapHintText, neighbourAtDrop } f
 import {
   SATELLITE_STYLE,
   createProtomapsStyle,
+  BASEMAP_BY_VIEW,
+  BASEMAP_ATTRIBUTION,
   activeCountry,
   countryArchivePmtilesUrl,
 } from '../config'
@@ -734,8 +738,30 @@ function aircraftGeoJSON(pos: GpsPosition): FeatureCollection {
 // ---------------------------------------------------------------------------
 const FARMLAND_CREAM = 'rgba(232, 240, 218, 0.85)'
 
-/** One map country's archive URLs (pmtiles://, downloaded copy when cached), see AviationMap's countryArchives. */
-interface CountryArchiveUrls { cc: string; landuse: string; hillshade: string; contours: string; landuseMaxzoom: number; contoursMaxzoom: number }
+/** One map country's archive URLs (pmtiles://, downloaded copy when cached), see AviationMap's countryArchives. The basemap
+ *  fields are used with BASEMAP_BY_VIEW only (else the basemap is in the style): `basemapAboveFrom` = first zoom read from
+ *  the remote archive above a downloaded Low/Medium copy (online when the URLs were built), null otherwise. */
+interface CountryArchiveUrls {
+  cc: string; landuse: string; hillshade: string; contours: string; landuseMaxzoom: number; contoursMaxzoom: number
+  basemap: string; basemapMaxzoom: number; basemapRemote: string; basemapAboveFrom: number | null
+}
+
+// One basemap stack per country (BASEMAP_BY_VIEW), built once: ~70 layer specs, the same every render.
+// (Plain objects: `Map` is the map component in this file.)
+const _stacks: Record<string, { stack: AnyLayer[]; above: Record<number, AnyLayer[]> }> = {}
+function countryStack(cc: string): AnyLayer[] {
+  const s = (_stacks[cc] ??= { stack: basemapStack(cc, { landuse: false, pylons: true }), above: {} })
+  return s.stack
+}
+function countryAboveStack(cc: string, from: number): AnyLayer[] {
+  const s = _stacks[cc] ?? (countryStack(cc), _stacks[cc]!)
+  return (s.above[from] ??= aboveLevelStack(s.stack, cc, from).filter((l): l is AnyLayer => l != null))
+}
+
+/** A per-country basemap layer as a component, inserted below its slot (see @open-vfr/shared/basemapStack slots). */
+function StackLayer({ spec }: { spec: AnyLayer }) {
+  return <Layer {...(spec as unknown as React.ComponentProps<typeof Layer>)} beforeId={stackSlotId(spec.id)} />
+}
 
 const LANDUSE_FILLS = [
   { k: 'farmland',    kind: 'farmland',    col: FARMLAND_CREAM },
@@ -753,14 +779,17 @@ let _protomapsStyle: ReturnType<typeof createProtomapsStyle> | null = null
 let _protomapsStyleKey = ''
 function getProtomapsStyle(countries: readonly string[]) {
   const files = [...countries.map(cc => countryArchiveFile(cc, 'basemap')), 'europe-overview.pmtiles']
-  const key = files.map(f => `${f}:${resolveFileUri(f).startsWith('file://') ? 'L' + (localMaxzoom(f) ?? '') : 'R'}`).join(',')
+  // BASEMAP_BY_VIEW: the style holds the overview and the slots only; the countries' basemaps are components (no part
+  // of the key, so mounting a country never reloads the style).
+  const keyFiles = BASEMAP_BY_VIEW ? ['europe-overview.pmtiles'] : files
+  const key = keyFiles.map(f => `${f}:${resolveFileUri(f).startsWith('file://') ? 'L' + (localMaxzoom(f) ?? '') : 'R'}`).join(',')
   if (!_protomapsStyle || key !== _protomapsStyleKey) {
     _protomapsStyleKey = key
     // Online (a manifest fetched this session): stored Low/Medium copies get the remote archive above their level. Not part
     // of the key -- a connection coming or going must not reload the style; it is decided again at the next rebuild.
     const online = !!getCachedTileManifest() && !isTileManifestFromStorage()
     _protomapsStyle = {
-      ...createProtomapsStyle(countries, resolveFileUri, localMaxzoom, online),
+      ...createProtomapsStyle(countries, resolveFileUri, localMaxzoom, online, BASEMAP_BY_VIEW),
       // No symbol fade / paint transitions. MapLibre fades symbols for 300 ms
       // after every placement change, rendering at display rate meanwhile, and
       // each GeoJSON update (aircraft, trajectory, traffic) changes placement:
@@ -1293,6 +1322,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   // computed from feature properties here; the filter picks the sub-class.
   const subClass = (f: unknown[], c: string) => ['all', f, ['==', ['get', 'class'], c]]
   type AsParams = { inset: { w: number; off: number; op: number }; bdr: { w: number; dash?: number[] }; label: { size: number; field: unknown } }
+  // BASEMAP_BY_VIEW: basemap, relief, contours and the water cover are mounted only for the countries near the view /
+  // route / position (landuseCountries, capped in MapScreen). Off: relief and contours for every map country, as before.
+  const mountedByView = (cc: string) => !BASEMAP_BY_VIEW || !landuseCountries || landuseCountries.includes(cc)
   const AS_PARAMS: Record<'ctr' | 'tma' | 'g' | 'r' | 'dng' | 'act', AsParams> = {
     ctr: { inset: { w: 6, off: 3,   op: 0.22 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
     tma: { inset: { w: 10, off: 5,  op: 0.28 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
@@ -1334,6 +1366,26 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
 
   return (
     <>
+        {/* ── Basemap per country, mounted by view (EXPO_PUBLIC_BASEMAP_BY_VIEW, experimental) ──
+            Only the countries in landuseCountries (scope + the ring around the view, kept a few minutes, capped by device
+            memory in MapScreen); the style holds the slots, each layer goes below its slot, so any set of countries mounted
+            in any order keeps the interleaved order. Keyed by URL: a download swaps the source (local <-> remote). Before
+            the landuse below: its layers are placed by the landuse slot and the water cover reads protomaps@cc. */}
+        {BASEMAP_BY_VIEW && basemapMode !== 'satellite' && (countryArchives as CountryArchiveUrls[])
+          .filter(({ cc }) => mountedByView(cc))
+          .map(({ cc, basemap, basemapMaxzoom, basemapRemote, basemapAboveFrom }) => (
+          <React.Fragment key={`basemap@${cc}`}>
+            <VectorSource key={`${basemapSourceId(cc)}|${basemap}`} id={basemapSourceId(cc)} url={basemap} maxzoom={basemapMaxzoom} attribution={BASEMAP_ATTRIBUTION}>
+              {countryStack(cc).map(spec => <StackLayer key={spec.id} spec={spec} />)}
+            </VectorSource>
+            {basemapAboveFrom != null && (
+              <VectorSource key={`${basemapAboveSourceId(cc)}|${basemapRemote}`} id={basemapAboveSourceId(cc)} url={basemapRemote} maxzoom={12} attribution={BASEMAP_ATTRIBUTION}>
+                {countryAboveStack(cc, basemapAboveFrom).map(spec => <StackLayer key={spec.id} spec={spec} />)}
+              </VectorSource>
+            )}
+          </React.Fragment>
+        ))}
+
         {/* ── Landuse (farmland/residential/wetland) — static PMTiles ──────── */}
         {/* Retired from Postgres/Martin, same pattern as basemap.pmtiles — see
             apps/web/src/styles/map-style.ts getLanduseSource() and
@@ -1380,7 +1432,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
               // Per-country basemap stacks (@open-vfr/shared/basemapStack): below
               // that country's buildings, as on web (fills under every label;
               // towns come from the basemap now, below forest).
-              beforeId={`buildings@${cc}`}
+              beforeId={BASEMAP_BY_VIEW ? 'slot:landuse-fill' : `buildings@${cc}`}
               layout={{ visibility: showLanduse ? 'visible' : 'none' }}
               paint={{
                 'fill-color': lu.col,
@@ -1403,7 +1455,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             aviation overlays. Lazy-mounted -- see hillshadeMounted comment
             above; ~681MB source, only pays that cost once hillshade or
             terrain-color has actually been turned on this session. */}
-        {hillshadeMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, hillshade }) => (
+        {hillshadeMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc }) => mountedByView(cc)).map(({ cc, hillshade }) => (
         <RasterDEMSource
           key={`osm-hillshade@${cc}`}
           id={`osm-hillshade@${cc}`}
@@ -1526,7 +1578,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             hillshadeMounted flag (never unmount a layer once added -- 'id
             cannot be changed'); visibility tied to showHillshade. Vector
             basemap only (satellite style has no 'protomaps' source). */}
-        {hillshadeMounted && basemapMode !== 'satellite' && (countryArchives as CountryArchiveUrls[]).map(({ cc }) => (
+        {hillshadeMounted && basemapMode !== 'satellite' && (countryArchives as CountryArchiveUrls[]).filter(({ cc }) => mountedByView(cc)).map(({ cc }) => (
           <Layer
             key={`hillshade-water-cover@${cc}`}
             id={`hillshade-water-cover@${cc}`}
@@ -1556,7 +1608,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             toggled via layout.visibility. Lazy-mounted -- see contoursMounted
             comment above; ~234MB source, only pays that cost once contours
             has actually been turned on this session. */}
-        {contoursMounted && (countryArchives as CountryArchiveUrls[]).map(({ cc, contours, contoursMaxzoom }) => (
+        {contoursMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc }) => mountedByView(cc)).map(({ cc, contours, contoursMaxzoom }) => (
         <VectorSource
           key={`osm-contours@${cc}`}
           id={`osm-contours@${cc}`}
@@ -2392,7 +2444,7 @@ export const AviationMap = React.memo(function AviationMap({
   // Which of these archives are downloaded (and to which level): part of the memo key, so a download or delete gives the
   // sources their new URL (local file <-> remote) instead of the URL of the first render -- found on device: after
   // downloading DK, osm-landuse@dk kept fetching the remote file (offline: blank landuse) until an app restart.
-  const archiveFilesKey = mapCountryList.flatMap(cc => (['landuse', 'hillshade', 'contours'] as const).map(k => {
+  const archiveFilesKey = mapCountryList.flatMap(cc => (['basemap', 'landuse', 'hillshade', 'contours'] as const).map(k => {
     const f = countryArchiveFile(cc, k)
     return resolveFileUri(f).startsWith('file://') ? `${f}:L${localMaxzoom(f) ?? ''}` : `${f}:R`
   })).join(',')
@@ -2404,6 +2456,16 @@ export const AviationMap = React.memo(function AviationMap({
     // a downloaded copy cut to an offline detail level has no deeper tiles: overzoom from its max zoom
     landuseMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'landuse')) ?? 12,
     contoursMaxzoom: localMaxzoom(countryArchiveFile(cc, 'contours')) ?? 12,
+    basemap:         countryArchivePmtilesUrl(cc, 'basemap', resolveFileUri),
+    basemapMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'basemap')) ?? 12,
+    basemapRemote:   countryArchivePmtilesUrl(cc, 'basemap'),
+    // As in the style: online, a stored Low/Medium copy gets the remote archive above its level.
+    basemapAboveFrom: (() => {
+      const f = countryArchiveFile(cc, 'basemap')
+      const mz = localMaxzoom(f)
+      const online = !!getCachedTileManifest() && !isTileManifestFromStorage()
+      return online && mz != null && mz < 12 && resolveFileUri(f).startsWith('file://') ? mz + 1 : null
+    })(),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [mapCountryList, manifestReady, archiveFilesKey])
   const onViewportChangeRef = useRef(onViewportChange)

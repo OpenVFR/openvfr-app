@@ -55,14 +55,14 @@ import { useCountries, useActiveCountry, useServedCountries } from '../hooks/use
 import { setActiveCountries, setSafetyCountries, getServedCountries, countryDatasetFile } from '@open-vfr/shared/countryData'
 import { useAviationAutoSave } from '../hooks/useAviationAutoSave'
 import { airacNoticeText } from '@open-vfr/shared/deviceAviationData'
-import { countriesInScope, countriesNearView, retainRecentCountries } from '@open-vfr/shared/countryScope'
+import { countriesInScope, countriesNearView, retainRecentCountries, capMapCountries } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { NotificationCenter } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
-import { activeCountry, tileFileUrlReady } from '../config'
+import { activeCountry, tileFileUrlReady, BASEMAP_BY_VIEW } from '../config'
 import { tileDataSourceReady } from '../utils/geoJsonCache'
 import { localInfo } from '@open-vfr/shared/aerodromeDetails'
 import { setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
@@ -862,7 +862,12 @@ function MapScreenForCountry() {
     setActiveCountries(scope)
     const r = retainRecentCountries(landuseSeenRef.current, [...new Set([...scope, ...countriesNearView(served, view, zoom)])], Date.now())
     landuseSeenRef.current = r.lastSeen
-    setLanduseCountries(prev => (prev.join(',') === r.countries.join(',') ? prev : r.countries))
+    // With the basemap mounted by view (experimental) this list also decides the basemap, relief and contour sources:
+    // capped by device memory, the safety countries always in, the others nearest to the view first.
+    const mounted = BASEMAP_BY_VIEW
+      ? capMapCountries(r.countries, countriesInScope({ served, route: waypointsRef.current, position, home: activeCountry() }), view, isLowMemoryDevice() ? 3 : 6)
+      : r.countries
+    setLanduseCountries(prev => (prev.join(',') === mounted.join(',') ? prev : mounted))
   }, [scopePosLat, scopePosLng])
   // drops countries left a while ago even when the camera does not move
   React.useEffect(() => {

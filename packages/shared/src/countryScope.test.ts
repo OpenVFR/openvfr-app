@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { countriesInScope, countriesNearView, routeOfflineGaps, retainRecentCountries } from './countryScope'
+import { countriesInScope, countriesNearView, routeOfflineGaps, retainRecentCountries, capMapCountries } from './countryScope'
 
 const served = ['se', 'dk', 'de', 'at']
 
@@ -62,4 +62,13 @@ test("retainRecentCountries: kept for keepMs after leaving the scope, then dropp
   expect(s.countries).toEqual(["se"])
   s = retainRecentCountries(s.lastSeen, ["se", "dk"], 1300, 1000) // back in scope: mounted again
   expect(s.countries).toEqual(["dk", "se"])
+})
+
+test('capMapCountries keeps the safety countries and the nearest others', () => {
+  // view over Copenhagen: dk contains it, se is near, at is far
+  const view = [12.3, 55.5, 12.8, 55.8] as const
+  expect(capMapCountries(['at', 'de', 'dk', 'se'], ['at'], view, 3)).toEqual(['at', 'dk', 'se'])
+  expect(capMapCountries(['at', 'de', 'dk', 'se'], ['at'], view, 10)).toEqual(['at', 'de', 'dk', 'se'])
+  // the safety set alone may exceed the budget: it is never cut
+  expect(capMapCountries(['at', 'de', 'dk', 'se'], ['at', 'de', 'se'], view, 2)).toEqual(['at', 'de', 'se'])
 })

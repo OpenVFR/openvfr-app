@@ -126,3 +126,26 @@ export function retainRecentCountries(
   for (const cc of current) next[cc] = now
   return { lastSeen: next, countries: Object.keys(next).sort() }
 }
+
+/**
+ * Caps the countries whose map sources are mounted (native, basemap by view): the `keep` countries (safety set: route,
+ * position, home) always stay, the others are added nearest to the view centre first until `max` (a device-memory
+ * budget) is reached. Sorted. Without a view the extras are dropped first.
+ */
+export function capMapCountries(
+  countries: readonly string[], keep: readonly string[], view: LonLatBounds | null | undefined, max: number,
+): string[] {
+  const kept = countries.filter((c) => keep.includes(c))
+  const extras = countries.filter((c) => !keep.includes(c))
+  if (kept.length + extras.length <= max) return [...countries].sort()
+  const cx = view ? (view[0] + view[2]) / 2 : 0
+  const cy = view ? (view[1] + view[3]) / 2 : 0
+  const dist = (c: string) => {
+    const b = BOX.get(c)
+    if (!b || !view) return Infinity
+    const lat = Math.max(b[0], Math.min(b[2], cy)), lng = Math.max(b[1], Math.min(b[3], cx))
+    return Math.hypot(lat - cy, (lng - cx) * Math.cos((cy * Math.PI) / 180))
+  }
+  const room = Math.max(0, max - kept.length)
+  return [...kept, ...extras.sort((a, b) => dist(a) - dist(b)).slice(0, room)].sort()
+}

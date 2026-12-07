@@ -249,6 +249,29 @@ export function aboveLevelStack(stack: readonly AnyLayer[], cc: string, fromZoom
   } : null))
 }
 
+// ── Slots: per-country stacks added and removed at runtime (native, basemap by view) ──
+// The style holds one empty, hidden placeholder layer per stack position (`slot:<base id>`), in stack order. A country's
+// layer `<base>@cc` is inserted just below its slot (beforeId), so every mounted country's layer k lands between slot k-1
+// and slot k: the same interleaved order as interleaveStacks, for any set of countries mounted in any order, without
+// rebuilding the style. The template has the landuse fill, so the separately mounted landuse layers have a slot too.
+
+/** Base id of a per-country layer id: `water@dk` / `water@dk+hi` -> `water`. */
+export function stackBaseId(layerId: string): string {
+  return layerId.replace(/\+hi$/, '').replace(/@[a-z]{2}$/, '')
+}
+
+/** The slot a per-country layer is inserted below. */
+export function stackSlotId(layerId: string): string {
+  return `slot:${stackBaseId(layerId)}`
+}
+
+/** The placeholder layers, one per stack position (hidden backgrounds: they draw nothing). */
+export function basemapSlotLayers(): AnyLayer[] {
+  return basemapStack('xx', { landuse: true, pylons: true }).map((l) => ({
+    id: stackSlotId(l.id), type: 'background', layout: { visibility: 'none' },
+  }))
+}
+
 /** Per-country source ids of one country, in the style (basemap, landuse, relief, contours). */
 export function countrySourceIds(cc: string): string[] {
   return [basemapSourceId(cc), landuseSourceId(cc), `osm-hillshade@${cc}`, `osm-contours@${cc}`]
