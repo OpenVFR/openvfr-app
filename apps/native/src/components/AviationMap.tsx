@@ -2321,9 +2321,12 @@ export const AviationMap = React.memo(function AviationMap({
   const waypointsData        = useTileData('waypoints')
   const runwaysData          = useTileData('runways')
   const runwayThresholdsData = useTileData('runwayThresholds')
-  const aeroWaysData           = useTileData('aeroways')
-  const obstaclesData        = useTileData('obstacles')
-  const landmarksData        = useTileData('landmarks')
+  // The heavy point datasets only for the safety set (route + position + home), not the view: a view touching a large
+  // country loaded its whole files (Germany 24 MB) and froze the JS thread on a device. Browsing elsewhere shows them
+  // once that country is on the route or under the own position. (Proper fix: tiled data for display.)
+  const aeroWaysData           = useTileData('aeroways', true, 'safety')
+  const obstaclesData        = useTileData('obstacles', true, 'safety')
+  const landmarksData        = useTileData('landmarks', true, 'safety')
   const detailsData          = useAerodromeDetailsData(aerodromesData)
 
   // ── Towered-airport ATC status ring (aerodromes-atc-ring layer) ─────────

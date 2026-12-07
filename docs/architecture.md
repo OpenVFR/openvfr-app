@@ -183,7 +183,9 @@ countries to load (`packages/shared/src/countryScope.ts`):
 - **Safety set** = the active set without the view (route + position + home). Native readers about the flight -- alerts,
   vertical profile, MSA, pre-flight, nearest aerodrome, route weather, live PLOG -- read this set
   (`loadSafetyGeoJson`, `createSafetyTileDerived`), so panning the map never rebuilds their derived data; the map layers
-  and tap lookups read the active set. On native its aviation files (a few MB per
+  and tap lookups read the active set -- except the heavy point layers (obstacles, landmarks, taxiways: Germany alone
+  24 MB), which the map also reads for the safety set only: a view touching a large country pulled its whole files and
+  froze the JS thread on a device. Showing them by view needs tiled data (open). On native its aviation files (a few MB per
   country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a dropped
   connection in flight leaves airspace, obstacles and alerts working. Rules (pure, tested) in
   `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored copies

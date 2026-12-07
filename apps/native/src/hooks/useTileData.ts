@@ -14,14 +14,19 @@
  */
 import { useEffect, useState } from 'react'
 import { useTileDataTick } from '../utils/tileDerived'
-import { loadTileGeoJson, type TileKey } from '../utils/geoJsonCache'
+import { loadSafetyGeoJson, loadTileGeoJson, type TileKey } from '../utils/geoJsonCache'
 
 const RETRY_MS = 20_000
 
 /** Stable empty collection (memoized consumers). */
 export const EMPTY_TILE_DATA: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
-export function useTileData(key: TileKey, enabled = true): GeoJSON.FeatureCollection {
+/**
+ * `scope`: 'active' (default) = also the countries in view; 'safety' = route + position + home only. The heavy point
+ * datasets (obstacles, landmarks, taxiways) use 'safety': a view touching a large country pulled its whole files in
+ * (Germany: 24 MB of them), which froze the JS thread for minutes at 1.8 GB on a device (Salzburg, AT/DE border).
+ */
+export function useTileData(key: TileKey, enabled = true, scope: 'active' | 'safety' = 'active'): GeoJSON.FeatureCollection {
   const tick = useTileDataTick()
   const [retry, setRetry] = useState(0)
   const [data, setData] = useState<GeoJSON.FeatureCollection>(EMPTY_TILE_DATA)
@@ -29,10 +34,10 @@ export function useTileData(key: TileKey, enabled = true): GeoJSON.FeatureCollec
     if (!enabled) return
     let alive = true
     let timer: ReturnType<typeof setTimeout> | null = null
-    loadTileGeoJson(key)
+    ;(scope === 'safety' ? loadSafetyGeoJson(key) : loadTileGeoJson(key))
       .then((d) => { if (alive) setData(prev => (prev === d ? prev : d)) })
       .catch(() => { if (alive) timer = setTimeout(() => setRetry(r => r + 1), RETRY_MS) })
     return () => { alive = false; if (timer) clearTimeout(timer) }
-  }, [key, tick, retry, enabled])
+  }, [key, tick, retry, enabled, scope])
   return data
 }
