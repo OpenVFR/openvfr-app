@@ -741,9 +741,22 @@ function legacyDownloadedCountries(): string[] {
 }
 
 /** The aviation files of a country that are saved automatically: the required datasets (not the shared overview), the
- *  files bundled with them (aerodrome details), and the large-lakes file the glide check reads. No archives. */
+ *  files bundled with them (aerodrome details), the large-lakes file the glide check reads and the terrain maximum grid
+ *  (MSA over the corridor, a few MB). No map archives. */
 export function aviationAssets(country: string): OfflineAsset[] {
-  return assetsFor(country).filter(a => (a.required && a.key !== 'basemapOverview') || !!a.bundledWith || a.key === 'lakes')
+  return assetsFor(country).filter(a => (a.required && a.key !== 'basemapOverview') || !!a.bundledWith || a.key === 'lakes' || a.key === 'mef')
+}
+
+/** URIs of one kind of per-country file on the device (non-empty), every country, the home country's first. */
+export function cachedCountryFiles(kind: 'hillshade' | 'mef'): string[] {
+  const re = kind === 'mef' ? /^([a-z]{2})-mef\.mef$/ : /^([a-z]{2})-hillshade\.pmtiles$/
+  const home = activeCountry()
+  const out: { cc: string; uri: string }[] = []
+  for (const e of getCacheDir().list()) {
+    const m = re.exec(e.name)
+    if (m && e instanceof File && (e.size ?? 0) > 0) out.push({ cc: m[1]!, uri: e.uri })
+  }
+  return out.sort((a, b) => (a.cc === home ? -1 : b.cc === home ? 1 : a.cc.localeCompare(b.cc))).map(x => x.uri)
 }
 
 /** The country's required aviation datasets are all on the device (user download or automatic save). */
@@ -831,6 +844,12 @@ export function currentLocalUri(fileName: string): string | null {
   const serverHash = getCachedTileManifest()?.files?.[fileName]?.sha256
   if (!serverHash) return f.uri
   return readSidecar()[fileName] === serverHash ? f.uri : null
+}
+
+/** The stored copy of a file whatever its version (fallback when the network fails), or null. */
+export function localUriIfCached(fileName: string): string | null {
+  const f = new File(getCacheDir(), fileName)
+  return f.exists && (f.size ?? 0) > 0 ? f.uri : null
 }
 
 /** The downloaded copy of a JSON file, parsed off the synchronous path; null when there is none or it is damaged (then

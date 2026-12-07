@@ -53,7 +53,8 @@ shows. Two things keep it usable when the connection drops.
 ### Aviation data is kept automatically
 
 While you are online, the aviation data (airspace, aerodromes, navaids,
-obstacles, a few megabytes per country, no map) of your **home country,
+obstacles and the terrain maximum grid used for the minimum safe altitude;
+a few megabytes per country, no map) of your **home country,
 the country you are in and every country on your planned route** is saved
 on the device by itself. If the connection drops in flight, airspace,
 obstacles and the alerts keep working there.
@@ -81,8 +82,9 @@ map, for use without any connection.
   full set can be several hundred megabytes per country, so use Wi-Fi.
 - If your planned route crosses a country that is not on the device, the
   screen says so; tap to add it.
-- Offline terrain needs the terrain data; without it, terrain along the
-  route and the height above ground fall back to the online service.
+- Offline terrain needs the terrain data of each country the route
+  crosses; without it, terrain along the route and the height above ground
+  fall back to the online service.
 
 ### Is the stored data current?
 

@@ -191,7 +191,9 @@ countries to load (`packages/shared/src/countryScope.ts`):
 - **Freshness:** each stored airspace file records its AIRAC cycle, so an expired copy is detected by date alone, offline
   (`useDataFreshness`: map notice, pre-flight prompt, Offline data screen with the last online check).
 
-Still per home country on native: the offline terrain DEM (hillshade) and the minimum-altitude grid (MEF).
+Terrain on native: the offline DEM is one `CompositeDem` (`@open-vfr/shared/terrainDem`) over every downloaded
+country's hillshade archive (home first; a null from one falls through to the next, archives overlap at borders), and
+the minimum-altitude grids (MEF) are those of the active countries; the MEF file is part of the automatically saved set.
 
 ### Protomaps POI Limitation
 

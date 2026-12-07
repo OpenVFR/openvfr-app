@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { zlibSync } from 'fflate'
-import { PmtilesDem, decodeTerrariumPng, latLngToTilePixel, type RangeSource } from './terrainDem'
+import { PmtilesDem, CompositeDem, decodeTerrariumPng, latLngToTilePixel, type RangeSource } from './terrainDem'
 
 // ── Synthetic PNG helpers ─────────────────────────────────────────────────
 function crc32(buf: Uint8Array): number {
@@ -124,5 +124,23 @@ describe('PmtilesDem header errors', () => {
     await new Promise((r) => setTimeout(r, 0))
     await expect(dem.elevationFt(60, 15)).rejects.toThrow('network down')
     expect(calls).toBe(2)
+  })
+})
+
+describe('CompositeDem', () => {
+  const box = (w: number, s: number, e: number, n: number, ft: number | null) => ({
+    covers: async (lat: number, lng: number) => lng >= w && lng <= e && lat >= s && lat <= n,
+    elevationFt: async () => ft,
+  })
+  it('answers from the archive covering the point', async () => {
+    const dem = new CompositeDem([box(10, 55, 25, 70, 300), box(8, 54, 15, 58, 50)])
+    expect(await dem.elevationFt(60, 15)).toBe(300)
+    expect(await dem.elevationFt(54.5, 9)).toBe(50)
+    expect(await dem.elevationFt(40, 0)).toBeNull()
+  })
+  it('falls through a covering archive without a value, and one that fails', async () => {
+    const failing = { covers: async () => { throw new Error('header') }, elevationFt: async () => 1 }
+    const dem = new CompositeDem([failing, box(10, 55, 25, 70, null), box(8, 54, 15, 58, 50)])
+    expect(await dem.elevationFt(56, 12)).toBe(50)
   })
 })

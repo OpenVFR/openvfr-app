@@ -1,6 +1,8 @@
 /**
  * terrainDem (native) — offline ground-elevation lookup from the cached
- * `se-hillshade.pmtiles` (Copernicus GLO-30, Terrarium PNG). Used as the
+ * `<cc>-hillshade.pmtiles` of EVERY downloaded country (Copernicus GLO-30,
+ * Terrarium PNG; one CompositeDem over them, so a route across a border has
+ * terrain on both sides). Used as the
  * fallback for the OpenTopoData elevation API by the vertical profile
  * (terrain, MSA, AGL airspace bands) and the live AGL / AGL-limit lookup.
  *
@@ -13,10 +15,13 @@
  */
 
 import { File } from 'expo-file-system'
-import { PmtilesDem, type RangeSource } from '@open-vfr/shared/terrainDem'
-import { OFFLINE_ASSETS, isCached, localUriFor } from './offlineCache'
+import { CompositeDem, PmtilesDem, type ElevationLookup, type RangeSource } from '@open-vfr/shared/terrainDem'
+import { cachedCountryFiles } from './offlineCache'
 
-let _dem: { key: string; dem: PmtilesDem } | null = null
+// One PmtilesDem per archive file (keyed by uri + size + mtime, so a re-download starts a fresh reader with an empty
+// tile cache), and the composite over the current set.
+const _perFile = new Map<string, PmtilesDem>()
+let _dem: { key: string; dem: ElevationLookup } | null = null
 
 function fileRangeSource(file: File): RangeSource {
   return {
@@ -36,13 +41,21 @@ function fileRangeSource(file: File): RangeSource {
   }
 }
 
-/** The offline DEM when the hillshade archive is downloaded and non-empty,
- *  else null. Re-created if the cached file changes (re-download). */
-export function getOfflineDem(): PmtilesDem | null {
-  const asset = OFFLINE_ASSETS.find(a => a.key === 'hillshade')
-  if (!asset || !isCached(asset)) { _dem = null; return null }
-  const file = new File(localUriFor(asset))
-  const key = `${file.uri}|${file.size ?? 0}|${file.modificationTime ?? 0}`
-  if (_dem?.key !== key) _dem = { key, dem: new PmtilesDem(fileRangeSource(file)) }
+/** The offline DEM over every downloaded country's terrain archive, else null (none downloaded). Re-created when the
+ *  set of files changes (a download, a removal, a re-download). */
+export function getOfflineDem(): ElevationLookup | null {
+  const files = cachedCountryFiles('hillshade').map(uri => new File(uri))
+  if (files.length === 0) { _dem = null; _perFile.clear(); return null }
+  const keys = files.map(f => `${f.uri}|${f.size ?? 0}|${f.modificationTime ?? 0}`)
+  const key = keys.join(',')
+  if (_dem?.key !== key) {
+    for (const k of [..._perFile.keys()]) if (!keys.includes(k)) _perFile.delete(k)
+    const dems = files.map((f, i) => {
+      let d = _perFile.get(keys[i]!)
+      if (!d) { d = new PmtilesDem(fileRangeSource(f)); _perFile.set(keys[i]!, d) }
+      return d
+    })
+    _dem = { key, dem: dems.length === 1 ? dems[0]! : new CompositeDem(dems) }
+  }
   return _dem.dem
 }
