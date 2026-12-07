@@ -80,18 +80,17 @@ export function countryArchiveFile(country: string, kind: CountryArchive): strin
 /** The heavy point/line datasets also published as PMTiles for display (pipeline point_tiles.py; source layer = kind). */
 export type CountryPointTiles = 'obstacles' | 'landmarks' | 'aeroways'
 
-/** File name of one country's display tiles of a heavy dataset, e.g. ('de', 'obstacles') -> 'de-obstacles.pmtiles'. */
-export function countryPointTilesFile(country: string, kind: CountryPointTiles): string {
+/**
+ * Every per-country display archive of a dataset (source layer = kind): the heavy point/line datasets above and the
+ * airspace (pipeline airspace_tiles.py, z4-10; an airspace several countries publish is in ONE of their archives -- the
+ * first in alphabetical order -- so it is never drawn twice). The GeoJSON files stay for alerts, profile and taps.
+ */
+export type CountryDisplayTiles = CountryPointTiles | 'airspace'
+
+/** File name of one country's display tiles of a dataset, e.g. ('de', 'obstacles') -> 'de-obstacles.pmtiles'. */
+export function countryPointTilesFile(country: string, kind: CountryDisplayTiles): string {
   return `${country}-${kind}.pmtiles`
 }
-
-/**
- * The airspace of every served country as one display archive (pipeline airspace_tiles.py, source layer `airspace`, z4-10,
- * cross-border duplicates removed). Not per country: one source keeps the airspace layer set as it is. The per-country
- * GeoJSON stays for the alerts, the profile and the tap lookup.
- */
-export const AIRSPACE_TILES_FILE = 'airspace.pmtiles'
-export const AIRSPACE_TILES_LAYER = 'airspace'
 
 /** File name of one country's grid-maximum-elevation file, e.g. 'se' -> 'se-mef.mef' (see infra scripts/mef_format.py). */
 export function countryMefFile(country: string): string {

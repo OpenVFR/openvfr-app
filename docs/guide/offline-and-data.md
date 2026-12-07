@@ -39,10 +39,10 @@ only looking at are loaded piece by piece for the part of the map on
 screen (they need a connection); those of your route, your position and
 your home country are kept on the device.
 
-Airspace on the native app is drawn for every country OpenVFR serves,
-wherever you look on the map, also zoomed far out. It comes from one
-small file covering all countries (about 7 MB), which is saved together
-with any country's aviation data, so it is on the device when you fly.
+Airspace on the native app is drawn the same way, piece by piece for the
+part of the map on screen. Each country's airspace map file (1-3 MB) is
+saved together with that country's aviation data, so the airspace of your
+route, your position and your home country is on the device when you fly.
 
 If a route reaches a country OpenVFR has no data for, the pre-flight check
 says so (*No aviation data for ...*): nothing is drawn or checked there, so
