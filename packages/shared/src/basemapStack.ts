@@ -218,13 +218,36 @@ export function hillshadeWaterCover(cc: string): AnyLayer {
 }
 
 /** Interleave per-country stacks layer by layer: theme order is kept and every country's layer k is drawn before layer k+1 of any. */
-export function interleaveStacks(stacks: AnyLayer[][]): AnyLayer[] {
+export function interleaveStacks(stacks: readonly (readonly (AnyLayer | null | undefined)[])[]): AnyLayer[] {
   const n = Math.max(0, ...stacks.map((s) => s.length))
   const out: AnyLayer[] = []
-  for (let k = 0; k < n; k++) for (const s of stacks) if (s[k]) out.push(s[k])
+  for (let k = 0; k < n; k++) for (const s of stacks) { const l = s[k]; if (l) out.push(l) }
   return out
 }
 
+
+/** Source id of a country's REMOTE basemap used above the level of its downloaded copy (see aboveLevelStack). */
+export const basemapAboveSourceId = (cc: string) => `protomaps-hi@${cc}`
+
+/**
+ * The same stack read from the country's remote archive, for the zooms above the level its downloaded copy was cut to
+ * (native offline Low/Medium): every layer from `fromZoom` on, source basemapAboveSourceId, ids `<id>+hi` (so
+ * `layersWithBaseId` still finds them by `<base>@`). The downloaded copy's layers stay as they are and keep overzooming
+ * underneath: online the remote tiles draw the full detail over them, offline (remote tiles fail) the stored copy is still
+ * there. Interleaved after the stored stack (interleaveStacks), each layer is drawn twice in a row above the level, which
+ * leaves opaque layers unchanged and makes translucent fills (landcover, towns) slightly stronger there.
+ * Same length as `stack` (a layer not needed above the level -- another source, or ending below `fromZoom` -- is null),
+ * so interleaveStacks keeps layer k of every stack together.
+ */
+export function aboveLevelStack(stack: readonly AnyLayer[], cc: string, fromZoom: number): (AnyLayer | null)[] {
+  const src = basemapSourceId(cc)
+  return stack.map((l) => (l.source === src && (l.maxzoom == null || l.maxzoom > fromZoom) ? {
+    ...l,
+    id: `${l.id}+hi`,
+    source: basemapAboveSourceId(cc),
+    minzoom: Math.max(l.minzoom ?? 0, fromZoom),
+  } : null))
+}
 
 /** Per-country source ids of one country, in the style (basemap, landuse, relief, contours). */
 export function countrySourceIds(cc: string): string[] {

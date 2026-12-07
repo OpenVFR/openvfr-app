@@ -40,7 +40,7 @@ import { regionsForIcaos } from '@open-vfr/shared/notamRegionScope'
 import { API_BASE, TILE_BASE } from '../config'
 import { LIGHT } from '@protomaps/basemaps'
 import { NativeSheet } from './NativeSheet'
-import { waitForTileManifest } from '@open-vfr/shared/tileManifest'
+import { waitForTileManifest, getCachedTileManifest, isTileManifestFromStorage } from '@open-vfr/shared/tileManifest'
 import { authHeaders } from '../utils/authClient'
 import {
   buildRunwayWindHighlight,
@@ -756,8 +756,11 @@ function getProtomapsStyle(countries: readonly string[]) {
   const key = files.map(f => `${f}:${resolveFileUri(f).startsWith('file://') ? 'L' + (localMaxzoom(f) ?? '') : 'R'}`).join(',')
   if (!_protomapsStyle || key !== _protomapsStyleKey) {
     _protomapsStyleKey = key
+    // Online (a manifest fetched this session): stored Low/Medium copies get the remote archive above their level. Not part
+    // of the key -- a connection coming or going must not reload the style; it is decided again at the next rebuild.
+    const online = !!getCachedTileManifest() && !isTileManifestFromStorage()
     _protomapsStyle = {
-      ...createProtomapsStyle(countries, resolveFileUri, localMaxzoom),
+      ...createProtomapsStyle(countries, resolveFileUri, localMaxzoom, online),
       // No symbol fade / paint transitions. MapLibre fades symbols for 300 ms
       // after every placement change, rendering at display rate meanwhile, and
       // each GeoJSON update (aircraft, trajectory, traffic) changes placement:

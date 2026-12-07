@@ -79,8 +79,10 @@ map, for use without any connection.
 
 - Pick the countries and a detail level per country: **Low** (overview
   flying), **Medium** (standard) or **High** (all roads and paths). Each
-  shows its download size. Offline, the map enlarges what it has past the
-  downloaded level.
+  shows its download size. Online, the map still shows full detail above
+  the downloaded level (loaded as usual); offline it enlarges what it has
+  past that level. So a small level for countries you fly with a
+  connection costs nothing online.
 - Required aviation data is always included.
 - Optional layers (land use, terrain, minimum-altitude grid, water) apply
   to every chosen country. Each shows what you lose if you skip it. The
