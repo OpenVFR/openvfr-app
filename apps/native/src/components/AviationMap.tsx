@@ -74,6 +74,7 @@ import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom } from '../utils/offlineCache'
 import { countryArchiveFile, countryPointTilesFile, getServedCountries, type CountryDisplayTiles } from '@open-vfr/shared/countryData'
+import { airspaceDedupeFilters } from '@open-vfr/shared/airspaceTileDedupe'
 import { useSafetyCountries } from '../hooks/useCountries'
 
 const DISPLAY_TILE_KINDS: readonly CountryDisplayTiles[] = ['obstacles', 'landmarks', 'aeroways', 'airspace']
@@ -793,11 +794,13 @@ const smallSymbolLayers = () => (_tileSymbolLayers.length ? [...SMALL_SYMBOL_LAY
  * as GeoJSON froze the JS thread). The stored copy when on the device, else the remote one. Keyed by URL like the landuse
  * sources.
  */
-const DisplayTileLayers = React.memo(function DisplayTileLayers({ kind, countries, archives, layers }: {
+const DisplayTileLayers = React.memo(function DisplayTileLayers({ kind, countries, archives, layers, extraFilter }: {
   kind: CountryDisplayTiles
   countries: readonly string[]
   archives: readonly CountryArchiveUrls[]
   layers: readonly LayerProps[]
+  /** Per country: a filter its layers also need (airspace: hide what another shown archive draws). */
+  extraFilter?: Readonly<Record<string, unknown[]>>
 }) {
   return (
     <>
@@ -805,13 +808,18 @@ const DisplayTileLayers = React.memo(function DisplayTileLayers({ kind, countrie
         <VectorSource key={`${kind}-tiles@${cc}|${pointTiles[kind]}`} id={`${kind}-tiles@${cc}`} url={pointTiles[kind]!} onPress={() => {}}
           attribution={kind === 'landmarks' || kind === 'aeroways' ? '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors (ODbL)' : undefined}>
           {layers.map(p => (
-            <Layer key={p.id} {...p} id={`${p.id}@${cc}`} {...{ 'source-layer': kind } as any} beforeId={p.id} />
+            <Layer key={p.id} {...p} id={`${p.id}@${cc}`} {...{ 'source-layer': kind } as any} beforeId={p.id}
+              {...(extraFilter?.[cc] ? { filter: withFilter((p as { filter?: unknown }).filter, extraFilter[cc]) as any } : {})} />
           ))}
         </VectorSource>
       ))}
     </>
   )
 })
+
+function withFilter(base: unknown, extra: unknown[]): unknown[] {
+  return base ? ['all', base, extra] : extra
+}
 
 /** A per-country basemap layer as a component, inserted below its slot (see @open-vfr/shared/basemapStack slots). */
 function StackLayer({ spec }: { spec: AnyLayer }) {
@@ -1304,6 +1312,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   distanceUnit,
   landuseCountries,
   pointTileCountries,
+  airspaceDedupe,
   aerodromesSource,
   obstaclesFc,
   landmarksFc,
@@ -1827,7 +1836,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         <GeoJSONSource id="ofm-airspace" onPress={() => {}} data={airspaceData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           {airspaceLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
-        <DisplayTileLayers kind="airspace" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={airspaceLayers} />
+        <DisplayTileLayers kind="airspace" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={airspaceLayers} extraFilter={airspaceDedupe} />
 
 
         {/* ── OSM taxiways / aprons (under the runways, same toggle) ── */}
@@ -2529,6 +2538,17 @@ export const AviationMap = React.memo(function AviationMap({
     () => [...new Set([...(landuseCountries ?? mapCountryList), ...safetyCountries])],
     [landuseCountries, mapCountryList, safetyCountries],
   )
+  // An airspace several countries publish is in each of their archives (each holds all of its country's own: SE's has
+  // Bornholm's), flagged also_<cc>. Drawn from ONE of the archives shown: stored before remote (a remote one counts only
+  // online), then alphabetical; the others hide it by the flags.
+  const airspaceDedupe = useMemo(() => {
+    const online = !!getCachedTileManifest() && !isTileManifestFromStorage()
+    const shown = countryArchives
+      .filter(a => pointTileCountries.includes(a.cc) && a.pointTiles.airspace)
+      .map(a => ({ cc: a.cc, local: a.pointTiles.airspace!.startsWith('pmtiles://file://') }))
+      .filter(s => s.local || online)
+    return airspaceDedupeFilters(shown)
+  }, [countryArchives, pointTileCountries])
   useEffect(() => {
     _tileSymbolLayers = countryArchives
       .filter(a => pointTileCountries.includes(a.cc))
@@ -3949,6 +3969,7 @@ export const AviationMap = React.memo(function AviationMap({
           countryArchives={countryArchives}
           landuseCountries={landuseCountries}
           pointTileCountries={pointTileCountries}
+          airspaceDedupe={airspaceDedupe}
           hillshadeMounted={hillshadeMounted}
           landmarksData={landmarksData}
           landuseMounted={landuseMounted}

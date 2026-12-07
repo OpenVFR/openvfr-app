@@ -192,9 +192,11 @@ countries to load (`packages/shared/src/countryScope.ts`):
   declutter, and is drawn only for a country without tiles. As GeoJSON sources the safety countries' points alone cost
   ~300 MB natively (release, device). On web the countries in view outside the safety set use the tiles. Airspace on
   native likewise (`DisplayTileLayers` kind `airspace`, one layer list `airspaceLayers` for the GeoJSON source and the
-  tiles): `<cc>-airspace.pmtiles` per country (pipeline airspace_tiles.py, source layer `airspace`, z4-10, 1-3 MB each);
-  an airspace several countries publish is in the archive of the first of them alphabetically only, so it is never drawn
-  twice. Per country, not one file of all: offline download, re-upload after a SUP change and the devices' re-download
+  tiles): `<cc>-airspace.pmtiles` per country (pipeline airspace_tiles.py, source layer `airspace`, z4-10, 1-3 MB each).
+  Each archive holds all of its country's own airspace (SE's file has Bornholm's: SE alone on a device draws it offline);
+  an airspace several countries publish is flagged `also_<cc>` and drawn from one shown archive only -- stored before
+  remote (remote counts only online), then alphabetical -- the others hide it (`@open-vfr/shared/airspaceTileDedupe`,
+  `extraFilter` of DisplayTileLayers). Per country, not one file of all: offline download, re-upload after a SUP change and the devices' re-download
   stay one country's size as countries are added. Saved and refreshed with the country's airspace, so in flight as current
   as the stored GeoJSON the alerts read. Taps, alerts and the profile keep reading the GeoJSON. On native the safety set's aviation files (a few MB per
   country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a

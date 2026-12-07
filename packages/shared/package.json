@@ -179,6 +179,7 @@
     "./notamRegionScope": "./src/notamRegionScope.ts",
     "./countries": "./src/countries.ts",
     "./countryData": "./src/countryData.ts",
+    "./airspaceTileDedupe": "./src/airspaceTileDedupe.ts",
     "./countryScope": "./src/countryScope.ts",
     "./deviceAviationData": "./src/deviceAviationData.ts",
     "./searchIndex": "./src/searchIndex.ts",
