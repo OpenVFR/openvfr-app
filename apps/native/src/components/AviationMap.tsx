@@ -72,15 +72,14 @@ import type { RouteWaypoint } from '../utils/routeCalc'
 import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../utils/routeCalc'
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom, localUriIfCached } from '../utils/offlineCache'
-import { countryArchiveFile, countryPointTilesFile, getServedCountries, AIRSPACE_TILES_FILE, AIRSPACE_TILES_LAYER, type CountryPointTiles } from '@open-vfr/shared/countryData'
+import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom } from '../utils/offlineCache'
+import { countryArchiveFile, countryPointTilesFile, getServedCountries, type CountryDisplayTiles } from '@open-vfr/shared/countryData'
 import { useSafetyCountries } from '../hooks/useCountries'
 
-const POINT_TILE_KINDS: readonly CountryPointTiles[] = ['obstacles', 'landmarks', 'aeroways']
-const NO_COUNTRIES: readonly string[] = []
+const DISPLAY_TILE_KINDS: readonly CountryDisplayTiles[] = ['obstacles', 'landmarks', 'aeroways', 'airspace']
 
-/** A country's display tiles of a heavy dataset can be drawn: published (manifest) or stored on the device. */
-function hasPointTiles(cc: string, kind: CountryPointTiles): boolean {
+/** A country's display tiles of a dataset can be drawn: published (manifest) or stored on the device. */
+function hasDisplayTiles(cc: string, kind: CountryDisplayTiles): boolean {
   const f = countryPointTilesFile(cc, kind)
   return !!getCachedTileManifest()?.files?.[f] || resolveFileUri(f).startsWith('file://')
 }
@@ -750,8 +749,8 @@ const FARMLAND_CREAM = 'rgba(232, 240, 218, 0.85)'
 interface CountryArchiveUrls {
   cc: string; landuse: string; hillshade: string; contours: string; landuseMaxzoom: number; contoursMaxzoom: number
   basemap: string; basemapMaxzoom: number; basemapRemote: string; basemapAboveFrom: number | null
-  /** pmtiles:// URL of each published display-tiles archive of the country (point_tiles), absent when not published. */
-  pointTiles: Partial<Record<'obstacles' | 'landmarks' | 'aeroways', string>>
+  /** pmtiles:// URL of each display-tiles archive of the country (stored, else published), absent when there is none. */
+  pointTiles: Partial<Record<CountryDisplayTiles, string>>
 }
 
 // One basemap stack per country, built once: ~70 layer specs, the same every render.
@@ -785,14 +784,14 @@ const snapLayers = () => (_tileSymbolLayers.length ? [...SNAP_LAYERS, ..._tileSy
 const smallSymbolLayers = () => (_tileSymbolLayers.length ? [...SMALL_SYMBOL_LAYERS, ..._tileSymbolLayers] : SMALL_SYMBOL_LAYERS)
 
 /**
- * One heavy dataset (obstacles / landmarks / taxiways) of the countries in view that are NOT in the safety set, from
- * their display tiles (<cc>-<kind>.pmtiles, source layer = kind): the same layers as the GeoJSON source, ids `<id>@cc`,
- * each just below its GeoJSON twin. A view touching a large country no longer loads its whole file (Germany: 24 MB of
- * these froze the JS thread). Remote only: offline, these countries show none (the safety countries' data is on the
- * device). Keyed by URL like the landuse sources.
+ * One dataset (airspace / obstacles / landmarks / taxiways) of the mounted countries from their display tiles
+ * (<cc>-<kind>.pmtiles, source layer = kind): the same layers as the GeoJSON source, ids `<id>@cc`, each just below its
+ * GeoJSON twin (so a source mounted later keeps the order). Only what the view needs is loaded (Germany's 24 MB of points
+ * as GeoJSON froze the JS thread). The stored copy when on the device, else the remote one. Keyed by URL like the landuse
+ * sources.
  */
-const PointTileLayers = React.memo(function PointTileLayers({ kind, countries, archives, layers }: {
-  kind: 'obstacles' | 'landmarks' | 'aeroways'
+const DisplayTileLayers = React.memo(function DisplayTileLayers({ kind, countries, archives, layers }: {
+  kind: CountryDisplayTiles
   countries: readonly string[]
   archives: readonly CountryArchiveUrls[]
   layers: readonly LayerProps[]
@@ -801,7 +800,7 @@ const PointTileLayers = React.memo(function PointTileLayers({ kind, countries, a
     <>
       {archives.filter(a => countries.includes(a.cc) && a.pointTiles[kind]).map(({ cc, pointTiles }) => (
         <VectorSource key={`${kind}-tiles@${cc}|${pointTiles[kind]}`} id={`${kind}-tiles@${cc}`} url={pointTiles[kind]!} onPress={() => {}}
-          attribution={kind === 'obstacles' ? undefined : '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors (ODbL)'}>
+          attribution={kind === 'landmarks' || kind === 'aeroways' ? '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors (ODbL)' : undefined}>
           {layers.map(p => (
             <Layer key={p.id} {...p} id={`${p.id}@${cc}`} {...{ 'source-layer': kind } as any} beforeId={p.id} />
           ))}
@@ -1308,7 +1307,6 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   aerodromesData,
   airspaceCeilingFt,
   airspaceData,
-  airspaceTilesUrl,
   atcClosedIcaos,
   atcOpenIcaos,
   basemapMode,
@@ -1380,7 +1378,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
 
   // Taxiways, landmarks, obstacles: one layer set each, drawn from the GeoJSON of the safety countries (route,
   // position, home: their data is on the device and the alerts read it) AND from the display tiles of the other countries
-  // in view (PointTileLayers: only what the view needs, instead of their whole files).
+  // in view (DisplayTileLayers: only what the view needs, instead of their whole files).
   const aerowayLayers = React.useMemo((): LayerProps[] => [
     {
       id: 'taxiway-line', type: 'line', minzoom: 13,
@@ -1821,25 +1819,19 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         {/* ── Airspace ──────────────────────────────────── */}
         {/* Always-mounted — visibility toggled via layout.visibility, not mount/unmount.
             MapLibre Native throws 'id cannot be changed' when same id is removed then re-added. */}
-        {/* From the display tiles of every served country when available (airspaceTilesUrl; the GeoJSON source is then
-            empty, its layers the anchors), else the active countries' GeoJSON. */}
+        {/* The countries without display tiles from the GeoJSON (its layers also anchor the tile layers' order), the
+            others from their tiles. */}
         <GeoJSONSource id="ofm-airspace" onPress={() => {}} data={airspaceData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           {airspaceLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
-        {airspaceTilesUrl ? (
-          <VectorSource key={airspaceTilesUrl} id="ofm-airspace-tiles" url={airspaceTilesUrl} onPress={() => {}}>
-            {airspaceLayers.map(p => (
-              <Layer key={p.id} {...p} id={`${p.id}@t`} {...{ 'source-layer': AIRSPACE_TILES_LAYER } as any} beforeId={p.id} />
-            ))}
-          </VectorSource>
-        ) : null}
+        <DisplayTileLayers kind="airspace" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={airspaceLayers} />
 
 
         {/* ── OSM taxiways / aprons (under the runways, same toggle) ── */}
         <GeoJSONSource id="osm-aeroways" data={aeroWaysData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           {aerowayLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
-        <PointTileLayers kind="aeroways" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={aerowayLayers} />
+        <DisplayTileLayers kind="aeroways" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={aerowayLayers} />
 
         {/* ── Runways ──────────────────────────────────────── */}
         <GeoJSONSource id="ofm-runways" data={runwaysData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
@@ -1887,7 +1879,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         <GeoJSONSource id="osm-landmarks" onPress={() => {}} data={landmarksData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           {landmarkLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
-        <PointTileLayers kind="landmarks" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={landmarkLayers} />
+        <DisplayTileLayers kind="landmarks" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={landmarkLayers} />
 
         {/* ── Aerodrome details (experimental): areas, circuits, holding orbits ── */}
         {detailsData && <AerodromeDetailsLayers data={detailsData} showCircuits={showCircuits} showHoldings={showHoldings} showWaypoints={showVfrWaypoints}
@@ -2123,7 +2115,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         <GeoJSONSource id="openaip-obstacles" onPress={() => {}} data={obstaclesData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
             {obstacleLayers.map(p => <Layer key={p.id} {...p} />)}
           </GeoJSONSource>
-        <PointTileLayers kind="obstacles" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={obstacleLayers} />
+        <DisplayTileLayers kind="obstacles" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={obstacleLayers} />
         {/* ── Runway threshold designators ─────────────────── */}
         <GeoJSONSource id="ofm-runway-thresholds" data={runwayThresholdsData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           <Layer
@@ -2347,20 +2339,17 @@ export const AviationMap = React.memo(function AviationMap({
   // Map sources get FILES (useMapData: MapLibre reads them, nothing held in JS or in props); objects only where the code
   // needs the features: aerodromes (ATC ring, details), waypoints (declutter displaces them), obstacles/landmarks of the
   // safety set (declutter; the same parsed copy the alerts use).
-  // Airspace from the display tiles of every served country (one archive): the stored copy (saved with any country's
-  // aviation data, refreshed with it on the ground -- as current as the stored GeoJSON the alerts read), else the remote
-  // one while online (a manifest fetched this session). Otherwise the active countries' GeoJSON, as before. As a
-  // GeoJSON source four countries' airspace held ~80-110 MB natively on a device; tiles load only the view.
-  const airspaceTilesUrl = useMemo(() => {
-    const local = localUriIfCached(AIRSPACE_TILES_FILE)
-    if (local) return `pmtiles://${local}`
-    if (getCachedTileManifest()?.files?.[AIRSPACE_TILES_FILE] && !isTileManifestFromStorage()) {
-      return `pmtiles://${resolveFileUri(AIRSPACE_TILES_FILE)}`
-    }
-    return null
+  // Airspace, obstacles, landmarks, taxiways: drawn from each country's display tiles when it has them (DisplayTileLayers,
+  // the stored copy when on the device -- saved with the dataset, refreshed with it on the ground, so as current as the
+  // stored GeoJSON the alerts read). As GeoJSON sources the safety countries' points alone cost ~300 MB natively on a
+  // device, four countries' airspace ~80-110 MB; tiles load only the view. The GeoJSON sources carry only the countries
+  // WITHOUT tiles (not published yet).
+  const tiledCountries = useMemo(() => {
+    const served = getServedCountries()
+    return Object.fromEntries(DISPLAY_TILE_KINDS.map(k => [k, served.filter(cc => hasDisplayTiles(cc, k))])) as Record<CountryDisplayTiles, string[]>
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manifestReady, dataTick])
-  const airspaceData         = useMapData('airspace', 'active', airspaceTilesUrl ? getServedCountries() : NO_COUNTRIES)
+  const airspaceData         = useMapData('airspace', 'active', tiledCountries.airspace)
   const aerodromesData       = useTileData('aerodromes')
   const aerodromesSource     = useMapData('aerodromes')
   const navaidsData          = useMapData('navaids')
@@ -2370,14 +2359,6 @@ export const AviationMap = React.memo(function AviationMap({
   // The heavy point datasets only for the safety set (route + position + home), not the view: a view touching a large
   // country loaded its whole files (Germany 24 MB) and froze the JS thread on a device. Browsing elsewhere shows them
   // once that country is on the route or under the own position. (Proper fix: tiled data for display.)
-  // Obstacles, landmarks, taxiways: drawn from their display tiles for every country that has them (PointTileLayers, the
-  // stored copy when on the device) -- as GeoJSON sources the safety countries' points alone cost ~300 MB natively on a
-  // device. The GeoJSON sources below only carry the safety countries WITHOUT tiles (not published yet).
-  const tiledCountries = useMemo(() => {
-    const served = getServedCountries()
-    return Object.fromEntries(POINT_TILE_KINDS.map(k => [k, served.filter(cc => hasPointTiles(cc, k))])) as Record<CountryPointTiles, string[]>
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [manifestReady, dataTick])
   const aeroWaysData           = useMapData('aeroways', 'safety', tiledCountries.aeroways)
   const obstaclesData        = useMapData('obstacles', 'safety', tiledCountries.obstacles)
   const landmarksData        = useMapData('landmarks', 'safety', tiledCountries.landmarks)
@@ -2508,15 +2489,15 @@ export const AviationMap = React.memo(function AviationMap({
     return resolveFileUri(f).startsWith('file://') ? `${f}:L${localMaxzoom(f) ?? ''}` : `${f}:R`
   })).join(',')
   // The display tiles of the heavy datasets, by their manifest version (a new version swaps the source).
-  const pointTilesKey = mapCountryList.flatMap(cc => POINT_TILE_KINDS.map(k => {
+  const pointTilesKey = mapCountryList.flatMap(cc => DISPLAY_TILE_KINDS.map(k => {
     const f = countryPointTilesFile(cc, k)
     return `${f}:${getCachedTileManifest()?.files?.[f]?.sha256 ?? ''}:${resolveFileUri(f).startsWith('file://') ? 'L' : 'R'}`
   })).join(',')
   const countryArchives = useMemo<CountryArchiveUrls[]>(() => mapCountryList.map(cc => ({
     cc,
     // the stored copy when on the device (offline: the safety countries'), else the remote archive when published
-    pointTiles: Object.fromEntries(POINT_TILE_KINDS
-      .filter(k => hasPointTiles(cc, k))
+    pointTiles: Object.fromEntries(DISPLAY_TILE_KINDS
+      .filter(k => hasDisplayTiles(cc, k))
       .map(k => [k, `pmtiles://${resolveFileUri(countryPointTilesFile(cc, k))}`])),
     landuse:   countryArchivePmtilesUrl(cc, 'landuse', resolveFileUri),
     hillshade: countryArchivePmtilesUrl(cc, 'hillshade', resolveFileUri),
@@ -3957,7 +3938,6 @@ export const AviationMap = React.memo(function AviationMap({
           landmarksFc={landmarksFc}
           airspaceCeilingFt={airspaceCeilingFt}
           airspaceData={airspaceData}
-          airspaceTilesUrl={airspaceTilesUrl}
           atcClosedIcaos={atcClosedIcaos}
           atcOpenIcaos={atcOpenIcaos}
           basemapMode={basemapMode}

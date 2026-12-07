@@ -25,7 +25,7 @@
 import { File, Directory, Paths, FileMode } from 'expo-file-system'
 import { getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
 import { tileFileUrl, tileFileUrlReady, activeCountry } from '../config'
-import { countryDatasetFile, countryArchiveFile, countryMefFile, countryPointTilesFile, AIRSPACE_TILES_FILE, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
+import { countryDatasetFile, countryArchiveFile, countryMefFile, countryPointTilesFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
 import type { DeviceCountryAviation } from '@open-vfr/shared/deviceAviationData'
 
 export interface OfflineAsset {
@@ -147,12 +147,11 @@ function buildAssets(country: () => string): OfflineAsset[] {
   dataset('landmarks',        'landmarks',        'Landmarks',             true),
   // Circuits, noise-sensitive areas, holdings and club-map features: drawn by the aerodrome details layer. Always downloaded
   // with the aerodromes (their curated fields are in that file), but may be absent: see `bundledWith`.
-  // Display tiles of the heavy datasets (pipeline point_tiles.py): the map draws obstacles, landmarks and taxiways from
-  // these, the GeoJSON is for the alerts/MSA. Travel with their dataset; may be absent (not published yet): skipped.
-  // The airspace display tiles of ALL served countries in one file (pipeline airspace_tiles.py, ~7 MB): the map draws
-  // airspace from it; travels with any country's airspace (SHARED_KEYS: removed with the last country only).
-  { key: 'airspaceTiles', label: 'Airspace (map tiles, all countries)', required: false, bundledWith: 'airspace',
-    fileName: AIRSPACE_TILES_FILE },
+  // Display tiles (pipeline point_tiles.py, airspace_tiles.py): the map draws airspace, obstacles, landmarks and taxiways
+  // from these, the GeoJSON is for the alerts/MSA/taps. Travel with their dataset; may be absent (not published yet):
+  // skipped.
+  { key: 'airspaceTiles', label: 'Airspace (map tiles)', required: false, bundledWith: 'airspace',
+    get fileName() { return countryPointTilesFile(c(), 'airspace') } },
   { key: 'obstaclesTiles', label: 'Obstacles (map tiles)', required: false, bundledWith: 'obstacles',
     get fileName() { return countryPointTilesFile(c(), 'obstacles') } },
   { key: 'landmarksTiles', label: 'Landmarks (map tiles)', required: false, bundledWith: 'landmarks',
@@ -647,7 +646,7 @@ export interface CountryOfflineStatus {
 }
 
 export function countryStatus(country: string): CountryOfflineStatus {
-  const assets = assetsFor(country).filter(a => a.key !== 'basemapOverview' && !SHARED_KEYS.has(a.key))
+  const assets = assetsFor(country).filter(a => a.key !== 'basemapOverview')
   let bytes = 0
   for (const a of assets) {
     const f = new File(getCacheDir(), a.fileName)
@@ -669,7 +668,7 @@ export function countryDownloadBytes(country: string, optionalKeys: ReadonlySet<
   if (!files) return null
   let bytes = 0
   for (const a of assetsFor(country)) {
-    if (a.key === 'basemapOverview' || SHARED_KEYS.has(a.key)) continue
+    if (a.key === 'basemapOverview') continue
     if (!a.required && !optionalKeys.has(a.key) && !(a.bundledWith && optionalKeys.has(a.bundledWith))) continue
     const e = files[a.fileName]
     if (!e) continue
@@ -693,21 +692,11 @@ export async function downloadCountry(
   })
 }
 
-/** Files of every country in one (not the overview, which has its own rule): kept while another country's aviation
- *  data is on the device, not counted in a country's size. */
-const SHARED_KEYS: ReadonlySet<string> = new Set(['airspaceTiles'])
-
-function othersHaveAviation(country: string): boolean {
-  return deviceAviation().some(d => d.country !== country)
-}
-
 /** Remove one country's files (the shared overview stays while another country is downloaded). */
 export function clearCountry(country: string): void {
   const keepOverview = downloadedCountries().some(c => c !== country)
-  const keepShared = othersHaveAviation(country)
   for (const a of assetsFor(country)) {
     if (a.key === 'basemapOverview' && keepOverview) continue
-    if (SHARED_KEYS.has(a.key) && keepShared) continue
     const f = new File(getCacheDir(), a.fileName)
     if (f.exists) f.delete()
     setLocalMaxzoom(a.fileName, null)
@@ -862,9 +851,7 @@ export async function saveAviation(country: string): Promise<void> {
 /** Removes an auto-saved country's aviation files (never a country the pilot downloaded). */
 export function removeAutoSaved(country: string): void {
   if (readDeviceState().user.includes(country)) return
-  const keepShared = othersHaveAviation(country)
   for (const a of aviationAssets(country)) {
-    if (SHARED_KEYS.has(a.key) && keepShared) continue
     const f = new File(getCacheDir(), a.fileName)
     if (f.exists) f.delete()
   }
