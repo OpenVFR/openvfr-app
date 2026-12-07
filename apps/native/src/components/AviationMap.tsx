@@ -60,6 +60,7 @@ import {
   BASEMAP_ATTRIBUTION,
   activeCountry,
   countryArchivePmtilesUrl,
+  tileFileUrl,
 } from '../config'
 import type { GpsPosition } from '../utils/gpsTypes'
 import type { MapOrientation } from '../utils/gpsTypes'
@@ -74,7 +75,10 @@ import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom } from '../utils/offlineCache'
-import { countryArchiveFile } from '@open-vfr/shared/countryData'
+import { countryArchiveFile, countryPointTilesFile, type CountryPointTiles } from '@open-vfr/shared/countryData'
+import { useSafetyCountries } from '../hooks/useCountries'
+
+const POINT_TILE_KINDS: readonly CountryPointTiles[] = ['obstacles', 'landmarks', 'aeroways']
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
 import { useTileData } from '../hooks/useTileData'
@@ -741,6 +745,8 @@ const FARMLAND_CREAM = 'rgba(232, 240, 218, 0.85)'
 interface CountryArchiveUrls {
   cc: string; landuse: string; hillshade: string; contours: string; landuseMaxzoom: number; contoursMaxzoom: number
   basemap: string; basemapMaxzoom: number; basemapRemote: string; basemapAboveFrom: number | null
+  /** pmtiles:// URL of each published display-tiles archive of the country (point_tiles), absent when not published. */
+  pointTiles: Partial<Record<'obstacles' | 'landmarks' | 'aeroways', string>>
 }
 
 // One basemap stack per country (BASEMAP_BY_VIEW), built once: ~70 layer specs, the same every render.
@@ -754,6 +760,42 @@ function countryAboveStack(cc: string, from: number): AnyLayer[] {
   const s = _stacks[cc] ?? (countryStack(cc), _stacks[cc]!)
   return (s.above[from] ??= aboveLevelStack(s.stack, cc, from).filter((l): l is AnyLayer => l != null))
 }
+
+/** Props of one map layer (id required), for layer sets drawn from more than one source. */
+type LayerProps = React.ComponentProps<typeof Layer> & { id: string }
+
+/** Ids of the obstacle/landmark symbol layers of the tile sources now mounted: the snap and tap queries add them to their
+ *  fixed lists (MapLibre ignores an id that is not in the style). */
+let _tileSymbolLayers: string[] = []
+const snapLayers = () => (_tileSymbolLayers.length ? [...SNAP_LAYERS, ..._tileSymbolLayers] : SNAP_LAYERS)
+const smallSymbolLayers = () => (_tileSymbolLayers.length ? [...SMALL_SYMBOL_LAYERS, ..._tileSymbolLayers] : SMALL_SYMBOL_LAYERS)
+
+/**
+ * One heavy dataset (obstacles / landmarks / taxiways) of the countries in view that are NOT in the safety set, from
+ * their display tiles (<cc>-<kind>.pmtiles, source layer = kind): the same layers as the GeoJSON source, ids `<id>@cc`,
+ * each just below its GeoJSON twin. A view touching a large country no longer loads its whole file (Germany: 24 MB of
+ * these froze the JS thread). Remote only: offline, these countries show none (the safety countries' data is on the
+ * device). Keyed by URL like the landuse sources.
+ */
+const PointTileLayers = React.memo(function PointTileLayers({ kind, countries, archives, layers }: {
+  kind: 'obstacles' | 'landmarks' | 'aeroways'
+  countries: readonly string[]
+  archives: readonly CountryArchiveUrls[]
+  layers: readonly LayerProps[]
+}) {
+  return (
+    <>
+      {archives.filter(a => countries.includes(a.cc) && a.pointTiles[kind]).map(({ cc, pointTiles }) => (
+        <VectorSource key={`${kind}-tiles@${cc}|${pointTiles[kind]}`} id={`${kind}-tiles@${cc}`} url={pointTiles[kind]!} onPress={() => {}}
+          attribution={kind === 'obstacles' ? undefined : '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors (ODbL)'}>
+          {layers.map(p => (
+            <Layer key={p.id} {...p} id={`${p.id}@${cc}`} {...{ 'source-layer': kind } as any} beforeId={p.id} />
+          ))}
+        </VectorSource>
+      ))}
+    </>
+  )
+})
 
 /** A per-country basemap layer as a component, inserted below its slot (see @open-vfr/shared/basemapStack slots). */
 function StackLayer({ spec }: { spec: AnyLayer }) {
@@ -1251,6 +1293,7 @@ const AerodromeDetailsLayers = React.memo(function AerodromeDetailsLayers({ data
 const StaticMapLayers = React.memo(function StaticMapLayers({
   distanceUnit,
   landuseCountries,
+  pointTileCountries,
   aerodromesData,
   airspaceCeilingFt,
   airspaceData,
@@ -1322,6 +1365,91 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   // BASEMAP_BY_VIEW: basemap, relief, contours and the water cover are mounted only for the countries near the view /
   // route / position (landuseCountries, capped in MapScreen). Off: relief and contours for every map country, as before.
   const mountedByView = (cc: string) => !BASEMAP_BY_VIEW || !landuseCountries || landuseCountries.includes(cc)
+
+  // Taxiways, landmarks, obstacles: one layer set each, drawn from the GeoJSON of the safety countries (route,
+  // position, home: their data is on the device and the alerts read it) AND from the display tiles of the other countries
+  // in view (PointTileLayers: only what the view needs, instead of their whole files).
+  const aerowayLayers = React.useMemo((): LayerProps[] => [
+    {
+      id: 'taxiway-line', type: 'line', minzoom: 13,
+      filter: ['in', ['get', 'kind'], ['literal', ['taxiway', 'apron']]],
+      layout: { visibility: showRunways ? 'visible' : 'none', 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': ['match', ['get', 'kind'], 'taxiway', '#d4cc8a', '#c8c8b0'],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 1, 16, ['match', ['get', 'kind'], 'taxiway', 6, 4]],
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 0.85],
+      },
+    },
+    // Designator letters (A, B, Y ...) repeated along the line; text-font is required on MapLibre Native.
+    {
+      id: 'taxiway-label', type: 'symbol', minzoom: 14,
+      filter: ['all', ['==', ['get', 'kind'], 'taxiway'], ['!=', ['get', 'name'], '']],
+      layout: {
+        visibility: showRunways ? 'visible' : 'none',
+        'symbol-placement': 'line',
+        'text-field': ['get', 'name'],
+        'text-font': ['Noto Sans Medium'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 14, 11, 16, 14, 18, 18],
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: { 'text-color': '#4a3f10', 'text-halo-color': '#fffce0', 'text-halo-width': 2 },
+    },
+  ] as unknown as LayerProps[], [showRunways])
+  const landmarkLayers = React.useMemo((): LayerProps[] => [
+    {
+      id: 'landmarks-circle', type: 'symbol', minzoom: 10,
+      layout: {
+        visibility: showLandmarks ? 'visible' : 'none',
+        'icon-image': ['match', ['get', 'kind'],
+          'church', 'lmk-church', 'mast', 'lmk-mast', 'windmill', 'lmk-windmill', 'water_tower', 'lmk-water-tower', 'chimney', 'lmk-chimney',
+          'lmk-church'],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.3, 14, 0.5],
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
+      },
+    },
+    ...LANDMARK_LABEL_COLORS.map(lk => ({
+      id: `landmarks-label-${lk.k}`, type: 'symbol', minzoom: 13,
+      filter: landmarkLabelFilter(['all', ['!=', ['get', 'name'], ''], lk.f] as any, landmarkNamesTaken),
+      layout: {
+        visibility: showLandmarks ? 'visible' : 'none',
+        'text-field': ['get', 'name'],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 13, 9, 16, 11],
+        'text-variable-anchor': LABEL_ANCHORS,
+        'text-radial-offset': 0.7,
+        'text-justify': 'auto',
+        'text-optional': true,
+      },
+      paint: { 'text-color': lk.col, 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.5 },
+    })),
+  ] as unknown as LayerProps[], [showLandmarks, landmarkNamesTaken])
+  const obstacleLayers = React.useMemo((): LayerProps[] => [
+    {
+      id: 'obstacles-circle', type: 'symbol', minzoom: 9,
+      layout: {
+        visibility: showObstacles ? 'visible' : 'none',
+        'icon-image': ['match', ['get', 'kind'],
+          'wind_turbine', 'obs-wind-turbine', 'tower', 'obs-tower', 'chimney', 'obs-chimney', 'building', 'obs-building',
+          'obs-other'],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.22, 11, 0.35, 14, 0.5],
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
+      },
+    },
+    {
+      id: 'obstacles-label', type: 'symbol', minzoom: 12,
+      layout: {
+        visibility: showObstacles ? 'visible' : 'none',
+        'text-field': obstacleLabelExpression(distanceUnit === 'km' ? 'm' : 'ft'),
+        'text-size': 10,
+        'text-offset': [0, 1.1],
+        'text-font': ['Noto Sans Regular'],
+      },
+      paint: { 'text-color': theme.textMuted, 'text-halo-color': theme.surfaceBase, 'text-halo-width': 1 },
+    },
+  ] as unknown as LayerProps[], [showObstacles, distanceUnit, theme])
   const AS_PARAMS: Record<'ctr' | 'tma' | 'g' | 'r' | 'dng' | 'act', AsParams> = {
     ctr: { inset: { w: 6, off: 3,   op: 0.22 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
     tma: { inset: { w: 10, off: 5,  op: 0.28 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
@@ -1697,40 +1825,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
 
         {/* ── OSM taxiways / aprons (under the runways, same toggle) ── */}
         <GeoJSONSource id="osm-aeroways" data={aeroWaysData}>
-          <Layer
-            id="taxiway-line"
-            type="line"
-            minzoom={13}
-            filter={['in', ['get', 'kind'], ['literal', ['taxiway', 'apron']]] as any}
-            layout={{ visibility: showRunways ? 'visible' : 'none', 'line-cap': 'round', 'line-join': 'round' }}
-            paint={{
-              'line-color': ['match', ['get', 'kind'], 'taxiway', '#d4cc8a', '#c8c8b0'] as any,
-              'line-width': [
-                'interpolate', ['linear'], ['zoom'],
-                13, 1,
-                16, ['match', ['get', 'kind'], 'taxiway', 6, 4],
-              ] as any,
-              'line-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 0.85] as any,
-            }}
-          />
-          {/* Designator letters (A, B, Y ...) repeated along the line; text-font is required on MapLibre Native. */}
-          <Layer
-            id="taxiway-label"
-            type="symbol"
-            minzoom={14}
-            filter={['all', ['==', ['get', 'kind'], 'taxiway'], ['!=', ['get', 'name'], '']] as any}
-            layout={{
-              visibility: showRunways ? 'visible' : 'none',
-              'symbol-placement': 'line',
-              'text-field': ['get', 'name'] as any,
-              'text-font': ['Noto Sans Medium'],
-              'text-size': ['interpolate', ['linear'], ['zoom'], 14, 11, 16, 14, 18, 18] as any,
-              'text-allow-overlap': true,
-              'text-ignore-placement': true,
-            }}
-            paint={{ 'text-color': '#4a3f10', 'text-halo-color': '#fffce0', 'text-halo-width': 2 }}
-          />
+          {aerowayLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
+        <PointTileLayers kind="aeroways" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={aerowayLayers} />
 
         {/* ── Runways ──────────────────────────────────────── */}
         <GeoJSONSource id="ofm-runways" data={runwaysData}>
@@ -1776,51 +1873,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         {/* Landmarks sit below the details, aerodromes, navaids and reporting points: a church that is also a reporting point must not cover its triangle. */}
         {/* ── OSM Landmarks ─────────────────────────────────── */}
         <GeoJSONSource id="osm-landmarks" onPress={() => {}} data={landmarksData}>
-          <Layer
-            id="landmarks-circle"
-            type="symbol"
-            minzoom={10}
-            layout={{
-              visibility: showLandmarks ? 'visible' : 'none',
-              'icon-image': [
-                'match', ['get', 'kind'],
-                'church',      'lmk-church',
-                'mast',        'lmk-mast',
-                'windmill',    'lmk-windmill',
-                'water_tower', 'lmk-water-tower',
-                'chimney',     'lmk-chimney',
-                               'lmk-church',
-              ],
-              'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.3, 14, 0.5],
-              'icon-allow-overlap': true,
-              'icon-ignore-placement': true,
-            }}
-          />
-          {LANDMARK_LABEL_COLORS.map(lk => (
-            <Layer
-              key={lk.k}
-              id={`landmarks-label-${lk.k}`}
-              type="symbol"
-              minzoom={13}
-              filter={landmarkLabelFilter(['all', ['!=', ['get', 'name'], ''], lk.f] as any, landmarkNamesTaken) as any}
-              layout={{
-                visibility: showLandmarks ? 'visible' : 'none',
-                'text-field': ['get', 'name'],
-                'text-font': ['Noto Sans Regular'],
-                'text-size': ['interpolate', ['linear'], ['zoom'], 13, 9, 16, 11],
-                'text-variable-anchor': LABEL_ANCHORS,
-                'text-radial-offset': 0.7,
-                'text-justify': 'auto',
-                'text-optional': true,
-              }}
-              paint={{
-                'text-color': lk.col,
-                'text-halo-color': 'rgba(255,255,255,0.9)',
-                'text-halo-width': 1.5,
-              }}
-            />
-          ))}
+          {landmarkLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
+        <PointTileLayers kind="landmarks" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={landmarkLayers} />
 
         {/* ── Aerodrome details (experimental): areas, circuits, holding orbits ── */}
         {detailsData && <AerodromeDetailsLayers data={detailsData} showCircuits={showCircuits} showHoldings={showHoldings} showWaypoints={showVfrWaypoints}
@@ -2054,43 +2109,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
 
         {/* ── Obstacles ────────────────────────────────────── */}
         <GeoJSONSource id="openaip-obstacles" onPress={() => {}} data={obstaclesData}>
-            <Layer
-              id="obstacles-circle"
-              layout={{
-                visibility: showObstacles ? 'visible' : 'none',
-                'icon-image': [
-                  'match', ['get', 'kind'],
-                  'wind_turbine', 'obs-wind-turbine',
-                  'tower',        'obs-tower',
-                  'chimney',      'obs-chimney',
-                  'building',     'obs-building',
-                                  'obs-other',
-                ],
-                'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.22, 11, 0.35, 14, 0.5],
-                'icon-allow-overlap': true,
-                'icon-ignore-placement': true,
-              }}
-              type="symbol"
-              minzoom={9}
-            />
-            <Layer
-              id="obstacles-label"
-              type="symbol"
-              minzoom={12}
-              layout={{
-                visibility: showObstacles ? 'visible' : 'none',
-                'text-field': obstacleLabelExpression(distanceUnit === 'km' ? 'm' : 'ft') as any,
-                'text-size': 10,
-                'text-offset': [0, 1.1],
-                'text-font': ['Noto Sans Regular'],
-              }}
-              paint={{
-                'text-color': theme.textMuted,
-                'text-halo-color': theme.surfaceBase,
-                'text-halo-width': 1,
-              }}
-            />
+            {obstacleLayers.map(p => <Layer key={p.id} {...p} />)}
           </GeoJSONSource>
+        <PointTileLayers kind="obstacles" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={obstacleLayers} />
         {/* ── Runway threshold designators ─────────────────── */}
         <GeoJSONSource id="ofm-runway-thresholds" data={runwayThresholdsData}>
           <Layer
@@ -2447,8 +2468,16 @@ export const AviationMap = React.memo(function AviationMap({
     const f = countryArchiveFile(cc, k)
     return resolveFileUri(f).startsWith('file://') ? `${f}:L${localMaxzoom(f) ?? ''}` : `${f}:R`
   })).join(',')
+  // The display tiles of the heavy datasets, by their manifest version (a new version swaps the source).
+  const pointTilesKey = mapCountryList.flatMap(cc => POINT_TILE_KINDS.map(k => {
+    const f = countryPointTilesFile(cc, k)
+    return `${f}:${getCachedTileManifest()?.files?.[f]?.sha256 ?? ''}`
+  })).join(',')
   const countryArchives = useMemo<CountryArchiveUrls[]>(() => mapCountryList.map(cc => ({
     cc,
+    pointTiles: Object.fromEntries(POINT_TILE_KINDS
+      .filter(k => !!getCachedTileManifest()?.files?.[countryPointTilesFile(cc, k)])
+      .map(k => [k, `pmtiles://${tileFileUrl(countryPointTilesFile(cc, k))}`])),
     landuse:   countryArchivePmtilesUrl(cc, 'landuse', resolveFileUri),
     hillshade: countryArchivePmtilesUrl(cc, 'hillshade', resolveFileUri),
     contours:  countryArchivePmtilesUrl(cc, 'contours', resolveFileUri),
@@ -2466,7 +2495,23 @@ export const AviationMap = React.memo(function AviationMap({
       return online && mz != null && mz < 12 && resolveFileUri(f).startsWith('file://') ? mz + 1 : null
     })(),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  })), [mapCountryList, manifestReady, archiveFilesKey])
+  })), [mapCountryList, manifestReady, archiveFilesKey, pointTilesKey])
+  // Heavy datasets from tiles: the countries mounted by view (landuseCountries: scope + ring, kept a few minutes) that
+  // are not in the safety set (those are drawn from their GeoJSON, which the alerts read and the device stores).
+  const safetyCountries = useSafetyCountries()
+  const pointTileCountries = useMemo(
+    () => (landuseCountries ?? mapCountryList).filter(cc => !safetyCountries.includes(cc)),
+    [landuseCountries, mapCountryList, safetyCountries],
+  )
+  useEffect(() => {
+    _tileSymbolLayers = countryArchives
+      .filter(a => pointTileCountries.includes(a.cc))
+      .flatMap(a => [
+        ...(a.pointTiles.obstacles ? [`obstacles-circle@${a.cc}`] : []),
+        ...(a.pointTiles.landmarks ? [`landmarks-circle@${a.cc}`] : []),
+      ])
+    return () => { _tileSymbolLayers = [] }
+  }, [countryArchives, pointTileCountries])
   const onViewportChangeRef = useRef(onViewportChange)
   onViewportChangeRef.current = onViewportChange
 
@@ -2794,7 +2839,7 @@ export const AviationMap = React.memo(function AviationMap({
     if (!cb || !wp) return
     const map = mapRef.current
     const box: [[number, number], [number, number]] = [[point[0] - SNAP_PX, point[1] - SNAP_PX], [point[0] + SNAP_PX, point[1] + SNAP_PX]]
-    const under = map ? map.queryRenderedFeatures(box, { layers: SNAP_LAYERS }).catch(() => [] as Feature[]) : Promise.resolve([] as Feature[])
+    const under = map ? map.queryRenderedFeatures(box, { layers: snapLayers() }).catch(() => [] as Feature[]) : Promise.resolve([] as Feature[])
     void under.then(fs => cb(wpIndex, fs as Feature[], [wp.lng, wp.lat], [point[0], point[1]]))
   }, [])
   const onRouteDragStartRef = useRef(onRouteDragStart)
@@ -2855,7 +2900,7 @@ export const AviationMap = React.memo(function AviationMap({
     try {
       const hits = await map.queryRenderedFeatures(
         [[lifted[0] - SNAP_PX, lifted[1] - SNAP_PX], [lifted[0] + SNAP_PX, lifted[1] + SNAP_PX]],
-        { layers: neighboursOf == null ? SNAP_LAYERS : [...SNAP_LAYERS, 'route-pts-circle'] },
+        { layers: neighboursOf == null ? snapLayers() : [...snapLayers(), 'route-pts-circle'] },
       )
       const out = buildSnapCandidates(hits.filter((f) => f.properties?.featureType !== 'wp'))
       if (neighboursOf != null) {
@@ -3465,7 +3510,7 @@ export const AviationMap = React.memo(function AviationMap({
           ),
           mapRef.current.queryRenderedFeatures(
             [[point[0] - SNAP_PX_LOCAL, point[1] - SNAP_PX_LOCAL], [point[0] + SNAP_PX_LOCAL, point[1] + SNAP_PX_LOCAL]],
-            { layers: SNAP_LAYERS },
+            { layers: snapLayers() },
           ),
           mapRef.current.queryRenderedFeatures(
             [[point[0] - SNAP_PX_LOCAL, point[1] - SNAP_PX_LOCAL], [point[0] + SNAP_PX_LOCAL, point[1] + SNAP_PX_LOCAL]],
@@ -3586,7 +3631,7 @@ export const AviationMap = React.memo(function AviationMap({
         routeTaps ? map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: ['route-pts-circle'] }) : none,
         routeTaps && onLegPress && waypoints.length >= 2 ? map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: ['route-legs-hit'] }) : none,
         map.queryRenderedFeatures(boxOf(slop), { layers: TAP_POINT_LAYERS }),
-        map.queryRenderedFeatures(boxOf(SMALL_SYMBOL_TAP_PX), { layers: SMALL_SYMBOL_LAYERS }),
+        map.queryRenderedFeatures(boxOf(SMALL_SYMBOL_TAP_PX), { layers: smallSymbolLayers() }),
         // a runway number on the map: tapping it chooses that runway end (see below)
         planningMode ? none : map.queryRenderedFeatures(boxOf(RUNWAY_END_TAP_PX), { layers: ['runway-threshold-label'] }).catch(() => [] as Feature[]),      // fail soft: a missing layer must not break the other taps
       ]).then(([trafficHits, ptHits, legHits, bigPointHits, smallPointHits, endHits]) => {
@@ -3874,6 +3919,7 @@ export const AviationMap = React.memo(function AviationMap({
           contoursMounted={contoursMounted}
           countryArchives={countryArchives}
           landuseCountries={landuseCountries}
+          pointTileCountries={pointTileCountries}
           hillshadeMounted={hillshadeMounted}
           landmarksData={landmarksData}
           landuseMounted={landuseMounted}

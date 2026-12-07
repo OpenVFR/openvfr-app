@@ -16,7 +16,10 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   fetchAvailableCountries, resolveSelectedCountries, type AvailableCountry,
 } from '@open-vfr/shared/countries'
-import { setActiveCountries, getActiveCountries, setServedCountries, getServedCountries, onServedCountriesChange } from '@open-vfr/shared/countryData'
+import {
+  setActiveCountries, getActiveCountries, setServedCountries, getServedCountries, onServedCountriesChange,
+  getSafetyCountries, onSafetyCountriesChange,
+} from '@open-vfr/shared/countryData'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
 import { settings as db } from '../db'
 import { API_BASE, activeCountry, setHomeCountry } from '../config'
@@ -122,6 +125,16 @@ export function useActiveCountry(): { country: string; ready: boolean } {
     return () => { listeners.delete(onState) }
   }, [])
   return { country, ready: loaded }
+}
+
+/** The safety set (route + position + home), re-rendering on change. */
+export function useSafetyCountries(): string[] {
+  const [safety, setSafety] = useState(getSafetyCountries)
+  useEffect(() => {
+    setSafety(getSafetyCountries())
+    return onSafetyCountriesChange(setSafety)
+  }, [])
+  return safety
 }
 
 /** Every served country (the map draws all their basemaps), re-rendering on change. */

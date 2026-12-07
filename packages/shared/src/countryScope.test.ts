@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { countriesInScope, countriesNearView, routeOfflineGaps, retainRecentCountries, capMapCountries } from './countryScope'
+import { countriesInScope, countriesNearView, routeOfflineGaps, retainRecentCountries, capMapCountries, approxViewBounds, trackCountries } from './countryScope'
 
 const served = ['se', 'dk', 'de', 'at']
 
@@ -71,4 +71,17 @@ test('capMapCountries keeps the safety countries and the nearest others', () => 
   expect(capMapCountries(['at', 'de', 'dk', 'se'], ['at'], view, 10)).toEqual(['at', 'de', 'dk', 'se'])
   // the safety set alone may exceed the budget: it is never cut
   expect(capMapCountries(['at', 'de', 'dk', 'se'], ['at', 'de', 'se'], view, 2)).toEqual(['at', 'de', 'se'])
+})
+
+test('approxViewBounds: a z10 tablet view over Copenhagen lies inside Denmark\'s box and puts dk in scope', () => {
+  const b = approxViewBounds({ lat: 55.62, lng: 12.65 }, 10, 800, 1340)
+  expect(b[0]).toBeLessThan(12.65); expect(b[2]).toBeGreaterThan(12.65)
+  expect(b[2] - b[0]).toBeCloseTo(800 / (512 * 1024) * 360, 6)
+  expect(countriesInScope({ served, view: b, zoom: 10 })).toContain('dk')
+})
+
+test('trackCountries: the served countries a logged track crosses', () => {
+  const track = [{ lat: 55.6, lng: 13.0 }, ...Array.from({ length: 40 }, (_, i) => ({ lat: 55.6 - i * 0.05, lng: 13.0 - i * 0.07 }))]
+  expect(trackCountries(JSON.stringify(track), served)).toEqual(expect.arrayContaining(['se', 'dk']))
+  expect(trackCountries('not json', served)).toEqual([])
 })

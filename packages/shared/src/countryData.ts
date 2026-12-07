@@ -62,6 +62,14 @@ export function countryArchiveFile(country: string, kind: CountryArchive): strin
   return `${country}-${kind}.pmtiles`
 }
 
+/** The heavy point/line datasets also published as PMTiles for display (pipeline point_tiles.py; source layer = kind). */
+export type CountryPointTiles = 'obstacles' | 'landmarks' | 'aeroways'
+
+/** File name of one country's display tiles of a heavy dataset, e.g. ('de', 'obstacles') -> 'de-obstacles.pmtiles'. */
+export function countryPointTilesFile(country: string, kind: CountryPointTiles): string {
+  return `${country}-${kind}.pmtiles`
+}
+
 /** File name of one country's grid-maximum-elevation file, e.g. 'se' -> 'se-mef.mef' (see infra scripts/mef_format.py). */
 export function countryMefFile(country: string): string {
   return `${country}-mef.mef`

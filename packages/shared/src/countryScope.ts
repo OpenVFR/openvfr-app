@@ -149,3 +149,28 @@ export function capMapCountries(
   const room = Math.max(0, max - kept.length)
   return [...kept, ...extras.sort((a, b) => dist(a) - dist(b)).slice(0, room)].sort()
 }
+
+/**
+ * The view box around a centre at a zoom on a screen of width x height pixels (MapLibre's 512 px world tile, Web
+ * Mercator), for when the map moved by code and its own camera event has not arrived (a link opening the map on a
+ * place): good enough for the country scope, which uses rough boxes anyway.
+ */
+export function approxViewBounds(center: { lat: number; lng: number }, zoom: number, widthPx: number, heightPx: number): LonLatBounds {
+  const worldPx = 512 * 2 ** zoom
+  const halfLng = (widthPx / worldPx) * 180
+  const halfLat = Math.min(85, ((heightPx / worldPx) * 180) * Math.cos((center.lat * Math.PI) / 180))
+  return [center.lng - halfLng, Math.max(-85, center.lat - halfLat), center.lng + halfLng, Math.min(85, center.lat + halfLat)]
+}
+
+/**
+ * Served countries a logged track passes over (every 20th point and the last; the legs between them are sampled), for
+ * loading only those countries' airspace for a log's events instead of every served country's. Bad JSON -> [].
+ */
+export function trackCountries(trackJson: string, served: readonly string[]): string[] {
+  try {
+    const track = JSON.parse(trackJson || '[]') as { lat: number; lng: number }[]
+    if (!Array.isArray(track)) return []
+    const route = track.filter((p, i) => (i % 20 === 0 || i === track.length - 1) && Number.isFinite(p?.lat) && Number.isFinite(p?.lng))
+    return countriesInScope({ served, route })
+  } catch { return [] }
+}

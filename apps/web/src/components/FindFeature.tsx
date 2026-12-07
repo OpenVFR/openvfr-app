@@ -1,7 +1,8 @@
 import { Fragment, useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import css from './FindFeature.module.css'
-import { loadCountryGeojson, getServedCountries } from '@open-vfr/shared/countryData'
+import { loadCountryGeojson, getServedCountries, countryFileUrlReady } from '@open-vfr/shared/countryData'
+import { SEARCH_INDEX_FILE, entriesOfCountries, loadSearchIndex, searchIndexPublished } from '@open-vfr/shared/searchIndex'
 import { parseBearingDistance, pointFromBearingDistance, describeBearingDistance } from '@open-vfr/shared/bearingDistance'
 import { parseCoordinate, formatCoordinate } from '@open-vfr/shared/coordinateParse'
 import { IconX } from '@tabler/icons-react'
@@ -66,7 +67,20 @@ function loadIndex(): Promise<FindResult[]> {
   return promise
 }
 
-function buildIndex(): Promise<FindResult[]> {
+/** The published search index (one small file for every country), else the per-country files (older deployments). */
+async function buildIndex(): Promise<FindResult[]> {
+  const url = await countryFileUrlReady(SEARCH_INDEX_FILE)   // waits for the manifest first (bounded)
+  if (searchIndexPublished()) {
+    const entries = await loadSearchIndex(url)
+    if (entries) {
+      return entriesOfCountries(entries, getServedCountries())
+        .map(({ kind, id, name, sub, lng, lat }): FindResult => ({ kind, id, name, sub, lng, lat }))
+    }
+  }
+  return buildIndexFromFiles()
+}
+
+function buildIndexFromFiles(): Promise<FindResult[]> {
   {
     const aeroP = (loadCountryGeojson('aerodromes', getServedCountries()) as Promise<unknown> as Promise<IndexFc>)
       .then((fc: IndexFc) =>

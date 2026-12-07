@@ -11,18 +11,11 @@ import { formatElapsed, type FlownEvent } from '@open-vfr/shared/flightLogProfil
 import type { AircraftProfileDocType, FlightLogDocType } from '../types/db'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
 import { getServedCountries } from '@open-vfr/shared/countryData'
-import { countriesInScope } from '@open-vfr/shared/countryScope'
-
-/** Served countries the logged track passes over (every 20th point; legs between them are sampled). Only these
- *  countries' airspace is loaded, not every served country's. */
-function trackCountries(trackJson: string): string[] {
-  try {
-    const track = JSON.parse(trackJson || '[]') as { lat: number; lng: number }[]
-    const route = track.filter((_, i) => i % 20 === 0 || i === track.length - 1)
-    return countriesInScope({ served: getServedCountries(), route })
-  } catch { return [] }
-}
+import { trackCountries as trackCountriesOf } from '@open-vfr/shared/countryScope'
 import { theme } from '../styles/theme'
+
+/** Served countries the logged track crosses: only their airspace is loaded, not every served country's. */
+const trackCountries = (trackJson: string) => trackCountriesOf(trackJson, getServedCountries())
 
 const ICON: Record<FlownEvent['kind'], string> = {
   takeoff: '\u2197', landing: '\u2198', 'touch-and-go': '\u21c4', gap: '\u26a0', airspace: '\u25a3',

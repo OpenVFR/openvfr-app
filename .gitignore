@@ -8,6 +8,7 @@ apps/web/public/tiles/*.pmtiles
 apps/web/public/tiles/*.mbtiles
 apps/web/public/tiles/*.geojson
 apps/web/public/tiles/manifest.json
+apps/web/public/tiles/search-index.json
 
 # Environment
 .env

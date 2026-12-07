@@ -18,10 +18,11 @@ Live data shows its age. Short connection gaps are tolerated: requests are
 retried, and the last good value is kept instead of a blank.
 
 **The web app is for planning with a connection.** It keeps no map or
-aviation data for offline use: what is already on screen stays, anything
-else does not load, and a notice on the map says *Offline: map and aviation
-data need a connection*. To fly without a connection, use the native app
-with its offline data.
+aviation data of its own for offline use: what is on screen stays, what the
+browser still has from earlier may load, anything else does not, and a
+notice on the map says *Offline: only map data loaded earlier is
+available*. To fly without a connection, use the native app with its
+offline data.
 
 ## Countries
 
@@ -33,10 +34,10 @@ needed. A route across a border shows and checks both sides.
 In Settings you choose a **home country**: where the map starts, and the
 country the app always keeps loaded.
 
-On the native app, obstacles, landmarks and taxiways (large files) are
-shown for the countries of your route, your position and your home
-country. Looking at another country shows its airspace and aerodromes;
-plan a route there to see its obstacles too.
+On the native app, obstacles, landmarks and taxiways of a country you are
+only looking at are loaded piece by piece for the part of the map on
+screen (they need a connection); those of your route, your position and
+your home country are kept on the device.
 
 If a route reaches a country OpenVFR has no data for, the pre-flight check
 says so (*No aviation data for ...*): nothing is drawn or checked there, so
