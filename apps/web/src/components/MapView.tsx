@@ -5425,20 +5425,10 @@ export default function MapView({ auth }: { auth: AuthState }) {
           <span className={css.updateBannerText}>Aviation data updated — reload to apply</span>
           <button
             className={css.updateBannerReload}
-            onClick={async () => {
+            onClick={() => {
               markSeen()
-              // GeoJSON tiles use a StaleWhileRevalidate service-worker cache
-              // (vite.config.ts 'aviation-data') — a plain reload would serve
-              // the stale cached copy instantly and only refresh it in the
-              // background for the *next* reload. Purge it first so this
-              // reload actually fetches the updated data from network.
-              if ('caches' in window) {
-                try {
-                  await caches.delete('aviation-data')
-                } catch {
-                  // ignore — worst case the SWR cache serves stale data once more
-                }
-              }
+              // The data files are fetched by versioned URL (?v=<content hash>) and not kept by the service worker, so a
+              // plain reload fetches the new versions.
               window.location.reload()
             }}
           >

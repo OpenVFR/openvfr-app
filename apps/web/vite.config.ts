@@ -131,10 +131,15 @@ export default defineConfig({
           },
           {
             // The tile host's manifest.json: NetworkFirst, so it is current online and still there offline (the apps
-            // version every tile URL with it; without it an offline start would ask for unversioned URLs that the
-            // aviation-data cache below never holds). A request that hangs instead of failing is covered in the app:
+            // version every tile URL with it). A request that hangs instead of failing is covered in the app:
             // after a short grace it uses the manifest stored in localStorage (main.tsx). Same logic as
             // isTileManifest() in pwa-rules.ts (inline: see below).
+            //
+            // No runtime cache for the aviation GeoJSON or the map archives: the web app needs a connection for map
+            // data (it is the planning app; flying without a connection is the native app's job, with per-country
+            // downloads). A small cache (it held about two countries' files) kept evicting with several countries
+            // and only suggested an offline ability the web app does not have. The browser's HTTP cache still
+            // serves repeat loads (versioned URLs). main.tsx deletes the cache an earlier version filled.
             urlPattern: ({ url }: { url: URL }) =>
               url.pathname.endsWith('/manifest.json') && (url.pathname.includes('/tiles/') || url.hostname.startsWith('tiles.')),
             handler: 'NetworkFirst' as const,
@@ -142,24 +147,6 @@ export default defineConfig({
               cacheName: 'tile-manifest',
               // No network timeout: a slow network must not swap in an older manifest; the cached copy is for offline only.
               expiration: { maxEntries: 4 },
-            },
-          },
-          {
-            // GeoJSON aviation data files — StaleWhileRevalidate so the map
-            // renders immediately from cache on repeat visits and offline, while
-            // the updated file is fetched in the background for the next load.
-            // The apps only fetch versioned URLs (?v=<content hash>), so a cached
-            // entry is always the content its URL names.
-            // 35-day expiry covers a full AIRAC cycle with one day of margin.
-            // Workbox writes this function into sw.js as TEXT: it must not use anything from this file (no imports, no helpers).
-            // Same logic as isTileGeojson() in pwa-rules.ts, which the unit test checks; keep them identical.
-            // Tile data comes from the same-origin /tiles/ path (dev, proxied) or a host such as tiles.openvfr.org (production).
-            urlPattern: ({ url }: { url: URL }) =>
-              url.pathname.endsWith('.geojson') && (url.pathname.includes('/tiles/') || url.hostname.startsWith('tiles.')),
-            handler: 'StaleWhileRevalidate' as const,
-            options: {
-              cacheName: 'aviation-data',
-              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 35 },
             },
           },
           {

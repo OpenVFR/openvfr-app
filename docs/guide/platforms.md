@@ -32,8 +32,8 @@ Legend: **Yes** = available, **Partial** = available with differences
 | Satellite basemap | Yes | Yes | Not available while flying. |
 | Themes: dark, light, high contrast | Yes | Yes | |
 | UI scale | No | Yes | Native setting. |
-| Country / region selection | Yes | Yes | Web: region selector. Native: Country section in Settings. |
-| Offline use | Partial | Partial | Web caches in the browser. Native has an Offline data section in Settings. See below. |
+| Home country | Yes | Yes | Settings. The map shows every country with data; no country to pick. |
+| Offline use | App only | Yes | Web: the app starts offline once installed, but map and aviation data need a connection. Native: aviation data of home, position and route kept automatically, countries downloadable under Settings → Offline data. See below. |
 | Open a link to an aerodrome or position | Yes | Yes | `?ad=` / `?c=` links open the app on that place. |
 | Open a link to a saved route | Yes | Yes | `?route=` links, e.g. from an AI assistant. On the phone only `openvfr://map?route=<id>` opens the app; a web address opens the browser. |
 
@@ -114,10 +114,12 @@ Legend: **Yes** = available, **Partial** = available with differences
 - **Location in the background.** A web page can only track you while it
   is open and allowed to run. The native app keeps a background service
   running in flying mode.
-- **Storage and offline.** The web app keeps data in the browser and caches
-  the app itself, so it also starts offline once installed. The native app
-  stores data on the device and manages downloaded map data under
-  Settings → Offline data.
+- **Storage and offline.** The web app keeps your data (routes, aircraft,
+  places, logs) in the browser and caches the app itself, so it also starts
+  offline once installed; map and aviation data need a connection. The
+  native app stores data on the device, keeps the aviation data of your
+  home, position and route countries automatically, and manages downloaded
+  countries under Settings → Offline data.
 - **Sensors.** Phone barometer, vario hardware and receiver inputs are
   native only.
 - **Files.** The web app downloads files (GPX). Native opens the system
