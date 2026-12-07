@@ -25,22 +25,31 @@ const RETRY_MS = 20_000
  * Use useTileData only where the code needs the features (declutter, the ATC ring, details). Keeps the last value while
  * the next loads; an empty collection until there is any.
  */
-export function useMapData(key: TileKey, scope: 'active' | 'safety' = 'active'): string | GeoJSON.FeatureCollection {
+export function useMapData(
+  key: TileKey, scope: 'active' | 'safety' = 'active',
+  /** Countries left out (drawn another way, e.g. from their display tiles). */
+  exclude: readonly string[] = NONE,
+): string | GeoJSON.FeatureCollection {
   const tick = useTileDataTick()
   const [retry, setRetry] = useState(0)
   const [uri, setUri] = useState<string | null>(null)
+  const excludeKey = exclude.join(',')
   useEffect(() => {
     let alive = true
     let timer: ReturnType<typeof setTimeout> | null = null
     const safety = getSafetyCountries()
-    const countries = scope === 'safety' && safety.length > 0 ? safety : getActiveCountries()
+    const countries = (scope === 'safety' && safety.length > 0 ? safety : getActiveCountries()).filter(cc => !exclude.includes(cc))
+    if (countries.length === 0) { setUri(null); return () => { alive = false } }
     mapDataUri(key, countries)
       .then((u) => { if (alive && u) setUri(prev => (prev === u ? prev : u)) })
       .catch(() => { if (alive) timer = setTimeout(() => setRetry(r => r + 1), RETRY_MS) })
     return () => { alive = false; if (timer) clearTimeout(timer) }
-  }, [key, tick, retry, scope])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, tick, retry, scope, excludeKey])
   return uri ?? EMPTY_TILE_DATA
 }
+
+const NONE: readonly string[] = []
 
 /** Stable empty collection (memoized consumers). */
 export const EMPTY_TILE_DATA: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }

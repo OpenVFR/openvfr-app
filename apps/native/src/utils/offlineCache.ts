@@ -25,7 +25,7 @@
 import { File, Directory, Paths, FileMode } from 'expo-file-system'
 import { getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
 import { tileFileUrl, tileFileUrlReady, activeCountry } from '../config'
-import { countryDatasetFile, countryArchiveFile, countryMefFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
+import { countryDatasetFile, countryArchiveFile, countryMefFile, countryPointTilesFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
 import type { DeviceCountryAviation } from '@open-vfr/shared/deviceAviationData'
 
 export interface OfflineAsset {
@@ -147,6 +147,14 @@ function buildAssets(country: () => string): OfflineAsset[] {
   dataset('landmarks',        'landmarks',        'Landmarks',             true),
   // Circuits, noise-sensitive areas, holdings and club-map features: drawn by the aerodrome details layer. Always downloaded
   // with the aerodromes (their curated fields are in that file), but may be absent: see `bundledWith`.
+  // Display tiles of the heavy datasets (pipeline point_tiles.py): the map draws obstacles, landmarks and taxiways from
+  // these, the GeoJSON is for the alerts/MSA. Travel with their dataset; may be absent (not published yet): skipped.
+  { key: 'obstaclesTiles', label: 'Obstacles (map tiles)', required: false, bundledWith: 'obstacles',
+    get fileName() { return countryPointTilesFile(c(), 'obstacles') } },
+  { key: 'landmarksTiles', label: 'Landmarks (map tiles)', required: false, bundledWith: 'landmarks',
+    get fileName() { return countryPointTilesFile(c(), 'landmarks') } },
+  { key: 'aerowaysTiles', label: 'Taxiways (map tiles)', required: false, bundledWith: 'aeroways',
+    get fileName() { return countryPointTilesFile(c(), 'aeroways') } },
   { key: 'aerodromeDetails', label: 'Aerodrome details (circuits, areas)', required: false, bundledWith: 'aerodromes',
     get fileName() { return countryDatasetFile(c(), 'aerodromeDetails') } },
   dataset('aeroways',         'aeroways',         'Taxiways & aprons',     false,
