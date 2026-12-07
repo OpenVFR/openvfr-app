@@ -26,6 +26,7 @@ import { File, Directory, Paths, FileMode } from 'expo-file-system'
 import { getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
 import { tileFileUrl, tileFileUrlReady, activeCountry } from '../config'
 import { countryDatasetFile, countryArchiveFile, countryMefFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
+import type { DeviceCountryAviation } from '@open-vfr/shared/deviceAviationData'
 
 export interface OfflineAsset {
   key:       string
@@ -173,11 +174,9 @@ export function defaultOptionalSelection(): Set<string> {
 export const REQUIRED_ASSETS: OfflineAsset[] = OFFLINE_ASSETS.filter(a => a.required)
 export const OPTIONAL_ASSETS: OfflineAsset[] = OFFLINE_ASSETS.filter(a => !a.required && !a.bundledWith)
 
-/** Assets whose outdated copy must raise the "offline data outdated" warning: the required ones plus whatever
- *  travels with one (aerodrome details: circuits, noise areas, holdings). Optional layers (basemap, terrain,
- *  contours) only get their own per-row badge: a cosmetic update is no reason to warn before a flight. */
-export const CRITICAL_ASSETS: OfflineAsset[] = OFFLINE_ASSETS.filter(a =>
-  a.required || (!!a.bundledWith && !!OFFLINE_ASSETS.find(x => x.key === a.bundledWith)?.required))
+// The "offline data outdated" warning covers the aviation files of every country on the device (deviceAviation():
+// update available or AIRAC expired); optional layers (basemap, terrain, contours) only get their own per-row badge --
+// a cosmetic update is no reason to warn before a flight.
 
 /** True once every required (flight-safety-critical) asset is cached — the
  *  minimum bar for "Offline mode" to be considered usable. Optional/cosmetic
@@ -316,10 +315,19 @@ export async function downloadAssets(
   level: OfflineDetailLevel = 'high',
 ): Promise<void> {
   const dir = getCacheDir()
-  // Files that travel with a chosen asset (the aerodrome details with the aerodromes) come along.
+  // Files that travel with a chosen asset (the aerodrome details with the aerodromes) come along -- the SAME country's
+  // (keys repeat across countries: looking them up in the home country's list fetched the home country's details).
   const list = [...assets]
-  for (const b of OFFLINE_ASSETS) if (b.bundledWith && list.some(a => a.key === b.bundledWith) && !list.includes(b)) list.push(b)
+  for (const a of assets) {
+    const cc = countryOfFile(a.fileName)
+    for (const b of cc ? assetsFor(cc) : OFFLINE_ASSETS) {
+      if (b.bundledWith === a.key && !list.some(x => x.fileName === b.fileName)) list.push(b)
+    }
+  }
   assets = list.filter(a => !isAbsentBundled(a))
+  // Readers of stored files (geoJsonCache, map sources) are told once at the end, also when a later file failed.
+  let changed = false
+  try {
   for (let i = 0; i < assets.length; i++) {
     const asset = assets[i]
     const final = new File(dir, asset.fileName)
@@ -377,6 +385,7 @@ export async function downloadAssets(
       if (prefix && !gotWhole) patchMaxZoom(dest, prefix.maxzoom)
       if (final.exists) final.delete()
       dest.move(final)
+      changed = true
       setLocalMaxzoom(asset.fileName, prefix && !gotWhole ? prefix.maxzoom : null)
       const serverHash = getCachedTileManifest()?.files?.[asset.fileName]?.sha256
       if (serverHash) {
@@ -384,11 +393,20 @@ export async function downloadAssets(
         sidecar[asset.fileName] = serverHash
         writeSidecar(sidecar)
       }
+      // The AIRAC cycle the stored airspace belongs to: lets the app tell an expired copy by the date alone, offline.
+      const cc = countryOfFile(asset.fileName)
+      if (cc && asset.key === 'airspace') {
+        const cycle = getCachedTileManifest()?.countries?.[cc]?.['airspace']?.airac_cycle ?? null
+        updateDeviceState(s => { if (cycle) s.airac[cc] = cycle; else delete s.airac[cc] })
+      }
     } catch (err) {
       if (dest.exists) dest.delete()
       if (asset.bundledWith) { console.warn(`[offlineCache] ${asset.fileName} not downloaded (optional, skipped):`, err); continue }
       throw err
     }
+  }
+  } finally {
+    if (changed) notifyDeviceData()
   }
 }
 
@@ -452,20 +470,25 @@ export async function downloadSelected(
 // asked.
 const MANIFEST_SIDECAR_NAME = 'downloaded-manifest.json'
 
+// Kept in memory once read: the multi-country data loader asks for every country's file versions on each data change.
+let _sidecar: Record<string, string> | null = null
+
 function readSidecar(): Record<string, string> {
+  if (_sidecar) return _sidecar
   const f = new File(getCacheDir(), MANIFEST_SIDECAR_NAME)
-  if (!f.exists) return {}
   try {
-    return JSON.parse(f.textSync()) as Record<string, string>
+    _sidecar = f.exists ? JSON.parse(f.textSync()) as Record<string, string> : {}
   } catch {
-    return {}
+    _sidecar = {}
   }
+  return _sidecar
 }
 
 function writeSidecar(hashes: Record<string, string>): void {
   const f = new File(getCacheDir(), MANIFEST_SIDECAR_NAME)
   if (f.exists) f.delete()
   f.write(JSON.stringify(hashes))
+  _sidecar = hashes
 }
 
 /**
@@ -494,15 +517,12 @@ export function isStale(asset: OfflineAsset): boolean {
   return localHash !== serverHash
 }
 
-/** Any critical offline asset (see CRITICAL_ASSETS) whose cached content is behind the current server manifest.
- *  Empty array = fully up to date (or manifest/sidecar unavailable to compare -- see isStale doc comment). */
-export function getStaleCriticalAssets(): OfflineAsset[] {
-  return CRITICAL_ASSETS.filter(a => isCached(a) && isStale(a))
-}
-
 export function clearCache(): void {
   const dir = getCacheDir()
   for (const entry of dir.list()) entry.delete()
+  _deviceState = null
+  _sidecar = null
+  notifyDeviceData()
 }
 
 
@@ -562,14 +582,10 @@ export function countryLevel(country: string): OfflineDetailLevel | null {
   return z == null ? 'high' : z <= 10 ? 'low' : 'medium'
 }
 
-/** Countries with their required aviation data on the device, sorted. */
+/** Countries the PILOT downloaded (Offline data screen) whose aviation data is complete, sorted. Countries whose aviation
+ *  files were only saved automatically (safety set, see saveAviation) are not listed: they have no basemap level. */
 export function downloadedCountries(): string[] {
-  const out = new Set<string>()
-  for (const e of getCacheDir().list()) {
-    const m = /^([a-z]{2})-airspace\.geojson$/.exec(e.name)
-    if (m && assetsFor(m[1]!).filter(a => a.required).every(isCached)) out.add(m[1]!)
-  }
-  return [...out].sort()
+  return readDeviceState().user.filter(hasAviationOnDevice).sort()
 }
 
 export interface CountryOfflineStatus {
@@ -590,7 +606,8 @@ export function countryStatus(country: string): CountryOfflineStatus {
   }
   return {
     country,
-    downloaded: assets.filter(a => a.required).every(isCached),
+    // Downloaded by the pilot: an automatic save of the aviation files alone is not a download (no basemap level).
+    downloaded: readDeviceState().user.includes(country) && assets.filter(a => a.required).every(isCached),
     level: countryLevel(country),
     sizeMb: Math.round(bytes / (1024 * 1024) * 10) / 10,
     stale: assets.filter(a => a.required).some(isStale),
@@ -621,6 +638,10 @@ export async function downloadCountry(
 ): Promise<void> {
   const assets = assetsFor(country).filter(a => a.required || optionalKeys.has(a.key))
   await downloadAssets(assets, onProgress, level)
+  updateDeviceState(s => {
+    if (!s.user.includes(country)) s.user.push(country)
+    delete s.autoSeen[country]
+  })
 }
 
 /** Remove one country's files (the shared overview stays while another country is downloaded). */
@@ -631,5 +652,194 @@ export function clearCountry(country: string): void {
     const f = new File(getCacheDir(), a.fileName)
     if (f.exists) f.delete()
     setLocalMaxzoom(a.fileName, null)
+  }
+  updateDeviceState(s => {
+    s.user = s.user.filter(c => c !== country)
+    delete s.autoSeen[country]
+    delete s.airac[country]
+  })
+  notifyDeviceData()
+}
+
+
+// ── Aviation data per country on the device (user downloads + automatic saves) ──
+// The pilot downloads few countries (often only the home one at a low level) and streams the rest online. What must not
+// depend on the connection is the aviation data of the SAFETY set (own position, route, home): those files are small
+// (a few MB per country) and are saved automatically while online (MapScreen's auto-save, rules in
+// @open-vfr/shared/deviceAviationData). The state below records who put a country there, when an auto-saved one was
+// last needed, the AIRAC cycle of each stored airspace file, and when the manifest was last fetched.
+
+const DEVICE_STATE_NAME = 'device-countries.json'
+
+interface DeviceState {
+  /** Countries the pilot downloaded. */
+  user: string[]
+  /** Auto-saved countries -> last time they were in the safety set (ms). */
+  autoSeen: Record<string, number>
+  /** Country -> AIRAC cycle of the stored airspace file. */
+  airac: Record<string, string>
+  /** Last time a manifest was fetched from the network (ms), null if never. */
+  lastCheck: number | null
+}
+
+const COUNTRY_FILE_RE = /^([a-z]{2})-/
+
+function countryOfFile(fileName: string): string | null {
+  return COUNTRY_FILE_RE.exec(fileName)?.[1] ?? null
+}
+
+let _deviceState: DeviceState | null = null
+
+function readDeviceState(): DeviceState {
+  if (_deviceState) return _deviceState
+  const f = new File(getCacheDir(), DEVICE_STATE_NAME)
+  let s: Partial<DeviceState> | null = null
+  if (f.exists) { try { s = JSON.parse(f.textSync()) as Partial<DeviceState> } catch { s = null } }
+  _deviceState = {
+    // First run of this version: every country whose files were complete was a download by the pilot (nothing was
+    // saved automatically before), with the shared overview as the old completeness rule required.
+    user: Array.isArray(s?.user) ? s!.user : legacyDownloadedCountries(),
+    autoSeen: s?.autoSeen && typeof s.autoSeen === 'object' ? s.autoSeen : {},
+    airac: s?.airac && typeof s.airac === 'object' ? s.airac : {},
+    lastCheck: typeof s?.lastCheck === 'number' ? s.lastCheck : null,
+  }
+  if (!s) writeDeviceState(_deviceState)
+  return _deviceState
+}
+
+function writeDeviceState(s: DeviceState): void {
+  const f = new File(getCacheDir(), DEVICE_STATE_NAME)
+  if (f.exists) f.delete()
+  f.write(JSON.stringify(s))
+}
+
+/** Bookkeeping only; readers are not told (see notifyDeviceData: only stored FILES changing matters to them). */
+function updateDeviceState(change: (s: DeviceState) => void): void {
+  const s = readDeviceState()
+  change(s)
+  writeDeviceState(s)
+}
+
+function notifyDeviceData(): void {
+  deviceListeners.forEach(l => { try { l() } catch { /* a listener's problem */ } })
+}
+
+const deviceListeners = new Set<() => void>()
+/** Called whenever stored files change (a download or automatic save completed, a country or the cache removed). */
+export function onDeviceDataChange(listener: () => void): () => void {
+  deviceListeners.add(listener)
+  return () => { deviceListeners.delete(listener) }
+}
+
+function legacyDownloadedCountries(): string[] {
+  const out = new Set<string>()
+  for (const e of getCacheDir().list()) {
+    const m = /^([a-z]{2})-airspace\.geojson$/.exec(e.name)
+    if (m && assetsFor(m[1]!).filter(a => a.required).every(isCached)) out.add(m[1]!)
+  }
+  return [...out].sort()
+}
+
+/** The aviation files of a country that are saved automatically: the required datasets (not the shared overview), the
+ *  files bundled with them (aerodrome details), and the large-lakes file the glide check reads. No archives. */
+export function aviationAssets(country: string): OfflineAsset[] {
+  return assetsFor(country).filter(a => (a.required && a.key !== 'basemapOverview') || !!a.bundledWith || a.key === 'lakes')
+}
+
+/** The country's required aviation datasets are all on the device (user download or automatic save). */
+export function hasAviationOnDevice(country: string): boolean {
+  return assetsFor(country).filter(a => a.required && a.key !== 'basemapOverview').every(isCached)
+}
+
+/** Every country with aviation files on the device, with completeness, update and AIRAC state (manifest as known now). */
+export function deviceAviation(): DeviceCountryAviation[] {
+  const s = readDeviceState()
+  const out: DeviceCountryAviation[] = []
+  for (const e of getCacheDir().list()) {
+    const m = /^([a-z]{2})-airspace\.geojson$/.exec(e.name)
+    if (!m) continue
+    const cc = m[1]!
+    out.push({
+      country: cc,
+      onDevice: hasAviationOnDevice(cc),
+      updateAvailable: aviationAssets(cc).some(isStale),
+      cycle: s.airac[cc] ?? null,
+    })
+  }
+  return out.sort((a, b) => a.country.localeCompare(b.country))
+}
+
+/** Countries whose aviation files were saved automatically (not downloaded by the pilot). */
+export function autoSavedCountries(): string[] {
+  const user = new Set(readDeviceState().user)
+  return deviceAviation().map(d => d.country).filter(c => !user.has(c))
+}
+
+/**
+ * Saves (or brings up to date) a country's aviation files on the device: the missing and the outdated ones. Called
+ * online only. A country the pilot did not download is recorded as auto-saved, last needed now.
+ */
+export async function saveAviation(country: string): Promise<void> {
+  const todo = aviationAssets(country).filter(a => !isCached(a) || isStale(a))
+  if (todo.length > 0) await downloadAssets(todo)
+  updateDeviceState(s => { if (!s.user.includes(country)) s.autoSeen[country] = Date.now() })
+}
+
+/** Removes an auto-saved country's aviation files (never a country the pilot downloaded). */
+export function removeAutoSaved(country: string): void {
+  if (readDeviceState().user.includes(country)) return
+  for (const a of aviationAssets(country)) {
+    const f = new File(getCacheDir(), a.fileName)
+    if (f.exists) f.delete()
+  }
+  updateDeviceState(s => { delete s.autoSeen[country]; delete s.airac[country] })
+  notifyDeviceData()
+}
+
+/** Last-needed times of the auto-saved countries, and a way to store the pruned map (see pruneAutoSaved). */
+export function autoSavedLastSeen(): Record<string, number> {
+  return { ...readDeviceState().autoSeen }
+}
+export function setAutoSavedLastSeen(lastSeen: Record<string, number>): void {
+  updateDeviceState(s => { s.autoSeen = { ...lastSeen } })
+}
+
+/** The pilot's own downloads (for the auto-save rules). */
+export function userDownloadedCountries(): string[] {
+  return [...readDeviceState().user]
+}
+
+/** Records that a manifest was just fetched from the network ("last checked" in the freshness notice). */
+export function recordManifestCheck(at: number = Date.now()): void {
+  updateDeviceState(s => { s.lastCheck = at })
+}
+
+/** When a manifest was last fetched from the network (ms), null if never. */
+export function lastManifestCheck(): number | null {
+  return readDeviceState().lastCheck
+}
+
+/**
+ * The downloaded copy of a file when it may be used instead of the network: on the device, and either no manifest entry
+ * to compare with (offline start without a stored manifest, a file the server dropped) or its recorded hash equals the
+ * manifest's. null otherwise (not stored, or the server has another version: fetch, and fall back to the copy only if
+ * that fails).
+ */
+export function currentLocalUri(fileName: string): string | null {
+  const f = new File(getCacheDir(), fileName)
+  if (!f.exists || (f.size ?? 0) === 0) return null
+  const serverHash = getCachedTileManifest()?.files?.[fileName]?.sha256
+  if (!serverHash) return f.uri
+  return readSidecar()[fileName] === serverHash ? f.uri : null
+}
+
+/** The downloaded copy of a JSON file, parsed off the synchronous path; null when there is none or it is damaged (then
+ *  deleted, so it is fetched again). */
+export async function readLocalJson(fileName: string): Promise<unknown | null> {
+  const f = new File(getCacheDir(), fileName)
+  if (!f.exists || (f.size ?? 0) === 0) return null
+  try { return JSON.parse(await f.text()) } catch {
+    try { f.delete() } catch { /* nothing more to do */ }
+    return null
   }
 }

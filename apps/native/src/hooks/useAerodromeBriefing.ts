@@ -18,7 +18,8 @@ import { fetchAmbientWx, type AmbientWx } from '@open-vfr/shared/fetchWind'
 import { fetchNotams, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { distanceNm } from '@open-vfr/shared/routeCalc'
 import { loadStations, type StationRecord } from '@open-vfr/shared/wxStations'
-import { API_BASE, tileUrlReady } from '../config'
+import { API_BASE } from '../config'
+import { tileDataSourceReady } from '../utils/geoJsonCache'
 import { authHeaders } from '../utils/authClient'
 
 // Fallback search radius -- same as AerodromePopup's, wide enough to reach a
@@ -68,7 +69,7 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
 
     authHeaders().then((headers) => {
       const wxPromise = lat != null && lng != null
-        ? tileUrlReady('aerodromes').then(loadStations)
+        ? tileDataSourceReady('aerodromes').then(loadStations)
             .catch(() => [] as StationRecord[])
             .then((stations) => {
               const candidates: WxStationCandidate[] = stations

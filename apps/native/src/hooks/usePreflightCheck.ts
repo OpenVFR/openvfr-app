@@ -24,7 +24,10 @@ import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
 import { useMefGrids } from './useMefGrids'
 import { useAppActive } from './useAppActive'
-import { useCountries } from './useCountries'
+import { useCountries, useServedCountries } from './useCountries'
+import { countriesInScope } from '@open-vfr/shared/countryScope'
+import { expiredOnDevice, routeNotOnDevice } from '@open-vfr/shared/deviceAviationData'
+import { deviceAviation } from '../utils/offlineCache'
 import { useRegionalNotamsState } from './useRegionalNotams'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import type { LegMsa } from './useLegMsa'
@@ -140,9 +143,21 @@ export function usePreflightCheck(opts: {
     )
   }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, airspaceFailed, aerodromesFailed, signedIn, regional.failed, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
 
+  // Route coverage: countries without OpenVFR data at all (served list), and served route countries whose aviation data
+  // is not on the device or is stored from an ended cycle. Online, the automatic save fills the device within seconds
+  // and these prompts go away by themselves (dataTick: stored files changed); offline they stay, which is the point.
+  const served = useServedCountries()
+  const device = useMemo(() => {
+    if (!active) return { notOnDevice: [] as string[], expired: [] as { country: string; cycle: string }[] }
+    const routeCc = countriesInScope({ served, route: waypoints })
+    const stored = deviceAviation()
+    const expired = expiredOnDevice(stored).filter(e => routeCc.includes(e.country))
+    return { notOnDevice: routeNotOnDevice(routeCc, stored), expired }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, served, waypoints, dataTick])
   const prompts = useMemo(
-    () => computePrompts({ waypoints, legWinds, windsLoading }),
-    [waypoints, legWinds, windsLoading],
+    () => computePrompts({ waypoints, legWinds, windsLoading, served, notOnDevice: device.notOnDevice, expiredOnDevice: device.expired }),
+    [waypoints, legWinds, windsLoading, served, device],
   )
 
   return { warnings, prompts, loading: active && (!msa.ready || !profile), waypoints }

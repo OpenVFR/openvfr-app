@@ -1,6 +1,6 @@
 ---
 title: Offline use and data updates
-description: How OpenVFR works without a connection, how data is kept up to date, and how to choose a country.
+description: How OpenVFR works without a connection, how data is kept up to date, and how countries are handled.
 sidebar:
   order: 15
 ---
@@ -18,19 +18,19 @@ Anything you have loaded stays usable; live data shows its age. Short
 connection gaps are tolerated: requests are retried, and the last good
 value is kept instead of a blank.
 
-## Country
+## Countries
 
-Map data is per country. In Settings choose the **country**; one is active
-at a time. The map and all datasets switch to it.
+There is no country to pick. The map shows every country OpenVFR has data
+for, and the aviation data (airspace, aerodromes, obstacles, ...) of the
+countries you are looking at, flying in or planning through is loaded as
+needed. A route across a border shows and checks both sides.
 
-The first time you use the app, once the map is up and the start-up
-questions (such as the barometer and passkey offers) are answered, a
-short **Where do you fly?** card asks which country to use. It appears
-once, only when more than one country is available, and never during a
-flight. Until you answer, the default country is used. The list is
-alphabetical, gets a search field once more than eight countries are
-available, and tags the country matching your device's region as
-*Suggested*.
+In Settings you choose a **home country**: where the map starts, and the
+country the app always keeps loaded.
+
+If a route reaches a country OpenVFR has no data for, the pre-flight check
+says so (*No aviation data for ...*): nothing is drawn or checked there, so
+use the official charts for that part.
 
 ## Aviation data (AIRAC)
 
@@ -47,22 +47,55 @@ is out of date, a warning says so.
 
 ## Offline data on native
 
-Under **Settings → Offline data** you download the map and aviation data
-for the active country so the app works without a connection.
+Online, the native app works like the web app: it loads what the map
+shows. Two things keep it usable when the connection drops.
+
+### Aviation data is kept automatically
+
+While you are online, the aviation data (airspace, aerodromes, navaids,
+obstacles, a few megabytes per country, no map) of your **home country,
+the country you are in and every country on your planned route** is saved
+on the device by itself. If the connection drops in flight, airspace,
+obstacles and the alerts keep working there.
+
+- Countries saved this way are listed on the Offline data screen and are
+  removed again after two months without use.
+- A missing country is saved also during a flight. Updates of data already
+  on the device wait until you have landed, so nothing changes under you
+  in the air.
+
+### Downloading countries
+
+Under **Settings → Offline data** you download countries, including the
+map, for use without any connection.
 
 ![Native app: the Offline data screen listing each dataset and whether it is downloaded](./images/native-offline-data.png)
 
+- Pick the countries and a detail level per country: **Low** (overview
+  flying), **Medium** (standard) or **High** (all roads and paths). Each
+  shows its download size. Offline, the map enlarges what it has past the
+  downloaded level.
 - Required aviation data is always included.
-- Optional layers (basemap, land use, terrain, minimum-altitude grid,
-  water) are ticked by default; contour lines are an extra you opt in to.
-  Each shows its size, and what you lose if you skip it.
-- A large-download warning appears first. The full set is several hundred
-  megabytes, so use Wi-Fi.
-- The list shows what is downloaded, its size, and whether it is outdated.
-  Tap **Update offline data** after reconnecting to refresh outdated items.
+- Optional layers (land use, terrain, minimum-altitude grid, water) apply
+  to every chosen country. Each shows what you lose if you skip it. The
+  full set can be several hundred megabytes per country, so use Wi-Fi.
+- If your planned route crosses a country that is not on the device, the
+  screen says so; tap to add it.
 - Offline terrain needs the terrain data; without it, terrain along the
   route and the height above ground fall back to the online service.
-- One country is stored at a time.
+
+### Is the stored data current?
+
+On every start and whenever the app comes back to the front, it checks
+online for new data. Aviation data on the device is updated by itself when
+you are online and on the ground; the map layers are updated when you
+download them again.
+
+Without a connection the app still knows the AIRAC cycle of each stored
+copy: once that cycle has ended, a notice on the map says *Stored airspace
+expired*, with when the app last checked online. The pre-flight check
+lists route countries whose data is not on the device or has expired.
+The Offline data screen shows **Last checked for new data**.
 
 ## Repair
 

@@ -20,6 +20,7 @@ import { API_BASE } from '../config'
 import { getOfflineDem } from '../utils/terrainDem'
 import { loadObstacles, loadLandmarks } from './useAutoCruiseLevel'
 import { useMefGrids } from './useMefGrids'
+import { useTileDataTick } from '../utils/tileDerived'
 import type { RouteWaypoint } from '../types/db'
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
@@ -53,10 +54,15 @@ export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMa
   const [landmarkGeo, setLandmarkGeo] = useState<GeoJSON.FeatureCollection | null>(null)
   const grids = useMefGrids()
 
+  // Again when the active countries or the data change: a route into another country needs its obstacles.
+  const dataTick = useTileDataTick()
   useEffect(() => {
-    loadObstacles().then(setObstacleGeo).catch(() => { setObstacleGeo(EMPTY_FC); setObstaclesFailed(true) })
-    loadLandmarks().then(setLandmarkGeo).catch(() => { setLandmarkGeo(EMPTY_FC); setObstaclesFailed(true) })
-  }, [])
+    let alive = true
+    setObstaclesFailed(false)
+    loadObstacles().then((d) => { if (alive) setObstacleGeo(d) }).catch(() => { if (alive) { setObstacleGeo(EMPTY_FC); setObstaclesFailed(true) } })
+    loadLandmarks().then((d) => { if (alive) setLandmarkGeo(d) }).catch(() => { if (alive) { setLandmarkGeo(EMPTY_FC); setObstaclesFailed(true) } })
+    return () => { alive = false }
+  }, [dataTick])
 
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
   useEffect(() => {

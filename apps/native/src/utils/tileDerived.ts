@@ -1,6 +1,7 @@
 /**
- * Data derived from one of the active country's tile files (an aerodrome list,
- * airspace polygons, ...), cached per versioned URL.
+ * Data derived from one of the tile datasets of the active countries (an
+ * aerodrome list, airspace polygons, ...), cached per data key (the set of
+ * countries and each file's version, see geoJsonCache.tileDataKey).
  *
  * Replaces the per-hook "module cache + loading flag + listeners" pattern,
  * which had two problems once URLs became versioned: a reset on a manifest
@@ -13,8 +14,9 @@
  * out for the current one. Hooks re-run their load on `useTileDataTick()`.
  */
 import { useEffect, useState } from 'react'
-import { tileUrlReady, onTileDataChange, type TileKey } from '../config'
-import { loadTileGeoJsonAt } from './geoJsonCache'
+import { onTileDataChange, type TileKey } from '../config'
+import { tileDataSourceReady } from './geoJsonCache'
+import { onDeviceDataChange } from './offlineCache'
 
 /** Wait before a failed load is repeated. */
 const RETRY_FAILED_LOAD_MS = 20_000
@@ -22,9 +24,11 @@ const RETRY_FAILED_LOAD_MS = 20_000
 export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T): () => Promise<T> {
   let cur: { url: string; p: Promise<T> } | null = null
   return async () => {
-    const url = await tileUrlReady(key)
+    // The data key names the active countries and each file's version and source (stored copy or network).
+    const src = await tileDataSourceReady(key)
+    const url = src.key
     if (!cur || cur.url !== url) {
-      const mine = { url, p: loadTileGeoJsonAt(key, url).then(derive) }
+      const mine = { url, p: src.load().then(derive) }
       cur = mine
       mine.p.catch(() => { if (cur === mine) cur = null })        // a failed load is retried next time
     }
@@ -32,10 +36,16 @@ export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureC
   }
 }
 
-/** Ticks when data loaded earlier may be outdated (country or manifest change): put it in a load effect's deps. */
+/** Ticks when data loaded earlier may be outdated (country set, manifest, or a file saved to / removed from the device):
+ *  put it in a load effect's deps. */
 export function useTileDataTick(): number {
   const [tick, setTick] = useState(0)
-  useEffect(() => onTileDataChange(() => setTick(t => t + 1)), [])
+  useEffect(() => {
+    const bump = () => setTick(t => t + 1)
+    const offData = onTileDataChange(bump)
+    const offDevice = onDeviceDataChange(bump)
+    return () => { offData(); offDevice() }
+  }, [])
   return tick
 }
 

@@ -56,7 +56,6 @@ import {
   createProtomapsStyle,
   activeCountry,
   countryArchivePmtilesUrl,
-  getTileUrls,
 } from '../config'
 import type { GpsPosition } from '../utils/gpsTypes'
 import type { MapOrientation } from '../utils/gpsTypes'
@@ -70,11 +69,11 @@ import type { RouteWaypoint } from '../utils/routeCalc'
 import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../utils/routeCalc'
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom, loadAssetJson } from '../utils/offlineCache'
+import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom } from '../utils/offlineCache'
 import { countryArchiveFile } from '@open-vfr/shared/countryData'
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
-import { useResilientTileData, isRemote } from '../hooks/useResilientTileData'
+import { useTileData } from '../hooks/useTileData'
 import { useTileDataTick, createTileDerived, useTileDerived } from '../utils/tileDerived'
 import { parseAerodromeDetails } from '@open-vfr/shared/aerodromeDetails'
 import { ChartOverlayLayer } from './ChartOverlay'
@@ -109,18 +108,6 @@ LogManager.onLog(({ level, message }) => {
   if (level === 'error' && message.includes('magic number exception')) return true
   return false
 })
-
-/** Resolves each tile key to its cached local file:// URI if downloaded, else the remote URL (versioned once the manifest
- *  is known: callers must not use a remote one before manifestReady, see AviationMap). */
-function getResolvedTileUrls() {
-  const tileUrls = getTileUrls()
-  const resolved: Record<string, string> = {}
-  for (const key of Object.keys(tileUrls)) {
-    const asset = OFFLINE_ASSETS.find(a => a.key === key)
-    resolved[key] = asset ? resolveUri(asset) : (tileUrls as Record<string, string>)[key]
-  }
-  return resolved as typeof tileUrls
-}
 
 // ---------------------------------------------------------------------------
 // Props
@@ -1146,32 +1133,15 @@ const NO_POINTS: { lat: number; lng: number }[] = []
 // fixed per layer (staticColorLayers) because iOS aborts on data-driven colours on GeoJSON layers (see below).
 const DETAIL_LAYERS_STATIC = staticColorLayers()
 
-/** The details file of the active country plus turn arrows and holding orbits built from the aerodromes data. */
-function useAerodromeDetailsData(aerodromesData: string | GeoJSON.GeoJSON, dataTick: number): GeoJSON.FeatureCollection | null {
-  const [details, setDetails] = useState<ReturnType<typeof parseAerodromeDetails>>(null)
-  const [loadedAerodromes, setLoadedAerodromes] = useState<GeoJSON.FeatureCollection | null>(null)
-  // A downloaded copy reaches the map as a file:// URI string (the renderer reads it itself); the details are built in JS, so
-  // that copy is read here too. Loaded once: loadAssetJson reads a local copy at once and waits for the tile manifest before a
-  // remote fetch, so the URL is versioned.
-  const aerodromesIsUri = typeof aerodromesData === 'string'
-  useEffect(() => {
-    let cancelled = false
-    // The cached copy first (downloaded with the aerodromes, so it works offline), else the server. Optional: absence is normal.
-    loadAssetJson('aerodromeDetails')
-      .then(j => { if (!cancelled) setDetails(parseAerodromeDetails(j)) })
-      .catch(() => { /* optional file */ })
-    if (aerodromesIsUri) {
-      loadAssetJson('aerodromes')
-        .then(j => { if (!cancelled && j && (j as GeoJSON.FeatureCollection).type === 'FeatureCollection') setLoadedAerodromes(j as GeoJSON.FeatureCollection) })
-        .catch(() => { /* the details then have no aerodromes to attach turn arrows to: nothing is drawn */ })
-    }
-    return () => { cancelled = true }
-  }, [aerodromesIsUri, dataTick])
+/** The details files of the active countries plus turn arrows and holding orbits built from the aerodromes data. The
+ *  details file is optional per country (absent = nothing extra drawn there). */
+function useAerodromeDetailsData(aerodromesData: GeoJSON.FeatureCollection): GeoJSON.FeatureCollection | null {
+  const detailsFc = useTileData('aerodromeDetails')
+  const details = useMemo(() => parseAerodromeDetails(detailsFc), [detailsFc])
   return useMemo(() => {
-    const fc = typeof aerodromesData === 'object' && aerodromesData.type === 'FeatureCollection' ? aerodromesData : loadedAerodromes
-    if (!fc) return null
-    return buildDetailsMapData(details?.features ?? [], fc.features) as GeoJSON.FeatureCollection
-  }, [details, aerodromesData, loadedAerodromes])
+    if (aerodromesData.features.length === 0) return null
+    return buildDetailsMapData(details?.features ?? [], aerodromesData.features) as GeoJSON.FeatureCollection
+  }, [details, aerodromesData])
 }
 
 /** Landmark and obstacle symbols the map draws near the camera: the places a reporting point is moved clear of (symbolDeclutter). */
@@ -2272,14 +2242,9 @@ export const AviationMap = React.memo(function AviationMap({
     waitForTileManifest(TILE_BASE).then(() => setManifestReady(true))
   }, [])
 
-  // Recomputed when the manifest changes too (a stored copy replaced by a fresh one, new data): the GeoJSON sources then
-  // follow the new versioned URLs like every other cache does (their data can change without a style reload). The PMTiles
-  // URLs below stay as mounted: a mounted source keeps its URL.
+  // Ticks when the active countries, the manifest or the stored files change. The PMTiles URLs below stay as mounted: a
+  // mounted source keeps its URL.
   const dataTick = useTileDataTick()
-  const tileUrls = useMemo(() => getResolvedTileUrls(), [manifestReady, dataTick])
-  // Before manifestReady a remote URL is still the bare, unversioned one: nothing remote is fetched until then (the
-  // sources show empty data meanwhile). Downloaded local copies are used at once, so an offline start never waits.
-  const aerodromesUsable = manifestReady || !isRemote(tileUrls.aerodromes)
   // The basemap style is built once (getProtomapsStyle singleton; changing it later reloads the whole style), so the map
   // itself mounts only when the style's archives are local or the manifest has been waited for.
   const [basemapLocal] = useState(() => ['basemap', 'basemapOverview'].every((key) => {
@@ -2288,21 +2253,19 @@ export const AviationMap = React.memo(function AviationMap({
   }))
   const mapMountable = manifestReady || basemapLocal
 
-  // Retry-backed data for the static per-country GeoJSON overlay files --
-  // see useResilientTileData's doc comment for why this exists (MapLibre
-  // Native's own source-URL fetch has no retry, so a single transient
-  // network gap otherwise leaves a layer's features permanently missing
-  // for the rest of the app session).
-  const airspaceData         = useResilientTileData(tileUrls.airspace, manifestReady)
-  const aerodromesData       = useResilientTileData(tileUrls.aerodromes, manifestReady)
-  const navaidsData          = useResilientTileData(tileUrls.navaids, manifestReady)
-  const waypointsData        = useResilientTileData(tileUrls.waypoints, manifestReady)
-  const runwaysData          = useResilientTileData(tileUrls.runways, manifestReady)
-  const runwayThresholdsData = useResilientTileData(tileUrls.runwayThresholds, manifestReady)
-  const aeroWaysData           = useResilientTileData(tileUrls.aeroways, manifestReady)
-  const obstaclesData        = useResilientTileData(tileUrls.obstacles, manifestReady)
-  const landmarksData        = useResilientTileData(tileUrls.landmarks, manifestReady)
-  const detailsData          = useAerodromeDetailsData(aerodromesData, dataTick)
+  // The aviation GeoJSON of every ACTIVE country (view + route + position + home), merged, from the cache the alerts and
+  // the profile read too (useTileData: stored copies first when current, retried on failure, kept while the next set
+  // loads). Before, the map drew the home country's files only: across a border there was no airspace on the map.
+  const airspaceData         = useTileData('airspace')
+  const aerodromesData       = useTileData('aerodromes')
+  const navaidsData          = useTileData('navaids')
+  const waypointsData        = useTileData('waypoints')
+  const runwaysData          = useTileData('runways')
+  const runwayThresholdsData = useTileData('runwayThresholds')
+  const aeroWaysData           = useTileData('aeroways')
+  const obstaclesData        = useTileData('obstacles')
+  const landmarksData        = useTileData('landmarks')
+  const detailsData          = useAerodromeDetailsData(aerodromesData)
 
   // ── Towered-airport ATC status ring (aerodromes-atc-ring layer) ─────────
   // Cached once from tileUrls.aerodromes, independent of GeoJSONSource's own
@@ -2328,23 +2291,17 @@ export const AviationMap = React.memo(function AviationMap({
   const notamHintSigRef = useRef('')
 
   useEffect(() => {
-    if (!aerodromesUsable) return
-    let cancelled = false
-    fetch(tileUrls.aerodromes)
-      .then((r) => r.json())
-      .then((fc: FeatureCollection) => {
-        if (cancelled) return
-        toweredAerodromesRef.current = fc.features
-          .filter((f) => f.geometry.type === 'Point' && (f.properties as Record<string, unknown>)?.towered === true)
-          .map((f) => ({
-            icao:  (f.properties as Record<string, unknown>).icao as string,
-            lat:   (f.geometry as GeoJSON.Point).coordinates[1],
-            lng:   (f.geometry as GeoJSON.Point).coordinates[0],
-            hours: ((f.properties as Record<string, unknown>).hours_of_operation as AtcHoursEntry[] | undefined) ?? [],
-          }))
-        recomputeAtcRing()
-      })
-      .catch(() => { /* non-fatal -- ring just stays 'unknown' grey for everyone */ })
+    // From the merged aerodromes the map draws (every active country), not a second fetch of one country's file.
+    const fc = aerodromesData as FeatureCollection
+    toweredAerodromesRef.current = fc.features
+      .filter((f) => f.geometry.type === 'Point' && (f.properties as Record<string, unknown>)?.towered === true)
+      .map((f) => ({
+        icao:  (f.properties as Record<string, unknown>).icao as string,
+        lat:   (f.geometry as GeoJSON.Point).coordinates[1],
+        lng:   (f.geometry as GeoJSON.Point).coordinates[0],
+        hours: ((f.properties as Record<string, unknown>).hours_of_operation as AtcHoursEntry[] | undefined) ?? [],
+      }))
+    recomputeAtcRing()
 
     function recomputeAtcRing() {
       const entries = toweredAerodromesRef.current
@@ -2365,8 +2322,8 @@ export const AviationMap = React.memo(function AviationMap({
 
     // Local schedule maths, cheap, but only worth doing while the app is on screen.
     const interval = setInterval(() => { if (AppState.currentState === 'active') recomputeAtcRing() }, 60_000)
-    return () => { cancelled = true; clearInterval(interval) }
-  }, [tileUrls.aerodromes, aerodromesUsable])
+    return () => { clearInterval(interval) }
+  }, [aerodromesData])
 
   // Same NOTAM-keyword hint fetch as web's MapView -- one bulk request for
   // every towered airport's active NOTAM texts (GET /api/notam/aerodrome-
@@ -2417,7 +2374,7 @@ export const AviationMap = React.memo(function AviationMap({
     const interval = setInterval(() => { if (AppState.currentState === 'active') void applyNotamHints() }, NOTAM_HINT_POLL_MS)
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void applyNotamHints() })
     return () => { cancelled = true; clearInterval(interval); sub.remove() }
-  }, [tileUrls.aerodromes])
+  }, [aerodromesData])
   // Computed once per mount, same as tileUrls above -- avoids a fresh string
   // (and thus a changed prop) on every render, which risked tripping the
   // 'id cannot be changed' MapLibre Native restriction seen elsewhere in
