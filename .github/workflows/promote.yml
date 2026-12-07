@@ -8,6 +8,9 @@ name: Promote to release
 # production images were built from, so the web app and the api always ship the same code. By hand, leave `ref`
 # empty to release the tip of main.
 #
+# Moving release also starts the user guide publish and the production app update (publish-update.yml, native
+# app over the air), so one release ships everything from this repo.
+#
 # After release has moved, the released commit is tagged with the NEXT minor (v0.3.x -> v0.4.0) so that main is
 # always one minor ahead of what runs in production. The image builds count commits since that tag.
 
@@ -81,6 +84,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run docs-publish.yml --ref release
+
+      - name: Publish the native app update to production
+        if: steps.check.outputs.moved != 'false'
+        # Same reason as above. Starts "Publish app update" (publish, production, both platforms) from release.
+        # It skips a platform on its own when no store build has the runtime or nothing changed for the app.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publish-update.yml --ref release -f action=publish -f channel=production -f platforms=both
 
       - name: Start the next minor on main
         # Runs even when release did not move, so a run that died after the push can be repeated to create the
