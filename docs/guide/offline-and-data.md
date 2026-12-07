@@ -33,6 +33,11 @@ needed. A route across a border shows and checks both sides.
 In Settings you choose a **home country**: where the map starts, and the
 country the app always keeps loaded.
 
+On the native app, obstacles, landmarks and taxiways (large files) are
+shown for the countries of your route, your position and your home
+country. Looking at another country shows its airspace and aerodromes;
+plan a route there to see its obstacles too.
+
 If a route reaches a country OpenVFR has no data for, the pre-flight check
 says so (*No aviation data for ...*): nothing is drawn or checked there, so
 use the official charts for that part.
