@@ -806,13 +806,17 @@ export function aviationAssets(country: string): OfflineAsset[] {
 
 /** URIs of one kind of per-country file on the device (non-empty), every country, the home country's first. */
 export function cachedCountryFiles(kind: 'hillshade' | 'mef'): string[] {
-  const re = kind === 'mef' ? /^([a-z]{2})-mef\.mef$/ : /^([a-z]{2})-hillshade\.pmtiles$/
+  // a hillshade may be the temporary next- twin (countryData NEXT_ARCHIVE_PREFIX): one per country, the current name's
+  const re = kind === 'mef' ? /^([a-z]{2})-mef\.mef$/ : /^(?:next-)?([a-z]{2})-hillshade\.pmtiles$/
   const home = activeCountry()
-  const out: { cc: string; uri: string }[] = []
+  const byCc = new Map<string, string>()
   for (const e of getCacheDir().list()) {
     const m = re.exec(e.name)
-    if (m && e instanceof File && (e.size ?? 0) > 0) out.push({ cc: m[1]!, uri: e.uri })
+    if (!m || !(e instanceof File) || (e.size ?? 0) === 0) continue
+    const cc = m[1]!
+    if (!byCc.has(cc) || kind === 'mef' || e.name === countryArchiveFile(cc, 'hillshade')) byCc.set(cc, e.uri)
   }
+  const out = [...byCc].map(([cc, uri]) => ({ cc, uri }))
   return out.sort((a, b) => (a.cc === home ? -1 : b.cc === home ? 1 : a.cc.localeCompare(b.cc))).map(x => x.uri)
 }
 

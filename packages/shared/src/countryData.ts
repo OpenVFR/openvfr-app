@@ -16,6 +16,7 @@
  */
 import type { Feature, FeatureCollection } from 'geojson'
 import { DEFAULT_REGION_CODES } from './regions'
+import { getCachedTileManifest } from './tileManifest'
 
 export type CountryDataset =
   | 'airspace' | 'aerodromes' | 'navaids' | 'waypoints' | 'runways'
@@ -57,9 +58,23 @@ export function countryDatasetFile(country: string, kind: CountryDataset): strin
   return `${country}-${SUFFIX[kind]}`
 }
 
-/** File name of one country's PMTiles archive, e.g. ('se', 'basemap') -> 'se-basemap.pmtiles'. */
+/**
+ * TEMPORARY, until the multi-country app reaches production (`release`): the archives the multi-country pipeline builds
+ * differently under the SAME name -- basemap and landuse cut at the border partition, hillshade whose relief fades inside a
+ * served neighbour -- are published as `next-<cc>-<kind>.pmtiles`, so the production single-country app (same tile host)
+ * keeps the files it was made for while `main` (staging) tests the new ones. Read when the manifest lists one, else the
+ * plain name (not published yet). At the release: set the prefix to '' here and in openvfr-infra
+ * scripts/published_names.py (+ NEXT_PREFIX in its shell scripts), and publish the next- files under the plain names.
+ */
+export const NEXT_ARCHIVE_PREFIX = 'next-'
+const NEXT_ARCHIVES: ReadonlySet<CountryArchive> = new Set<CountryArchive>(['basemap', 'landuse', 'hillshade'])
+
+/** File name of one country's PMTiles archive, e.g. ('se', 'basemap') -> 'se-basemap.pmtiles' (or its next- twin, above). */
 export function countryArchiveFile(country: string, kind: CountryArchive): string {
-  return `${country}-${kind}.pmtiles`
+  const plain = `${country}-${kind}.pmtiles`
+  if (!NEXT_ARCHIVE_PREFIX || !NEXT_ARCHIVES.has(kind)) return plain
+  const next = `${NEXT_ARCHIVE_PREFIX}${plain}`
+  return getCachedTileManifest()?.files?.[next] ? next : plain
 }
 
 /** The heavy point/line datasets also published as PMTiles for display (pipeline point_tiles.py; source layer = kind). */
