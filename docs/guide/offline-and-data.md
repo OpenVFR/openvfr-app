@@ -43,6 +43,8 @@ Airspace on the native app is drawn the same way, piece by piece for the
 part of the map on screen. Each country's airspace map file (1-3 MB) is
 saved together with that country's aviation data, so the airspace of your
 route, your position and your home country is on the device when you fly.
+It includes everything that country's data lists, also areas just across
+a border: Sweden's data, for example, has the airspace around Bornholm.
 
 If a route reaches a country OpenVFR has no data for, the pre-flight check
 says so (*No aviation data for ...*): nothing is drawn or checked there, so
