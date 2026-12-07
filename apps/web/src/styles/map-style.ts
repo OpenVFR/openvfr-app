@@ -128,7 +128,7 @@ export function countryGeojsonUrl(country: string, kind: CountryDataset): string
 export function getLanduseSource(country: string) {
   return {
     type: 'vector' as const,
-    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, `${country}-landuse.pmtiles`)}`,
+    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, countryArchiveFile(country, 'landuse'))}`,
     // Tiled at -Z0 -z12 (scripts/prepare-tiles.sh). MapLibre overzooms
     // vector data automatically so the layer renders at any zoom level.
     maxzoom: 12,
@@ -177,7 +177,7 @@ export function getContoursSource(country: string) {
 export function getHillshadeSource(country: string) {
   return {
     type: 'raster-dem' as const,
-    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, `${country}-hillshade.pmtiles`)}`,
+    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, countryArchiveFile(country, 'hillshade'))}`,
     encoding: 'terrarium' as const,
     // Must match the archive's REAL base zoom, not a desired one. GDAL's
     // MBTiles driver (scripts/hillshade_to_pmtiles.sh) auto-picks the base

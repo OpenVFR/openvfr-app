@@ -231,7 +231,7 @@ function changedFiles(a: TileManifest, b: TileManifest): string[] {
   return [...names].filter(n => an[n]?.sha256 !== bn[n]?.sha256).sort()
 }
 
-const COUNTRY_FILE = /^([a-z]{2})-/
+const COUNTRY_FILE = /^(?:next-)?([a-z]{2})-/   // next-: the temporary twins of countryData NEXT_ARCHIVE_PREFIX
 
 /**
  * Whether a published file matters to someone using these countries: a country file (`se-...`) only for its own
@@ -499,7 +499,7 @@ export function getCachedTileManifest(): TileManifest | null {
  */
 export function manifestFilesOfCountry(country: string): string[] {
   const prefix = `${country.toLowerCase()}-`
-  return Object.keys(state.manifest?.files ?? {}).filter(n => n.startsWith(prefix)).sort()
+  return Object.keys(state.manifest?.files ?? {}).filter(n => n.startsWith(prefix) || n.startsWith(`next-${prefix}`)).sort()
 }
 
 /**

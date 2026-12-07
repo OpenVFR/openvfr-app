@@ -203,6 +203,12 @@ countries to load (`packages/shared/src/countryScope.ts`):
   `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored
   copies wait for the ground; auto-saved countries unused for 60 days are removed; the pilot's own downloads are never
   removed.
+- **Temporary `next-` archives** (`NEXT_ARCHIVE_PREFIX` in `@open-vfr/shared/countryData`): until this reaches
+  production, the pipeline publishes the border-cut basemap/landuse and the neighbour-aware hillshade as
+  `next-<cc>-<kind>.pmtiles`, so the production single-country app on the same tile host keeps its files.
+  `countryArchiveFile` returns the `next-` name when the manifest lists it, else the plain one (self-hosters without
+  `next-` files are unaffected). At the release the prefix becomes '' here and in the pipeline (openvfr-infra
+  `scripts/published_names.py`).
 - **Search index** (`search-index.json`, `@open-vfr/shared/searchIndex`): every served country's aerodromes, navaids and
   reporting points without their details; web search and flight-log place names, and the native aerodrome link (which
   then loads only that country's file). Without it the apps fall back to the per-country files.
