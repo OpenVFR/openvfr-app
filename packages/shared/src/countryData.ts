@@ -151,6 +151,28 @@ export function onActiveCountriesChange(listener: (countries: string[]) => void)
   return () => { _listeners.delete(listener) }
 }
 
+// The SAFETY set: the countries of the own position, the route and the home country (never the view). A subset of the
+// active set. What has to work without a connection: native keeps these countries' aviation files on the device, and
+// the pre-flight check looks at them. It changes rarely (a new route, crossing a border), unlike the view.
+let _safety: string[] = []
+const _safetyListeners = new Set<(countries: string[]) => void>()
+
+export function getSafetyCountries(): string[] {
+  return _safety
+}
+
+export function setSafetyCountries(countries: readonly string[]): void {
+  const next = [...new Set(countries.map(c => c.toLowerCase()))].sort()
+  if (next.join(',') === _safety.join(',')) return
+  _safety = next
+  _safetyListeners.forEach(l => l(next))
+}
+
+export function onSafetyCountriesChange(listener: (countries: string[]) => void): () => void {
+  _safetyListeners.add(listener)
+  return () => { _safetyListeners.delete(listener) }
+}
+
 /**
  * Drops the cached datasets loaded from a URL that is no longer the current one for its file (an older version, or an
  * unversioned fallback from a start without the manifest), so the next load fetches them again; unchanged files stay
@@ -197,22 +219,28 @@ async function fetchJson(url: string): Promise<unknown> {
 
 // Countries' extracts can overlap at borders (shared airspace, border
 // aerodromes). Same geometry + same identifying property = same feature.
-function featureKey(f: Feature): string {
+// The cheap part (id + limits) is compared first; the geometry is serialised only when that collides, which is rare
+// (serialising every airspace polygon of every country on each merge cost the JS thread for nothing).
+function cheapKey(f: Feature): string {
   const p = (f.properties ?? {}) as Record<string, unknown>
   const id = p['icao'] ?? p['id'] ?? p['name'] ?? ''
-  return `${String(id)}|${p['lower_ft'] ?? ''}|${p['upper_ft'] ?? ''}|${JSON.stringify(f.geometry)}`
+  return `${String(id)}|${p['lower_ft'] ?? ''}|${p['upper_ft'] ?? ''}|${f.geometry?.type ?? ''}`
 }
 
-/** Concatenate FeatureCollections, dropping exact duplicates (see featureKey). */
+/** Concatenate FeatureCollections, dropping exact duplicates (same id/name, limits and geometry). */
 export function mergeFeatureCollections(collections: readonly FeatureCollection[]): FeatureCollection {
   if (collections.length === 1) return collections[0]!
-  const seen = new Set<string>()
+  // cheap key -> features kept with it, and their serialised geometry once needed
+  const seen = new Map<string, { f: Feature; geom?: string }[]>()
   const features: Feature[] = []
   for (const fc of collections) {
     for (const f of fc.features) {
-      const k = featureKey(f)
-      if (seen.has(k)) continue
-      seen.add(k)
+      const k = cheapKey(f)
+      const same = seen.get(k)
+      if (!same) { seen.set(k, [{ f }]); features.push(f); continue }
+      const geom = JSON.stringify(f.geometry)
+      if (same.some(s => (s.geom ??= JSON.stringify(s.f.geometry)) === geom)) continue
+      same.push({ f, geom })
       features.push(f)
     }
   }

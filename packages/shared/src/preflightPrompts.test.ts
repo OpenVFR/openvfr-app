@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computePrompts, routeCountries, unambiguousRegion, regionFromIcao, formatPreflightPrompt } from './preflightPrompts'
+import { computePrompts, routeCountries, routeUnservedCountries, unambiguousRegion, regionFromIcao, formatPreflightPrompt } from './preflightPrompts'
 
 const stockholm = { lat: 59.65, lng: 17.94, name: 'ESSA' }
 const gothenburg = { lat: 57.66, lng: 12.28, name: 'ESGG' }
@@ -71,5 +71,37 @@ describe('formatPreflightPrompt: the English of every prompt code', () => {
       detail: 'A flight plan may be required for a flight between these countries. Check the national rules for each.' })
     expect(formatPreflightPrompt({ code: 'gar-uk', params: {} })).toMatchObject({ title: 'UK General Aviation Report',
       detail: 'Flights between the UK and another country normally need a General Aviation Report filed in advance. Check the deadline and where to submit it.' })
+  })
+})
+
+describe('route coverage prompts', () => {
+  const served = ['se', 'dk', 'de', 'at']
+  const hamburg = { lat: 53.63, lng: 9.99, name: 'EDDH' }
+  const prague = { lat: 50.1, lng: 14.26, name: 'LKPR' }
+  const vienna = { lat: 48.11, lng: 16.57, name: 'LOWW' }
+
+  it('routeUnservedCountries: an aerodrome in an unserved country', () => {
+    expect(routeUnservedCountries([hamburg, prague], served)).toEqual(['cz'])
+  })
+  it('routeUnservedCountries: nothing for a route inside served countries', () => {
+    expect(routeUnservedCountries([stockholm, gothenburg, hamburg], served)).toEqual([])
+  })
+  it('routeUnservedCountries: a leg point in an unambiguous unserved box (Slovakia between Vienna and Kosice)', () => {
+    expect(routeUnservedCountries([vienna, { lat: 48.66, lng: 21.24 }], served)).toContain('sk')
+  })
+  it('computePrompts: no-aviation-data only when the served list is known', () => {
+    expect(codes(computePrompts({ waypoints: [hamburg, prague] }))).toEqual(['flightplan-likely'])
+    const p = computePrompts({ waypoints: [hamburg, prague], served })
+    expect(codes(p)).toEqual(['flightplan-likely', 'no-aviation-data'])
+    expect(p[1]!.title).toBe('No aviation data for Czechia')
+  })
+  it('computePrompts: device prompts from what the caller found', () => {
+    const p = computePrompts({
+      waypoints: [stockholm, gothenburg], served,
+      notOnDevice: ['dk'], expiredOnDevice: [{ country: 'se', cycle: '2612' }],
+    })
+    expect(codes(p)).toEqual(['route-data-not-on-device', 'route-data-expired'])
+    expect(p[0]!.title).toBe('Aviation data not on this device: Denmark')
+    expect(p[1]!.detail).toContain('Sweden: AIRAC 2612')
   })
 })

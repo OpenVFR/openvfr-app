@@ -6,6 +6,11 @@
  *   - winds-unavailable: some leg has no wind, so ETE/fuel assume still air there
  *   - flightplan-likely: the route appears to cross an international boundary
  *   - gar-uk: a flight between the UK and another country (UK-only notice)
+ *   - no-aviation-data: the route reaches a country this deployment publishes no aviation data for (no airspace,
+ *     obstacles or aerodromes are drawn or checked there)
+ *   - route-data-not-on-device: (native) the aviation data of a route country is not stored on the device, so it is
+ *     missing if the connection drops in flight
+ *   - route-data-expired: (native) the stored aviation data of a route country is from an AIRAC cycle that has ended
  */
 
 import { EUROPEAN_REGIONS } from './regions'
@@ -25,6 +30,9 @@ export interface PromptParamsByCode {
   'winds-unavailable': { missing: number; legs: number }
   'flightplan-likely': Record<string, never>
   'gar-uk': Record<string, never>
+  'no-aviation-data': { countries: string[] }
+  'route-data-not-on-device': { countries: string[] }
+  'route-data-expired': { countries: { country: string; cycle: string }[] }
 }
 export type PromptCode = keyof PromptParamsByCode
 export type PromptParams = PromptParamsByCode[PromptCode]
@@ -45,6 +53,26 @@ const WORDS: { [C in PromptCode]: (p: PromptParamsByCode[C]) => { title: string;
     title:  'UK General Aviation Report',
     detail: 'Flights between the UK and another country normally need a General Aviation Report filed in advance. Check the deadline and where to submit it.',
   }),
+  'no-aviation-data': p => ({
+    title:  `No aviation data for ${listNames(p.countries)}`,
+    detail: `The route reaches ${listNames(p.countries)}, which OpenVFR has no airspace, obstacle or aerodrome data for. Nothing is drawn or checked there: use the official charts for that part.`,
+  }),
+  'route-data-not-on-device': p => ({
+    title:  `Aviation data not on this device: ${listNames(p.countries)}`,
+    detail: 'Without a connection in flight there would be no airspace, obstacles or aerodromes there. Download these countries (Offline data) before take-off.',
+  }),
+  'route-data-expired': p => ({
+    title:  `Stored aviation data expired: ${listNames(p.countries.map(c => c.country))}`,
+    detail: `${p.countries.map(c => `${countryName(c.country)}: AIRAC ${c.cycle}`).join(', ')}. Update before take-off, or verify against the AIP.`,
+  }),
+}
+
+function countryName(code: string): string {
+  return EUROPEAN_REGIONS.find(r => r.code === code)?.name ?? code.toUpperCase()
+}
+
+function listNames(codes: readonly string[]): string {
+  return codes.map(countryName).join(', ')
 }
 
 /** The one place a prompt is worded: code + params -> the English title and detail. */
@@ -58,6 +86,12 @@ export interface PromptInput {
   legWinds?: ({ dirDeg: number; speedKts: number } | null)[]
   /** Forecast still loading: the winds prompt waits for it. */
   windsLoading?: boolean
+  /** Countries the deployment serves; omit to skip the no-aviation-data prompt (e.g. the list is not known yet). */
+  served?: readonly string[]
+  /** (native) Route countries whose aviation data is not stored on the device. */
+  notOnDevice?: readonly string[]
+  /** (native) Route countries whose stored aviation data is from an ended AIRAC cycle. */
+  expiredOnDevice?: readonly { country: string; cycle: string }[]
 }
 
 /**
@@ -105,6 +139,31 @@ export function routeCountries(waypoints: RouteWaypoint[]): string[] {
   return out
 }
 
+const LEG_STEP_KM = 20
+
+/**
+ * Countries the route reaches that are not served: the waypoints (aerodrome ICAO prefix first, else an unambiguous
+ * region box) and points every LEG_STEP_KM along the legs (unambiguous region box only). Region boxes overlap near
+ * borders and a point in an overlap is left out, so this can miss a short crossing but never invents one. In route
+ * order, no duplicates.
+ */
+export function routeUnservedCountries(waypoints: readonly RouteWaypoint[], served: readonly string[]): string[] {
+  const isServed = new Set(served.map(c => c.toLowerCase()))
+  const out: string[] = []
+  const add = (c: string | null) => { if (c && !isServed.has(c) && !out.includes(c)) out.push(c) }
+  for (let i = 0; i < waypoints.length; i++) {
+    const w = waypoints[i]!
+    if (i > 0) {
+      const a = waypoints[i - 1]!
+      const km = Math.hypot((w.lat - a.lat) * 111, (w.lng - a.lng) * 111 * Math.cos(((a.lat + w.lat) / 2) * Math.PI / 180))
+      const n = Math.max(1, Math.ceil(km / LEG_STEP_KM))
+      for (let k = 1; k < n; k++) add(unambiguousRegion({ lat: a.lat + (w.lat - a.lat) * k / n, lng: a.lng + (w.lng - a.lng) * k / n }))
+    }
+    add(regionFromIcao(w.name) ?? unambiguousRegion(w))
+  }
+  return out
+}
+
 export function computePrompts(input: PromptInput): PreflightPrompt[] {
   const { waypoints, legWinds, windsLoading } = input
   const prompts: PreflightPromptItem[] = []
@@ -119,6 +178,17 @@ export function computePrompts(input: PromptInput): PreflightPrompt[] {
   if (countries.length > 1) {
     prompts.push({ code: 'flightplan-likely', params: {} })
     if (countries.includes('gb')) prompts.push({ code: 'gar-uk', params: {} })
+  }
+
+  if (input.served && input.served.length > 0) {
+    const unserved = routeUnservedCountries(waypoints, input.served)
+    if (unserved.length > 0) prompts.push({ code: 'no-aviation-data', params: { countries: unserved } })
+  }
+  if (input.notOnDevice && input.notOnDevice.length > 0) {
+    prompts.push({ code: 'route-data-not-on-device', params: { countries: [...input.notOnDevice] } })
+  }
+  if (input.expiredOnDevice && input.expiredOnDevice.length > 0) {
+    prompts.push({ code: 'route-data-expired', params: { countries: [...input.expiredOnDevice] } })
   }
 
   return prompts.map(formatPreflightPrompt)

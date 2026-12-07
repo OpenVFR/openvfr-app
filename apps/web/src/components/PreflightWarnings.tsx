@@ -176,7 +176,10 @@ export default function PreflightWarnings(props: Props) {
   )
 
   // Regional NOTAMs for the countries the route touches (restricted areas a NOTAM creates).
-  const { selected: selectedRegions } = useCountries()
+  const { selected: selectedRegions, available: availableCountries } = useCountries()
+  // Served countries (null until the list is known: the no-aviation-data prompt then waits rather than guessing).
+  const servedKey = availableCountries ? [...selectedRegions, ...availableCountries.map(c => c.code)].join(',') : ''
+  const served = useMemo(() => (servedKey ? servedKey.split(',') : undefined), [servedKey])
   const notamRegions = useMemo(
     () => notamRegionsFor({ selected: selectedRegions, route: waypoints }),
     [selectedRegions, waypoints],
@@ -215,8 +218,8 @@ export default function PreflightWarnings(props: Props) {
   }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, unavailable, surfaceWinds, surfaceTempsC, props.routeReview, mefGrids, lakes])
 
   const prompts = useMemo(
-    () => computePrompts({ waypoints, legWinds, windsLoading }),
-    [waypoints, legWinds, windsLoading],
+    () => computePrompts({ waypoints, legWinds, windsLoading, served }),
+    [waypoints, legWinds, windsLoading, served],
   )
 
   const loading = !terrainDone && waypoints.length >= 2
