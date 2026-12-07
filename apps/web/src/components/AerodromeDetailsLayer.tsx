@@ -11,6 +11,7 @@ import type * as maplibregl from 'maplibre-gl'
 import { DETAIL_LAYERS, isDrawnClubPoint, landmarkLabelFilter, landmarkNamesTakenByPoints, layerFilter, replacedRunwayKeys, withoutRunways, type CircuitFocus } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { useAerodromeDetailsLayer, useCircuitFocus, useRelevantAerodromes } from '../utils/aerodromeDetails'
 import { OVERLAY_BELOW_LAYERS } from '../styles/map-style'
+import { idsWithClones } from '../utils/pointTiles'
 import { displaceReportingPoints, sameDisplacement, waypointBlockers } from '@open-vfr/shared/symbolDeclutter'
 import { renderedSymbolBlockers, useBaseWaypointDeclutter, useBaseWaypoints, viewOf, watchView } from '../utils/mapDeclutter'
 
@@ -91,7 +92,8 @@ export default function AerodromeDetailsLayer({ map, circuitsVisible, holdingsVi
   useEffect(() => {
     if (!map || !map.getLayer('landmarks-label')) return
     const taken = landmarkNamesTakenByPoints(fc as { features: never[] } | null, relevant, reportingPointsVisible)
-    map.setFilter('landmarks-label', landmarkLabelFilter(['!=', ['get', 'name'], ''], taken) as maplibregl.FilterSpecification)
+    // the tile clones of other countries too (utils/pointTiles)
+    for (const id of idsWithClones(map, 'landmarks-label')) map.setFilter(id, landmarkLabelFilter(['!=', ['get', 'name'], ''], taken) as maplibregl.FilterSpecification)
   }, [map, fc, relevant, reportingPointsVisible])
 
   // A runway a person moved or resized in the review replaces the official one: the base runway lines and end numbers of the replaced one are left out
@@ -106,7 +108,7 @@ export default function AerodromeDetailsLayer({ map, circuitsVisible, holdingsVi
     }
   }, [map, fc])
 
-  useEffect(() => () => { if (map) { remove(map); if (map.getLayer('landmarks-label')) map.setFilter('landmarks-label', ['!=', ['get', 'name'], '']) } }, [map])
+  useEffect(() => () => { if (map) { remove(map); for (const id of idsWithClones(map, 'landmarks-label')) map.setFilter(id, ['!=', ['get', 'name'], '']) } }, [map])
 
   return null
 }

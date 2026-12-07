@@ -55,8 +55,8 @@ import { layoutWindRow, tickLabelsClearOfWindRow, type WindRowItem } from '@open
 import { useWindAloftAlongRoute } from '../hooks/useWindAloftAlongRoute'
 import { LEG_UNLOCK_S } from '@open-vfr/shared/routeNavigation'
 import css from './VirtualRadar.module.css'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
-import { useActiveCountries } from '../utils/countryData'
+import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
+import { useSafetyCountries } from '../utils/countryData'
 import { OBSTACLE_ICON_DEFS, OBSTACLE_ICON_FALLBACK_DEF } from '../utils/obstacleIcons'
 import { LANDMARK_ICON_DEFS } from '../utils/landmarkIcons'
 import { loadColoredSvgMarkup } from '../utils/svgIconLoader'
@@ -1038,23 +1038,24 @@ function VirtualRadar({
     [aircraftProfile?.category],
   )
 
-  // Load GeoJSON (again when the selected countries change)
-  const { key: countriesKey } = useActiveCountries()
+  // Load GeoJSON of the safety set (route + position + home), again when it changes: panning the map does not reload
+  // the profile's data or pull in the countries in view.
+  const { key: countriesKey } = useSafetyCountries()
   useEffect(() => {
-    loadCountryGeojson('airspace')
+    loadSafetyCountryGeojson('airspace')
       .then(setAirspaceGeo)
       .catch(() => { /* offline — no airspace bands */ })
-    loadCountryGeojson('obstacles')
+    loadSafetyCountryGeojson('obstacles')
       .then(setObstacleGeo)
       .catch(() => { /* offline — no obstacle markers */ })
-    loadCountryGeojson('landmarks')
+    loadSafetyCountryGeojson('landmarks')
       .then(setLandmarkGeo)
       .catch(() => { /* offline — no landmark markers */ })
     const none = () => null
     Promise.all([
-      loadCountryGeojson('aerodromes').catch(none),
-      loadCountryGeojson('waypoints').catch(none),
-      loadCountryGeojson('navaids').catch(none),
+      loadSafetyCountryGeojson('aerodromes').catch(none),
+      loadSafetyCountryGeojson('waypoints').catch(none),
+      loadSafetyCountryGeojson('navaids').catch(none),
     ]).then(([aerodromes, reporting, navaids]) => setPoiSets({ aerodromes, reporting, navaids }))
   }, [countriesKey])
 

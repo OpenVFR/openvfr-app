@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react'
 import {
   configureCountryData, countryFileUrlReady, setActiveCountries, setServedCountries, getActiveCountries, onActiveCountriesChange, invalidateCountryData,
+  getSafetyCountries, onSafetyCountriesChange,
 } from '@open-vfr/shared/countryData'
 import { configureDailyUsePlans, invalidateDailyUsePlans } from '@open-vfr/shared/dailyUsePlan'
 import { resolveSelectedCountries, type AvailableCountry } from '@open-vfr/shared/countries'
@@ -64,6 +65,16 @@ setServedCountries([..._home, ...(readJson<AvailableCountry[]>(K_COUNTRIES_AVAIL
  * effect dependency wherever country data is loaded, so a new selection
  * reloads it.
  */
+/** The safety set (route + position + home), re-rendering on change; key as an effect dependency (see useActiveCountries). */
+export function useSafetyCountries(): { countries: string[]; key: string } {
+  const [countries, setCountries] = useState(getSafetyCountries)
+  useEffect(() => {
+    setCountries(getSafetyCountries())
+    return onSafetyCountriesChange(setCountries)
+  }, [])
+  return { countries, key: countries.join(',') }
+}
+
 export function useActiveCountries(): { countries: string[]; key: string } {
   const [countries, setCountries] = useState(getActiveCountries)
   useEffect(() => {

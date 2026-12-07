@@ -99,7 +99,11 @@ import { windOverlayAltitude } from '@open-vfr/shared/windGrid'
 import { type AirspaceFeature, type AirspaceSubject, type RegionalNotamHit, airspaceRowKey, notamRowKey } from './AirspacePopup'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
-import { countryDatasetSource, loadCountryGeojson, prefetchCountryFiles, onActiveCountriesChange, setActiveCountries, getServedCountries, onServedCountriesChange } from '@open-vfr/shared/countryData'
+import {
+  countryDatasetSource, loadCountryGeojson, prefetchCountryFiles, onActiveCountriesChange, setActiveCountries, getServedCountries,
+  onServedCountriesChange, setSafetyCountries, getSafetyCountries, getActiveCountries, onSafetyCountriesChange,
+} from '@open-vfr/shared/countryData'
+import { baseLayerId, idsWithClones, syncPointTiles, withTileClones, POINT_TILE_SOURCES } from '../utils/pointTiles'
 import { countriesInScope, countriesNearView } from '@open-vfr/shared/countryScope'
 import { holdCells, trafficCells } from '@open-vfr/shared/trafficCells'
 import { useActiveCountries } from '../utils/countryData'
@@ -190,7 +194,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import type { AuthState } from '../hooks/useAuth'
 import type { FlyingMode, MapOrientation, GpsPosition } from '../utils/gpsTypes'
 import { TILES_BASE_URL } from '../utils/env'
-import { waitForTileManifest } from '@open-vfr/shared/tileManifest'
+import { waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/deepLink'
 import css from './MapView.module.css'
 import MapInfoBar from './MapInfoBar'
@@ -479,7 +483,7 @@ function applyAltitudeCeiling(map: maplibregl.Map, ceilingFt: number) {
  *  extractSnapDisplayName below for the picker-only verbose form. */
 function extractSnapName(feat: maplibregl.MapGeoJSONFeature): string {
   const p = feat.properties as Record<string, unknown>
-  const id = feat.layer.id
+  const id = baseLayerId(feat.layer.id)   // a tile clone (`obstacles-circle@de`) is the same layer
   if (id.startsWith('aerodromes'))        return String(p.icao ?? p.name ?? 'AD')
   if (id.startsWith('navaids'))           return String(p.id   ?? p.name ?? 'NAV')
   if (id === 'obstacles-circle')          return obstacleWaypointName(p as { name?: string; kind?: string })
@@ -495,7 +499,7 @@ function extractSnapName(feat: maplibregl.MapGeoJSONFeature): string {
  *  persisted short name deliberately drops). Every other feature type's
  *  display name is identical to its stored name, so this just delegates. */
 function extractSnapDisplayName(feat: maplibregl.MapGeoJSONFeature): string {
-  const id = feat.layer.id
+  const id = baseLayerId(feat.layer.id)
   if (id === 'obstacles-circle') {
     const p = feat.properties as Record<string, unknown>
     return formatObstacleName(p as { name?: string; kind?: string; height_m?: number; elevation_ft?: number })
@@ -509,7 +513,7 @@ const NO_LEG_OVERRIDES: LegOverride[] = []
 /** Short kind badge for disambiguation picker. */
 function extractSnapKind(feat: maplibregl.MapGeoJSONFeature): string {
   const p = feat.properties as Record<string, unknown>
-  const id = feat.layer.id
+  const id = baseLayerId(feat.layer.id)
   if (id.startsWith('aerodromes'))        return 'AD'
   if (id === 'navaids-vor-icon')          return 'VOR'
   if (id === 'navaids-ndb-icon')          return 'NDB'
@@ -792,7 +796,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady || !map.getLayer('obstacles-label')) return
-    map.setLayoutProperty('obstacles-label', 'text-field', obstacleLabelExpression(units.distance === 'km' ? 'm' : 'ft') as ExpressionSpecification)
+    for (const id of idsWithClones(map, 'obstacles-label')) {
+      map.setLayoutProperty(id, 'text-field', obstacleLabelExpression(units.distance === 'km' ? 'm' : 'ft') as ExpressionSpecification)
+    }
   }, [units.distance, mapReady])
   // Map opened with a route already restored from storage: fit it into view once.
   const initialRouteFitRef = useRef(false)
@@ -1537,6 +1543,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
     const view = b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] as const : null
     const served = getServedCountries()
     const active = countriesInScope({ served, view, zoom: map?.getZoom(), ...scopeInputRef.current })
+    // Safety set (route, position, home; no view): their obstacles/landmarks/taxiways come from the GeoJSON files, the
+    // other active countries' from display tiles (utils/pointTiles). Set before the active set (the sync reads both).
+    setSafetyCountries(countriesInScope({ served, ...scopeInputRef.current }))
     setActiveCountries(active)
     // Served countries just outside the scope: fetch their aviation files now (cached, not shown), so panning across the
     // border shows the neighbour's airspace/aerodromes at once instead of after its download. Not on a data-saver link.
@@ -2535,7 +2544,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           [e.point.x - SNAP_PX, e.point.y - SNAP_PX],
           [e.point.x + SNAP_PX, e.point.y + SNAP_PX],
         ]
-        const layers = neighboursOf == null ? SNAP_LAYERS : [...SNAP_LAYERS, 'route-waypoints-circle']
+        const layers = withTileClones(neighboursOf == null ? SNAP_LAYERS : [...SNAP_LAYERS, 'route-waypoints-circle'])
         const hits = map.queryRenderedFeatures(box, { layers })
         const out = buildCandidates(hits.filter((f) => f.layer.id !== 'route-waypoints-circle'))
         if (neighboursOf != null) {
@@ -3556,7 +3565,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           !rulerModeRef.current &&
           !extendingRef.current &&
           !placingUserWpRef.current) {
-        const hits = map.queryRenderedFeatures(e.point, { layers: [...POINT_LAYERS, 'user-waypoints-circle'] })
+        const hits = map.queryRenderedFeatures(e.point, { layers: withTileClones([...POINT_LAYERS, 'user-waypoints-circle']) })
         if (hits.length === 0) {
           setSimTargetRef.current(e.lngLat.lat, e.lngLat.lng)
           return
@@ -3611,7 +3620,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           [e.point.x - SNAP_PX, e.point.y - SNAP_PX],
           [e.point.x + SNAP_PX, e.point.y + SNAP_PX],
         ]
-        const hits = map.queryRenderedFeatures(snapBox, { layers: SNAP_LAYERS })
+        const hits = map.queryRenderedFeatures(snapBox, { layers: withTileClones(SNAP_LAYERS) })
         const last = routeWaypointsRef.current[routeWaypointsRef.current.length - 1]
         const seen = new Set<string>()
         const real: SnapCandidate[] = []
@@ -3771,7 +3780,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // reporting points draw above aerodromes: zoomed out, a click on an
       // aerodrome used to open its reporting point instead.
       const pointHits = rankTapCandidates(
-        map.queryRenderedFeatures(hitBox, { layers: POINT_LAYERS })
+        map.queryRenderedFeatures(hitBox, { layers: withTileClones(POINT_LAYERS) })
           .filter(f => f.geometry.type === 'Point')
           .map(f => {
             const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates
@@ -3783,7 +3792,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       if (pointHits.length > 0) {
         const feat    = pointHits[0]!
         const p       = feat.properties as Record<string, unknown>
-        const layerId = feat.layer.id
+        const layerId = baseLayerId(feat.layer.id)
 
         if (AERODROME_LAYERS.includes(layerId)) {
           openAerodromeCard(feat, e.point)
@@ -4007,14 +4016,14 @@ export default function MapView({ auth }: { auth: AuthState }) {
         [e.point.x + pad, e.point.y + pad],
       ]
 
-      const allPointLayers = [...POINT_LAYERS, 'user-waypoints-circle']
+      const allPointLayers = withTileClones([...POINT_LAYERS, 'user-waypoints-circle'])
       const phits = map.queryRenderedFeatures(qBox, { layers: allPointLayers })
       const whItems: WhatsHereItem[] = []
       const seen = new Set<string>()
 
       for (const feat of phits) {
         const fp = feat.properties as Record<string, unknown>
-        const lid = feat.layer.id
+        const lid = baseLayerId(feat.layer.id)
         const [fLng, fLat] = truePosition(feat)
 
         if (AERODROME_LAYERS.includes(lid)) {
@@ -4592,16 +4601,23 @@ export default function MapView({ auth }: { auth: AuthState }) {
     const map = mapRef.current
     if (!map || !mapReady) return
     let cancelled = false
+    // Obstacles, landmarks, taxiways: the safety countries' files only; the other active countries draw them from tiles.
+    const heavy = new Set(Object.values(POINT_TILE_SOURCES))
     const apply = () => {
+      const safety = getSafetyCountries()
       for (const [sourceId, kind] of Object.entries(COUNTRY_GEOJSON_SOURCES)) {
-        loadCountryGeojson(kind)
+        const countries = heavy.has(sourceId) && safety.length > 0 ? safety : getActiveCountries()
+        loadCountryGeojson(kind, countries)
           .then((fc) => { if (!cancelled) (map.getSource(sourceId) as GeoJSONSource | undefined)?.setData(fc) })
           .catch((err) => console.warn(`[MapView] ${kind} for the active countries failed:`, err))
       }
+      try { syncPointTiles(map, getActiveCountries(), safety) } catch (err) { console.warn('[MapView] display tiles not synced:', err) }
     }
     apply()
-    const off = onActiveCountriesChange(apply)
-    return () => { cancelled = true; off() }
+    const offActive = onActiveCountriesChange(apply)
+    const offSafety = onSafetyCountriesChange(apply)
+    const offManifest = onTileManifestChanged(apply)   // a newly published tiles file
+    return () => { cancelled = true; offActive(); offSafety(); offManifest() }
   }, [mapReady])
 
   // Sync ruler points → MapLibre ruler sources.
