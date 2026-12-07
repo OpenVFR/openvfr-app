@@ -47,7 +47,7 @@ import { createAssistantAccess, assistantClientName, cleanupAssistantTables, typ
 import { admin } from './admin'
 import { assertAuthenticatedRoleExists } from './pgRoles'
 import { pool as dbPool } from './db'
-import { effectiveMinBuilds, isAppPlatform, minBuildRows, MIN_VERSION, parseBuild, recordLaunch } from './appVersion'
+import { effectiveMinBuilds, isAppPlatform, minBuildRows, MIN_VERSION, parseBuild, parseVersionName, recordLaunch } from './appVersion'
 import { mountExternalProxies, proxyForUser } from './externalProxy'
 import { createDemElevation, parseDemSources } from './demElevation'
 import { createWxGrid, parseWxGridSources } from './wxGrid'
@@ -167,13 +167,13 @@ app.get('/health', (c) => c.json({ ok: true }))
 // deploy that ships a backend change old app builds can no longer talk to.
 // This endpoint cannot know that on its own. See appVersion.ts.
 //
-// `?platform=android&build=57` (sent by the app) is counted per build in
+// `?platform=android&build=57&version=0.22.56` (sent by the app) is counted per build in
 // memory for the dashboard; anything else in those parameters is ignored.
 // ---------------------------------------------------------------------------
 app.get('/api/version', async (c) => {
   const platform = c.req.query('platform')
   const build = parseBuild(c.req.query('build'))
-  if (isAppPlatform(platform) && build !== null) recordLaunch(platform, build)
+  if (isAppPlatform(platform) && build !== null) recordLaunch(platform, build, Date.now(), parseVersionName(c.req.query('version')))
   c.header('Cache-Control', 'no-store')
   return c.json({
     minVersion: MIN_VERSION,

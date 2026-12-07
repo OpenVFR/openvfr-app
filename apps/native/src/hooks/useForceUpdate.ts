@@ -67,7 +67,7 @@ type VersionInfo = { minVersion: string; minBuild: number }
 
 async function fetchRequirements(): Promise<VersionInfo | null> {
   try {
-    const q = platform && curBuild !== null ? `?platform=${platform}&build=${curBuild}` : ''
+    const q = platform && curBuild !== null ? `?platform=${platform}&build=${curBuild}&version=${encodeURIComponent(curVersion)}` : ''
     const res = await fetch(`${API_BASE}/api/version${q}`)
     if (!res.ok) return null
     const body = (await res.json()) as { minVersion?: unknown; minBuild?: Record<string, unknown> }

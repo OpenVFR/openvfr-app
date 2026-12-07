@@ -40,6 +40,11 @@ export function parseBuild(v: unknown): number | null {
   return Number.isInteger(n) && n >= 0 && n <= MAX_BUILD ? n : null
 }
 
+/** A version name (`0.22.56`, `1.2.3-beta.1`) from a query string; null when it does not look like one. */
+export function parseVersionName(v: unknown): string | null {
+  return typeof v === 'string' && /^\d{1,5}(\.\d{1,5}){1,3}(-[0-9A-Za-z.]{1,20})?$/.test(v.trim()) ? v.trim() : null
+}
+
 export function envMinBuilds(env: Record<string, string | undefined> = process.env): MinBuilds {
   return {
     android: parseBuild(env['APP_MIN_BUILD_ANDROID'] ?? '0') ?? 0,
@@ -102,26 +107,27 @@ export async function setMinBuild(platform: AppPlatform, minBuild: number, by: s
 // ── Builds seen (in memory) ─────────────────────────────────────────────────
 
 const seenSince = new Date().toISOString()
-const seen: Record<AppPlatform, Map<number, { launches: number; lastSeen: number }>> = { android: new Map(), ios: new Map() }
+const seen: Record<AppPlatform, Map<number, { launches: number; lastSeen: number; version?: string }>> = { android: new Map(), ios: new Map() }
 
-export function recordLaunch(platform: AppPlatform, build: number, now = Date.now()): void {
+export function recordLaunch(platform: AppPlatform, build: number, now = Date.now(), version: string | null = null): void {
   const m = seen[platform]
   const e = m.get(build)
-  if (e) { e.launches++; e.lastSeen = now; return }
+  if (e) { e.launches++; e.lastSeen = now; if (version) e.version = version; return }
   if (m.size >= MAX_SEEN_BUILDS) {
     // Drop the build seen least recently: junk numbers can't push out real ones for long.
     let oldest: number | null = null
     for (const [b, v] of m) if (oldest === null || v.lastSeen < m.get(oldest)!.lastSeen) oldest = b
     if (oldest !== null) m.delete(oldest)
   }
-  m.set(build, { launches: 1, lastSeen: now })
+  m.set(build, { launches: 1, lastSeen: now, ...(version ? { version } : {}) })
 }
 
-export interface SeenBuild { build: number; launches: number; lastSeen: string }
+/** `version` is the human-readable version name the build reported (absent for apps that do not send it). */
+export interface SeenBuild { build: number; version?: string; launches: number; lastSeen: string }
 
 export function seenBuilds(): { since: string } & Record<AppPlatform, SeenBuild[]> {
   const list = (p: AppPlatform) => [...seen[p]]
-    .map(([build, v]) => ({ build, launches: v.launches, lastSeen: new Date(v.lastSeen).toISOString() }))
+    .map(([build, v]) => ({ build, ...(v.version ? { version: v.version } : {}), launches: v.launches, lastSeen: new Date(v.lastSeen).toISOString() }))
     .sort((a, b) => b.build - a.build)
   return { since: seenSince, android: list('android'), ios: list('ios') }
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { effectiveMinBuilds, envMinBuilds, parseBuild, recordLaunch, resetSeenBuilds, seenBuilds } from './appVersion.js'
+import { effectiveMinBuilds, envMinBuilds, parseBuild, parseVersionName, recordLaunch, resetSeenBuilds, seenBuilds } from './appVersion.js'
 
 test('parseBuild accepts whole numbers in range only', () => {
   assert.equal(parseBuild('57'), 57)
@@ -34,4 +34,18 @@ test('launches are counted per build, newest build first, bounded in size', () =
   assert.equal(seenBuilds().ios.length, 50)
   // The most recently seen ones stay.
   assert.equal(seenBuilds().ios[0]?.build, 1199)
+})
+
+test('version names are recorded per build and validated', () => {
+  resetSeenBuilds()
+  recordLaunch('android', 57, 1, '0.22.56')
+  recordLaunch('android', 57, 2)
+  recordLaunch('android', 55, 3)
+  const s = seenBuilds().android
+  assert.equal(s[0]?.version, '0.22.56')
+  assert.equal(s[1]?.version, undefined)
+  assert.equal(parseVersionName('0.22.56'), '0.22.56')
+  assert.equal(parseVersionName('1.2.3-beta.1'), '1.2.3-beta.1')
+  assert.equal(parseVersionName('<script>'), null)
+  assert.equal(parseVersionName(undefined), null)
 })
