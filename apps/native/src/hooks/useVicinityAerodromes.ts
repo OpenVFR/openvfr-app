@@ -33,7 +33,7 @@
 import type { RouteWaypoint } from '@open-vfr/shared/types'
 import { nearestRoutePoint } from '@open-vfr/shared/notamRouteFilter'
 import { distanceNm } from '@open-vfr/shared/routeCalc'
-import { createTileDerived, useTileDerived } from '../utils/tileDerived'
+import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
 import { parseFreqs, type NearbyFreq } from './useNearbyFrequencies'
 import type { GpsPosition } from '../utils/gpsTypes'
 
@@ -81,7 +81,7 @@ function parseJson<T>(v: unknown, fallback: T): T {
 }
 
 // Derived per versioned URL (utils/tileDerived): a new file version or another country loads again.
-const loadVicinity = createTileDerived('aerodromes', (fc): FullVicinityAerodrome[] => {
+const loadVicinity = createSafetyTileDerived('aerodromes', (fc): FullVicinityAerodrome[] => {
   const arr: FullVicinityAerodrome[] = []
   for (const f of fc.features) {
     if (f.geometry.type !== 'Point') continue

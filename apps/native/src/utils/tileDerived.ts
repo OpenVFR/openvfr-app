@@ -16,16 +16,23 @@
 import { useEffect, useState } from 'react'
 import { onTileDataChange, type TileKey } from '../config'
 import { tileDataSourceReady } from './geoJsonCache'
+import { getSafetyCountries } from '@open-vfr/shared/countryData'
 import { onDeviceDataChange } from './offlineCache'
 
 /** Wait before a failed load is repeated. */
 const RETRY_FAILED_LOAD_MS = 20_000
 
-export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T): () => Promise<T> {
+/**
+ * `scope`: 'active' (default) = the countries the map shows too, for what is about the map (lookups, map layers);
+ * 'safety' = route + position + home only, for what is about the flight (alerts, nearest aerodrome, route weather):
+ * panning the map does not change that set, so the derived data is not rebuilt while panning.
+ */
+export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T, scope: 'active' | 'safety' = 'active'): () => Promise<T> {
   let cur: { url: string; p: Promise<T> } | null = null
   return async () => {
-    // The data key names the active countries and each file's version and source (stored copy or network).
-    const src = await tileDataSourceReady(key)
+    // The data key names the countries and each file's version and source (stored copy or network).
+    const safety = getSafetyCountries()
+    const src = await tileDataSourceReady(key, scope === 'safety' && safety.length > 0 ? safety : undefined)
     const url = src.key
     if (!cur || cur.url !== url) {
       const mine = { url, p: src.load().then(derive) }
@@ -34,6 +41,11 @@ export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureC
     }
     return cur.p
   }
+}
+
+/** createTileDerived over the SAFETY set (route + position + home): for flight-related derived data. */
+export function createSafetyTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T): () => Promise<T> {
+  return createTileDerived(key, derive, 'safety')
 }
 
 /** Ticks when data loaded earlier may be outdated (country set, manifest, or a file saved to / removed from the device):

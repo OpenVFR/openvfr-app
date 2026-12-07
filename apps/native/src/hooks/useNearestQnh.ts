@@ -21,7 +21,7 @@ import { interpolateQnh, type QnhReading } from '@open-vfr/shared/qnhInterpolati
 import { qnhTokenToHpa, isQnhResultStale } from '@open-vfr/shared/qnhResolve'
 import { distanceNm } from '../utils/routeCalc'
 import { API_BASE } from '../config'
-import { createTileDerived, useTileDerived } from '../utils/tileDerived'
+import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
 import { authHeaders } from '../utils/authClient'
 import type { GpsPosition } from '../utils/gpsTypes'
 
@@ -45,7 +45,7 @@ interface CachedAerodrome {
 }
 
 // Derived per versioned URL (utils/tileDerived): a new file version or another country loads again.
-const loadAerodromes = createTileDerived('aerodromes', (fc): CachedAerodrome[] => {
+const loadAerodromes = createSafetyTileDerived('aerodromes', (fc): CachedAerodrome[] => {
   const arr: CachedAerodrome[] = []
   for (const f of fc.features) {
     if (f.geometry.type !== 'Point') continue

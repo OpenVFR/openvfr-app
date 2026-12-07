@@ -99,7 +99,7 @@ import { usePersistedFlag } from '../utils/usePersistedFlag'
 import { projectTrafficMarks, trafficOpacity, type RadarTrafficTarget } from '@open-vfr/shared/radarTraffic'
 import { API_BASE } from '../config'
 import { getOfflineDem } from '../utils/terrainDem'
-import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { loadSafetyGeoJson } from '../utils/geoJsonCache'
 import { useTileDataTick } from '../utils/tileDerived'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { AppIcon } from './AppIcon'
@@ -1444,15 +1444,16 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // country brings its airspace and obstacles).
   const dataTick = useTileDataTick()
   useEffect(() => {
-    loadTileGeoJson('airspace').then(setAirspaceGeo).catch(() => setProfileDataFailed(true))
-    loadTileGeoJson('obstacles').then(setObstacleGeo).catch(() => setProfileDataFailed(true))
-    loadTileGeoJson('landmarks').then(setLandmarkGeo).catch(() => { /* optional layer — offline-safe no-op */ }).finally(() => setLandmarksSettled(true))
+    // The safety set (route + position + home): panning the map does not rebuild the profile.
+    loadSafetyGeoJson('airspace').then(setAirspaceGeo).catch(() => setProfileDataFailed(true))
+    loadSafetyGeoJson('obstacles').then(setObstacleGeo).catch(() => setProfileDataFailed(true))
+    loadSafetyGeoJson('landmarks').then(setLandmarkGeo).catch(() => { /* optional layer — offline-safe no-op */ }).finally(() => setLandmarksSettled(true))
     {
       const none = () => null
       Promise.all([
-        loadTileGeoJson('aerodromes').catch(none),
-        loadTileGeoJson('waypoints').catch(none),
-        loadTileGeoJson('navaids').catch(none),
+        loadSafetyGeoJson('aerodromes').catch(none),
+        loadSafetyGeoJson('waypoints').catch(none),
+        loadSafetyGeoJson('navaids').catch(none),
       ]).then(([aerodromes, reporting, navaids]) => setPoiSets({ aerodromes, reporting, navaids }))
     }
   }, [dataTick])

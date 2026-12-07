@@ -51,8 +51,8 @@ import { collapseSubAreas } from '@open-vfr/shared/subAreas'
 import { airspaceKeysOnRoute } from '@open-vfr/shared/voiceAlerts'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
-import { createTileDerived, useTileDerived } from '../utils/tileDerived'
-import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
+import { loadSafetyGeoJson } from '../utils/geoJsonCache'
 import { altitudeForLimit, effectiveLimitFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
 
 // ── Airspace warnings config (useAirspaceWarnings) ─────────────────────────
@@ -131,7 +131,7 @@ type AerodromeFeature = {
 // ── Data files, each cached per versioned URL (utils/tileDerived) and shared
 // with the other screens that read them. A new file version or another country
 // is a new URL and so a new load; the hook re-runs its loads on a data tick. ──
-const loadAirspace = createTileDerived('airspace', (fc): AirspaceFeature[] => {
+const loadAirspace = createSafetyTileDerived('airspace', (fc): AirspaceFeature[] => {
   const arr: AirspaceFeature[] = []
   for (const f of fc.features) {
     const g = f.geometry
@@ -156,7 +156,7 @@ const loadAirspace = createTileDerived('airspace', (fc): AirspaceFeature[] => {
   return collapseSubAreas(arr).map(f => ({ ...f, key: `${f.name}::${f.cls}::${f.lower_ft}-${f.upper_ft}` }))
 })
 
-const loadAerodromeFeatures = createTileDerived('aerodromes', (fc): AerodromeFeature[] => {
+const loadAerodromeFeatures = createSafetyTileDerived('aerodromes', (fc): AerodromeFeature[] => {
   const arr: AerodromeFeature[] = []
   for (const f of fc.features) {
     if (f.geometry.type !== 'Point') continue
@@ -194,8 +194,8 @@ const loadAerodromeFeatures = createTileDerived('aerodromes', (fc): AerodromeFea
   }
   return arr
 })
-const loadObstacleFc = () => loadTileGeoJson('obstacles')
-const loadLandmarkFc = () => loadTileGeoJson('landmarks')   // optional dataset: absent = no landmarks
+const loadObstacleFc = () => loadSafetyGeoJson('obstacles')
+const loadLandmarkFc = () => loadSafetyGeoJson('landmarks')   // optional dataset: absent = no landmarks
 const NO_AIRSPACE: AirspaceFeature[] = []
 const NO_AERODROMES: AerodromeFeature[] = []
 
