@@ -81,7 +81,7 @@ import { useSafetyCountries } from '../hooks/useCountries'
 const POINT_TILE_KINDS: readonly CountryPointTiles[] = ['obstacles', 'landmarks', 'aeroways']
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
-import { useTileData } from '../hooks/useTileData'
+import { useTileData, useMapData } from '../hooks/useTileData'
 import { useTileDataTick, createTileDerived, useTileDerived } from '../utils/tileDerived'
 import { parseAerodromeDetails } from '@open-vfr/shared/aerodromeDetails'
 import { ChartOverlayLayer } from './ChartOverlay'
@@ -1297,6 +1297,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   distanceUnit,
   landuseCountries,
   pointTileCountries,
+  aerodromesSource,
+  obstaclesFc,
+  landmarksFc,
   aerodromesData,
   airspaceCeilingFt,
   airspaceData,
@@ -1882,11 +1885,11 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
 
         {/* ── Aerodrome details (experimental): areas, circuits, holding orbits ── */}
         {detailsData && <AerodromeDetailsLayers data={detailsData} showCircuits={showCircuits} showHoldings={showHoldings} showWaypoints={showVfrWaypoints}
-          landmarks={landmarksData} obstacles={obstaclesData} showLandmarks={!!showLandmarks} showObstacles={!!showObstacles} waypoints={waypointsData} />}
-        <WaypointDeclutter waypoints={waypointsData} landmarks={landmarksData} obstacles={obstaclesData} showLandmarks={!!showLandmarks} showObstacles={!!showObstacles} />
+          landmarks={landmarksFc} obstacles={obstaclesFc} showLandmarks={!!showLandmarks} showObstacles={!!showObstacles} waypoints={waypointsData} />}
+        <WaypointDeclutter waypoints={waypointsData} landmarks={landmarksFc} obstacles={obstaclesFc} showLandmarks={!!showLandmarks} showObstacles={!!showObstacles} />
 
         {/* ── Aerodromes ───────────────────────────────────── */}
-        <GeoJSONSource id="ofm-aerodromes" onPress={() => {}} data={aerodromesData}>
+        <GeoJSONSource id="ofm-aerodromes" onPress={() => {}} data={aerodromesSource}>
             {/* Towered-airport ATC status ring -- mirrors web map-style.ts
                 aerodromes-atc-ring. Filtered to towered===true only; color
                 driven by atcRingMatchExpr state (60s-interval recompute, see
@@ -2336,18 +2339,24 @@ export const AviationMap = React.memo(function AviationMap({
   // The aviation GeoJSON of every ACTIVE country (view + route + position + home), merged, from the cache the alerts and
   // the profile read too (useTileData: stored copies first when current, retried on failure, kept while the next set
   // loads). Before, the map drew the home country's files only: across a border there was no airspace on the map.
-  const airspaceData         = useTileData('airspace')
+  // Map sources get FILES (useMapData: MapLibre reads them, nothing held in JS or in props); objects only where the code
+  // needs the features: aerodromes (ATC ring, details), waypoints (declutter displaces them), obstacles/landmarks of the
+  // safety set (declutter; the same parsed copy the alerts use).
+  const airspaceData         = useMapData('airspace')
   const aerodromesData       = useTileData('aerodromes')
-  const navaidsData          = useTileData('navaids')
+  const aerodromesSource     = useMapData('aerodromes')
+  const navaidsData          = useMapData('navaids')
   const waypointsData        = useTileData('waypoints')
-  const runwaysData          = useTileData('runways')
-  const runwayThresholdsData = useTileData('runwayThresholds')
+  const runwaysData          = useMapData('runways')
+  const runwayThresholdsData = useMapData('runwayThresholds')
   // The heavy point datasets only for the safety set (route + position + home), not the view: a view touching a large
   // country loaded its whole files (Germany 24 MB) and froze the JS thread on a device. Browsing elsewhere shows them
   // once that country is on the route or under the own position. (Proper fix: tiled data for display.)
-  const aeroWaysData           = useTileData('aeroways', true, 'safety')
-  const obstaclesData        = useTileData('obstacles', true, 'safety')
-  const landmarksData        = useTileData('landmarks', true, 'safety')
+  const aeroWaysData           = useMapData('aeroways', 'safety')
+  const obstaclesData        = useMapData('obstacles', 'safety')
+  const landmarksData        = useMapData('landmarks', 'safety')
+  const obstaclesFc          = useTileData('obstacles', true, 'safety')
+  const landmarksFc          = useTileData('landmarks', true, 'safety')
   const detailsData          = useAerodromeDetailsData(aerodromesData)
 
   // ── Towered-airport ATC status ring (aerodromes-atc-ring layer) ─────────
@@ -3915,6 +3924,9 @@ export const AviationMap = React.memo(function AviationMap({
 
         <StaticMapLayers
           aerodromesData={aerodromesData}
+          aerodromesSource={aerodromesSource}
+          obstaclesFc={obstaclesFc}
+          landmarksFc={landmarksFc}
           airspaceCeilingFt={airspaceCeilingFt}
           airspaceData={airspaceData}
           atcClosedIcaos={atcClosedIcaos}

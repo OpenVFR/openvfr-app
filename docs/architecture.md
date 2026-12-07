@@ -191,6 +191,15 @@ countries to load (`packages/shared/src/countryScope.ts`):
 - **Search index** (`search-index.json`, `@open-vfr/shared/searchIndex`): every served country's aerodromes, navaids and
   reporting points without their details; web search and flight-log place names, and the native aerodrome link (which
   then loads only that country's file). Without it the apps fall back to the per-country files.
+- **Map sources are files, not objects** (`useMapData` -> `geoJsonCache.mapDataUri`): MapLibre RN's GeoJSONSource
+  stringifies an object `data` and passes the string as a prop, so object, string, prop copies and MapLibre's parse all
+  stayed in memory. One country = its file (stored copy, else a natively downloaded copy in the cache folder); several =
+  their `features` arrays joined as text into one cached file (`@open-vfr/shared/geojsonText`, nothing parsed). Objects
+  only where code needs features (ATC ring, details, declutter). Release build, Galaxy Tab A11 (8 GB), tour Lund ->
+  Copenhagen -> Hamburg -> Salzburg -> Lund, total PSS: objects 1038 / 1175 / 1526 / 1966 / 1852 MB; files 813-848 /
+  936-983 / 1240-1302 / 1615-1648 / 1651-1705 MB (two runs); Hermes heap only 44-72 MB, the rest is native map memory
+  (tile caches, indexes, GL). `EXPO_PUBLIC_BASEMAP_BY_VIEW=1` gave 947-964 / ... / 1671-1674 / 1583-1624 MB: no gain
+  with four countries (the cap of 6 mounts them all) and ~+100 MB at start, so it stays off.
 - A camera move by code (map link, search result, locate) feeds the scope an approximate view at once
   (`approxViewBounds`): native did not report the viewport for it, so the countries stayed those of the old view. On native its aviation files (a few MB per
   country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a dropped
