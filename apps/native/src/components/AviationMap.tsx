@@ -72,11 +72,12 @@ import type { RouteWaypoint } from '../utils/routeCalc'
 import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../utils/routeCalc'
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom } from '../utils/offlineCache'
-import { countryArchiveFile, countryPointTilesFile, getServedCountries, type CountryPointTiles } from '@open-vfr/shared/countryData'
+import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom, localUriIfCached } from '../utils/offlineCache'
+import { countryArchiveFile, countryPointTilesFile, getServedCountries, AIRSPACE_TILES_FILE, AIRSPACE_TILES_LAYER, type CountryPointTiles } from '@open-vfr/shared/countryData'
 import { useSafetyCountries } from '../hooks/useCountries'
 
 const POINT_TILE_KINDS: readonly CountryPointTiles[] = ['obstacles', 'landmarks', 'aeroways']
+const NO_COUNTRIES: readonly string[] = []
 
 /** A country's display tiles of a heavy dataset can be drawn: published (manifest) or stored on the device. */
 function hasPointTiles(cc: string, kind: CountryPointTiles): boolean {
@@ -1310,6 +1311,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   aerodromesData,
   airspaceCeilingFt,
   airspaceData,
+  airspaceTilesUrl,
   atcClosedIcaos,
   atcOpenIcaos,
   basemapMode,
@@ -1500,6 +1502,29 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     { k: 'model', f: subClass(filterActivity, 'MODEL'),                 col: AC.modelBorder, show: showModel,      p: AS_PARAMS.act },
     { k: 'nra',   f: subClass(filterActivity, 'NRA'),                   col: AC.nraBorder,   show: !!showNra,      p: AS_PARAMS.act },
     { k: 'lfa',   f: subClass(filterActivity, 'LFA'),                   col: AC.lfaBorder,   show: !!showLfa,      p: AS_PARAMS.act },
+  ]
+
+  // The airspace layers, drawn from the GeoJSON source and (when available) the display tiles: see the sources below.
+  const L = (p: Record<string, unknown>) => p as unknown as LayerProps
+  const polygon = (f: unknown[]) => ['all', f, ['==', ['geometry-type'], 'Polygon']]
+  const airspaceLayers: LayerProps[] = [
+    // Static per-class fill colours: no data-driven colour expression on a GeoJSON fill layer. An expression-valued
+    // fill-color aborted the app on iOS at style load (uncaught exception in MLRNStyle setFillColor).
+    ...asVariants.filter(v => v.fill).map(v => L({ id: `as-fill-${v.k}`, type: 'fill', filter: v.f, paint: { 'fill-color': v.fill, 'fill-opacity': v.kind === 'ctr' ? ['interpolate', ['linear'], ['zoom'], 10, 1, 12, 0.15] : 1 }, layout: { visibility: v.show ? 'visible' : 'none' } })),
+    L({ id: 'as-fill-r', type: 'fill', filter: filterRed, paint: { 'fill-color': AC.rFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-tra', type: 'fill', filter: ['all', filterRestricted, ['==', ['get', 'class'], 'TRA']], paint: { 'fill-color': AC.traFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-gldr', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'GLDR']], paint: { 'fill-color': AC.gldrFill, 'fill-opacity': 1 }, layout: { visibility: showGlider ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-model', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'MODEL']], paint: { 'fill-color': AC.modelFill, 'fill-opacity': 1 }, layout: { visibility: showModel ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-nra', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'NRA']], paint: { 'fill-color': AC.nraFill, 'fill-opacity': 1 }, layout: { visibility: showNra ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-lfa', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'LFA']], paint: { 'fill-color': AC.lfaFill, 'fill-opacity': 1 }, layout: { visibility: showLfa ? 'visible' : 'none' } }),
+    // Inset shading bands -- wide translucent line offset INTO the polygon interior via positive line-offset. Source
+    // geometry is Polygon, so MapLibre's polygon-aware line-offset inset/outset is winding-order independent (see
+    // AGENTS.md / docs/architecture.md for the style-spec citation). Shows which side of the boundary the airspace occupies.
+    ...asVariants.map(v => L({ id: `as-inset-${v.k}`, type: 'line', filter: polygon(v.f), layout: { visibility: v.show ? 'visible' : 'none' }, paint: { 'line-color': v.col, 'line-width': v.p.inset.w, 'line-offset': v.p.inset.off, 'line-opacity': v.p.inset.op * (v.band ?? 1) } })),
+    ...asVariants.map(v => L({ id: `as-bdr-${v.k}`, type: 'line', filter: polygon(v.f), layout: { visibility: v.show ? 'visible' : 'none' }, paint: { 'line-color': v.col, 'line-width': v.p.bdr.w * (v.width ?? 1), ...(v.p.bdr.dash ? { 'line-dasharray': v.p.bdr.dash } : {}) } })),
+    // On-map class + altitude-range labels along the boundary line (repeats around the perimeter). text-font is
+    // required -- MapLibre Native silently drops the whole layer without it.
+    ...asVariants.map(v => L({ id: `as-label-${v.k}`, type: 'symbol', filter: polygon(v.f), layout: { visibility: v.show ? 'visible' : 'none', 'symbol-placement': 'line', 'text-offset': [0, 1], 'text-field': v.p.label.field, 'text-size': v.p.label.size, 'symbol-spacing': 200, 'text-font': ['Noto Sans Regular'] }, paint: { 'text-color': v.col, 'text-halo-color': '#ffffff', 'text-halo-width': 1.2 } })),
   ]
 
   return (
@@ -1799,41 +1824,18 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         {/* ── Airspace ──────────────────────────────────── */}
         {/* Always-mounted — visibility toggled via layout.visibility, not mount/unmount.
             MapLibre Native throws 'id cannot be changed' when same id is removed then re-added. */}
+        {/* From the display tiles of every served country when available (airspaceTilesUrl; the GeoJSON source is then
+            empty, its layers the anchors), else the active countries' GeoJSON. */}
         <GeoJSONSource id="ofm-airspace" onPress={() => {}} data={airspaceData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
-          {/* Static per-class fill colours: no data-driven colour expression on a
-              GeoJSON fill layer. An expression-valued fill-color aborted the app on
-              iOS at style load (uncaught exception in MLRNStyle setFillColor). */}
-          {asVariants.filter(v => v.fill).map(v => (
-            <Layer key={`as-fill-${v.k}`} id={`as-fill-${v.k}`} type="fill" filter={v.f as any} paint={{ 'fill-color': v.fill as string, 'fill-opacity': v.kind === 'ctr' ? ['interpolate', ['linear'], ['zoom'], 10, 1, 12, 0.15] as any : 1 }} layout={{ visibility: v.show ? 'visible' : 'none' }} />
-          ))}
-          <Layer id="as-fill-r" type="fill" filter={filterRed as any} paint={{ 'fill-color': AC.rFill, 'fill-opacity': 1 }} layout={{ visibility: showRestricted ? 'visible' : 'none' }} />
-          <Layer id="as-fill-tra" type="fill" filter={['all', filterRestricted, ['==', ['get', 'class'], 'TRA']] as any} paint={{ 'fill-color': AC.traFill, 'fill-opacity': 1 }} layout={{ visibility: showRestricted ? 'visible' : 'none' }} />
-          <Layer id="as-fill-gldr" type="fill" filter={['all', filterActivity, ['==', ['get', 'class'], 'GLDR']] as any} paint={{ 'fill-color': AC.gldrFill, 'fill-opacity': 1 }} layout={{ visibility: showGlider ? 'visible' : 'none' }} />
-          <Layer id="as-fill-model" type="fill" filter={['all', filterActivity, ['==', ['get', 'class'], 'MODEL']] as any} paint={{ 'fill-color': AC.modelFill, 'fill-opacity': 1 }} layout={{ visibility: showModel ? 'visible' : 'none' }} />
-          <Layer id="as-fill-nra" type="fill" filter={['all', filterActivity, ['==', ['get', 'class'], 'NRA']] as any} paint={{ 'fill-color': AC.nraFill, 'fill-opacity': 1 }} layout={{ visibility: showNra ? 'visible' : 'none' }} />
-          <Layer id="as-fill-lfa" type="fill" filter={['all', filterActivity, ['==', ['get', 'class'], 'LFA']] as any} paint={{ 'fill-color': AC.lfaFill, 'fill-opacity': 1 }} layout={{ visibility: showLfa ? 'visible' : 'none' }} />
-          {/* Inset shading bands — wide translucent line offset INTO the polygon
-              interior via positive line-offset. Source geometry is Polygon, so
-              MapLibre's polygon-aware line-offset inset/outset is winding-order
-              independent (see AGENTS.md / docs/architecture.md for the style-spec
-              citation). Shows unambiguously which side of the boundary the
-              airspace occupies. */}
-          {asVariants.map(v => (
-            <Layer key={`as-inset-${v.k}`} id={`as-inset-${v.k}`} type="line" filter={['all', v.f, ['==', ['geometry-type'], 'Polygon']] as any} layout={{ visibility: v.show ? 'visible' : 'none' }} paint={{ 'line-color': v.col, 'line-width': v.p.inset.w, 'line-offset': v.p.inset.off, 'line-opacity': v.p.inset.op * (v.band ?? 1) }} />
-          ))}
-
-          {asVariants.map(v => (
-            <Layer key={`as-bdr-${v.k}`} id={`as-bdr-${v.k}`} type="line" filter={['all', v.f, ['==', ['geometry-type'], 'Polygon']] as any} layout={{ visibility: v.show ? 'visible' : 'none' }} paint={{ 'line-color': v.col, 'line-width': v.p.bdr.w * (v.width ?? 1), ...(v.p.bdr.dash ? { 'line-dasharray': v.p.bdr.dash } : {}) }} />
-          ))}
-
-          {/* On-map class + altitude-range labels, placed along the boundary line
-              (repeats around the perimeter, stays visible even off-centre).
-              text-font is required — MapLibre Native silently drops the whole
-              layer without it. */}
-          {asVariants.map(v => (
-            <Layer key={`as-label-${v.k}`} id={`as-label-${v.k}`} type="symbol" filter={['all', v.f, ['==', ['geometry-type'], 'Polygon']] as any} layout={{ visibility: v.show ? 'visible' : 'none', 'symbol-placement': 'line', 'text-offset': [0, 1], 'text-field': v.p.label.field as any, 'text-size': v.p.label.size, 'symbol-spacing': 200, 'text-font': ['Noto Sans Regular'] }} paint={{ 'text-color': v.col, 'text-halo-color': '#ffffff', 'text-halo-width': 1.2 }} />
-          ))}
+          {airspaceLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
+        {airspaceTilesUrl ? (
+          <VectorSource key={airspaceTilesUrl} id="ofm-airspace-tiles" url={airspaceTilesUrl} onPress={() => {}}>
+            {airspaceLayers.map(p => (
+              <Layer key={p.id} {...p} id={`${p.id}@t`} {...{ 'source-layer': AIRSPACE_TILES_LAYER } as any} beforeId={p.id} />
+            ))}
+          </VectorSource>
+        ) : null}
 
 
         {/* ── OSM taxiways / aprons (under the runways, same toggle) ── */}
@@ -2349,7 +2351,20 @@ export const AviationMap = React.memo(function AviationMap({
   // Map sources get FILES (useMapData: MapLibre reads them, nothing held in JS or in props); objects only where the code
   // needs the features: aerodromes (ATC ring, details), waypoints (declutter displaces them), obstacles/landmarks of the
   // safety set (declutter; the same parsed copy the alerts use).
-  const airspaceData         = useMapData('airspace')
+  // Airspace from the display tiles of every served country (one archive): the stored copy (saved with any country's
+  // aviation data, refreshed with it on the ground -- as current as the stored GeoJSON the alerts read), else the remote
+  // one while online (a manifest fetched this session). Otherwise the active countries' GeoJSON, as before. As a
+  // GeoJSON source four countries' airspace held ~80-110 MB natively on a device; tiles load only the view.
+  const airspaceTilesUrl = useMemo(() => {
+    const local = localUriIfCached(AIRSPACE_TILES_FILE)
+    if (local) return `pmtiles://${local}`
+    if (getCachedTileManifest()?.files?.[AIRSPACE_TILES_FILE] && !isTileManifestFromStorage()) {
+      return `pmtiles://${resolveFileUri(AIRSPACE_TILES_FILE)}`
+    }
+    return null
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manifestReady, dataTick])
+  const airspaceData         = useMapData('airspace', 'active', airspaceTilesUrl ? getServedCountries() : NO_COUNTRIES)
   const aerodromesData       = useTileData('aerodromes')
   const aerodromesSource     = useMapData('aerodromes')
   const navaidsData          = useMapData('navaids')
@@ -3946,6 +3961,7 @@ export const AviationMap = React.memo(function AviationMap({
           landmarksFc={landmarksFc}
           airspaceCeilingFt={airspaceCeilingFt}
           airspaceData={airspaceData}
+          airspaceTilesUrl={airspaceTilesUrl}
           atcClosedIcaos={atcClosedIcaos}
           atcOpenIcaos={atcOpenIcaos}
           basemapMode={basemapMode}

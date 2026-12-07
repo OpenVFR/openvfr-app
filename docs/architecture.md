@@ -190,7 +190,14 @@ countries to load (`packages/shared/src/countryScope.ts`):
   `<id>@cc`, tap and snap included; the stored copy when on the device -- the tiles travel with their dataset in the
   offline download and the automatic save), only what the view needs; the safety set's GeoJSON is for the alerts and the
   declutter, and is drawn only for a country without tiles. As GeoJSON sources the safety countries' points alone cost
-  ~300 MB natively (release, device). On web the countries in view outside the safety set use the tiles. On native the safety set's aviation files (a few MB per
+  ~300 MB natively (release, device). On web the countries in view outside the safety set use the tiles. Airspace on
+  native likewise: one archive of every served country (`airspace.pmtiles`, pipeline airspace_tiles.py, source layer
+  `airspace`, z4-10, cross-border duplicates removed; ~7 MB for four countries) drawn by a VectorSource whose layers
+  (`<id>@t`) sit below their twins on the GeoJSON source, which is then empty -- one layer list (`airspaceLayers`) for
+  both. The stored copy is saved with any country's airspace (offline download, automatic save; removed with the last
+  country, `SHARED_KEYS` in offlineCache) and refreshed with it on the ground, so in flight it is as current as the stored
+  GeoJSON the alerts read; without one the remote archive is used only after a manifest fetched this session (online),
+  else the active countries' GeoJSON as before. Taps, alerts and the profile keep reading the GeoJSON. On native the safety set's aviation files (a few MB per
   country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a
   dropped connection in flight leaves airspace, obstacles and alerts working. Rules (pure, tested) in
   `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored
@@ -207,7 +214,8 @@ countries to load (`packages/shared/src/countryScope.ts`):
   Copenhagen -> Hamburg -> Salzburg -> Lund, total PSS: objects 1038 / 1175 / 1526 / 1966 / 1852 MB; files 813-848 /
   936-983 / 1240-1302 / 1615-1648 / 1651-1705 MB (two runs); Hermes heap only 44-72 MB, the rest is native map memory
   (tile caches, indexes, GL). Heavy layers from tiles for every country (all four served countries' tiles available):
-  585 / 731 / 1082 / 1380 / 1321 MB -- the start back at the single-country release's 584 MB. Basemap mounted by view (below): 947-964 / 1065-1080 / 1357-1386 / 1671-1674 / 1583-1624
+  585 / 731 / 1082 / 1380 / 1321 MB -- the start back at the single-country release's 584 MB; airspace from tiles too:
+  541 / 684 / 1065 / 1329 / 1331 MB (and the airspace of every served country drawn when zoomed out). Basemap mounted by view (below): 947-964 / 1065-1080 / 1357-1386 / 1671-1674 / 1583-1624
   MB with four countries (the cap of 6 mounts them all: ~+100 MB at start, lower at the end); the gain grows with the
   number of served countries and on devices up to 4 GB (cap 3).
 - A camera move by code (map link, search result, locate) feeds the scope an approximate view at once
