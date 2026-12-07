@@ -32,11 +32,16 @@ import {
 
 const RETRY_MS = 5 * 60_000
 
+// Module level, not per mount: a remount (or a development double mount) must not start a second loop next to one that is
+// still downloading. A trigger while a loop runs only asks it for one more pass.
+let running = false
+let again = false
+/** The run function of the mounted instance: a loop that ends while a pass is still asked for hands it over to it. */
+let latestRun: (() => Promise<void>) | null = null
+
 export function useAviationAutoSave(): void {
   useEffect(() => {
     let alive = true
-    let running = false
-    let again = false
     let retryTimer: ReturnType<typeof setTimeout> | null = null
 
     const run = async (): Promise<void> => {
@@ -71,8 +76,11 @@ export function useAviationAutoSave(): void {
         console.warn('[autoSave] failed:', err)
       } finally {
         running = false
+        // A pass asked for meanwhile (also by a newer mount, while this one was ending) runs now.
+        if (again) { again = false; void latestRun?.() }
       }
     }
+    latestRun = run
 
     const trigger = () => { void run() }
     // First run once this session's manifest fetch has settled (its first arrival, or a fetched copy equal to the stored
@@ -88,6 +96,7 @@ export function useAviationAutoSave(): void {
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') trigger() })
     return () => {
       alive = false
+      if (latestRun === run) latestRun = null
       offs.forEach(off => off())
       sub.remove()
       if (retryTimer) clearTimeout(retryTimer)

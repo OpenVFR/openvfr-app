@@ -307,12 +307,30 @@ export interface DownloadProgress {
  * are overwritten (idempotent) so this doubles as an "update offline data"
  * action for whichever assets are passed in.
  */
-export async function downloadAssets(
+// Every download runs after the previous one (one queue for the app): two runs writing the same `<file>.part` -- the
+// automatic save started twice (a remount, a development double mount), or it and the Offline screen -- deleted each
+// other's file mid-transfer, and one download then never finished (seen on device), holding up every later save.
+let _downloadQueue: Promise<unknown> = Promise.resolve()
+
+/** A transfer with no progress for this long is cancelled (a stalled connection must not hold the queue forever). */
+const DOWNLOAD_STALL_MS = 45_000
+
+export function downloadAssets(
   assets: OfflineAsset[],
   onProgress?: (p: DownloadProgress) => void,
   /** Detail level for the archives that can be cut (LEVELED_KEYS): only the prefix holding zoom <= the level's
    *  maxzoom is downloaded (one Range request), then the file's header max zoom is set to it. Default high (whole). */
   level: OfflineDetailLevel = 'high',
+): Promise<void> {
+  const run = _downloadQueue.then(() => downloadAssetsNow(assets, onProgress, level))
+  _downloadQueue = run.catch(() => undefined)
+  return run
+}
+
+async function downloadAssetsNow(
+  assets: OfflineAsset[],
+  onProgress: ((p: DownloadProgress) => void) | undefined,
+  level: OfflineDetailLevel,
 ): Promise<void> {
   const dir = getCacheDir()
   // Files that travel with a chosen asset (the aerodrome details with the aerodromes) come along -- the SAME country's
@@ -338,9 +356,12 @@ export async function downloadAssets(
     let announcedBytes = 0
     const entry = getCachedTileManifest()?.files?.[asset.fileName]
     const prefix = LEVELED_KEYS.has(asset.key) ? levelPrefix(entry, level) : null
+    let lastProgress = Date.now()
+    let stalled = false
     const task = File.createDownloadTask(await remoteUrlForReady(asset.fileName), dest, {
       ...(prefix ? { headers: { Range: `bytes=0-${prefix.bytes - 1}` } } : {}),
       onProgress: ({ bytesWritten, totalBytes }) => {
+        lastProgress = Date.now()
         if (totalBytes > 0) announcedBytes = totalBytes
         onProgress?.({
           assetKey: asset.key, assetLabel: asset.label,
@@ -349,8 +370,14 @@ export async function downloadAssets(
         })
       },
     })
+    // Stall watchdog: no progress for DOWNLOAD_STALL_MS -> cancel (downloadAsync then rejects; the catch below cleans up).
+    lastProgress = Date.now()
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastProgress > DOWNLOAD_STALL_MS) { stalled = true; try { task.cancel() } catch { /* already over */ } }
+    }, 5_000)
     try {
-      await task.downloadAsync()
+      try { await task.downloadAsync() } finally { clearInterval(watchdog) }
+      if (stalled) throw new Error(`offlineCache: download of "${asset.fileName}" stalled`)
       // Interrupted/failed downloads (network drop, app backgrounded, disk
       // full) can still leave a 0-byte or truncated file on disk even though
       // downloadAsync() didn't throw. Never leave that behind as a fake
@@ -485,9 +512,7 @@ function readSidecar(): Record<string, string> {
 }
 
 function writeSidecar(hashes: Record<string, string>): void {
-  const f = new File(getCacheDir(), MANIFEST_SIDECAR_NAME)
-  if (f.exists) f.delete()
-  f.write(JSON.stringify(hashes))
+  writeSmallJson(MANIFEST_SIDECAR_NAME, hashes)
   _sidecar = hashes
 }
 
@@ -550,9 +575,21 @@ function readLevels(): Record<string, number> {
 function setLocalMaxzoom(fileName: string, maxzoom: number | null): void {
   const levels = readLevels()
   if (maxzoom == null) delete levels[fileName]; else levels[fileName] = maxzoom
-  const f = new File(getCacheDir(), LEVELS_SIDECAR_NAME)
-  if (f.exists) f.delete()
-  f.write(JSON.stringify(levels))
+  writeSmallJson(LEVELS_SIDECAR_NAME, levels)
+}
+
+/**
+ * Writes one of the small bookkeeping files. File.write overwrites an existing file by itself (it creates the file only
+ * when missing); deleting it first, as before, ended in "Unable to create file or directory: it already exists" on device
+ * once these files were written often (the automatic save). Never throws: bookkeeping must not break a download or a
+ * render; a failed write is logged and the in-memory state stays right for this session.
+ */
+function writeSmallJson(name: string, value: unknown): void {
+  try {
+    new File(getCacheDir(), name).write(JSON.stringify(value))
+  } catch (err) {
+    console.warn(`[offlineCache] ${name} not written:`, err)
+  }
 }
 
 /** Max zoom of a downloaded archive cut to a detail level; undefined for a whole file or one not downloaded. */
@@ -708,9 +745,7 @@ function readDeviceState(): DeviceState {
 }
 
 function writeDeviceState(s: DeviceState): void {
-  const f = new File(getCacheDir(), DEVICE_STATE_NAME)
-  if (f.exists) f.delete()
-  f.write(JSON.stringify(s))
+  writeSmallJson(DEVICE_STATE_NAME, s)
 }
 
 /** Bookkeeping only; readers are not told (see notifyDeviceData: only stored FILES changing matters to them). */
