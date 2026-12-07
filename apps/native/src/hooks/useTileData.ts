@@ -14,9 +14,33 @@
  */
 import { useEffect, useState } from 'react'
 import { useTileDataTick } from '../utils/tileDerived'
-import { loadSafetyGeoJson, loadTileGeoJson, type TileKey } from '../utils/geoJsonCache'
+import { loadSafetyGeoJson, loadTileGeoJson, mapDataUri, type TileKey } from '../utils/geoJsonCache'
+import { getActiveCountries, getSafetyCountries } from '@open-vfr/shared/countryData'
 
 const RETRY_MS = 20_000
+
+/**
+ * One dataset of the active (or safety) countries for a MAP SOURCE, as a file URI (geoJsonCache.mapDataUri): MapLibre
+ * reads the file itself, no JS object or prop string is held for it (with objects a release build used ~0.5-0.8 GB more).
+ * Use useTileData only where the code needs the features (declutter, the ATC ring, details). Keeps the last value while
+ * the next loads; an empty collection until there is any.
+ */
+export function useMapData(key: TileKey, scope: 'active' | 'safety' = 'active'): string | GeoJSON.FeatureCollection {
+  const tick = useTileDataTick()
+  const [retry, setRetry] = useState(0)
+  const [uri, setUri] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const safety = getSafetyCountries()
+    const countries = scope === 'safety' && safety.length > 0 ? safety : getActiveCountries()
+    mapDataUri(key, countries)
+      .then((u) => { if (alive && u) setUri(prev => (prev === u ? prev : u)) })
+      .catch(() => { if (alive) timer = setTimeout(() => setRetry(r => r + 1), RETRY_MS) })
+    return () => { alive = false; if (timer) clearTimeout(timer) }
+  }, [key, tick, retry, scope])
+  return uri ?? EMPTY_TILE_DATA
+}
 
 /** Stable empty collection (memoized consumers). */
 export const EMPTY_TILE_DATA: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }

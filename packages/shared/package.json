@@ -179,6 +179,7 @@
     "./countryScope": "./src/countryScope.ts",
     "./deviceAviationData": "./src/deviceAviationData.ts",
     "./searchIndex": "./src/searchIndex.ts",
+    "./geojsonText": "./src/geojsonText.ts",
     "./trafficCells": "./src/trafficCells.ts",
     "./basemapStack": "./src/basemapStack.ts",
     "./countryList": "./src/countryList.ts",

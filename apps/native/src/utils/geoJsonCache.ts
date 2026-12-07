@@ -8,7 +8,9 @@
  * active and safety sets (each country's files are several MB parsed; a tour over many countries must not keep them all).
  */
 
-import { onTileManifestChanged, waitForTileManifest } from '@open-vfr/shared/tileManifest'
+import { onTileManifestChanged, waitForTileManifest, getCachedTileManifest } from '@open-vfr/shared/tileManifest'
+import { File, Directory, Paths } from 'expo-file-system'
+import { joinFeatureCollectionTexts } from '@open-vfr/shared/geojsonText'
 import {
   countryDatasetFile, getActiveCountries, getSafetyCountries, mergeFeatureCollections, onActiveCountriesChange,
   onSafetyCountriesChange, type DatasetSource,
@@ -18,7 +20,7 @@ import { TILE_BASE, tileFileUrl, type TileKey as ConfigTileKey } from '../config
 
 /** A per-country GeoJSON dataset: the tile datasets plus the optional aerodrome details (circuits, areas, holdings). */
 export type TileKey = ConfigTileKey | 'aerodromeDetails'
-import { currentLocalUri, onDeviceDataChange, readLocalJson } from './offlineCache'
+import { currentLocalUri, localUriIfCached, onDeviceDataChange, readLocalJson } from './offlineCache'
 
 // ---------------------------------------------------------------------------
 // Module-level GeoJSON cache — fetch + JSON.parse each file exactly once per
@@ -166,6 +168,96 @@ export function tileDataSource(key: TileKey, countries: readonly string[] = getA
 export async function tileDataSourceReady(key: TileKey, countries?: readonly string[]): Promise<DatasetSource> {
   await waitForTileManifest(TILE_BASE)
   return tileDataSource(key, countries)
+}
+
+// ── Map sources: files, not objects ──
+// MapLibre's GeoJSONSource stringifies an object `data` in JS and passes the string as a prop: the object, the string
+// (kept in React's props), the native copies of the prop and MapLibre's own parse all stay in memory -- a release build
+// measured 1.0 GB at start and 2.0 GB over four countries with objects, against 0.58 / 1.16 GB when the map read files.
+// So the map gets a file URI: one country's file as it is (the current stored copy, else a copy downloaded by the native
+// downloader, else an older stored copy), several countries' files joined as text into one cached file
+// (@open-vfr/shared/geojsonText: nothing parsed, no object built).
+
+function mapCacheDir(): Directory {
+  const d = new Directory(Paths.cache, 'ovfr-map')
+  if (!d.exists) d.create({ intermediates: true })
+  return d
+}
+
+const _onDisk = new Map<string, Promise<string | null>>()
+
+/** A file URI holding one country's dataset, or null when there is none (offline without a copy, not published). */
+function countryFileOnDisk(cc: string, key: TileKey): Promise<string | null> {
+  const fileName = countryDatasetFile(cc, key)
+  const local = currentLocalUri(fileName)
+  if (local) return Promise.resolve(local)
+  const sha = getCachedTileManifest()?.files?.[fileName]?.sha256?.slice(0, 12)
+  if (!sha) return Promise.resolve(localUriIfCached(fileName))   // not published (an optional file): an old copy at most
+  const name = `${sha}-${fileName}`
+  let p = _onDisk.get(name)
+  if (!p) {
+    p = (async () => {
+      const dir = mapCacheDir()
+      const dest = new File(dir, name)
+      if (dest.exists && (dest.size ?? 0) > 0) return dest.uri
+      const part = new File(dir, `.${name}.part`)
+      try {
+        if (part.exists) part.delete()
+        await File.downloadFileAsync(tileFileUrl(fileName), part)
+        if (!part.exists || (part.size ?? 0) === 0) throw new Error('empty download')
+        // older versions of this file in the cache go
+        for (const e of dir.list()) if (e instanceof File && e.name.endsWith(`-${fileName}`) && e.name !== name) e.delete()
+        part.move(dest)
+        return dest.uri
+      } catch (err) {
+        if (part.exists) part.delete()
+        console.warn(`[geoJsonCache] ${fileName} not downloaded for the map:`, err)
+        return localUriIfCached(fileName)
+      }
+    })()
+    p.then((v) => { if (v === null && _onDisk.get(name) === p) _onDisk.delete(name) })
+    _onDisk.set(name, p)
+  }
+  return p
+}
+
+function textHash(s: string): string {
+  let h = 5381
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
+  return (h >>> 0).toString(36)
+}
+
+const _mergedFiles = new Map<string, Promise<string | null>>()
+
+/**
+ * A file URI with one dataset of these countries for a map source; null when none of them has the file. One country: its
+ * file; several: a cached joined file (named by the joined sources, so it is reused until a version changes). The
+ * newest few joined files per dataset are kept.
+ */
+export async function mapDataUri(key: TileKey, countries: readonly string[]): Promise<string | null> {
+  await waitForTileManifest(TILE_BASE)
+  const files = (await Promise.all(countries.map(cc => countryFileOnDisk(cc, key)))).filter((u): u is string => !!u)
+  if (files.length <= 1) return files[0] ?? null
+  const name = `merged-${key}-${textHash(files.join('|'))}.geojson`
+  let p = _mergedFiles.get(name)
+  if (!p) {
+    p = (async () => {
+      const dir = mapCacheDir()
+      const out = new File(dir, name)
+      if (!out.exists || (out.size ?? 0) === 0) {
+        const texts = await Promise.all(files.map(u => new File(u).text()))
+        out.write(joinFeatureCollectionTexts(texts))
+        const old = dir.list()
+          .filter((e): e is File => e instanceof File && e.name.startsWith(`merged-${key}-`) && e.name !== name)
+          .sort((a, b) => (b.modificationTime ?? 0) - (a.modificationTime ?? 0))
+        for (const e of old.slice(2)) { try { e.delete() } catch { /* in use: next time */ } }
+      }
+      return out.uri
+    })()
+    p.catch(() => { if (_mergedFiles.get(name) === p) _mergedFiles.delete(name) })
+    _mergedFiles.set(name, p)
+  }
+  return p
 }
 
 // ── Releasing countries no longer in use ──
