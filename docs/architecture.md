@@ -187,7 +187,12 @@ countries to load (`packages/shared/src/countryScope.ts`):
   24 MB), which the map also reads for the safety set only: a view touching a large country pulled its whole files and
   froze the JS thread on a device. The countries in view that are NOT in the safety set get them from display tiles
   instead (`<cc>-obstacles|landmarks|aeroways.pmtiles`, `PointTileLayers` in AviationMap: the same layer sets, ids
-  `<id>@cc`, tap and snap included), only what the view needs.
+  `<id>@cc`, tap and snap included), only what the view needs. On native the safety set's aviation files (a few MB per
+  country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a
+  dropped connection in flight leaves airspace, obstacles and alerts working. Rules (pure, tested) in
+  `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored
+  copies wait for the ground; auto-saved countries unused for 60 days are removed; the pilot's own downloads are never
+  removed.
 - **Search index** (`search-index.json`, `@open-vfr/shared/searchIndex`): every served country's aerodromes, navaids and
   reporting points without their details; web search and flight-log place names, and the native aerodrome link (which
   then loads only that country's file). Without it the apps fall back to the per-country files.
@@ -198,30 +203,26 @@ countries to load (`packages/shared/src/countryScope.ts`):
   only where code needs features (ATC ring, details, declutter). Release build, Galaxy Tab A11 (8 GB), tour Lund ->
   Copenhagen -> Hamburg -> Salzburg -> Lund, total PSS: objects 1038 / 1175 / 1526 / 1966 / 1852 MB; files 813-848 /
   936-983 / 1240-1302 / 1615-1648 / 1651-1705 MB (two runs); Hermes heap only 44-72 MB, the rest is native map memory
-  (tile caches, indexes, GL). `EXPO_PUBLIC_BASEMAP_BY_VIEW=1` gave 947-964 / ... / 1671-1674 / 1583-1624 MB: no gain
-  with four countries (the cap of 6 mounts them all) and ~+100 MB at start, so it stays off.
+  (tile caches, indexes, GL). Basemap mounted by view (below): 947-964 / 1065-1080 / 1357-1386 / 1671-1674 / 1583-1624
+  MB with four countries (the cap of 6 mounts them all: ~+100 MB at start, lower at the end); the gain grows with the
+  number of served countries and on devices up to 4 GB (cap 3).
 - A camera move by code (map link, search result, locate) feeds the scope an approximate view at once
-  (`approxViewBounds`): native did not report the viewport for it, so the countries stayed those of the old view. On native its aviation files (a few MB per
-  country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a dropped
-  connection in flight leaves airspace, obstacles and alerts working. Rules (pure, tested) in
-  `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored copies
-  wait for the ground; auto-saved countries unused for 60 days are removed; the pilot's own downloads are never removed.
+  (`approxViewBounds`): native did not report the viewport for it, so the countries stayed those of the old view.
 - **Native file order:** the stored copy when its recorded hash equals the manifest's (or no manifest is known), else the
   network with the stored copy as the fallback. Parsed files are cached per source and dropped a few minutes after their
   country left the active and safety sets.
 - **Freshness:** each stored airspace file records its AIRAC cycle, so an expired copy is detected by date alone, offline
   (`useDataFreshness`: map notice, pre-flight prompt, Offline data screen with the last online check).
 
-Basemap on native: by default every served country's basemap stack is in the style (sources + ~70 layers each); each
-source keeps its own tile cache once used, the main memory growth with several countries. A country downloaded at Low
-or Medium also gets its remote archive above that level when the style is built online (`aboveLevelStack`, layers
-`<id>+hi`), so a small download costs no detail online. **Experimental, `EXPO_PUBLIC_BASEMAP_BY_VIEW=1`:** the style holds
-only the overview and one hidden placeholder layer per stack position (`basemapSlotLayers`, `slot:<base id>`); each
-country's stack is a `VectorSource` + layers mounted while the country is in the scope or near the view, every layer
-inserted below its slot (so any set of countries keeps the interleaved order, no style reload), capped by device memory
-(`capMapCountries`: 3 below 4 GB, else 6; the safety set always in). Relief, contours and the water cover follow the same
-set. Off by default until tried on Android and iOS: component layers go through the bridge's style setters, which aborted
-iOS on data-driven colours (GeoJSON layers), and the theme has many.
+Basemap on native, mounted by view: the style holds only the overview and one hidden placeholder layer per stack
+position (`basemapSlotLayers`, `slot:<base id>`); each country's stack is a `VectorSource` + layers mounted while the
+country is in the scope or near the view, every layer inserted below its slot (so any set of countries keeps the
+interleaved order, no style reload), capped by device memory (`capMapCountries`: 3 below 4 GB, else 6; the safety set
+always in). With every served country in the style (the earlier design) each source kept its tile cache, the cost grew
+with every served country. Relief, contours and the water cover follow the same set. A country downloaded at Low or
+Medium also gets its remote archive above that level while online (`aboveLevelStack`, layers `<id>+hi`), so a small
+download costs no detail online. iOS check pending (staging update): component layers go through the bridge's style
+setters, which aborted iOS on data-driven colours (GeoJSON layers), and the theme has many.
 
 Terrain on native: the offline DEM is one `CompositeDem` (`@open-vfr/shared/terrainDem`) over every downloaded
 country's hillshade archive (home first; a null from one falls through to the next, archives overlap at borders), and

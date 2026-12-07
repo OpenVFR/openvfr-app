@@ -61,7 +61,7 @@ import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { NotificationCenter } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
-import { activeCountry, tileFileUrlReady, BASEMAP_BY_VIEW } from '../config'
+import { activeCountry, tileFileUrlReady } from '../config'
 import { tileDataSourceReady, loadCountryGeoJson } from '../utils/geoJsonCache'
 import { SEARCH_INDEX_FILE, aerodromeCountry, loadSearchIndex, searchIndexPublished } from '@open-vfr/shared/searchIndex'
 import { localInfo } from '@open-vfr/shared/aerodromeDetails'
@@ -862,11 +862,9 @@ function MapScreenForCountry() {
     setActiveCountries(scope)
     const r = retainRecentCountries(landuseSeenRef.current, [...new Set([...scope, ...countriesNearView(served, view, zoom)])], Date.now())
     landuseSeenRef.current = r.lastSeen
-    // With the basemap mounted by view (experimental) this list also decides the basemap, relief and contour sources:
-    // capped by device memory, the safety countries always in, the others nearest to the view first.
-    const mounted = BASEMAP_BY_VIEW
-      ? capMapCountries(r.countries, countriesInScope({ served, route: waypointsRef.current, position, home: activeCountry() }), view, isLowMemoryDevice() ? 3 : 6)
-      : r.countries
+    // This list also decides the basemap, relief and contour sources (mounted by view): capped by device memory, the
+    // safety countries always in, the others nearest to the view first.
+    const mounted = capMapCountries(r.countries, countriesInScope({ served, route: waypointsRef.current, position, home: activeCountry() }), view, isLowMemoryDevice() ? 3 : 6)
     setLanduseCountries(prev => (prev.join(',') === mounted.join(',') ? prev : mounted))
   }, [scopePosLat, scopePosLng])
   // drops countries left a while ago even when the camera does not move

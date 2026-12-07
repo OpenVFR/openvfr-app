@@ -5,7 +5,7 @@
  * The aviation data is served by the web Vite dev server (port 5173).
  */
 import { layers, LIGHT } from '@protomaps/basemaps'
-import { aboveLevelStack, basemapAboveSourceId, basemapSlotLayers, basemapSourceId, basemapStack, interleaveStacks } from '@open-vfr/shared/basemapStack'
+import { basemapSlotLayers } from '@open-vfr/shared/basemapStack'
 import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec'
 
 import { Platform } from 'react-native'
@@ -244,75 +244,26 @@ export const SATELLITE_STYLE = {
 export const BASEMAP_ATTRIBUTION = '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>'
 
 /**
- * EXPO_PUBLIC_BASEMAP_BY_VIEW=1 (experimental, default off): each country's basemap is a source + layers mounted only
- * while the country is near the view, the route or the own position (capped by device memory), instead of every served
- * country in the style. Frees the per-country tile caches, the main memory growth with several countries. Off by default
- * until tried on Android and iOS: component layers go through the bridge's style setters, which aborted iOS on
- * data-driven colours for GeoJSON layers, and the basemap theme has many data-driven colours. Read at startup.
- */
-export const BASEMAP_BY_VIEW: boolean = process.env.EXPO_PUBLIC_BASEMAP_BY_VIEW === '1'
-
-/**
- * Protomaps basemap style — identical to the web PWA.
- * Tiles are served from the Vite dev server (same PMTiles file).
- * In production, TILE_BASE points to the hosted server.
+ * The map style: the shared Europe overview and one hidden placeholder layer per basemap stack position
+ * (@open-vfr/shared/basemapStack slots). The countries' basemaps are NOT in the style: AviationMap mounts each country's
+ * stack (source + layers, below their slots) while the country is near the view, on the route or under the own
+ * position, capped by device memory -- with every served country in the style each source kept its tile cache, the cost
+ * grew with every served country. Landuse/relief/contours are mounted by AviationMap the same way. The overview's
+ * background/earth/water stay on at every zoom: open sea beyond the archives, and countries we do not serve.
  *
- * MapLibre Native 11+ supports pmtiles:// natively.
- * URL format: pmtiles://<http(s)-url-of-pmtiles-file>
+ * MapLibre Native 11+ supports pmtiles:// natively (pmtiles://<http(s) or file URL of the archive>).
  */
 export function createProtomapsStyle(
-  countries: readonly string[],
   /** pmtiles URL (without the pmtiles:// prefix) of a file, e.g. a downloaded local copy; default: the remote tile URL. */
   archiveUrl: (fileName: string) => string = tileFileUrl,
-  /** Max zoom of a downloaded archive cut to an offline detail level (offlineCache.localMaxzoom); default 12. */
-  maxzoomFor: (fileName: string) => number | undefined = () => undefined,
-  /**
-   * Online now: a country whose downloaded basemap is cut to a level (Low z10 / Medium z11) also gets its remote archive
-   * for the zooms above that level (aboveLevelStack), so downloading a small level does not cost detail when online.
-   * Offline the remote tiles fail and the stored copy, overzoomed, stays underneath. Decided when the style is built
-   * (once per mount, or after a download); a start without a connection leaves it out until then.
-   */
-  onlineAboveLevel = false,
-  /** BASEMAP_BY_VIEW: no per-country basemap in the style, only the overview and the slot placeholders (AviationMap
-   *  mounts each country's stack near the view below its slots). */
-  slotsOnly = false,
 ): StyleSpecification {
-  // One basemap archive per country (border-cut, they meet without overlap) +
-  // the shared Europe overview; the theme stack per country with towns,
-  // railways, power lines, villages and local-name labels (@open-vfr/shared/
-  // basemapStack, same as web). Landuse/relief/contours are mounted by
-  // AviationMap (lazily, the cold-start memory spike) -- not in the style.
-  // Overview background/earth/water stay on at every zoom: open sea beyond the
-  // archives, and countries we do not serve.
-  const ccs = slotsOnly ? [] : [...new Set(countries.map(c => c.toLowerCase()))]
   const attribution = BASEMAP_ATTRIBUTION
-  // Countries with a cut-down stored basemap that get the remote archive above its level: country -> first remote zoom.
-  const above = new Map<string, number>()
-  if (onlineAboveLevel) {
-    for (const cc of ccs) {
-      const file = countryArchiveFile(cc, 'basemap')
-      const mz = maxzoomFor(file)
-      if (mz != null && mz < 12 && archiveUrl(file).startsWith('file://')) above.set(cc, mz + 1)
-    }
-  }
-  const stacks = ccs.flatMap((cc) => {
-    const stack = basemapStack(cc, { landuse: false, pylons: true })
-    const from = above.get(cc)
-    return from == null ? [stack] : [stack, aboveLevelStack(stack, cc, from)]
-  })
   return {
     version: 8,
     // jsDelivr mirror, not raw protomaps.github.io (DNS failures seen live on device; see git history). Same as web.
     glyphs:  'https://cdn.jsdelivr.net/gh/protomaps/basemaps-assets@main/fonts/{fontstack}/{range}.pbf',
     sprite:  'https://cdn.jsdelivr.net/gh/protomaps/basemaps-assets@main/sprites/v4/light',
     sources: {
-      ...Object.fromEntries(ccs.map(cc => [basemapSourceId(cc), {
-        type: 'vector', url: `pmtiles://${archiveUrl(countryArchiveFile(cc, 'basemap'))}`,
-        maxzoom: maxzoomFor(countryArchiveFile(cc, 'basemap')) ?? 12, attribution,
-      } as StyleSpecification['sources'][string]])),
-      ...Object.fromEntries([...above.keys()].map(cc => [basemapAboveSourceId(cc), {
-        type: 'vector', url: `pmtiles://${tileFileUrl(countryArchiveFile(cc, 'basemap'))}`, maxzoom: 12, attribution,
-      } as StyleSpecification['sources'][string]])),
       'protomaps-overview': {
         type: 'vector', url: `pmtiles://${archiveUrl('europe-overview.pmtiles')}`, maxzoom: 6, attribution,
       } as StyleSpecification['sources'][string],
@@ -321,7 +272,7 @@ export function createProtomapsStyle(
       ...(layers('protomaps-overview', LIGHT, { lang: 'en' }) as StyleSpecification['layers']).map(
         (l) => (['background', 'earth', 'water'].includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
       ),
-      ...((slotsOnly ? basemapSlotLayers() : interleaveStacks(stacks)) as unknown as StyleSpecification['layers']),
+      ...(basemapSlotLayers() as unknown as StyleSpecification['layers']),
     ],
   }
 }
