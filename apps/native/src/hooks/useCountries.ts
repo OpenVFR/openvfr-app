@@ -8,7 +8,7 @@
  *
  * The effective selection is also pushed into @open-vfr/shared/countryData's
  * active-country store, which config.ts / offlineCache.ts read to pick the
- * per-country data files. useActiveCountry() exposes it (plus whether the
+ * per-country data files. useHomeCountry() exposes it (plus whether the
  * stored selection has been read yet) for the map screen, which waits for
  * that and remounts when the country changes.
  */
@@ -22,7 +22,7 @@ import {
 } from '@open-vfr/shared/countryData'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
 import { settings as db } from '../db'
-import { API_BASE, activeCountry, setHomeCountry } from '../config'
+import { API_BASE, homeCountry, setHomeCountry } from '../config'
 
 const K_AVAILABLE = 'countries_available'
 const K_SELECTED  = 'countries_selected'
@@ -114,12 +114,12 @@ export function useCountries(): {
  * The HOME country (Settings) and whether the stored selection has been read. Data
  * consumers should not start loading per-country files before `ready`.
  */
-export function useActiveCountry(): { country: string; ready: boolean } {
+export function useHomeCountry(): { country: string; ready: boolean } {
   const [loaded, setLoaded] = useState(state.loaded)
-  const [country, setCountry] = useState(activeCountry)
+  const [country, setCountry] = useState(homeCountry)
   useEffect(() => {
     start()
-    const onState = (s: State) => { setLoaded(s.loaded); setCountry(activeCountry()) }
+    const onState = (s: State) => { setLoaded(s.loaded); setCountry(homeCountry()) }
     listeners.add(onState)
     onState(state)
     return () => { listeners.delete(onState) }

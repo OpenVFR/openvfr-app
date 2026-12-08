@@ -24,9 +24,7 @@
 import { EUROPEAN_REGIONS, type Region } from './regions'
 import { REGION_ICAO_PREFIXES } from './notamRelevance'
 import { countryAt, nearestCountry } from './countryShapes'
-
-/** Over the sea, the nearest country within this distance counts (as in countryScope). */
-const OFFSHORE_NEAREST_KM = 150
+import { OFFSHORE_NEAREST_KM } from './countryScope'
 import {
   circleIntersectsBbox, pointNearBbox, polygonNearBbox,
   circleNearOutline, pointNearOutline, polygonNearOutline,

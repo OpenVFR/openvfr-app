@@ -321,7 +321,7 @@ export function PlanScreen() {
       const file = new FileSystem.File(FileSystem.Paths.cache, filename)
       if (file.exists) file.delete()
       file.create()
-      file.write(xml)
+      file.writeSync(xml)
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(file.uri, { mimeType: 'application/gpx+xml', dialogTitle: 'Export flight as GPX' })
       }

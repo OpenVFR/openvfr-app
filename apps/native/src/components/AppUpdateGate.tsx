@@ -65,7 +65,7 @@ function rememberRestart(key: string | null): boolean {
   try {
     const f = new File(Paths.document, RESTART_FILE)
     if (f.exists) f.delete()
-    if (key !== null) f.write(JSON.stringify({ key }))
+    if (key !== null) f.writeSync(JSON.stringify({ key }))
     return true
   } catch (e) {
     console.warn('[appUpdates] could not record the restart:', e)

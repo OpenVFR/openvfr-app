@@ -73,7 +73,7 @@ export async function tileFileUrlReady(fileName: string): Promise<string> {
 }
 
 /** The active country's aerodrome details file (optional: a 404 just means no details). */
-export function aerodromeDetailsUrl(country: string = activeCountry()): string {
+export function aerodromeDetailsUrl(country: string = homeCountry()): string {
   return tileFileUrl(`${country}-aerodrome-details.geojson`)
 }
 
@@ -137,12 +137,12 @@ export function setHomeCountry(cc: string): void { _homeCountry = cc }
  * (view + route + position + home, MapScreen), and the map draws every served
  * country's basemap.
  */
-export function activeCountry(): string {
+export function homeCountry(): string {
   return _homeCountry ?? getActiveCountries()[0] ?? DEFAULT_REGION_CODE
 }
 
 /** Per-country file names for the active country, e.g. airspace -> 'no-airspace.geojson'. */
-export function tileFilenames(country: string = activeCountry()): Record<TileKey, string> {
+export function tileFilenames(country: string = homeCountry()): Record<TileKey, string> {
   const out = {} as Record<TileKey, string>
   for (const k of TILE_DATASETS) out[k] = countryDatasetFile(country, k)
   return out

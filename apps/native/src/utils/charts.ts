@@ -132,7 +132,7 @@ function readUsage(): Record<string, number> {
 function writeUsage(u: Record<string, number>): void {
   const f = new File(docsDir(), USAGE_FILE)
   if (f.exists) f.delete()
-  f.write(JSON.stringify(u))
+  f.writeSync(JSON.stringify(u))
 }
 
 /** Marks a document as just used and deletes the least recently used beyond CHART_DOCUMENT_KEEP. */

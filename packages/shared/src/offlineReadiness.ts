@@ -14,14 +14,14 @@
  * Pure: the caller passes what is on the device.
  */
 
-export type DetailLevel = 'low' | 'medium' | 'high'
+import type { OfflineDetailLevel } from './tileManifest'
 
 export interface CountryOnDevice {
   country: string
   /** Aviation files complete on the device (downloaded or saved automatically). */
   aviation: boolean
   /** Level the basemap is stored at, null when not stored. */
-  map: DetailLevel | null
+  map: OfflineDetailLevel | null
   /** Terrain elevation (hillshade archive) stored. */
   terrain: boolean
 }
@@ -71,18 +71,6 @@ export function offlineStatusText(
   return `No connection. Missing on this device: ${list}.${aviationKept ? ' Airspace and alerts are complete.' : ''}`
 }
 
-/** Points every `stepKm` along a route (waypoints included), for coverage checks. */
-export function routeSamplePoints(route: readonly { lat: number; lng: number }[], stepKm = 5): { lat: number; lng: number }[] {
-  const out: { lat: number; lng: number }[] = route.length > 0 ? [{ lat: route[0]!.lat, lng: route[0]!.lng }] : []
-  for (let i = 1; i < route.length; i++) {
-    const a = route[i - 1]!, b = route[i]!
-    const km = Math.hypot((b.lat - a.lat) * 111, (b.lng - a.lng) * 111 * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180))
-    const n = Math.max(1, Math.ceil(km / stepKm))
-    for (let k = 1; k <= n; k++) out.push({ lat: a.lat + (b.lat - a.lat) * k / n, lng: a.lng + (b.lng - a.lng) * k / n })
-  }
-  return out
-}
-
 /**
  * Terrain is judged per country first (is its own terrain file stored?), but terrain files overlap at borders: Denmark's
  * can cover the Skåne coast a Malmö-Bornholm route crosses. A country flagged `terrain` is cleared when the stored
@@ -103,7 +91,10 @@ export async function refineTerrainGaps(
     let covered = pts.length > 0
     const step = Math.max(1, Math.ceil(pts.length / maxChecks))
     for (let i = 0; covered && i < pts.length; i += step) {
-      const ft = await lookup.elevationFt(pts[i]!.lat, pts[i]!.lng).catch(() => null)
+      const ft = await lookup.elevationFt(pts[i]!.lat, pts[i]!.lng).catch((err) => {
+        console.warn(`[offlineReadiness] terrain lookup for ${g.country} failed (counted as not covered):`, err)
+        return null
+      })
       if (ft == null) covered = false
     }
     const r = covered ? { ...g, terrain: false } : g

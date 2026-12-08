@@ -57,12 +57,15 @@ describe('pointTiles', () => {
   it('query lists and setters include the clones; a country joining the safety set loses them', () => {
     const m = fakeMap()
     syncPointTiles(m as never, ['de'], [])
-    expect(withTileClones(['obstacles-circle', 'aerodromes-icon'])).toEqual(['obstacles-circle', 'aerodromes-icon', 'obstacles-circle@de'])
+    expect(withTileClones(m as never, ['obstacles-circle', 'aerodromes-icon'])).toEqual(['obstacles-circle', 'aerodromes-icon', 'obstacles-circle@de'])
     expect(idsWithClones(m as never, 'obstacles-label')).toEqual(['obstacles-label', 'obstacles-label@de'])
     expect(baseLayerId('obstacles-circle@de')).toBe('obstacles-circle')
     syncPointTiles(m as never, ['de'], ['de'])
     expect(m.layers.map(l => l.id)).toEqual(['landmarks-icon', 'obstacles-circle', 'obstacles-label'])
     expect(m.getSource('obstacles-tiles@de')).toBeUndefined()
-    expect(withTileClones(['obstacles-circle'])).toEqual(['obstacles-circle'])
+    expect(withTileClones(m as never, ['obstacles-circle'])).toEqual(['obstacles-circle'])
+    // another map instance (a remount) has none of the first one's clones
+    syncPointTiles(m as never, ['de'], [])
+    expect(withTileClones(fakeMap() as never, ['obstacles-circle'])).toEqual(['obstacles-circle'])
   })
 })

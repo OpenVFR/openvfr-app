@@ -50,19 +50,19 @@ import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { trafficCells } from '@open-vfr/shared/trafficCells'
-import { useCountries, useActiveCountry, useServedCountries } from '../hooks/useCountries'
+import { useCountries, useHomeCountry, useServedCountries } from '../hooks/useCountries'
 import { setActiveCountries, setSafetyCountries, getServedCountries } from '@open-vfr/shared/countryData'
 import { useAviationAutoSave } from '../hooks/useAviationAutoSave'
 import { airacNoticeText } from '@open-vfr/shared/deviceAviationData'
 import { OfflineStatusBanner } from '../components/OfflineStatusBanner'
-import { countriesInScope, countriesNearView, retainRecentCountries, capMapCountries, approxViewBounds } from '@open-vfr/shared/countryScope'
+import { scopeSets, countriesNearView, retainRecentCountries, capMapCountries, approxViewBounds } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { NotificationCenter } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
-import { activeCountry, tileFileUrlReady } from '../config'
+import { homeCountry, tileFileUrlReady } from '../config'
 import { tileDataSourceReady, loadCountryGeoJson } from '../utils/geoJsonCache'
 import { SEARCH_INDEX_FILE, aerodromeCountry, loadSearchIndex, searchIndexPublished } from '@open-vfr/shared/searchIndex'
 import { localInfo } from '@open-vfr/shared/aerodromeDetails'
@@ -278,7 +278,7 @@ const NO_LEG_OVERRIDES: never[] = []
  * never remounts mid-flight.
  */
 export function MapScreen() {
-  const { country, ready } = useActiveCountry()
+  const { country, ready } = useHomeCountry()
   if (!ready) return null
   // One provider over the whole screen: its frames share the map screen's
   // coordinate space (status block, camera and fold on iPhone Duo).
@@ -849,27 +849,27 @@ function MapScreenForCountry() {
   waypointsRef.current = waypoints
   const scopePosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
   const scopePosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
-  // Landuse sources mounted: the countries in scope or within the prefetch ring of the view (mounted a little before
-  // they come into view), kept for OVERLAY_KEEP_MS after leaving -- each source holds its tile cache for good once used
+  // Countries whose map sources are mounted (basemap, landuse, relief, contours, display tiles): those in scope or within
+  // the prefetch ring of the view (mounted a little before they come into view), kept for OVERLAY_KEEP_MS after leaving -- each source holds its tile cache for good once used
   // (release build: ~100-200 MB per visited country, device test 2026-12-05).
-  const [landuseCountries, setLanduseCountries] = React.useState<string[]>(() => [activeCountry()])
+  const [mountedCountries, setMountedCountries] = React.useState<string[]>(() => [homeCountry()])
   const landuseSeenRef = React.useRef<Record<string, number>>({})
   const applyScope = React.useCallback(() => {
     const served = getServedCountries()
     const view = viewportRef.current?.bounds ?? null
     const zoom = viewportRef.current?.zoom
     const position = scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null
-    const scope = countriesInScope({ served, view, zoom, route: waypointsRef.current, position, home: activeCountry() })
+    const { active: scope, safety } = scopeSets({ served, view, zoom, route: waypointsRef.current, position, home: homeCountry() })
     // Safety set (no view): their aviation files are kept on the device (useAviationAutoSave), so a dropped connection in
     // flight cannot take airspace and obstacles away. Set before the active set: the cache pruning reads both.
-    setSafetyCountries(countriesInScope({ served, route: waypointsRef.current, position, home: activeCountry() }))
+    setSafetyCountries(safety)
     setActiveCountries(scope)
     const r = retainRecentCountries(landuseSeenRef.current, [...new Set([...scope, ...countriesNearView(served, view, zoom)])], Date.now())
     landuseSeenRef.current = r.lastSeen
     // This list also decides the basemap, relief and contour sources (mounted by view): capped by device memory, the
     // safety countries always in, the others nearest to the view first.
-    const mounted = capMapCountries(r.countries, countriesInScope({ served, route: waypointsRef.current, position, home: activeCountry() }), view, isLowMemoryDevice() ? 3 : 6)
-    setLanduseCountries(prev => (prev.join(',') === mounted.join(',') ? prev : mounted))
+    const mounted = capMapCountries(r.countries, safety, view, isLowMemoryDevice() ? 3 : 6)
+    setMountedCountries(prev => (prev.join(',') === mounted.join(',') ? prev : mounted))
   }, [scopePosLat, scopePosLng])
   // drops countries left a while ago even when the camera does not move
   React.useEffect(() => {
@@ -884,8 +884,9 @@ function MapScreenForCountry() {
     scopeTimerRef.current = setTimeout(applyScope, 400)
   }, [applyScope])
   React.useEffect(() => () => { if (scopeTimerRef.current) clearTimeout(scopeTimerRef.current) }, [])
-  const notamPosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
-  const notamPosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
+  // The position rounded to 0.1 deg (a GPS tick does not change these sets): the same as the country scope's.
+  const notamPosLat = scopePosLat
+  const notamPosLng = scopePosLng
   const notamRegions = React.useMemo(
     () => notamRegionsFor({
       selected: selectedCountries,
@@ -895,8 +896,8 @@ function MapScreenForCountry() {
     [selectedCountries, waypoints, notamPosLat, notamPosLng],
   )
   // Traffic by area: cells around the own position (rounded, so a GPS tick does not change the set) and the route.
-  const trafficCellPosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
-  const trafficCellPosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
+  const trafficCellPosLat = scopePosLat
+  const trafficCellPosLng = scopePosLng
   const trafficCellList = React.useMemo(
     () => trafficCells({
       position: trafficCellPosLat !== null && trafficCellPosLng !== null ? { lat: trafficCellPosLat, lng: trafficCellPosLng } : null,
@@ -1556,7 +1557,7 @@ function MapScreenForCountry() {
           const indexed = searchIndexPublished()
             ? aerodromeCountry((await loadSearchIndex(await tileFileUrlReady(SEARCH_INDEX_FILE))) ?? [], icao)
             : null
-          const order = indexed ? [indexed] : [activeCountry(), ...getServedCountries().filter(cc => cc !== activeCountry())]
+          const order = indexed ? [indexed] : [homeCountry(), ...getServedCountries().filter(cc => cc !== homeCountry())]
           for (const cc of order) {
             const fc = await loadCountryGeoJson(cc, 'aerodromes').catch(() => null)
             const hit = fc?.features.find(x => String((x.properties ?? {}).icao ?? '').toUpperCase() === icao)
@@ -2233,7 +2234,7 @@ function MapScreenForCountry() {
           onRulerTap={setRulerPoints}
           onMapReady={handleMapReady}
           mapCountries={servedCountries}
-          landuseCountries={landuseCountries}
+          mountedCountries={mountedCountries}
           storedMapOnly={storedMapOnly}
           onViewportChange={handleViewportChange}
           bleedTop={insets.top}

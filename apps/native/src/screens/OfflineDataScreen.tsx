@@ -4,7 +4,7 @@
  * Settings list because it is long and has its own long-running download).
  */
 
-import React, { useState, useCallback, useEffect } from 'react'
+import React, { useState, useCallback, useEffect, useMemo } from 'react'
 import { useFocusEffect, useRoute } from '@react-navigation/native'
 import { View, Text, ScrollView, TouchableOpacity, Switch } from 'react-native'
 import { useContentInsets } from '../hooks/useContentInsets'
@@ -15,14 +15,15 @@ import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import {
   getCacheStatus, getTotalCacheSizeMb, clearCache,
   OPTIONAL_ASSETS, defaultOptionalSelection,
-  deviceAviation, autoSavedCountries, hasAviationOnDevice, lastManifestCheck,
+  deviceAviation, lastManifestCheck, onDeviceDataChange, IncompleteDownloadError,
   downloadedCountries, countryStatus, countryLevel, countryDownloadBytes, downloadCountry, clearCountry, DETAIL_LEVELS,
   type DownloadProgress, type OfflineDetailLevel,
 } from '../utils/offlineCache'
+import { useFlightActive } from '../utils/flightActive'
 import { useCountries, useServedCountries } from '../hooks/useCountries'
 import { useRouteContext } from '../context/RouteContext'
 import { useSettingsContext } from '../context/SettingsContext'
-import { activeCountry } from '../config'
+import { homeCountry } from '../config'
 import { routeOfflineGaps } from '@open-vfr/shared/countryScope'
 import { routeCountriesAlong } from '@open-vfr/shared/preflightPrompts'
 import { clearProtomapsStyleCache } from '../components/AviationMap'
@@ -59,25 +60,39 @@ export function OfflineDataScreen() {
   )
 }
 
+/** What happens to a country on "Download / Update": state-specific, so unticking a stored one does not read like removal. */
+function countryChoiceLabel(onDevice: boolean, chosen: boolean): string {
+  if (onDevice) return chosen ? 'On device, will update' : 'On device, not updated'
+  return chosen ? 'Download' : 'Skip'
+}
+
 function OfflineDataBody() {
   const styles = useThemedStyles(makeStyles)
   const { settings, update } = useSettingsContext()
   const { available } = useCountries()
   const served = useServedCountries()
   const { waypoints } = useRouteContext()
-  const [, setTick] = useState(0)
+  const [tick, setTick] = useState(0)
   const refresh = useCallback(() => setTick(t => t + 1), [])
   const [downloading, setDownloading] = useState(false)
   const [progress, setProgress] = useState<{ country: string; p: DownloadProgress } | null>(null)
   const [confirmDownload, setConfirmDownload] = useState(false)
+  // Removing a country / everything asks first (hundreds of MB to fetch again; in flight the stored map is all there is).
+  const [confirmRemove, setConfirmRemove] = useState<string | 'all' | null>(null)
+  const flying = useFlightActive()
   const [error, setError] = useState<string | null>(null)
+  // Stored files changed (a download, an automatic save, a removal): what is on the device is read again.
+  const [deviceTick, setDeviceTick] = useState(0)
+  useEffect(() => onDeviceDataChange(() => setDeviceTick(t => t + 1)), [])
 
   // Countries to keep / download: the downloaded ones + the home country by default. Detail level per country,
   // default Medium (or what is on the device). Optional layers apply to every chosen country.
-  const downloaded = downloadedCountries()
-  const [chosen, setChosen] = useState<Set<string>>(() => new Set([...downloaded, activeCountry()]))
+  const downloaded = useMemo(() => downloadedCountries(),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [tick, deviceTick])
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set([...downloaded, homeCountry()]))
   const [levels, setLevels] = useState<Record<string, OfflineDetailLevel>>(() =>
-    Object.fromEntries([...downloaded, activeCountry()].map(c => [c, countryLevel(c) ?? 'medium'])))
+    Object.fromEntries([...downloaded, homeCountry()].map(c => [c, countryLevel(c) ?? 'medium'])))
   const levelOf = (c: string): OfflineDetailLevel => levels[c] ?? 'medium'
   const [selectedOptional, setSelectedOptional] = useState<Set<string>>(() => defaultOptionalSelection())
   // Opened from a pre-flight prompt or the map's offline status: tick the countries it named.
@@ -92,12 +107,26 @@ function OfflineDataBody() {
 
   const nameOf = (c: string) => available?.find(a => a.code === c)?.name ?? c.toUpperCase()
   const countries = [...new Set([...served, ...downloaded])].sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
-  const statuses = Object.fromEntries(countries.map(c => [c, countryStatus(c)]))
+  const countriesKey = countries.join(',')
+  // File checks (stats, sidecars, a directory listing): once per change of the stored files, the list or a refresh --
+  // not on every download progress event (the screen re-renders for each).
+  const device = useMemo(() => {
+    const statuses = Object.fromEntries(countries.map(c => [c, countryStatus(c)]))
+    const aviation = deviceAviation()
+    const user = new Set(downloaded)
+    return {
+      statuses,
+      autoSaved: aviation.map(d => d.country).filter(c => !user.has(c)),
+      expired: expiredOnDevice(aviation),
+      aviationOn: new Set(aviation.filter(d => d.onDevice).map(d => d.country)),
+      lastCheck: lastManifestCheck(),
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countriesKey, tick, deviceTick])
+  const { statuses, autoSaved, expired, lastCheck, aviationOn } = device
+  const hasAviationOnDevice = (c: string) => aviationOn.has(c)
   const totalMb = Math.round(countries.reduce((s, c) => s + (statuses[c]?.sizeMb ?? 0), 0) * 10) / 10
   const anyStale = countries.some(c => statuses[c]?.downloaded && statuses[c]?.stale)
-  const autoSaved = autoSavedCountries()
-  const expired = expiredOnDevice(deviceAviation())
-  const lastCheck = lastManifestCheck()
   // Countries the planned route crosses that will not be on the device: offline, the airspace, obstacle and MSA
   // checks of those legs would have no data.
   // Only the countries the route surely reaches (as the pre-flight prompt and the map's offline status): the rough
@@ -115,21 +144,31 @@ function OfflineDataBody() {
     setConfirmDownload(false)
     setDownloading(true)
     setError(null)
+    let current: string | null = null
     try {
       for (const c of [...chosen].sort()) {
+        current = c
         await downloadCountry(c, selectedOptional, levels[c] ?? 'medium', (p) => setProgress({ country: c, p }))
       }
       clearProtomapsStyleCache()  // the map picks up the downloaded files
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      // the detail goes to the log; the pilot gets what happened and what to do
+      console.warn(`[offlineData] download of ${current ?? '?'} failed:`, err)
+      const name = current ? nameOf(current) : 'a country'
+      setError(err instanceof IncompleteDownloadError
+        ? `${name} is on the device, but some optional layers could not be downloaded (${err.files.length}). Check the connection and tap Update to try them again.`
+        : `Download of ${name} failed. Check the connection and try again; countries already finished are kept.`)
+      clearProtomapsStyleCache()
     } finally {
       setDownloading(false)
       setProgress(null)
       refresh()
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosen, levels, selectedOptional, refresh])
 
   const handleRemove = useCallback((c: string) => {
+    setConfirmRemove(null)
     clearCountry(c)
     clearProtomapsStyleCache()
     setChosen(prev => { const n = new Set(prev); n.delete(c); return n })
@@ -137,6 +176,7 @@ function OfflineDataBody() {
   }, [refresh])
 
   const handleClear = useCallback(() => {
+    setConfirmRemove(null)
     clearCache()
     clearProtomapsStyleCache()
     refresh()
@@ -246,23 +286,30 @@ function OfflineDataBody() {
               disabled={downloading}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: on }}
+              accessibilityLabel={`${nameOf(c)}${c === homeCountry() ? ' (home)' : ''}${st?.downloaded ? ', on device' : ''}: ${countryChoiceLabel(!!st?.downloaded, on)}`}
             >
               <Text style={styles.rowLabel}>
-                {nameOf(c)}{c === activeCountry() ? ' (home)' : ''}
+                {nameOf(c)}{c === homeCountry() ? ' (home)' : ''}
                 {st?.downloaded ? ` — on device, ${st.level ?? 'high'}, ${st.sizeMb} MB` : ''}
               </Text>
-              <Text style={styles.infoValue}>{on ? '☑ Keep / download' : '☐ Skip'}</Text>
+              <Text style={styles.infoValue}>
+                {/* the box is drawn, not read: the checkbox state is announced */}
+                <Text accessibilityElementsHidden importantForAccessibility="no">{on ? '☑ ' : '☐ '}</Text>
+                {countryChoiceLabel(!!st?.downloaded, on)}
+              </Text>
             </TouchableOpacity>
             {on && (
-              <View style={styles.levelRow}>
+              <View style={styles.levelRow} accessibilityRole="radiogroup" accessibilityLabel={`${nameOf(c)} detail level`}>
                 {DETAIL_LEVELS.map(l => (
                   <TouchableOpacity
                     key={l}
                     style={[styles.levelChip, levelOf(c) === l && styles.levelChipActive]}
                     onPress={() => setLevels(prev => ({ ...prev, [c]: l }))}
                     disabled={downloading}
+                    hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
                     accessibilityRole="radio"
-                    accessibilityState={{ selected: levelOf(c) === l }}
+                    accessibilityState={{ checked: levelOf(c) === l }}
+                    accessibilityLabel={`${nameOf(c)} detail ${l}`}
                   >
                     <Text style={styles.levelChipText}>{l[0]!.toUpperCase() + l.slice(1)}</Text>
                   </TouchableOpacity>
@@ -270,10 +317,29 @@ function OfflineDataBody() {
                 <Text style={styles.optionalWithout}>{mb(sizeAt(c))}</Text>
               </View>
             )}
-            {st?.downloaded && !downloading && (
-              <TouchableOpacity style={styles.pressable} onPress={() => handleRemove(c)}>
+            {st?.downloaded && !downloading && confirmRemove !== c && (
+              <TouchableOpacity style={styles.pressable} onPress={() => setConfirmRemove(c)} accessibilityRole="button">
                 <Text style={[styles.optionalWithout, { color: theme.statusDanger }]}>Remove {nameOf(c)} from this device</Text>
               </TouchableOpacity>
+            )}
+            {confirmRemove === c && (
+              <View style={styles.warningBox}>
+                <Text style={styles.warningTitle}>Remove {nameOf(c)}?</Text>
+                <Text style={styles.warningText}>
+                  {flying
+                    ? `You are flying: in flight the map shows only what is on this device, so ${nameOf(c)}'s map would be gone now. `
+                    : ''}
+                  Its map, terrain and other layers ({st?.sizeMb} MB) are deleted and have to be downloaded again.
+                </Text>
+                <View style={styles.warningActions}>
+                  <TouchableOpacity style={styles.warningBtn} onPress={() => setConfirmRemove(null)} accessibilityRole="button">
+                    <Text style={styles.warningBtnText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.warningBtn, styles.warningBtnPrimary]} onPress={() => handleRemove(c)} accessibilityRole="button">
+                    <Text style={[styles.warningBtnText, styles.warningBtnPrimaryText]}>Remove</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
             )}
           </View>
         )
@@ -290,10 +356,15 @@ function OfflineDataBody() {
             style={[styles.optionalRow, styles.pressable]}
             onPress={() => setSelectedOptional(prev => toggle(prev, a.key))}
             disabled={downloading}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked }}
           >
             <View style={styles.optionalHead}>
               <Text style={styles.rowLabel}>{a.label}</Text>
-              <Text style={styles.infoValue}>{checked ? '☑ Include' : '☐ Skip'}</Text>
+              <Text style={styles.infoValue}>
+                <Text accessibilityElementsHidden importantForAccessibility="no">{checked ? '☑ ' : '☐ '}</Text>
+                {checked ? 'Include' : 'Skip'}
+              </Text>
             </View>
             {a.without && <Text style={styles.optionalWithout}>Without it: {a.without}</Text>}
           </TouchableOpacity>
@@ -301,7 +372,7 @@ function OfflineDataBody() {
       })}
 
       {downloading && progress && (
-        <View style={styles.warningBox}>
+        <View style={styles.warningBox} accessibilityLiveRegion="polite">
           <Text style={styles.warningText}>
             {nameOf(progress.country)}: {progress.p.assetLabel} ({progress.p.assetIndex}/{progress.p.assetCount})
             {progress.p.totalBytes > 0 ? ` — ${Math.round((progress.p.bytesWritten / progress.p.totalBytes) * 100)}%` : ''}
@@ -309,7 +380,7 @@ function OfflineDataBody() {
         </View>
       )}
       {error && (
-        <View style={styles.warningBox}>
+        <View style={styles.warningBox} accessibilityLiveRegion="assertive">
           <Text style={styles.warningTitle}>Download failed</Text>
           <Text style={styles.warningText}>{error}</Text>
         </View>
@@ -340,10 +411,27 @@ function OfflineDataBody() {
           </Text>
         </TouchableOpacity>
       )}
-      {totalMb > 0 && !downloading && (
-        <TouchableOpacity style={[styles.row, styles.pressable]} onPress={handleClear}>
+      {totalMb > 0 && !downloading && confirmRemove !== 'all' && (
+        <TouchableOpacity style={[styles.row, styles.pressable]} onPress={() => setConfirmRemove('all')} accessibilityRole="button">
           <Text style={[styles.rowLabel, { color: theme.statusDanger }]}>Clear all offline data</Text>
         </TouchableOpacity>
+      )}
+      {confirmRemove === 'all' && (
+        <View style={styles.warningBox}>
+          <Text style={styles.warningTitle}>Clear all offline data?</Text>
+          <Text style={styles.warningText}>
+            {flying ? 'You are flying: without a connection there would be no map, airspace or obstacles at all. ' : ''}
+            Every downloaded country and the automatically kept aviation data ({totalMb} MB) are deleted.
+          </Text>
+          <View style={styles.warningActions}>
+            <TouchableOpacity style={styles.warningBtn} onPress={() => setConfirmRemove(null)} accessibilityRole="button">
+              <Text style={styles.warningBtnText}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.warningBtn, styles.warningBtnPrimary]} onPress={handleClear} accessibilityRole="button">
+              <Text style={[styles.warningBtnText, styles.warningBtnPrimaryText]}>Clear all</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       )}
     </>
   )
@@ -398,7 +486,7 @@ function makeStyles(theme: ScaledTheme) {
     borderRadius:      theme.radiusSm,
     borderWidth:       1,
     borderColor:       theme.borderSubtle,
-    minHeight:         32,
+    minHeight:         44,
     justifyContent:    'center',
   },
   levelChipActive: {

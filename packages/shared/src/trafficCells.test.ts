@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cellBox, cellId, cellsQueryString, holdCells, MAX_TRAFFIC_CELLS, parseCellsParam, trafficCells } from './trafficCells'
+import { cellBox, cellId, cellsQueryString, holdCells, MAX_TRAFFIC_CELLS, parseCellsParam, trafficCells, trafficQueryString } from './trafficCells'
 
 describe('traffic cells', () => {
   it('names 1-degree cells by their south-west corner, also west/south of 0', () => {
@@ -48,5 +48,25 @@ describe('traffic cells', () => {
     expect(holdCells(['55_12'], held, 0)).toEqual(['55_12'])
     expect(holdCells(['55_13'], held, 30_000)).toEqual(['55_12', '55_13'])
     expect(holdCells(['55_13'], held, 61_000)).toEqual(['55_13'])
+  })
+})
+
+describe('holdCells over the cap', () => {
+  it('keeps every wanted cell (position, route) and fills up with the most recently held', () => {
+    const held = new Map<string, number>()
+    const old = Array.from({ length: MAX_TRAFFIC_CELLS }, (_, i) => `10_${i}`)   // sort before the wanted ones
+    holdCells(old, held, 0)
+    const wanted = ['70_1', '70_2']
+    const r = holdCells(wanted, held, 1000)
+    expect(r).toHaveLength(MAX_TRAFFIC_CELLS)
+    expect(r).toEqual(expect.arrayContaining(wanted))
+  })
+})
+
+describe('trafficQueryString', () => {
+  it('sends cells and regions together (an older API only knows regions)', () => {
+    expect(trafficQueryString(['55_12'], ['se', 'dk'])).toBe('?cells=55_12&regions=dk%2Cse')
+    expect(trafficQueryString([], ['se'])).toBe('?regions=se')
+    expect(trafficQueryString(undefined, undefined)).toBe('')
   })
 })

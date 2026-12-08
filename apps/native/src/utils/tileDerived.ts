@@ -15,7 +15,7 @@
  */
 import { useEffect, useState } from 'react'
 import { onTileDataChange, type TileKey } from '../config'
-import { tileDataSourceReady } from './geoJsonCache'
+import { missingCountriesOf, onPartialDataRetry, tileDataSourceReady } from './geoJsonCache'
 import { getSafetyCountries } from '@open-vfr/shared/countryData'
 import { onDeviceDataChange } from './offlineCache'
 
@@ -28,14 +28,21 @@ const RETRY_FAILED_LOAD_MS = 20_000
  * panning the map does not change that set, so the derived data is not rebuilt while panning.
  */
 export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T, scope: 'active' | 'safety' = 'active'): () => Promise<T> {
-  let cur: { url: string; p: Promise<T> } | null = null
+  let cur: { key: string; p: Promise<T> } | null = null
   return async () => {
     // The data key names the countries and each file's version and source (stored copy or network).
     const safety = getSafetyCountries()
     const src = await tileDataSourceReady(key, scope === 'safety' && safety.length > 0 ? safety : undefined)
-    const url = src.key
-    if (!cur || cur.url !== url) {
-      const mine = { url, p: src.load().then(derive) }
+    const dataKey = src.key
+    if (!cur || cur.key !== dataKey) {
+      const mine: { key: string; p: Promise<T> } = {
+        key: dataKey,
+        p: src.load().then((fc) => {
+          // without some country's file: not kept, the next tick (onPartialDataRetry) derives again
+          if (missingCountriesOf(fc).length > 0) queueMicrotask(() => { if (cur === mine) cur = null })
+          return derive(fc)
+        }),
+      }
       cur = mine
       mine.p.catch(() => { if (cur === mine) cur = null })        // a failed load is retried next time
     }
@@ -48,15 +55,16 @@ export function createSafetyTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.Fe
   return createTileDerived(key, derive, 'safety')
 }
 
-/** Ticks when data loaded earlier may be outdated (country set, manifest, or a file saved to / removed from the device):
- *  put it in a load effect's deps. */
+/** Ticks when data loaded earlier may be outdated (country set, manifest, a file saved to / removed from the device, or
+ *  a load that missed a country is due again): put it in a load effect's deps. */
 export function useTileDataTick(): number {
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const bump = () => setTick(t => t + 1)
     const offData = onTileDataChange(bump)
     const offDevice = onDeviceDataChange(bump)
-    return () => { offData(); offDevice() }
+    const offRetry = onPartialDataRetry(bump)   // a load came back without some country: load again
+    return () => { offData(); offDevice(); offRetry() }
   }, [])
   return tick
 }

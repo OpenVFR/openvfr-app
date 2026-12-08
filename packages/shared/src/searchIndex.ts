@@ -7,7 +7,7 @@
  *
  * kind: AD | VOR | NDB | MRP | RP; sub: AD the ICAO, VOR/NDB the frequency text, MRP/RP the aerodrome (else the type);
  * cc: the country file the item came from (load that file for the details). Same mapping the apps used when they built
- * the list from the files (the pipeline's search_index.py mirrors it). A deployment without the file keeps working: the
+ * the list from the files (the tile pipeline builds the file by the same rule). A deployment without the file keeps working: the
  * callers fall back to loading the per-country files.
  */
 

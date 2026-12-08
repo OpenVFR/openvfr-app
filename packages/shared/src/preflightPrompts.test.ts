@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { computePrompts, routeCountries, routeUnservedCountries, unambiguousRegion, regionFromIcao, formatPreflightPrompt } from './preflightPrompts'
+import { computePrompts, routeCountries, routeUnservedCountries, regionFromIcao, formatPreflightPrompt } from './preflightPrompts'
+import { countryAt } from './countryShapes'
+const unambiguousRegion = (p: { lat: number; lng: number }) => countryAt(p.lat, p.lng)
 
 const stockholm = { lat: 59.65, lng: 17.94, name: 'ESSA' }
 const gothenburg = { lat: 57.66, lng: 12.28, name: 'ESGG' }
@@ -8,7 +10,7 @@ const paris = { lat: 49.0, lng: 2.55, name: 'LFPG' }
 const wind = { dirDeg: 270, speedKts: 10 }
 const codes = (p: { code: string }[]) => p.map((x) => x.code)
 
-describe('unambiguousRegion', () => {
+describe('countryAt (the country of a waypoint without an ICAO code)', () => {
   it('finds a single region', () => {
     expect(unambiguousRegion(london)).toBe('gb')
     expect(unambiguousRegion(paris)).toBe('fr')

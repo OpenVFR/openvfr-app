@@ -50,8 +50,9 @@
 // the change listeners fire (as for a real data update), so caches keyed by
 // URL can drop what they loaded unversioned (see `onTileManifestChanged`).
 
-/** Offline detail level of a PMTiles archive: the first `bytes` of the file hold every tile up to `maxzoom`
- *  (infra scripts/pmtiles_levels.py). High = the whole file, never listed. */
+/** Offline detail level of a PMTiles archive (manifest `files[name].levels`, see docs/self-hosting.md): the first
+ *  `bytes` of the file hold every tile up to `maxzoom` (the archive is laid out with lower zooms first). High = the whole
+ *  file, never listed. */
 export interface TileManifestLevel {
   maxzoom: number
   bytes: number
@@ -231,7 +232,21 @@ function changedFiles(a: TileManifest, b: TileManifest): string[] {
   return [...names].filter(n => an[n]?.sha256 !== bn[n]?.sha256).sort()
 }
 
-const COUNTRY_FILE = /^(?:next-)?([a-z]{2})-/   // next-: the temporary twins of countryData NEXT_ARCHIVE_PREFIX
+/**
+ * TEMPORARY, until the multi-country app reaches production: the tile host publishes the archives the multi-country
+ * pipeline builds differently under the same name -- basemap and landuse cut at the border partition, hillshade whose
+ * relief fades inside a served neighbour -- as `next-<cc>-<kind>.pmtiles`, so the production single-country app (same
+ * tile host) keeps the files it was made for while staging tests the new ones. The apps read the next- name when the
+ * manifest lists it, else the plain one (countryArchiveFile in ./countryData).
+ * At the release this is set to '' (the only place in the apps); the tile host then publishes those files under the
+ * plain names and drops the next- ones. ARCHIVE_TWIN_PREFIX stays, so copies stored under either name are still found
+ * and cleaned up (native offlineCache).
+ */
+export const NEXT_ARCHIVE_PREFIX = 'next-'
+/** The prefix the archive twins were ever published under (see NEXT_ARCHIVE_PREFIX); not changed at the release. */
+export const ARCHIVE_TWIN_PREFIX = 'next-'
+
+const COUNTRY_FILE = new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?([a-z]{2})-`)
 
 /**
  * Whether a published file matters to someone using these countries: a country file (`se-...`) only for its own
@@ -254,7 +269,7 @@ export function hasRelevantChange(changed: readonly string[], countries: readonl
  */
 export function changedSince(seen: Record<string, string>, manifest: TileManifest): string[] {
   const files = manifest.files ?? {}
-  return Object.keys(files).filter(n => n in seen && seen[n] !== files[n].sha256).sort()
+  return Object.keys(files).filter(n => n in seen && seen[n] !== files[n]?.sha256).sort()
 }
 
 /** `seen` plus the manifest's files it does not know yet, at their current hash, so later changes to them count. */
@@ -499,7 +514,7 @@ export function getCachedTileManifest(): TileManifest | null {
  */
 export function manifestFilesOfCountry(country: string): string[] {
   const prefix = `${country.toLowerCase()}-`
-  return Object.keys(state.manifest?.files ?? {}).filter(n => n.startsWith(prefix) || n.startsWith(`next-${prefix}`)).sort()
+  return Object.keys(state.manifest?.files ?? {}).filter(n => n.startsWith(prefix) || n.startsWith(`${ARCHIVE_TWIN_PREFIX}${prefix}`)).sort()
 }
 
 /**

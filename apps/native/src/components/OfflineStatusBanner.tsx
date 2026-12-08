@@ -19,6 +19,8 @@ import { AppIcon } from './AppIcon'
 import { useScaledTheme } from '../styles/theme'
 import type { RouteWaypoint } from '../types/db'
 
+const rowStyle: ViewStyle = { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }
+
 const nameOf = (cc: string) => EUROPEAN_REGIONS.find(r => r.code === cc)?.name ?? cc.toUpperCase()
 
 export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFlight, style, textStyle, onOpenOfflineData, onHeight }: {
@@ -35,8 +37,10 @@ export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFl
   onHeight?: (h: number) => void
 }) {
   const theme = useScaledTheme()
-  const online = useTileHostOnline()
   const hasRoute = waypoints.length >= 2
+  // The connection is probed only for a planned or flown flight: on the ground without a route nothing is shown online
+  // anyway, and a request every 30 s would keep the radio awake for nothing.
+  const online = useTileHostOnline(hasRoute || flying)
   const gaps = useOfflineGaps(waypoints, position)
   const offline = online === false
   // Online: only for a planned or flown flight (browsing without a route is not a flight; a pilot who never downloads
@@ -49,20 +53,36 @@ export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFl
   useEffect(() => { if (!shown) onHeight?.(0) }, [shown, onHeight])
   if (!shown) return null
   const warn = gaps.length > 0
+  const pressable = !offline && !flying && gaps.length > 0
+  const body = (
+    <>
+      <AppIcon name={offline ? 'cloudOff' : 'warning'} size={13} color={warn ? theme.statusWarn : theme.statusInfo} />
+      {/* up to 4 lines: several countries with their parts must stay readable (in flight it cannot be tapped open) */}
+      <Text style={textStyle} numberOfLines={4}>{text}</Text>
+    </>
+  )
+  // A plain container with the message and the Dismiss button as siblings: a touchable around both made screen readers
+  // read them as one element, so Dismiss could not be reached.
   return (
-    <TouchableOpacity
+    <View
       style={[...(Array.isArray(style) ? style : [style]), { borderColor: warn ? theme.statusWarn : theme.statusInfo }]}
-      activeOpacity={!offline && !flying ? 0.7 : 1}
-      onPress={() => { if (!offline && !flying && gaps.length > 0) onOpenOfflineData(gaps.map(g => g.country)) }}
-      accessibilityRole={!offline && !flying ? 'button' : 'text'}
       testID="offline-status-banner"
       onLayout={(e) => onHeight?.(e.nativeEvent.layout.height)}
     >
-      <AppIcon name={offline ? 'cloudOff' : 'warning'} size={13} color={warn ? theme.statusWarn : theme.statusInfo} />
-      <Text style={textStyle} numberOfLines={2}>{text}</Text>
-      <TouchableOpacity onPress={() => setDismissed(key)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel="Dismiss">
+      {pressable ? (
+        <TouchableOpacity
+          style={rowStyle}
+          onPress={() => onOpenOfflineData(gaps.map(g => g.country))}
+          accessibilityRole="button"
+          accessibilityHint="Opens Offline data with these countries selected"
+        >{body}</TouchableOpacity>
+      ) : (
+        <View style={rowStyle} accessible accessibilityRole="text">{body}</View>
+      )}
+      <TouchableOpacity onPress={() => setDismissed(key)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityRole="button" accessibilityLabel="Dismiss">
         <AppIcon name="close" size={15} color={theme.textMuted} />
       </TouchableOpacity>
-    </TouchableOpacity>
+    </View>
   )
 }

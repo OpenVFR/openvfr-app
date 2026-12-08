@@ -64,17 +64,20 @@ export function addCountryToMap(
   for (const id of countrySourceIds(cc)) if (!map.getSource(id)) map.addSource(id, sourceFor(id) as never)
   const refSfx = `@${ref}`
   const sfx = `@${cc}`
-  // every layer of the reference country, in style order
-  const refLayers = (style.layers ?? []).filter((l) => l.id.endsWith(refSfx))
+  // Every layer of the reference country's basemap stack, in style order: only layers on ITS sources (a display-tiles
+  // clone such as obstacles-circle@de also ends in @de, but its source has no counterpart for the new country).
+  const refSources = new Set(countrySourceIds(ref))
+  const order = (style.layers ?? []).map((l) => l.id)   // the order once, kept up to date below (no getStyle per layer)
+  const refLayers = (style.layers ?? []).filter((l) => l.id.endsWith(refSfx) && (!l.source || refSources.has(l.source)))
   for (const refLayer of refLayers) {
     const id = refLayer.id.slice(0, -refSfx.length) + sfx
-    const layers = map.getStyle()?.layers ?? []
-    const at = layers.findIndex((l) => l.id === refLayer.id)
-    const beforeId = layers[at + 1]?.id
+    const at = order.indexOf(refLayer.id)
+    const beforeId = order[at + 1]
     const src = (refLayer.source ?? '').replace(refSfx, sfx)
     const vis = map.getLayoutProperty(refLayer.id, 'visibility')
     const layer = { ...refLayer, id, ...(refLayer.source ? { source: src } : {}), layout: { ...(refLayer.layout ?? {}), ...(vis ? { visibility: vis } : {}) } }
     map.addLayer(layer as never, beforeId)
+    order.splice(beforeId ? at + 1 : order.length, 0, id)
   }
   return true
 }

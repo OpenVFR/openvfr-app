@@ -13,8 +13,8 @@ import { COUNTRY_SHAPES } from './countryShapes.data'
 type Ring = readonly (readonly [number, number])[]
 interface Part { cc: string; rings: Ring[]; w: number; s: number; e: number; n: number }
 
-/** [west, south, east, north] in degrees. */
-export type Bounds = readonly [number, number, number, number]
+/** [west, south, east, north] in degrees (the one declaration; countryScope and trafficCells re-export it). */
+export type LonLatBounds = readonly [number, number, number, number]
 
 let _parts: Part[] | null = null
 function parts(): Part[] {
@@ -104,7 +104,7 @@ export function nearestCountry(lat: number, lng: number, maxKm: number): string 
 }
 
 /** The boxes of a country's outline parts (mainland, islands), for view tests. Empty for an unknown code. */
-export function countryPartBounds(cc: string): Bounds[] {
+export function countryPartBounds(cc: string): LonLatBounds[] {
   return parts().filter(p => p.cc === cc).map(p => [p.w, p.s, p.e, p.n] as const)
 }
 

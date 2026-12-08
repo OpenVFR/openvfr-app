@@ -120,9 +120,9 @@ export interface ScopeRequest {
   cells?: readonly string[] | null
 }
 
-/** Scope for a request: cells win when given, else regions (absent = default region). Accepts a bare region list too. */
-export function scopeForRequest(req?: ScopeRequest | readonly string[] | null): RegionScope {
-  const r: ScopeRequest = Array.isArray(req) ? { regions: req as readonly string[] } : ((req as ScopeRequest | null | undefined) ?? {})
+/** Scope for a request: cells win when given, else regions (absent = default region). */
+export function scopeForRequest(req?: ScopeRequest | null): RegionScope {
+  const r: ScopeRequest = req ?? {}
   return r.cells && r.cells.length > 0 ? makeCellScope(r.cells) : makeScope(r.regions)
 }
 

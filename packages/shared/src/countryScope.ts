@@ -1,6 +1,6 @@
 /**
- * Which served countries' data the app needs right now (multi-country model,
- * infra docs/todo.md): there is no country picker online; the app loads the
+ * Which served countries' data the app needs right now (multi-country model):
+ * there is no country picker online; the app loads the
  * countries that
  *  - the map shows (view + margin; only from MIN_VIEW_ZOOM, zoomed out the
  *    view would pull half of Europe),
@@ -14,10 +14,10 @@
  * Pure: the caller passes everything, nothing global is read.
  */
 import { EUROPEAN_REGIONS } from './regions'
-import { countriesWithin, countryPartBounds, nearestCountry } from './countryShapes'
+import { countriesWithin, countryPartBounds, nearestCountry, type LonLatBounds } from './countryShapes'
+import { samplesAlongRoute } from './routeSamples'
 
-/** [west, south, east, north] in degrees. */
-export type LonLatBounds = readonly [number, number, number, number]
+export type { LonLatBounds }
 
 export const MIN_VIEW_ZOOM = 6
 export const VIEW_MARGIN_DEG = 0.3
@@ -79,14 +79,6 @@ function intersectsView(code: string, v: LonLatBounds, margin: number): boolean 
   return boundsOf(code).some(b => !(b[0] > e || b[2] < w || b[1] > n || b[3] < s))
 }
 
-function samplesAlong(a: { lat: number; lng: number }, b: { lat: number; lng: number }): { lat: number; lng: number }[] {
-  const km = Math.hypot((b.lat - a.lat) * 111, (b.lng - a.lng) * 111 * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180))
-  const n = Math.max(1, Math.ceil(km / LEG_STEP_KM))
-  const out = []
-  for (let i = 0; i <= n; i++) out.push({ lat: a.lat + (b.lat - a.lat) * i / n, lng: a.lng + (b.lng - a.lng) * i / n })
-  return out
-}
-
 // The route part is recomputed on every camera move (the view changes, the route does not): the last route's countries
 // are kept.
 let _routeKey = ''
@@ -95,10 +87,7 @@ function routePointCountries(route: readonly { lat: number; lng: number }[]): st
   const key = route.map(p => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|')
   if (key === _routeKey) return _routeCountries
   const out = new Set<string>()
-  for (let i = 0; i < route.length; i++) {
-    const pts = i === 0 ? [route[0]!] : samplesAlong(route[i - 1]!, route[i]!)
-    for (const p of pts) for (const c of countriesForPoint(p.lat, p.lng)) out.add(c)
-  }
+  for (const p of samplesAlongRoute(route, LEG_STEP_KM)) for (const c of countriesForPoint(p.lat, p.lng)) out.add(c)
   _routeKey = key
   _routeCountries = [...out]
   return _routeCountries
@@ -128,6 +117,15 @@ export function countriesInScope(input: ScopeInput): string[] {
     if (input.view && (input.zoom ?? 0) >= MIN_VIEW_ZOOM && intersectsView(c, input.view, VIEW_MARGIN_DEG)) out.add(c)
   }
   return [...out].sort()
+}
+
+/**
+ * The two sets the apps keep (web MapView, native MapScreen -- one helper so they stay in step): `active` = view +
+ * route + position + home (map layers, lookups), `safety` = the same without the view (alerts, profile, data kept on
+ * the device). Set safety before active: the caches release by both.
+ */
+export function scopeSets(input: ScopeInput): { active: string[]; safety: string[] } {
+  return { active: countriesInScope(input), safety: countriesInScope({ ...input, view: null }) }
 }
 
 /**

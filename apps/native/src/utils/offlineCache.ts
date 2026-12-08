@@ -23,9 +23,9 @@
  */
 
 import { File, Directory, Paths, FileMode } from 'expo-file-system'
-import { getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
-import { tileFileUrl, tileFileUrlReady, activeCountry } from '../config'
-import { countryDatasetFile, countryArchiveFile, countryMefFile, countryPointTilesFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
+import { ARCHIVE_TWIN_PREFIX, getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
+import { tileFileUrl, tileFileUrlReady, homeCountry } from '../config'
+import { countryDatasetFile, countryArchiveFile, countryMefFile, countryDisplayTilesFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
 import type { DeviceCountryAviation } from '@open-vfr/shared/deviceAviationData'
 import type { CountryOnDevice } from '@open-vfr/shared/offlineReadiness'
 
@@ -89,34 +89,23 @@ export function remoteUrlForReady(fileName: string): Promise<string> {
 /** The cached local file URI when the asset is downloaded (no waiting, works offline), else its versioned
  *  remote URL once the tile manifest is known (see remoteUrlForReady). */
 export async function resolveUriReady(asset: OfflineAsset): Promise<string> {
-  const f = new File(getCacheDir(), asset.fileName)
-  if (f.exists && (f.size ?? 0) > 0) return f.uri
-  return remoteUrlForReady(asset.fileName)
+  return storedFile(storedName(asset.fileName))?.uri ?? remoteUrlForReady(asset.fileName)
 }
 
-// Per-country assets resolve their file name from the ACTIVE country at
-// every access (getter), so every existing `OFFLINE_ASSETS.find(...)`/
-// `asset.fileName` call site follows the Settings country without change.
-// Offline data is one country at a time: switching country means the new
-// country's files must be downloaded (isOfflineReady() turns false); the
-// previous country's files stay on disk until the cache is cleared.
-// One asset list per country: buildAssets(() => cc). OFFLINE_ASSETS below is the HOME country's (a getter on
-// activeCountry(), so existing call sites follow Settings); assetsFor(cc) is any country's (offline per country).
-let cc: () => string = activeCountry
-function dataset(key: string, kind: CountryDataset, label: string, required: boolean, without?: string, defaultOn = false): OfflineAsset {
-  const c = cc
+// One asset list per country: buildAssets(() => cc), file names resolved at every access (getter). OFFLINE_ASSETS below is
+// the HOME country's (a getter on homeCountry(), so its call sites follow Settings); assetsFor(cc) is any country's.
+// An archive's fileName is the name to DOWNLOAD now (the manifest's, see countryArchiveFile); a copy stored under its
+// twin name is found by storedName().
+function dataset(c: () => string, key: string, kind: CountryDataset, label: string, required: boolean, without?: string, defaultOn = false): OfflineAsset {
   return { key, label, required, without, defaultOn, get fileName() { return countryDatasetFile(c(), kind) } }
 }
-function archive(key: string, kind: CountryArchive, label: string, without: string, defaultOn = false): OfflineAsset {
-  const c = cc
+function archive(c: () => string, key: string, kind: CountryArchive, label: string, without: string, defaultOn = false): OfflineAsset {
   return { key, label, required: false, without, defaultOn, get fileName() { return countryArchiveFile(c(), kind) } }
 }
 
-function buildAssets(country: () => string): OfflineAsset[] {
-  cc = country
-  const c = country
+function buildAssets(c: () => string): OfflineAsset[] {
   return [
-  archive('basemap', 'basemap', 'Basemap (large)',
+  archive(c, 'basemap', 'basemap', 'Basemap (large)',
     'No roads, towns, lakes or coastline under the aviation layers at map zooms; only the coarse Europe overview.', true),
   // Shared Europe-wide low-zoom overview (z0-6) -- small (generalization
   // dominates over area at low zoom, unlike the country-detail basemap
@@ -125,49 +114,49 @@ function buildAssets(country: () => string): OfflineAsset[] {
   // the detail basemap's own country bbox/zoom range -- the same visible
   // gap this whole split was built to close, now also true offline.
   { key: 'basemapOverview',   label: 'Basemap overview',      fileName: 'europe-overview.pmtiles',      required: true },
-  archive('landuse', 'landuse', 'Terrain (landuse)',
+  archive(c, 'landuse', 'landuse', 'Terrain (landuse)',
     'No farmland, built-up or wetland shading on the map.', true),
   // Doubles as the offline elevation model (src/utils/terrainDem.ts): the
   // vertical profile and AGL airspace limits read ground elevation from it
   // when the elevation API is unreachable.
-  archive('hillshade', 'hillshade', 'Terrain elevation + hillshade (large)', 'Offline: no terrain or MSA line in the vertical profile, and airspace limits given above ground (AGL) are checked at their raw height, as if the ground were at sea level. Also no relief shading on the map.', true),
-  archive('contours', 'contours', 'Contour lines',
+  archive(c, 'hillshade', 'hillshade', 'Terrain elevation + hillshade (large)', 'Offline: no terrain or MSA line in the vertical profile, and airspace limits given above ground (AGL) are checked at their raw height, as if the ground were at sea level. Also no relief shading on the map.', true),
+  archive(c, 'contours', 'contours', 'Contour lines',
     'No elevation contour lines on the map.'),
   // Small (a few MB): highest terrain per ~15" cell, the offline corridor-
   // maximum MSA without the large hillshade DEM above (see mefGrid.ts).
   { key: 'mef', label: 'Terrain maximum grid (MSA)', required: false, defaultOn: true,
     without: 'Offline: the minimum safe altitude only looks at terrain under the route line, not the corridor either side of it, unless the large terrain elevation file is downloaded.',
     get fileName() { return countryMefFile(c()) } },
-  dataset('airspace',         'airspace',         'Airspace',              true),
-  dataset('aerodromes',       'aerodromes',       'Aerodromes',            true),
-  dataset('navaids',          'navaids',          'Navaids',               true),
-  dataset('waypoints',        'waypoints',        'Waypoints',             true),
-  dataset('runways',          'runways',          'Runways',               true),
-  dataset('runwayThresholds', 'runwayThresholds', 'Runway thresholds',     true),
-  dataset('obstacles',        'obstacles',        'Obstacles',             true),
-  dataset('landmarks',        'landmarks',        'Landmarks',             true),
+  dataset(c, 'airspace',         'airspace',         'Airspace',              true),
+  dataset(c, 'aerodromes',       'aerodromes',       'Aerodromes',            true),
+  dataset(c, 'navaids',          'navaids',          'Navaids',               true),
+  dataset(c, 'waypoints',        'waypoints',        'Waypoints',             true),
+  dataset(c, 'runways',          'runways',          'Runways',               true),
+  dataset(c, 'runwayThresholds', 'runwayThresholds', 'Runway thresholds',     true),
+  dataset(c, 'obstacles',        'obstacles',        'Obstacles',             true),
+  dataset(c, 'landmarks',        'landmarks',        'Landmarks',             true),
   // Circuits, noise-sensitive areas, holdings and club-map features: drawn by the aerodrome details layer. Always downloaded
   // with the aerodromes (their curated fields are in that file), but may be absent: see `bundledWith`.
-  // Display tiles (pipeline point_tiles.py, airspace_tiles.py): the map draws airspace, obstacles, landmarks and taxiways
+  // Display tiles (<cc>-<kind>.pmtiles from the tile pipeline): the map draws airspace, obstacles, landmarks and taxiways
   // from these, the GeoJSON is for the alerts/MSA/taps. Travel with their dataset; may be absent (not published yet):
   // skipped.
   { key: 'airspaceTiles', label: 'Airspace (map tiles)', required: false, bundledWith: 'airspace',
-    get fileName() { return countryPointTilesFile(c(), 'airspace') } },
+    get fileName() { return countryDisplayTilesFile(c(), 'airspace') } },
   { key: 'obstaclesTiles', label: 'Obstacles (map tiles)', required: false, bundledWith: 'obstacles',
-    get fileName() { return countryPointTilesFile(c(), 'obstacles') } },
+    get fileName() { return countryDisplayTilesFile(c(), 'obstacles') } },
   { key: 'landmarksTiles', label: 'Landmarks (map tiles)', required: false, bundledWith: 'landmarks',
-    get fileName() { return countryPointTilesFile(c(), 'landmarks') } },
+    get fileName() { return countryDisplayTilesFile(c(), 'landmarks') } },
   { key: 'aerowaysTiles', label: 'Taxiways (map tiles)', required: false, bundledWith: 'aeroways',
-    get fileName() { return countryPointTilesFile(c(), 'aeroways') } },
+    get fileName() { return countryDisplayTilesFile(c(), 'aeroways') } },
   { key: 'aerodromeDetails', label: 'Aerodrome details (circuits, areas)', required: false, bundledWith: 'aerodromes',
     get fileName() { return countryDatasetFile(c(), 'aerodromeDetails') } },
-  dataset('aeroways',         'aeroways',         'Taxiways & aprons',     false,
+  dataset(c, 'aeroways',         'aeroways',         'Taxiways & aprons',     false,
     'No taxiways or aprons drawn at the aerodromes (runways are unaffected).', true),
-  dataset('lakes',            'lakes',            'Large lakes (glide check)', false, undefined, true),
+  dataset(c, 'lakes',            'lakes',            'Large lakes (glide check)', false, undefined, true),
   ]
 }
 
-export const OFFLINE_ASSETS: OfflineAsset[] = buildAssets(activeCountry)
+export const OFFLINE_ASSETS: OfflineAsset[] = buildAssets(homeCountry)
 
 const _assetsByCountry = new Map<string, OfflineAsset[]>()
 /** The offline asset list of any country (fixed file names). */
@@ -210,7 +199,7 @@ function getCacheDir(): Directory {
     try {
       const legacy = new File(dir, 'basemap.pmtiles')
       const target = new File(dir, countryArchiveFile('se', 'basemap'))
-      if (legacy.exists && !target.exists) legacy.move(target)
+      if (legacy.exists && !target.exists) legacy.moveSync(target)
     } catch (e) {
       console.warn('[offlineCache] legacy basemap rename failed:', e)
     }
@@ -227,6 +216,48 @@ function getCacheDir(): Directory {
   return dir
 }
 
+// ── Stored files ──
+
+/** The stored file of that name when it is on the device and non-empty, else null. */
+function storedFile(fileName: string): File | null {
+  const f = new File(getCacheDir(), fileName)
+  return f.exists && (f.size ?? 0) > 0 ? f : null
+}
+
+const TWIN_ARCHIVE = new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?[a-z]{2}-(?:basemap|landuse|hillshade)\\.pmtiles$`)
+
+/** The other name a country archive is or was published under (next- vs plain, see NEXT_ARCHIVE_PREFIX), else null. */
+function archiveTwin(fileName: string): string | null {
+  if (!TWIN_ARCHIVE.test(fileName)) return null
+  return fileName.startsWith(ARCHIVE_TWIN_PREFIX) ? fileName.slice(ARCHIVE_TWIN_PREFIX.length) : `${ARCHIVE_TWIN_PREFIX}${fileName}`
+}
+
+/**
+ * The name a file is stored under: the name itself when stored, else its archive twin when THAT is stored (a basemap
+ * downloaded before the manifest started -- or stopped -- listing the next- name), else the name. Every "is it on the
+ * device" question goes through this, so such a copy is still used and found by removal.
+ */
+export function storedName(fileName: string): string {
+  if (storedFile(fileName)) return fileName
+  const twin = archiveTwin(fileName)
+  return twin && storedFile(twin) ? twin : fileName
+}
+
+/** On the device (under its name or its archive twin's). */
+export function isStored(fileName: string): boolean {
+  return !!storedFile(storedName(fileName))
+}
+
+/** Deletes a stored file and its archive twin, with their bookkeeping. */
+function deleteStored(fileName: string): void {
+  for (const n of [fileName, archiveTwin(fileName)]) {
+    if (!n) continue
+    const f = new File(getCacheDir(), n)
+    if (f.exists) { try { f.delete() } catch (err) { console.warn(`[offlineCache] ${n} not deleted:`, err) } }
+    setLocalLevel(n, null)
+  }
+}
+
 /** Local file:// URI an asset would live at, regardless of whether it's downloaded yet. */
 export function localUriFor(asset: OfflineAsset): string {
   return new File(getCacheDir(), asset.fileName).uri
@@ -239,15 +270,13 @@ export function localUriFor(asset: OfflineAsset): string {
  *  pmtiles file, and a corrupt GeoJSON fails to parse. `.exists` alone can't
  *  tell a good file from a wrecked one. */
 export function isCached(asset: OfflineAsset): boolean {
-  const f = new File(getCacheDir(), asset.fileName)
-  return f.exists && (f.size ?? 0) > 0
+  return isStored(asset.fileName)
 }
 
 /** A file by name: the downloaded copy (file:// URI) when cached, else its versioned remote URL. For per-country files
  *  of countries other than the active one (the map draws every served country's basemap, landuse, relief, contours). */
 export function resolveFileUri(fileName: string): string {
-  const f = new File(getCacheDir(), fileName)
-  return f.exists && (f.size ?? 0) > 0 ? f.uri : remoteUrlFor(fileName)
+  return storedFile(storedName(fileName))?.uri ?? remoteUrlFor(fileName)
 }
 
 /** Returns the cached local URI if present and non-empty, else the (versioned)
@@ -255,8 +284,7 @@ export function resolveFileUri(fileName: string): string {
  *  file must fall through to the remote URL, not be handed to the map
  *  renderer as-is (see isCached doc comment). */
 export function resolveUri(asset: OfflineAsset): string {
-  const f = new File(getCacheDir(), asset.fileName)
-  return f.exists && (f.size ?? 0) > 0 ? f.uri : remoteUrlFor(asset.fileName)
+  return resolveFileUri(asset.fileName)
 }
 
 /** Same lookup, keyed by TILE_URLS-style name, for call sites that don't want to import OFFLINE_ASSETS directly. */
@@ -276,22 +304,23 @@ export interface CacheStatus {
   stale:    boolean
 }
 
-/** A bundled file the server does not publish (per the loaded manifest) and that is not on disk: nothing to show or fetch. */
-function isAbsentBundled(asset: OfflineAsset): boolean {
-  if (!asset.bundledWith || isCached(asset)) return false
+/** An optional file (bundled or not) the server does not publish (per the loaded manifest) and that is not on disk:
+ *  nothing to show or fetch (a 404 body must never be stored as the file). */
+function isAbsentOptional(asset: OfflineAsset): boolean {
+  if (asset.required || isCached(asset)) return false
   const manifest = getCachedTileManifest()
   return !!manifest?.files && !manifest.files[asset.fileName]
 }
 
 export function getCacheStatus(): CacheStatus[] {
-  return OFFLINE_ASSETS.filter(a => !isAbsentBundled(a)).map(a => {
-    const f = new File(getCacheDir(), a.fileName)
-    const cached = f.exists && (f.size ?? 0) > 0
+  return OFFLINE_ASSETS.filter(a => !isAbsentOptional(a)).map(a => {
+    const f = storedFile(storedName(a.fileName))
+    const cached = !!f
     return {
       key:    a.key,
       label:  a.label,
       cached,
-      sizeMb: cached && f.size != null ? Math.round((f.size / (1024 * 1024)) * 10) / 10 : null,
+      sizeMb: f && f.size != null ? Math.round((f.size / (1024 * 1024)) * 10) / 10 : null,
       stale:  cached && isStale(a),
     }
   })
@@ -354,9 +383,11 @@ async function downloadAssetsNow(
       if (b.bundledWith === a.key && !list.some(x => x.fileName === b.fileName)) list.push(b)
     }
   }
-  assets = list.filter(a => !isAbsentBundled(a))
+  // Required files first: an optional one (terrain grid, lakes, display tiles) must not hold them up or, failing, abort them.
+  assets = list.filter(a => !isAbsentOptional(a)).sort((a, b) => Number(b.required) - Number(a.required))
   // Readers of stored files (geoJsonCache, map sources) are told once at the end, also when a later file failed.
   let changed = false
+  const optionalFailed: string[] = []
   try {
   for (let i = 0; i < assets.length; i++) {
     const asset = assets[i]
@@ -366,11 +397,13 @@ async function downloadAssetsNow(
     const dest  = new File(dir, `${asset.fileName}.part`)
     if (dest.exists) dest.delete()
     let announcedBytes = 0
+    // The URL first: it waits for the manifest, and the entry (level prefix, expected size) must come from it.
+    const url = await remoteUrlForReady(asset.fileName)
     const entry = getCachedTileManifest()?.files?.[asset.fileName]
     const prefix = LEVELED_KEYS.has(asset.key) ? levelPrefix(entry, level) : null
     let lastProgress = Date.now()
     let stalled = false
-    const task = File.createDownloadTask(await remoteUrlForReady(asset.fileName), dest, {
+    const task = File.createDownloadTask(url, dest, {
       ...(prefix ? { headers: { Range: `bytes=0-${prefix.bytes - 1}` } } : {}),
       onProgress: ({ bytesWritten, totalBytes }) => {
         lastProgress = Date.now()
@@ -388,8 +421,13 @@ async function downloadAssetsNow(
       if (Date.now() - lastProgress > DOWNLOAD_STALL_MS) { stalled = true; try { task.cancel() } catch { /* already over */ } }
     }, 5_000)
     try {
-      try { await task.downloadAsync() } finally { clearInterval(watchdog) }
-      if (stalled) throw new Error(`offlineCache: download of "${asset.fileName}" stalled`)
+      try {
+        await task.downloadAsync()
+      } catch (err) {
+        // the watchdog's cancel makes downloadAsync reject: say so, not just "cancelled"
+        throw stalled ? new Error(`offlineCache: download of "${asset.fileName}" stalled (no progress for ${DOWNLOAD_STALL_MS / 1000} s)`, { cause: err }) : err
+      } finally { clearInterval(watchdog) }
+      if (stalled) throw new Error(`offlineCache: download of "${asset.fileName}" stalled (no progress for ${DOWNLOAD_STALL_MS / 1000} s)`)
       // Interrupted/failed downloads (network drop, app backgrounded, disk
       // full) can still leave a 0-byte or truncated file on disk even though
       // downloadAsync() didn't throw. Never leave that behind as a fake
@@ -423,9 +461,12 @@ async function downloadAssetsNow(
       // Complete and checked: only now does it replace the copy that was there.
       if (prefix && !gotWhole) patchMaxZoom(dest, prefix.maxzoom)
       if (final.exists) final.delete()
-      dest.move(final)
+      dest.moveSync(final)
       changed = true
-      setLocalMaxzoom(asset.fileName, prefix && !gotWhole ? prefix.maxzoom : null)
+      setLocalLevel(asset.fileName, prefix && !gotWhole ? { maxzoom: prefix.maxzoom, level } : null)
+      // A copy of this archive under its twin name (next- vs plain) is replaced by this one.
+      const twin = archiveTwin(asset.fileName)
+      if (twin) { const t = new File(dir, twin); if (t.exists) t.delete(); setLocalLevel(twin, null) }
       const serverHash = getCachedTileManifest()?.files?.[asset.fileName]?.sha256
       if (serverHash) {
         const sidecar = readSidecar()
@@ -440,12 +481,26 @@ async function downloadAssetsNow(
       }
     } catch (err) {
       if (dest.exists) dest.delete()
-      if (asset.bundledWith) { console.warn(`[offlineCache] ${asset.fileName} not downloaded (optional, skipped):`, err); continue }
+      if (!asset.required) {
+        // Not stopping the others; reported at the end (a listed file the map needs, so the caller retries).
+        console.warn(`[offlineCache] ${asset.fileName} not downloaded (optional):`, err)
+        optionalFailed.push(asset.fileName)
+        continue
+      }
       throw err
     }
   }
   } finally {
     if (changed) notifyDeviceData()
+  }
+  if (optionalFailed.length > 0) throw new IncompleteDownloadError(optionalFailed)
+}
+
+/** Every required file was stored, but these optional ones (listed by the server) were not: retry later. */
+export class IncompleteDownloadError extends Error {
+  constructor(readonly files: string[]) {
+    super(`offlineCache: not downloaded: ${files.join(', ')}`)
+    this.name = 'IncompleteDownloadError'
   }
 }
 
@@ -468,11 +523,17 @@ export async function loadAssetJson(key: string): Promise<unknown | null> {
 export function readCachedAssetJson(key: string): unknown | null {
   const asset = OFFLINE_ASSETS.find(a => a.key === key)
   if (!asset) return null
-  const f = new File(getCacheDir(), asset.fileName)
-  if (!f.exists || (f.size ?? 0) === 0) return null
-  try { return JSON.parse(f.textSync()) } catch {
+  const f = storedFile(asset.fileName)
+  if (!f) return null
+  let text: string
+  try { text = f.textSync() } catch (err) {
+    console.warn(`[offlineCache] stored ${asset.fileName} not readable (kept):`, err)
+    return null
+  }
+  try { return JSON.parse(text) } catch (err) {
     // A damaged copy must not stay: isCached() would keep calling it complete and it would never be downloaded again.
-    try { f.delete() } catch { /* nothing more to do */ }
+    console.warn(`[offlineCache] stored ${asset.fileName} does not parse, deleted:`, err)
+    deleteStored(asset.fileName)
     return null
   }
 }
@@ -514,12 +575,8 @@ let _sidecar: Record<string, string> | null = null
 
 function readSidecar(): Record<string, string> {
   if (_sidecar) return _sidecar
-  const f = new File(getCacheDir(), MANIFEST_SIDECAR_NAME)
-  try {
-    _sidecar = f.exists ? JSON.parse(f.textSync()) as Record<string, string> : {}
-  } catch {
-    _sidecar = {}
-  }
+  const raw = readSmallJson(MANIFEST_SIDECAR_NAME)
+  _sidecar = raw && typeof raw === 'object' ? raw as Record<string, string> : {}
   return _sidecar
 }
 
@@ -548,6 +605,8 @@ export function isStale(asset: OfflineAsset): boolean {
   const manifest = getCachedTileManifest()
   const serverHash = manifest?.files?.[asset.fileName]?.sha256
   if (!serverHash) return false
+  // stored under its archive twin's name: another file than the one published now
+  if (storedName(asset.fileName) !== asset.fileName) return true
   const sidecar = readSidecar()
   const localHash = sidecar[asset.fileName]
   if (!localHash) return false
@@ -559,6 +618,7 @@ export function clearCache(): void {
   for (const entry of dir.list()) entry.delete()
   _deviceState = null
   _sidecar = null
+  _levels = null
   notifyDeviceData()
 }
 
@@ -566,8 +626,8 @@ export function clearCache(): void {
 // ── Offline per country + detail levels ────────────────────────────────────
 // Each served country can be downloaded on its own, at Low (zoom <= 10) /
 // Medium (<= 11) / High (whole file) for the archives below: a level is the
-// first part of the SAME file on the tile host (manifest files[name].levels,
-// infra scripts/pmtiles_levels.py), so nothing extra is stored on R2. The
+// first part of the SAME file on the tile host (manifest files[name].levels, see docs/self-hosting.md), so nothing extra
+// is published. The
 // downloaded copy's header max zoom is set to the level, and its max zoom is
 // recorded here: the map gives the source that maxzoom, so MapLibre overzooms
 // instead of asking the file for tiles it does not have.
@@ -578,15 +638,30 @@ export const DETAIL_LEVELS: readonly OfflineDetailLevel[] = ['low', 'medium', 'h
 
 const LEVELS_SIDECAR_NAME = 'downloaded-levels.json'
 
-function readLevels(): Record<string, number> {
-  const f = new File(getCacheDir(), LEVELS_SIDECAR_NAME)
-  if (!f.exists) return {}
-  try { return JSON.parse(f.textSync()) as Record<string, number> } catch { return {} }
+/** A file cut to a level: its max zoom and the level chosen. (Older entries are a bare max zoom.) */
+interface StoredLevel { maxzoom: number; level?: OfflineDetailLevel }
+
+// Kept in memory once read (like _sidecar): the map asks for every archive's level on data changes.
+let _levels: Record<string, StoredLevel> | null = null
+
+function readLevels(): Record<string, StoredLevel> {
+  if (_levels) return _levels
+  const raw = readSmallJson(LEVELS_SIDECAR_NAME)
+  const out: Record<string, StoredLevel> = {}
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === 'number') out[k] = { maxzoom: v }
+      else if (v && typeof v === 'object' && typeof (v as StoredLevel).maxzoom === 'number') out[k] = v as StoredLevel
+    }
+  }
+  return (_levels = out)
 }
 
-function setLocalMaxzoom(fileName: string, maxzoom: number | null): void {
-  const levels = readLevels()
-  if (maxzoom == null) delete levels[fileName]; else levels[fileName] = maxzoom
+function setLocalLevel(fileName: string, level: StoredLevel | null): void {
+  const levels = { ...readLevels() }
+  if (!level && !(fileName in levels)) return
+  if (level == null) delete levels[fileName]; else levels[fileName] = level
+  _levels = levels
   writeSmallJson(LEVELS_SIDECAR_NAME, levels)
 }
 
@@ -597,18 +672,40 @@ function setLocalMaxzoom(fileName: string, maxzoom: number | null): void {
  * render; a failed write is logged and the in-memory state stays right for this session.
  */
 function writeSmallJson(name: string, value: unknown): void {
+  // Written beside and moved over the file: a kill mid-write must not leave invalid JSON (readSmallJson falls back to
+  // the .tmp when the move did not happen).
+  const dir = getCacheDir()
+  const tmp = new File(dir, `${name}.tmp`)
   try {
-    new File(getCacheDir(), name).write(JSON.stringify(value))
+    tmp.writeSync(JSON.stringify(value))
+    const target = new File(dir, name)
+    if (target.exists) target.delete()
+    tmp.moveSync(target)
   } catch (err) {
     console.warn(`[offlineCache] ${name} not written:`, err)
   }
 }
 
+/** One of the small bookkeeping files, parsed: undefined when absent, null when unreadable (logged). */
+function readSmallJson(name: string): unknown | null | undefined {
+  const dir = getCacheDir()
+  for (const n of [name, `${name}.tmp`]) {
+    const f = new File(dir, n)
+    if (!f.exists) continue
+    try { return JSON.parse(f.textSync()) } catch (err) {
+      console.warn(`[offlineCache] ${n} unreadable:`, err)
+      if (n === name) continue
+      return null
+    }
+  }
+  return new File(dir, name).exists ? null : undefined
+}
+
 /** Max zoom of a downloaded archive cut to a detail level; undefined for a whole file or one not downloaded. */
 export function localMaxzoom(fileName: string): number | undefined {
-  const f = new File(getCacheDir(), fileName)
-  if (!f.exists || (f.size ?? 0) === 0) return undefined
-  return readLevels()[fileName]
+  const name = storedName(fileName)
+  if (!storedFile(name)) return undefined
+  return readLevels()[name]?.maxzoom
 }
 
 /** PMTiles v3 header byte 101 = max zoom. */
@@ -624,11 +721,16 @@ function patchMaxZoom(file: File, maxzoom: number): void {
 
 /** The level a country's basemap was downloaded at (null: not downloaded). */
 export function countryLevel(country: string): OfflineDetailLevel | null {
-  const file = countryArchiveFile(country, 'basemap')
-  const f = new File(getCacheDir(), file)
-  if (!f.exists || (f.size ?? 0) === 0) return null
-  const z = readLevels()[file]
-  return z == null ? 'high' : z <= 10 ? 'low' : 'medium'
+  const file = storedName(countryArchiveFile(country, 'basemap'))
+  if (!storedFile(file)) return null
+  const stored = readLevels()[file]
+  if (!stored) return 'high'
+  if (stored.level) return stored.level
+  // An entry from before the level was recorded: match its max zoom with the manifest's levels for the file.
+  const entry = getCachedTileManifest()?.files?.[countryArchiveFile(country, 'basemap')]
+  if (levelPrefix(entry, 'low')?.maxzoom === stored.maxzoom) return 'low'
+  if (levelPrefix(entry, 'medium')?.maxzoom === stored.maxzoom) return 'medium'
+  return stored.maxzoom <= 10 ? 'low' : 'medium'
 }
 
 /** Countries the PILOT downloaded (Offline data screen) whose aviation data is complete, sorted. Countries whose aviation
@@ -649,10 +751,7 @@ export interface CountryOfflineStatus {
 export function countryStatus(country: string): CountryOfflineStatus {
   const assets = assetsFor(country).filter(a => a.key !== 'basemapOverview')
   let bytes = 0
-  for (const a of assets) {
-    const f = new File(getCacheDir(), a.fileName)
-    if (f.exists) bytes += f.size ?? 0
-  }
+  for (const a of assets) bytes += storedFile(storedName(a.fileName))?.size ?? 0
   return {
     country,
     // Downloaded by the pilot: an automatic save of the aviation files alone is not a download (no basemap level).
@@ -686,21 +785,27 @@ export async function downloadCountry(
   onProgress?: (p: DownloadProgress) => void,
 ): Promise<void> {
   const assets = assetsFor(country).filter(a => a.required || optionalKeys.has(a.key))
-  await downloadAssets(assets, onProgress, level)
-  updateDeviceState(s => {
+  const record = () => updateDeviceState(s => {
     if (!s.user.includes(country)) s.user.push(country)
     delete s.autoSeen[country]
   })
+  try {
+    await downloadAssets(assets, onProgress, level)
+  } catch (err) {
+    // The required files are there: it is the pilot's download, only some optional file is missing (said by the caller).
+    if (err instanceof IncompleteDownloadError) record()
+    throw err
+  }
+  record()
 }
 
 /** Remove one country's files (the shared overview stays while another country is downloaded). */
 export function clearCountry(country: string): void {
   const keepOverview = downloadedCountries().some(c => c !== country)
+  // Both names of an archive (next- and plain): a copy under the other one must not stay behind (hundreds of MB).
   for (const a of assetsFor(country)) {
     if (a.key === 'basemapOverview' && keepOverview) continue
-    const f = new File(getCacheDir(), a.fileName)
-    if (f.exists) f.delete()
-    setLocalMaxzoom(a.fileName, null)
+    deleteStored(a.fileName)
   }
   updateDeviceState(s => {
     s.user = s.user.filter(c => c !== country)
@@ -741,13 +846,13 @@ let _deviceState: DeviceState | null = null
 
 function readDeviceState(): DeviceState {
   if (_deviceState) return _deviceState
-  const f = new File(getCacheDir(), DEVICE_STATE_NAME)
-  let s: Partial<DeviceState> | null = null
-  if (f.exists) { try { s = JSON.parse(f.textSync()) as Partial<DeviceState> } catch { s = null } }
+  const raw = readSmallJson(DEVICE_STATE_NAME)
+  const s = raw && typeof raw === 'object' ? raw as Partial<DeviceState> : null
   _deviceState = {
-    // First run of this version: every country whose files were complete was a download by the pilot (nothing was
-    // saved automatically before), with the shared overview as the old completeness rule required.
-    user: Array.isArray(s?.user) ? s!.user : legacyDownloadedCountries(),
+    // First run of this version (no file at all): every country whose files were complete was a download by the pilot
+    // (nothing was saved automatically before). An unreadable file is NOT a first run: making every auto-saved country
+    // a pilot download would keep it forever; start with none (logged by readSmallJson).
+    user: Array.isArray(s?.user) ? s!.user : raw === undefined ? legacyDownloadedCountries() : [],
     autoSeen: s?.autoSeen && typeof s.autoSeen === 'object' ? s.autoSeen : {},
     airac: s?.airac && typeof s.airac === 'object' ? s.airac : {},
     lastCheck: typeof s?.lastCheck === 'number' ? s.lastCheck : null,
@@ -778,10 +883,13 @@ export function onDeviceDataChange(listener: () => void): () => void {
   return () => { deviceListeners.delete(listener) }
 }
 
+/** A country's stored airspace file name -> its country (the marker that a country's aviation files are there). */
+const AIRSPACE_FILE_RE = /^([a-z]{2})-airspace\.geojson$/
+
 function legacyDownloadedCountries(): string[] {
   const out = new Set<string>()
   for (const e of getCacheDir().list()) {
-    const m = /^([a-z]{2})-airspace\.geojson$/.exec(e.name)
+    const m = AIRSPACE_FILE_RE.exec(e.name)
     if (m && assetsFor(m[1]!).filter(a => a.required).every(isCached)) out.add(m[1]!)
   }
   return [...out].sort()
@@ -796,9 +904,9 @@ export function aviationAssets(country: string): OfflineAsset[] {
 
 /** URIs of one kind of per-country file on the device (non-empty), every country, the home country's first. */
 export function cachedCountryFiles(kind: 'hillshade' | 'mef'): string[] {
-  // a hillshade may be the temporary next- twin (countryData NEXT_ARCHIVE_PREFIX): one per country, the current name's
-  const re = kind === 'mef' ? /^([a-z]{2})-mef\.mef$/ : /^(?:next-)?([a-z]{2})-hillshade\.pmtiles$/
-  const home = activeCountry()
+  // a hillshade may be stored under its archive twin's name (next- vs plain): one per country, the current name's first
+  const re = kind === 'mef' ? /^([a-z]{2})-mef\.mef$/ : new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?([a-z]{2})-hillshade\\.pmtiles$`)
+  const home = homeCountry()
   const byCc = new Map<string, string>()
   for (const e of getCacheDir().list()) {
     const m = re.exec(e.name)
@@ -810,20 +918,31 @@ export function cachedCountryFiles(kind: 'hillshade' | 'mef'): string[] {
   return out.sort((a, b) => (a.cc === home ? -1 : b.cc === home ? 1 : a.cc.localeCompare(b.cc))).map(x => x.uri)
 }
 
-/** The country's required aviation datasets are all on the device (user download or automatic save). */
+/**
+ * The country's aviation data is complete on the device (user download or automatic save): the required datasets, and
+ * the display tiles the server publishes for it -- the map draws airspace, obstacles, landmarks and taxiways from those
+ * instead of the GeoJSON, so without them that country's airspace was missing from the map offline although its files
+ * were "complete", and the automatic save never fetched them again.
+ */
 export function hasAviationOnDevice(country: string): boolean {
-  return assetsFor(country).filter(a => a.required && a.key !== 'basemapOverview').every(isCached)
+  const files = getCachedTileManifest()?.files
+  return assetsFor(country).every(a =>
+    a.key === 'basemapOverview' ? true
+      : a.required ? isCached(a)
+      : DISPLAY_TILE_KEYS.has(a.key) && files?.[a.fileName] ? isCached(a)
+      : true)
 }
+
+const DISPLAY_TILE_KEYS: ReadonlySet<string> = new Set(['airspaceTiles', 'obstaclesTiles', 'landmarksTiles', 'aerowaysTiles'])
 
 /** What of a country is on the device for flying without a connection (@open-vfr/shared/offlineReadiness). File checks
  *  only (a dozen stats): call on route / data changes, not per frame. */
 export function countryOnDevice(country: string): CountryOnDevice {
-  const terrainRe = new RegExp(`^(?:next-)?${country}-hillshade\\.pmtiles$`)
   return {
     country,
     aviation: hasAviationOnDevice(country),
     map: countryLevel(country),
-    terrain: getCacheDir().list().some(e => e instanceof File && terrainRe.test(e.name) && (e.size ?? 0) > 0),
+    terrain: isStored(countryArchiveFile(country, 'hillshade')),
   }
 }
 
@@ -832,9 +951,10 @@ export function deviceAviation(): DeviceCountryAviation[] {
   const s = readDeviceState()
   const out: DeviceCountryAviation[] = []
   for (const e of getCacheDir().list()) {
-    const m = /^([a-z]{2})-airspace\.geojson$/.exec(e.name)
+    const m = AIRSPACE_FILE_RE.exec(e.name)
     if (!m) continue
     const cc = m[1]!
+    if (!s.airac[cc]) backfillAirac(cc)
     out.push({
       country: cc,
       onDevice: hasAviationOnDevice(cc),
@@ -843,6 +963,19 @@ export function deviceAviation(): DeviceCountryAviation[] {
     })
   }
   return out.sort((a, b) => a.country.localeCompare(b.country))
+}
+
+/**
+ * A stored airspace file from before the AIRAC cycle was recorded (a device upgraded with downloads): when its recorded
+ * hash is the manifest's, it is that manifest's cycle -- recorded now, so an expired copy is told by the date offline.
+ */
+function backfillAirac(cc: string): void {
+  const fileName = countryDatasetFile(cc, 'airspace')
+  const manifest = getCachedTileManifest()
+  const hash = manifest?.files?.[fileName]?.sha256
+  const cycle = manifest?.countries?.[cc]?.['airspace']?.airac_cycle
+  if (!hash || !cycle || readSidecar()[fileName] !== hash) return
+  updateDeviceState(st => { st.airac[cc] = cycle })
 }
 
 /** Countries whose aviation files were saved automatically (not downloaded by the pilot). */
@@ -864,10 +997,7 @@ export async function saveAviation(country: string): Promise<void> {
 /** Removes an auto-saved country's aviation files (never a country the pilot downloaded). */
 export function removeAutoSaved(country: string): void {
   if (readDeviceState().user.includes(country)) return
-  for (const a of aviationAssets(country)) {
-    const f = new File(getCacheDir(), a.fileName)
-    if (f.exists) f.delete()
-  }
+  for (const a of aviationAssets(country)) deleteStored(a.fileName)
   updateDeviceState(s => { delete s.autoSeen[country]; delete s.airac[country] })
   notifyDeviceData()
 }
@@ -902,8 +1032,8 @@ export function lastManifestCheck(): number | null {
  * that fails).
  */
 export function currentLocalUri(fileName: string): string | null {
-  const f = new File(getCacheDir(), fileName)
-  if (!f.exists || (f.size ?? 0) === 0) return null
+  const f = storedFile(fileName)
+  if (!f) return null
   const serverHash = getCachedTileManifest()?.files?.[fileName]?.sha256
   if (!serverHash) return f.uri
   return readSidecar()[fileName] === serverHash ? f.uri : null
@@ -911,17 +1041,33 @@ export function currentLocalUri(fileName: string): string | null {
 
 /** The stored copy of a file whatever its version (fallback when the network fails), or null. */
 export function localUriIfCached(fileName: string): string | null {
-  const f = new File(getCacheDir(), fileName)
-  return f.exists && (f.size ?? 0) > 0 ? f.uri : null
+  return storedFile(storedName(fileName))?.uri ?? null
 }
 
-/** The downloaded copy of a JSON file, parsed off the synchronous path; null when there is none or it is damaged (then
- *  deleted, so it is fetched again). */
+/**
+ * The downloaded copy of a JSON file, parsed off the synchronous path; null when there is none or it cannot be used.
+ * Only a copy that was read completely and does not parse is deleted (so it is fetched again); a READ failure (memory
+ * pressure, the file being swapped by a save) leaves it alone. Both are logged: the pilot's offline airspace must not
+ * disappear without a trace.
+ */
 export async function readLocalJson(fileName: string): Promise<unknown | null> {
-  const f = new File(getCacheDir(), fileName)
-  if (!f.exists || (f.size ?? 0) === 0) return null
-  try { return JSON.parse(await f.text()) } catch {
-    try { f.delete() } catch { /* nothing more to do */ }
+  const f = storedFile(fileName)
+  if (!f) return null
+  let text: string
+  try { text = await f.text() } catch (err) {
+    console.warn(`[offlineCache] stored ${fileName} not readable (kept):`, err)
     return null
   }
+  try { return JSON.parse(text) } catch (err) {
+    console.warn(`[offlineCache] stored ${fileName} (${f.size ?? 0} bytes, read ${text.length} chars) does not parse, deleted:`, err)
+    if (text.length > 0 && text.length >= (f.size ?? 0) * 0.5) deleteStored(fileName)
+    return null
+  }
+}
+
+/** Deletes a stored copy that turned out unusable (parses, but is not what it should be), so it is fetched again. */
+export function discardStored(fileName: string, why: string): void {
+  console.warn(`[offlineCache] stored ${fileName} discarded: ${why}`)
+  deleteStored(fileName)
+  notifyDeviceData()
 }

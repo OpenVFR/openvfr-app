@@ -34,9 +34,8 @@ async function probe(): Promise<void> {
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
   try {
-    const res = await fetch(`${TILE_BASE}/manifest.json`, { method: 'HEAD', cache: 'no-store', signal: ctrl.signal })
     // Any HTTP answer means the host is reachable (a 404 of a self-hoster without a manifest included).
-    void res
+    await fetch(`${TILE_BASE}/manifest.json`, { method: 'HEAD', cache: 'no-store', signal: ctrl.signal })
     _fails = 0
     set(true)
   } catch {
@@ -61,14 +60,16 @@ AppState.addEventListener('change', (s) => {
   else schedule()
 })
 
-/** True / false once known (null before the first answer). Probes only while a component uses it. */
-export function useTileHostOnline(): boolean | null {
+/** True / false once known (null before the first answer, and while not enabled). Probes only while a component uses
+ *  it with `enabled`. */
+export function useTileHostOnline(enabled = true): boolean | null {
   const [v, setV] = useState(_online)
   useEffect(() => {
+    if (!enabled) return
     _listeners.add(setV)
     setV(_online)
     if (_listeners.size === 1) void probe().then(schedule)
     return () => { _listeners.delete(setV); if (_listeners.size === 0) schedule() }
-  }, [])
-  return v
+  }, [enabled])
+  return enabled ? v : null
 }

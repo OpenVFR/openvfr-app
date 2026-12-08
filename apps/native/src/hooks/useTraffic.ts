@@ -37,8 +37,7 @@ import type { FeatureCollection, Feature, Point } from 'geojson'
 import { TRAFFIC_BASE } from '../config'
 import { authHeaders } from '../utils/authClient'
 import { selectTrafficIcon } from '../utils/trafficIcons'
-import { regionsQueryString } from '@open-vfr/shared/notamRegionScope'
-import { cellsQueryString } from '@open-vfr/shared/trafficCells'
+import { trafficQueryString } from '@open-vfr/shared/trafficCells'
 import { trafficOnGround, trafficAltitudeM } from '@open-vfr/shared/trafficState'
 
 // ── Types (mirrors server TrafficState) ───────────────────────────────────────
@@ -145,7 +144,8 @@ const EMPTY_TRAFFIC: FeatureCollection = { type: 'FeatureCollection', features: 
  */
 export function useTraffic({ enabled, ownAltFt, vertFilterFt = 0, ownLat = null, ownLon = null, regions, cells }: Options): ValueStore<FeatureCollection> {
   // area subscription when there is a position or route, else the region set (planning without either)
-  const regionsQuery = cells && cells.length > 0 ? cellsQueryString(cells) : regionsQueryString(regions)
+  // Both: a current API uses the cells, an older one the regions (trafficQueryString).
+  const regionsQuery = trafficQueryString(cells, regions)
   // Bumped whenever the poll loop restarts (region change, layer off): answers of older polls are dropped.
   const pollGenRef = useRef(0)
   const batchRef    = useRef<TrafficBatch | null>(null)

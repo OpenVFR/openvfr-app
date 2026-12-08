@@ -17,6 +17,7 @@
 
 import { EUROPEAN_REGIONS } from './regions'
 import { countryAt } from './countryShapes'
+import { samplesAlongRoute } from './routeSamples'
 import { REGION_ICAO_PREFIXES } from './notamRelevance'
 import type { RouteWaypoint } from './types'
 
@@ -117,15 +118,6 @@ export interface PromptInput {
 }
 
 /**
- * The country whose (coarse) land outline contains the point, null over the sea or outside Europe
- * (@open-vfr/shared/countryShapes). Outlines do not overlap, unlike the region boxes used before (central Czechia lay in
- * Germany's and Austria's boxes, so a route over it was never reported).
- */
-export function unambiguousRegion(p: { lat: number; lng: number }): string | null {
-  return countryAt(p.lat, p.lng)
-}
-
-/**
  * Country of an aerodrome waypoint from its ICAO location indicator
  * (four letters, e.g. ESSA). null for other names or a prefix shared by
  * two countries.
@@ -147,7 +139,7 @@ export function regionFromIcao(name: string | undefined): string | null {
 export function routeCountries(waypoints: RouteWaypoint[]): string[] {
   const out: string[] = []
   for (const w of waypoints) {
-    const c = regionFromIcao(w.name) ?? unambiguousRegion(w)
+    const c = regionFromIcao(w.name) ?? countryAt(w.lat, w.lng)
     if (c && !out.includes(c)) out.push(c)
   }
   return out
@@ -166,13 +158,9 @@ export function routeCountriesAlong(waypoints: readonly RouteWaypoint[]): string
   const add = (c: string | null) => { if (c && !out.includes(c)) out.push(c) }
   for (let i = 0; i < waypoints.length; i++) {
     const w = waypoints[i]!
-    if (i > 0) {
-      const a = waypoints[i - 1]!
-      const km = Math.hypot((w.lat - a.lat) * 111, (w.lng - a.lng) * 111 * Math.cos(((a.lat + w.lat) / 2) * Math.PI / 180))
-      const n = Math.max(1, Math.ceil(km / LEG_STEP_KM))
-      for (let k = 1; k < n; k++) add(unambiguousRegion({ lat: a.lat + (w.lat - a.lat) * k / n, lng: a.lng + (w.lng - a.lng) * k / n }))
-    }
-    add(regionFromIcao(w.name) ?? unambiguousRegion(w))
+    // the leg's inner points (its end is the waypoint below, by ICAO first)
+    if (i > 0) for (const p of samplesAlongRoute([waypoints[i - 1]!, w], LEG_STEP_KM).slice(1, -1)) add(countryAt(p.lat, p.lng))
+    add(regionFromIcao(w.name) ?? countryAt(w.lat, w.lng))
   }
   return out
 }
