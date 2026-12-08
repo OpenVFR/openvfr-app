@@ -16,6 +16,7 @@
  */
 
 import { EUROPEAN_REGIONS } from './regions'
+import { countryAt } from './countryShapes'
 import { REGION_ICAO_PREFIXES } from './notamRelevance'
 import type { RouteWaypoint } from './types'
 
@@ -116,20 +117,12 @@ export interface PromptInput {
 }
 
 /**
- * The one region whose bounding box contains the point. Boxes overlap near
- * borders, so a point in an overlap (or outside every box) is "unknown"
- * (null): a prompt must not guess a border crossing from that.
+ * The country whose (coarse) land outline contains the point, null over the sea or outside Europe
+ * (@open-vfr/shared/countryShapes). Outlines do not overlap, unlike the region boxes used before (central Czechia lay in
+ * Germany's and Austria's boxes, so a route over it was never reported).
  */
 export function unambiguousRegion(p: { lat: number; lng: number }): string | null {
-  let found: string | null = null
-  for (const r of EUROPEAN_REGIONS) {
-    const [s, w, n, e] = r.bbox
-    if (p.lat >= s && p.lat <= n && p.lng >= w && p.lng <= e) {
-      if (found) return null
-      found = r.code
-    }
-  }
-  return found
+  return countryAt(p.lat, p.lng)
 }
 
 /**
@@ -160,12 +153,13 @@ export function routeCountries(waypoints: RouteWaypoint[]): string[] {
   return out
 }
 
-const LEG_STEP_KM = 20
+// 5 km: a border corner a leg cuts (the Czech tip by Cheb on a Salzburg-Malmö leg) is still caught.
+const LEG_STEP_KM = 5
 
 /**
- * Countries the route reaches: the waypoints (aerodrome ICAO prefix first, else an unambiguous region box) and points
- * every LEG_STEP_KM along the legs (unambiguous region box only). Region boxes overlap near borders and a point in an
- * overlap is left out, so this can miss a short crossing but never invents one. In route order, no duplicates.
+ * Countries the route reaches: the waypoints (aerodrome ICAO prefix first, else the country outline containing it) and
+ * points every LEG_STEP_KM along the legs (outline only). A crossing shorter than a step, or within the outlines'
+ * ~3-4 km simplification, can be missed; over the sea nothing is counted. In route order, no duplicates.
  */
 export function routeCountriesAlong(waypoints: readonly RouteWaypoint[]): string[] {
   const out: string[] = []

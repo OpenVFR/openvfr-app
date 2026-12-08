@@ -6,13 +6,15 @@
  *    view would pull half of Europe),
  *  - the route touches (legs sampled every LEG_STEP_KM),
  *  - the own position lies in,
- *  (position and route: also a country within POINT_MARGIN_KM of them)
+ *  (position and route: every country within POINT_MARGIN_KM of them, and over the sea the nearest one)
  *  - plus the home country (start position, fallback).
- * Country extents are the rough region boxes of ./regions (they overlap at
- * borders, which errs toward loading a neighbour too -- fine).
+ * Countries are their coarse land outlines (./countryShapes; the rough region boxes of ./regions only for a code without
+ * an outline): the boxes overlap -- Bornholm lay in Germany's box, so a Malmö-Bornholm route loaded Germany's whole data
+ * for the alerts (release build ~1.6 GB on a device).
  * Pure: the caller passes everything, nothing global is read.
  */
 import { EUROPEAN_REGIONS } from './regions'
+import { countriesWithin, countryPartBounds, nearestCountry } from './countryShapes'
 
 /** [west, south, east, north] in degrees. */
 export type LonLatBounds = readonly [number, number, number, number]
@@ -26,11 +28,15 @@ export const VIEW_MARGIN_DEG = 0.3
 export const PREFETCH_MARGIN_DEG = 1.5
 const LEG_STEP_KM = 20
 /**
- * Own position and route samples count for every country whose box lies within this distance, not only the box they are
- * in: the boxes leave gaps over the sea (55.2 N 15.4 E, by Bornholm's danger areas, is in none of SE, DK, PL) and the
- * alerts look ahead across a border before the aircraft reaches it. ~16 NM.
+ * Own position and route samples count for every country within this distance of them, not only the one they are in:
+ * the alerts look ahead across a border before the aircraft reaches it, and the outlines are coarse (~3-4 km). ~16 NM.
  */
 export const POINT_MARGIN_KM = 30
+/**
+ * Over the sea (no outline within POINT_MARGIN_KM) the nearest country within this distance counts: a point offshore
+ * normally lies in that country's airspace (Kattegat, the Baltic between Skåne and Bornholm).
+ */
+export const OFFSHORE_NEAREST_KM = 150
 
 export interface ScopeInput {
   /** Served countries (only these can be returned). */
@@ -47,19 +53,30 @@ export interface ScopeInput {
 
 const BOX = new Map(EUROPEAN_REGIONS.map((r) => [r.code, r.bbox])) // [s, w, n, e]
 
-function nearPoint(code: string, lat: number, lng: number): boolean {
-  const b = BOX.get(code)
-  if (!b) return false
-  const dLat = POINT_MARGIN_KM / 111
-  const dLng = POINT_MARGIN_KM / (111 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)))
-  return lat >= b[0] - dLat && lat <= b[2] + dLat && lng >= b[1] - dLng && lng <= b[3] + dLng
+/** The boxes of a country: its outline parts, else its region box. [w, s, e, n] each. */
+const _bounds = new Map<string, readonly LonLatBounds[]>()
+function boundsOf(code: string): readonly LonLatBounds[] {
+  let b = _bounds.get(code)
+  if (!b) {
+    const parts = countryPartBounds(code)
+    const box = BOX.get(code)
+    b = parts.length > 0 ? parts : box ? [[box[1], box[0], box[3], box[2]] as const] : []
+    _bounds.set(code, b)
+  }
+  return b
+}
+
+/** Countries a point counts for: within POINT_MARGIN_KM, or over the sea the nearest within OFFSHORE_NEAREST_KM. */
+export function countriesForPoint(lat: number, lng: number): string[] {
+  const near = countriesWithin(lat, lng, POINT_MARGIN_KM)
+  if (near.length > 0) return near
+  const nearest = nearestCountry(lat, lng, OFFSHORE_NEAREST_KM)
+  return nearest ? [nearest] : []
 }
 
 function intersectsView(code: string, v: LonLatBounds, margin: number): boolean {
-  const b = BOX.get(code)
-  if (!b) return false
   const [w, s, e, n] = [v[0] - margin, v[1] - margin, v[2] + margin, v[3] + margin]
-  return !(b[0] > n || b[2] < s || b[1] > e || b[3] < w)
+  return boundsOf(code).some(b => !(b[0] > e || b[2] < w || b[1] > n || b[3] < s))
 }
 
 function samplesAlong(a: { lat: number; lng: number }, b: { lat: number; lng: number }): { lat: number; lng: number }[] {
@@ -68,6 +85,23 @@ function samplesAlong(a: { lat: number; lng: number }, b: { lat: number; lng: nu
   const out = []
   for (let i = 0; i <= n; i++) out.push({ lat: a.lat + (b.lat - a.lat) * i / n, lng: a.lng + (b.lng - a.lng) * i / n })
   return out
+}
+
+// The route part is recomputed on every camera move (the view changes, the route does not): the last route's countries
+// are kept.
+let _routeKey = ''
+let _routeCountries: string[] = []
+function routePointCountries(route: readonly { lat: number; lng: number }[]): string[] {
+  const key = route.map(p => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|')
+  if (key === _routeKey) return _routeCountries
+  const out = new Set<string>()
+  for (let i = 0; i < route.length; i++) {
+    const pts = i === 0 ? [route[0]!] : samplesAlong(route[i - 1]!, route[i]!)
+    for (const p of pts) for (const c of countriesForPoint(p.lat, p.lng)) out.add(c)
+  }
+  _routeKey = key
+  _routeCountries = [...out]
+  return _routeCountries
 }
 
 /**
@@ -86,16 +120,11 @@ export function countriesInScope(input: ScopeInput): string[] {
   const served = [...new Set(input.served.map((c) => c.toLowerCase()))]
   const out = new Set<string>()
   if (input.home && served.includes(input.home)) out.add(input.home)
-  const points: { lat: number; lng: number }[] = []
-  if (input.position) points.push(input.position)
-  const route = input.route ?? []
-  for (let i = 0; i < route.length; i++) {
-    if (i === 0) points.push(route[0]!)
-    else points.push(...samplesAlong(route[i - 1]!, route[i]!))
-  }
+  const touched = new Set(routePointCountries(input.route ?? []))
+  if (input.position) for (const c of countriesForPoint(input.position.lat, input.position.lng)) touched.add(c)
   for (const c of served) {
     if (out.has(c)) continue
-    if (points.some((p) => nearPoint(c, p.lat, p.lng))) { out.add(c); continue }
+    if (touched.has(c)) { out.add(c); continue }
     if (input.view && (input.zoom ?? 0) >= MIN_VIEW_ZOOM && intersectsView(c, input.view, VIEW_MARGIN_DEG)) out.add(c)
   }
   return [...out].sort()
@@ -151,10 +180,13 @@ export function capMapCountries(
   const cx = view ? (view[0] + view[2]) / 2 : 0
   const cy = view ? (view[1] + view[3]) / 2 : 0
   const dist = (c: string) => {
-    const b = BOX.get(c)
-    if (!b || !view) return Infinity
-    const lat = Math.max(b[0], Math.min(b[2], cy)), lng = Math.max(b[1], Math.min(b[3], cx))
-    return Math.hypot(lat - cy, (lng - cx) * Math.cos((cy * Math.PI) / 180))
+    if (!view) return Infinity
+    let best = Infinity
+    for (const b of boundsOf(c)) {
+      const lat = Math.max(b[1], Math.min(b[3], cy)), lng = Math.max(b[0], Math.min(b[2], cx))
+      best = Math.min(best, Math.hypot(lat - cy, (lng - cx) * Math.cos((cy * Math.PI) / 180)))
+    }
+    return best
   }
   const room = Math.max(0, max - kept.length)
   return [...kept, ...extras.sort((a, b) => dist(a) - dist(b)).slice(0, room)].sort()
@@ -163,7 +195,7 @@ export function capMapCountries(
 /**
  * The view box around a centre at a zoom on a screen of width x height pixels (MapLibre's 512 px world tile, Web
  * Mercator), for when the map moved by code and its own camera event has not arrived (a link opening the map on a
- * place): good enough for the country scope, which uses rough boxes anyway.
+ * place): good enough for the country scope.
  */
 export function approxViewBounds(center: { lat: number; lng: number }, zoom: number, widthPx: number, heightPx: number): LonLatBounds {
   const worldPx = 512 * 2 ** zoom
