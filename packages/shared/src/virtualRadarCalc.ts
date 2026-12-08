@@ -997,7 +997,10 @@ export async function fetchTerrainProfile(
       elevFt: Math.round((r.elevation ?? 0) * 3.28084),
     }))
   } catch (err) {
-    if ((err as { name?: string })?.name === 'AbortError' || !fallback || triedLookup) throw err
+    if ((err as { name?: string })?.name === 'AbortError' || !fallback) throw err
+    // The API is not there (offline): what the DEM has, gaps marked noData (the profile says so). Also after a DEM-first
+    // try that failed only for want of FULL coverage -- that used to throw here, so in flight a route leaving the stored
+    // terrain lost its whole ground line offline, also the covered part.
     return terrainProfileFromLookup(samples, fallback, signal)
   }
 }
