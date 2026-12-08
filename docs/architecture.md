@@ -234,6 +234,14 @@ countries to load (`packages/shared/src/countryScope.ts`):
   country left the active and safety sets.
 - **Freshness:** each stored airspace file records its AIRAC cycle, so an expired copy is detected by date alone, offline
   (`useDataFreshness`: map notice, pre-flight prompt, Offline data screen with the last online check).
+- **Offline readiness** (`@open-vfr/shared/offlineReadiness`): online the map streams every country in full, so what
+  the pilot sees on the ground is no promise for the air (an app that draws only installed countries does not have this
+  problem). Per country of the flight: aviation data, basemap (any level) and terrain (only when another country of
+  the flight has it) on the device or not. Shown as the pre-flight prompt `route-map-not-on-device` (route countries by
+  `routeCountriesAlong`, no box margin: a coastal route must not ask for the neighbour's map) with a button to Offline
+  data (`add` param ticks the countries), and on the map as `OfflineStatusBanner` (with a route or in flight; always
+  when the tile host is unreachable). Connection = a HEAD of the tile manifest every 30 s while the map is shown
+  (`utils/connectivity.ts`, two failures for offline); no NetInfo, which would change the native fingerprint.
 
 Basemap on native, mounted by view: the style holds only the overview and one hidden placeholder layer per stack
 position (`basemapSlotLayers`, `slot:<base id>`); each country's stack is a `VectorSource` + layers mounted while the
@@ -791,7 +799,7 @@ Opt-in (Settings → Voice alerts), only in flying mode. The alert stack's items
 The side drawer's "Pre-flight Check" section (`PreflightWarnings.tsx`) renders two groups, both computed by pure functions in `packages/shared` so native can reuse them:
 
 - **Warnings** (`preflightWarnings.ts`, red/yellow): airspace penetration (classes A–F, restricted, zones and glider/model areas, each following the Settings → Alert banners category level: alert = red/yellow, info = blue, ignore = hidden; ignoring surface-level non-restricted airspace the route starts or ends in, such as the departure CTR), below minimum safe altitude (one warning per leg, naming it, with a one-tap "Raise to" fix), fuel, plus restricted areas created by NOTAM (Q-code RT/RD/RP/RR, in force within the next 3 h, not already a charted area; vertical check against the planned level near the area), airfield proximity (within 1 NM of the track and at most 1,500 ft above the field; the route's own waypoints, its two ends and heliports are skipped), plus notices for missing terrain data, a missing aircraft profile, or a data file that failed to load (so "No issues found" never hides a check that did not run). NOTAMs that are not in force (Q-code condition CD/CN/CC/AW/TT) are ignored. Both apps share one regional-NOTAM poller per region set (`@open-vfr/shared/sharedPoll`) and wait `ROUTE_SETTLE_MS` after the last route edit before running the heavy checks. On native the check reuses the terrain and MSA of `useLegMsa` and holds its last result while the plan screen is not in front. A card can offer "Show on map" (centres the map on the place along the route) and, for a low leg, "Raise to". Only these decide "No issues found".
-- **Prompts** (`preflightPrompts.ts`, blue, informational): wind unavailable on some leg (waits for the forecast), route appears to cross a national border (a flight plan may be needed), a UK-only General Aviation Report reminder for UK ↔ abroad, a route reaching a country the deployment serves no aviation data for (waypoints plus points every 20 km along the legs; needs the served list), and on native route countries whose aviation data is not stored on the device or is stored from an ended AIRAC cycle (`deviceAviationData.ts`). A waypoint's country comes from its ICAO location indicator, else from a region box it alone falls in; unknown points are skipped, so a prompt can be missed but is never invented.
+- **Prompts** (`preflightPrompts.ts`, blue, informational): wind unavailable on some leg (waits for the forecast), route appears to cross a national border (a flight plan may be needed), a UK-only General Aviation Report reminder for UK ↔ abroad, a route reaching a country the deployment serves no aviation data for (waypoints plus points every 20 km along the legs; needs the served list), and on native route countries whose aviation data is not stored on the device or is stored from an ended AIRAC cycle (`deviceAviationData.ts`), or whose map / terrain is not stored (`offlineReadiness.ts`). A waypoint's country comes from its ICAO location indicator, else from a region box it alone falls in; unknown points are skipped, so a prompt can be missed but is never invented.
 
 ### Sunrise / Sunset Awareness
 

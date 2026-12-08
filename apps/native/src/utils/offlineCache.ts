@@ -27,6 +27,7 @@ import { getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@op
 import { tileFileUrl, tileFileUrlReady, activeCountry } from '../config'
 import { countryDatasetFile, countryArchiveFile, countryMefFile, countryPointTilesFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
 import type { DeviceCountryAviation } from '@open-vfr/shared/deviceAviationData'
+import type { CountryOnDevice } from '@open-vfr/shared/offlineReadiness'
 
 export interface OfflineAsset {
   key:       string
@@ -812,6 +813,18 @@ export function cachedCountryFiles(kind: 'hillshade' | 'mef'): string[] {
 /** The country's required aviation datasets are all on the device (user download or automatic save). */
 export function hasAviationOnDevice(country: string): boolean {
   return assetsFor(country).filter(a => a.required && a.key !== 'basemapOverview').every(isCached)
+}
+
+/** What of a country is on the device for flying without a connection (@open-vfr/shared/offlineReadiness). File checks
+ *  only (a dozen stats): call on route / data changes, not per frame. */
+export function countryOnDevice(country: string): CountryOnDevice {
+  const terrainRe = new RegExp(`^(?:next-)?${country}-hillshade\\.pmtiles$`)
+  return {
+    country,
+    aviation: hasAviationOnDevice(country),
+    map: countryLevel(country),
+    terrain: getCacheDir().list().some(e => e instanceof File && terrainRe.test(e.name) && (e.size ?? 0) > 0),
+  }
 }
 
 /** Every country with aviation files on the device, with completeness, update and AIRAC state (manifest as known now). */

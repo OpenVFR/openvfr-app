@@ -182,6 +182,7 @@
     "./airspaceTileDedupe": "./src/airspaceTileDedupe.ts",
     "./countryScope": "./src/countryScope.ts",
     "./deviceAviationData": "./src/deviceAviationData.ts",
+    "./offlineReadiness": "./src/offlineReadiness.ts",
     "./searchIndex": "./src/searchIndex.ts",
     "./geojsonText": "./src/geojsonText.ts",
     "./trafficCells": "./src/trafficCells.ts",

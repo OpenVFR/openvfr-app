@@ -4,8 +4,8 @@
  * Settings list because it is long and has its own long-running download).
  */
 
-import React, { useState, useCallback } from 'react'
-import { useFocusEffect } from '@react-navigation/native'
+import React, { useState, useCallback, useEffect } from 'react'
+import { useFocusEffect, useRoute } from '@react-navigation/native'
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native'
 import { useContentInsets } from '../hooks/useContentInsets'
 
@@ -77,6 +77,13 @@ function OfflineDataBody() {
     Object.fromEntries([...downloaded, activeCountry()].map(c => [c, countryLevel(c) ?? 'medium'])))
   const levelOf = (c: string): OfflineDetailLevel => levels[c] ?? 'medium'
   const [selectedOptional, setSelectedOptional] = useState<Set<string>>(() => defaultOptionalSelection())
+  // Opened from a pre-flight prompt or the map's offline status: tick the countries it named.
+  const addParam = (useRoute().params as { add?: string[] } | undefined)?.add
+  const addKey = addParam?.join(',') ?? ''
+  useEffect(() => {
+    if (addParam && addParam.length > 0) setChosen(prev => new Set([...prev, ...addParam]))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addKey])
 
   useFocusEffect(useCallback(() => { refreshTileManifest(TILE_BASE).then(refresh) }, [refresh]))
 
@@ -136,6 +143,11 @@ function OfflineDataBody() {
         <Text style={styles.rowLabel}>Downloaded for offline use</Text>
         <Text style={styles.infoValue}>{totalMb > 0 ? `${totalMb} MB` : 'None'}</Text>
       </View>
+      <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>
+        With a connection the map shows every country in full detail, loaded as needed. Without one, only what is on
+        this device is left: a country&apos;s map at the level downloaded here, else just the coarse overview. Airspace,
+        obstacles and alerts of your route, position and home country are kept on the device automatically.
+      </Text>
 
       {anyStale && (
         <View style={styles.warningBox}>
@@ -197,7 +209,8 @@ function OfflineDataBody() {
       )}
 
       <Text style={[styles.rowLabel, { color: theme.textMuted, marginTop: 8, paddingHorizontal: 12 }]}>
-        Countries (Low: overview flying, Medium: standard, High: all roads and paths):
+        Countries (Low: overview flying, Medium: standard, High: all roads and paths; the level is what you have
+        without a connection, online the map always shows full detail):
       </Text>
       {countries.map(c => {
         const st = statuses[c]

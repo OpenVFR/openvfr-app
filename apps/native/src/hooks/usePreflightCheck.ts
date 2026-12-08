@@ -16,7 +16,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
 import { buildVirtualRadarProfile, applyTerrainToBands, type VirtualRadarProfile } from '@open-vfr/shared/virtualRadarCalc'
 import { computeWarnings, type PreflightUnavailable, type PreflightWarning } from '@open-vfr/shared/preflightWarnings'
-import { computePrompts, type PreflightPrompt } from '@open-vfr/shared/preflightPrompts'
+import { computePrompts, routeCountriesAlong, type PreflightPrompt } from '@open-vfr/shared/preflightPrompts'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
 import { resolveAirspaceLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
@@ -27,7 +27,8 @@ import { useAppActive } from './useAppActive'
 import { useCountries, useServedCountries } from './useCountries'
 import { countriesInScope } from '@open-vfr/shared/countryScope'
 import { expiredOnDevice, routeNotOnDevice } from '@open-vfr/shared/deviceAviationData'
-import { deviceAviation } from '../utils/offlineCache'
+import { countryOnDevice, deviceAviation } from '../utils/offlineCache'
+import { offlineGaps } from '@open-vfr/shared/offlineReadiness'
 import { useRegionalNotamsState } from './useRegionalNotams'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import type { LegMsa } from './useLegMsa'
@@ -149,15 +150,18 @@ export function usePreflightCheck(opts: {
   // and these prompts go away by themselves (dataTick: stored files changed); offline they stay, which is the point.
   const served = useServedCountries()
   const device = useMemo(() => {
-    if (!active) return { notOnDevice: [] as string[], expired: [] as { country: string; cycle: string }[] }
+    if (!active) return { notOnDevice: [] as string[], expired: [] as { country: string; cycle: string }[], mapGaps: [] as ReturnType<typeof offlineGaps> }
     const routeCc = countriesInScope({ served, route: waypoints })
     const stored = deviceAviation()
     const expired = expiredOnDevice(stored).filter(e => routeCc.includes(e.country))
-    return { notOnDevice: routeNotOnDevice(routeCc, stored), expired }
+    // Map and terrain: only the countries the route surely reaches (no box margin: a coastal route must not ask for the
+    // neighbour's whole map).
+    const mapGaps = offlineGaps(routeCountriesAlong(waypoints).filter(c => served.includes(c)), countryOnDevice)
+    return { notOnDevice: routeNotOnDevice(routeCc, stored), expired, mapGaps }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, served, waypoints, dataTick])
   const prompts = useMemo(
-    () => computePrompts({ waypoints, legWinds, windsLoading, served, notOnDevice: device.notOnDevice, expiredOnDevice: device.expired }),
+    () => computePrompts({ waypoints, legWinds, windsLoading, served, notOnDevice: device.notOnDevice, expiredOnDevice: device.expired, mapNotOnDevice: device.mapGaps }),
     [waypoints, legWinds, windsLoading, served, device],
   )
 

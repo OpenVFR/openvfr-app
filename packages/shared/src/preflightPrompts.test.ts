@@ -104,4 +104,15 @@ describe('route coverage prompts', () => {
     expect(p[0]!.title).toBe('Aviation data not on this device: Denmark')
     expect(p[1]!.detail).toContain('Sweden: AIRAC 2612')
   })
+  it('computePrompts: map / terrain not on the device', () => {
+    const p = computePrompts({
+      waypoints: [stockholm, gothenburg],
+      mapNotOnDevice: [{ country: 'de', map: true, terrain: true }, { country: 'dk', map: false, terrain: true }, { country: 'at', map: false, terrain: false }],
+    })
+    expect(codes(p)).toEqual(['route-map-not-on-device'])
+    expect(p[0]!.title).toBe('Map not on this device: Germany, Denmark')
+    expect(p[0]!.detail).toContain('Germany: the map shown now is loaded online')
+    expect(p[0]!.detail).toContain('Germany, Denmark: no terrain stored')
+    expect(codes(computePrompts({ waypoints: [stockholm, gothenburg], mapNotOnDevice: [] }))).toEqual([])
+  })
 })
