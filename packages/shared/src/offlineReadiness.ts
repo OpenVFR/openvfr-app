@@ -49,12 +49,22 @@ export function gapParts(g: CountryGap): string {
 
 /**
  * The map's one-line status for the flight's countries, or '' when everything is on the device and the connection is up.
- *  - online, gaps: what to download before take-off;
+ *  - online, gaps: what to download before take-off (in flight with the map limited to what is stored: what is not shown);
  *  - offline, gaps: what is missing now (and that airspace and alerts are kept where they are);
  *  - offline, no gaps: that the device's data is in use.
  */
-export function offlineStatusText(gaps: readonly CountryGap[], online: boolean, name: (cc: string) => string): string {
+export function offlineStatusText(
+  gaps: readonly CountryGap[], online: boolean, name: (cc: string) => string,
+  /** In flight the map shows only what is stored (the default; setting "online map detail during flight" off), and
+   *  whether the flight is on now. */
+  storedMap: { inFlight: boolean; flying: boolean } = { inFlight: false, flying: false },
+): string {
   const list = gaps.map(g => `${name(g.country)} (${gapParts(g)})`).join(', ')
+  if (online && gaps.length > 0 && storedMap.inFlight) {
+    return storedMap.flying
+      ? `In flight the map shows only what is on this device. Not stored: ${list}.`
+      : `Not on this device, so not shown in flight: ${list}. Tap to download.`
+  }
   if (online) return gaps.length === 0 ? '' : `Not on this device for flying without a connection: ${list}. Tap to download.`
   if (gaps.length === 0) return 'No connection: using the data on this device.'
   const aviationKept = gaps.every(g => !g.aviation)

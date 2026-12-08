@@ -6,7 +6,7 @@
 
 import React, { useState, useCallback, useEffect } from 'react'
 import { useFocusEffect, useRoute } from '@react-navigation/native'
-import { View, Text, ScrollView, TouchableOpacity } from 'react-native'
+import { View, Text, ScrollView, TouchableOpacity, Switch } from 'react-native'
 import { useContentInsets } from '../hooks/useContentInsets'
 
 import { TILE_BASE } from '../config'
@@ -21,6 +21,7 @@ import {
 } from '../utils/offlineCache'
 import { useCountries, useServedCountries } from '../hooks/useCountries'
 import { useRouteContext } from '../context/RouteContext'
+import { useSettingsContext } from '../context/SettingsContext'
 import { activeCountry } from '../config'
 import { countriesInScope, routeOfflineGaps } from '@open-vfr/shared/countryScope'
 import { clearProtomapsStyleCache } from '../components/AviationMap'
@@ -59,6 +60,7 @@ export function OfflineDataScreen() {
 
 function OfflineDataBody() {
   const styles = useThemedStyles(makeStyles)
+  const { settings, update } = useSettingsContext()
   const { available } = useCountries()
   const served = useServedCountries()
   const { waypoints } = useRouteContext()
@@ -144,9 +146,25 @@ function OfflineDataBody() {
         <Text style={styles.infoValue}>{totalMb > 0 ? `${totalMb} MB` : 'None'}</Text>
       </View>
       <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>
-        With a connection the map shows every country in full detail, loaded as needed. Without one, only what is on
-        this device is left: a country&apos;s map at the level downloaded here, else just the coarse overview. Airspace,
-        obstacles and alerts of your route, position and home country are kept on the device automatically.
+        On the ground with a connection the map shows every country in full detail, loaded as needed. In flight (unless
+        allowed below) and without a connection, only what is on this device is shown: a country&apos;s map at the level
+        downloaded here, else just the coarse overview. Airspace, obstacles and alerts of your route, position and home
+        country are kept on the device automatically.
+      </Text>
+
+      <View style={styles.row}>
+        <Text style={[styles.rowLabel, { flex: 1 }]}>Online map detail during flight</Text>
+        <Switch
+          value={settings.onlineMapInFlight}
+          onValueChange={(v) => { void update({ onlineMapInFlight: v }) }}
+          accessibilityLabel="Online map detail during flight"
+          testID="offline-online-map-in-flight"
+        />
+      </View>
+      <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>
+        {settings.onlineMapInFlight
+          ? 'On: in flight the map also loads countries that are not downloaded, while there is a connection. If it drops, their detail is gone.'
+          : 'Off: in flight the map shows only what is on this device, so losing the connection changes nothing on screen. Countries not downloaded show only the coarse overview.'}
       </Text>
 
       {anyStale && (
@@ -209,8 +227,8 @@ function OfflineDataBody() {
       )}
 
       <Text style={[styles.rowLabel, { color: theme.textMuted, marginTop: 8, paddingHorizontal: 12 }]}>
-        Countries (Low: overview flying, Medium: standard, High: all roads and paths; the level is what you have
-        without a connection, online the map always shows full detail):
+        Countries (Low: overview flying, Medium: standard, High: all roads and paths; the level is what you have in
+        flight and without a connection; on the ground online the map always shows full detail):
       </Text>
       {countries.map(c => {
         const st = statuses[c]

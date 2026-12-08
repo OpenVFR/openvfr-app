@@ -474,6 +474,9 @@ function MapScreenForCountry() {
   useGpsLostVoice(voiceActive && flying && !simFlight.active && !simPosition)
   // Lets Settings lock the country picker in flight (see MapScreen wrapper).
   useEffect(() => { setFlightActive(flyingActive) }, [flyingActive])
+  // In flight the map shows only what is on the device unless the pilot allows online map detail in flight (setting):
+  // a dropped connection then changes nothing on screen.
+  const storedMapOnly = flyingActive && !settings.onlineMapInFlight
   useEffect(() => () => setFlightActive(false), [])
 
   // NM along the planned route where the aircraft currently is, and its
@@ -2236,6 +2239,7 @@ function MapScreenForCountry() {
           onMapReady={handleMapReady}
           mapCountries={servedCountries}
           landuseCountries={landuseCountries}
+          storedMapOnly={storedMapOnly}
           onViewportChange={handleViewportChange}
           bleedTop={insets.top}
           bleedBottom={bottomStackPresent ? 0 : insets.bottom}
@@ -2409,6 +2413,7 @@ function MapScreenForCountry() {
           waypoints={waypoints}
           position={scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null}
           flying={flyingActive}
+          storedMapInFlight={!settings.onlineMapInFlight}
           style={[styles.pastTrackBanner, { right: bannerRight, top: bannerTopAt(firstBannerRow + (outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey ? 1 : 0)) }]}
           textStyle={styles.pastTrackBannerTxt}
           onOpenOfflineData={(countries) => (navigation as unknown as { navigate: (n: string, p: object) => void }).navigate('OfflineData', { add: countries })}

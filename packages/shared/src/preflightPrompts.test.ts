@@ -114,5 +114,7 @@ describe('route coverage prompts', () => {
     expect(p[0]!.detail).toContain('Germany: the map shown now is loaded online')
     expect(p[0]!.detail).toContain('Germany, Denmark: no terrain stored')
     expect(codes(computePrompts({ waypoints: [stockholm, gothenburg], mapNotOnDevice: [] }))).toEqual([])
+    const q = computePrompts({ waypoints: [stockholm, gothenburg], mapNotOnDevice: [{ country: 'de', map: true, terrain: false }], storedMapOnlyInFlight: true })
+    expect(q[0]!.detail).toContain('In flight the map shows only what is on this device')
   })
 })

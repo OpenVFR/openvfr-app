@@ -29,7 +29,9 @@ offline data.
 There is no country to pick. The map shows every country OpenVFR has data
 for, and the aviation data (airspace, aerodromes, obstacles, ...) of the
 countries you are looking at, flying in or planning through is loaded as
-needed. A route across a border shows and checks both sides.
+needed. A route across a border shows and checks both sides. (On the
+native app in flight, the map itself shows only the countries you
+downloaded: see [Offline data on native](#offline-data-on-native).)
 
 In Settings you choose a **home country**: where the map starts, and the
 country the app always keeps loaded.
@@ -65,26 +67,36 @@ is out of date, a warning says so.
 
 ## Offline data on native
 
-Online, the native app works like the web app: it loads what the map
-shows, every country in full detail. **What you see on the ground with a
-connection is therefore not necessarily what you have in the air without
-one.** Two things keep the app usable when the connection drops, and the
-app tells you before take-off what would be missing.
+On the ground with a connection, the native app works like the web app:
+it loads what the map shows, every country in full detail.
+
+**In flight, the map shows only what is on the device**: the countries you
+downloaded, at the level you downloaded them, and the coarse overview
+elsewhere. So losing the connection in the air changes nothing on screen,
+and what the pre-flight check tells you is what you will see. Airspace,
+obstacles and the alerts are not affected: they are kept on the device
+automatically (below).
+
+If you fly with a reliable connection and want full detail everywhere,
+turn on **Online map detail during flight** under Settings → Offline
+data. Then the map also loads countries that are not downloaded while
+there is a connection, and their detail is gone when it drops.
 
 ### Will I have the map in flight?
 
 - **Pre-flight check** (Flight Plan): *Map not on this device: ...* names
-  the route countries whose map is not stored (offline only the coarse
-  overview is left there), and those without terrain when another route
-  country has it. **Download…** opens Offline data with them ticked.
+  the route countries whose map is not stored (in flight, or without a
+  connection, only the coarse overview is shown there), and those without
+  terrain when another route country has it. **Download…** opens Offline
+  data with them ticked.
 - **On the map**, with a route or in flight, a notice says what of the
-  flight's countries is not on the device (*Not on this device for flying
-  without a connection: Germany (map), ...*); tap it to download.
+  flight's countries is not on the device (*Not on this device, so not
+  shown in flight: Germany (map)*); on the ground, tap it to download.
 - **When the connection is gone**, the map says so (*No connection: using
   the data on this device*, or what is missing now). The app checks every
   30 seconds whether the map server is reachable.
 - A country downloaded at Low or Medium is not reported: that level was
-  your choice, and offline the map enlarges it.
+  your choice, and the map enlarges it past that level.
 
 ### Aviation data is kept automatically
 
@@ -111,10 +123,9 @@ map, for use without any connection.
 
 - Pick the countries and a detail level per country: **Low** (overview
   flying), **Medium** (standard) or **High** (all roads and paths). Each
-  shows its download size. Online, the map still shows full detail above
-  the downloaded level (loaded as usual); offline it enlarges what it has
-  past that level. So a small level for countries you fly with a
-  connection costs nothing online.
+  shows its download size. On the ground online, the map still shows full
+  detail above the downloaded level (loaded as usual); in flight and
+  offline it enlarges what it has past that level.
 - Required aviation data is always included.
 - Optional layers (land use, terrain, minimum-altitude grid, water) apply
   to every chosen country. Each shows what you lose if you skip it. The

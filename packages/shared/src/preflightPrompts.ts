@@ -35,7 +35,7 @@ export interface PromptParamsByCode {
   'no-aviation-data': { countries: string[] }
   'route-data-not-on-device': { countries: string[] }
   'route-data-expired': { countries: { country: string; cycle: string }[] }
-  'route-map-not-on-device': { countries: { country: string; map: boolean; terrain: boolean }[] }
+  'route-map-not-on-device': { countries: { country: string; map: boolean; terrain: boolean }[]; storedMapOnlyInFlight?: boolean }
 }
 export type PromptCode = keyof PromptParamsByCode
 export type PromptParams = PromptParamsByCode[PromptCode]
@@ -74,7 +74,9 @@ const WORDS: { [C in PromptCode]: (p: PromptParamsByCode[C]) => { title: string;
     return {
       title:  `Map not on this device: ${listNames(p.countries.map(c => c.country))}`,
       detail: [
-        noMap.length > 0 && `${listNames(noMap)}: the map shown now is loaded online. Without a connection in flight only the coarse overview is left there (no roads, towns or lakes).`,
+        noMap.length > 0 && (p.storedMapOnlyInFlight
+          ? `${listNames(noMap)}: the map shown now is loaded online. In flight the map shows only what is on this device, so there only the coarse overview (no roads, towns or lakes).`
+          : `${listNames(noMap)}: the map shown now is loaded online. Without a connection in flight only the coarse overview is left there (no roads, towns or lakes).`),
         noTerrain.length > 0 && `${listNames(noTerrain)}: no terrain stored, so offline the vertical profile has no ground line there.`,
         'Airspace and alerts are not affected. Download these countries (Offline data) before take-off.',
       ].filter(Boolean).join(' '),
@@ -109,6 +111,8 @@ export interface PromptInput {
   expiredOnDevice?: readonly { country: string; cycle: string }[]
   /** (native) Route countries whose map (or terrain, see offlineReadiness) is not stored. */
   mapNotOnDevice?: readonly { country: string; map: boolean; terrain: boolean }[]
+  /** (native) In flight the map shows only what is stored (setting "online map detail during flight" off). */
+  storedMapOnlyInFlight?: boolean
 }
 
 /**
@@ -213,7 +217,10 @@ export function computePrompts(input: PromptInput): PreflightPrompt[] {
   }
   const mapGaps = (input.mapNotOnDevice ?? []).filter(g => g.map || g.terrain)
   if (mapGaps.length > 0) {
-    prompts.push({ code: 'route-map-not-on-device', params: { countries: mapGaps.map(g => ({ country: g.country, map: g.map, terrain: g.terrain })) } })
+    prompts.push({ code: 'route-map-not-on-device', params: {
+      countries: mapGaps.map(g => ({ country: g.country, map: g.map, terrain: g.terrain })),
+      ...(input.storedMapOnlyInFlight ? { storedMapOnlyInFlight: true } : {}),
+    } })
   }
 
   return prompts.map(formatPreflightPrompt)

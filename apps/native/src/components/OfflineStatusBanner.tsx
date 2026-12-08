@@ -2,7 +2,8 @@
  * The map's offline status for the flight (@open-vfr/shared/offlineReadiness). Online the map streams every country in
  * full, so what the pilot sees on the ground is no promise for the air. This banner says what would be missing:
  *  - online, with a route or in flight: the route's / position's countries whose map, terrain or aviation data is not on
- *    the device ("tap to download" -> Offline data with them ticked);
+ *    the device ("tap to download" -> Offline data with them ticked, on the ground); with the default setting the map
+ *    in flight shows only what is stored, and the text says so;
  *  - tile host unreachable: that the device's data is in use, and what is missing now.
  * Nothing when all is on the device and the connection is up. Dismissable per content (a new gap shows it again).
  * Cheap: file checks only when the route, position country, connection or stored data change.
@@ -22,11 +23,13 @@ import type { RouteWaypoint } from '../types/db'
 
 const nameOf = (cc: string) => EUROPEAN_REGIONS.find(r => r.code === cc)?.name ?? cc.toUpperCase()
 
-export function OfflineStatusBanner({ waypoints, position, flying, style, textStyle, onOpenOfflineData }: {
+export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFlight, style, textStyle, onOpenOfflineData }: {
   waypoints: readonly RouteWaypoint[]
   /** Own position (rounded is fine), null when unknown. */
   position: { lat: number; lng: number } | null
   flying: boolean
+  /** Setting "online map detail during flight" is off: in flight only the stored map is shown. */
+  storedMapInFlight: boolean
   style: ViewStyle | ViewStyle[]
   textStyle: TextStyle
   onOpenOfflineData: (countries: string[]) => void
@@ -49,7 +52,7 @@ export function OfflineStatusBanner({ waypoints, position, flying, style, textSt
   // Online: only for a planned or flown flight (browsing without a route is not a flight; a pilot who never downloads
   // would see it all the time).
   const relevant = offline || (online === true && (hasRoute || flying))
-  const text = relevant ? offlineStatusText(gaps, !offline, nameOf) : ''
+  const text = relevant ? offlineStatusText(gaps, !offline, nameOf, { inFlight: storedMapInFlight, flying }) : ''
   const key = `${offline ? 'off' : 'on'}|${text}`
   const [dismissed, setDismissed] = useState<string | null>(null)
   if (!text || dismissed === key) return null
@@ -57,9 +60,9 @@ export function OfflineStatusBanner({ waypoints, position, flying, style, textSt
   return (
     <TouchableOpacity
       style={[...(Array.isArray(style) ? style : [style]), { borderColor: warn ? theme.statusWarn : theme.statusInfo }]}
-      activeOpacity={offline ? 1 : 0.7}
-      onPress={() => { if (!offline && gaps.length > 0) onOpenOfflineData(gaps.map(g => g.country)) }}
-      accessibilityRole={offline ? 'text' : 'button'}
+      activeOpacity={!offline && !flying ? 0.7 : 1}
+      onPress={() => { if (!offline && !flying && gaps.length > 0) onOpenOfflineData(gaps.map(g => g.country)) }}
+      accessibilityRole={!offline && !flying ? 'button' : 'text'}
       testID="offline-status-banner"
     >
       <AppIcon name={offline ? 'cloudOff' : 'warning'} size={13} color={warn ? theme.statusWarn : theme.statusInfo} />
