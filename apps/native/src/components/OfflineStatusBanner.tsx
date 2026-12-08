@@ -8,7 +8,7 @@
  * Nothing when all is on the device and the connection is up. Dismissable per content (a new gap shows it again).
  * Cheap: file checks only when the route, position country, connection or stored data change.
  */
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { View, Text, TouchableOpacity, type ViewStyle, type TextStyle } from 'react-native'
 import { offlineGaps, offlineStatusText } from '@open-vfr/shared/offlineReadiness'
 import { routeCountriesAlong, unambiguousRegion } from '@open-vfr/shared/preflightPrompts'
@@ -23,7 +23,7 @@ import type { RouteWaypoint } from '../types/db'
 
 const nameOf = (cc: string) => EUROPEAN_REGIONS.find(r => r.code === cc)?.name ?? cc.toUpperCase()
 
-export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFlight, style, textStyle, onOpenOfflineData }: {
+export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFlight, style, textStyle, onOpenOfflineData, onHeight }: {
   waypoints: readonly RouteWaypoint[]
   /** Own position (rounded is fine), null when unknown. */
   position: { lat: number; lng: number } | null
@@ -33,6 +33,8 @@ export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFl
   style: ViewStyle | ViewStyle[]
   textStyle: TextStyle
   onOpenOfflineData: (countries: string[]) => void
+  /** Height of the banner when shown, 0 when not: the alert cards below move down by it (they were drawn under it). */
+  onHeight?: (h: number) => void
 }) {
   const theme = useScaledTheme()
   const online = useTileHostOnline()
@@ -55,7 +57,9 @@ export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFl
   const text = relevant ? offlineStatusText(gaps, !offline, nameOf, { inFlight: storedMapInFlight, flying }) : ''
   const key = `${offline ? 'off' : 'on'}|${text}`
   const [dismissed, setDismissed] = useState<string | null>(null)
-  if (!text || dismissed === key) return null
+  const shown = !!text && dismissed !== key
+  useEffect(() => { if (!shown) onHeight?.(0) }, [shown, onHeight])
+  if (!shown) return null
   const warn = gaps.length > 0
   return (
     <TouchableOpacity
@@ -64,6 +68,7 @@ export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFl
       onPress={() => { if (!offline && !flying && gaps.length > 0) onOpenOfflineData(gaps.map(g => g.country)) }}
       accessibilityRole={!offline && !flying ? 'button' : 'text'}
       testID="offline-status-banner"
+      onLayout={(e) => onHeight?.(e.nativeEvent.layout.height)}
     >
       <AppIcon name={offline ? 'cloudOff' : 'warning'} size={13} color={warn ? theme.statusWarn : theme.statusInfo} />
       <Text style={textStyle} numberOfLines={2}>{text}</Text>

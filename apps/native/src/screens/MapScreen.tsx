@@ -1784,6 +1784,8 @@ function MapScreenForCountry() {
   const gpsDegraded = flying && !simFlight.active && !simPosition && (gpsLost || (position?.noAlt === true && bestAltFt == null))
   const bannerTopAt = (row: number) => scaledTheme.space2 + (editBannerShown ? EDIT_BANNER_H : 0) + row * BANNER_ROW_H
   const firstBannerRow = selectedLog ? 1 : 0
+  const [offlineBannerH, setOfflineBannerH] = useState(0)
+  const offlineBannerRow = firstBannerRow + (outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey ? 1 : 0)
   const bannerApply = useCallback(() => { if (extending) finishExtending(); else applyEditSession() }, [extending, finishExtending, applyEditSession])
   const bannerCancel = useCallback(() => { if (editSessionActive) cancelEditAndStopExtending(); else finishExtending() }, [editSessionActive, cancelEditAndStopExtending, finishExtending])
 
@@ -2361,7 +2363,9 @@ function MapScreenForCountry() {
           planningNotice={planningNotice}
           onDismissPlanning={dismissPlanningNotice}
           // Below the route edit banner and the route hint pill (top left).
-          topInset={(editBannerShown ? EDIT_BANNER_H : 0) + (routeHint ? ROUTE_HINT_H : 0)}
+          topInset={(editBannerShown ? EDIT_BANNER_H : 0) + (routeHint ? ROUTE_HINT_H : 0)
+            // below the offline status banner (it is drawn over the same corner)
+            + (offlineBannerH > 0 ? offlineBannerRow * BANNER_ROW_H + offlineBannerH + scaledTheme.space2 : 0)}
           rightInset={insets.railRight}
           controls={controlsInStrip ? 'none' : controlsRow ? 'row' : 'column'}
           maxCards={alertMaxCards}
@@ -2407,9 +2411,10 @@ function MapScreenForCountry() {
           position={scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null}
           flying={flyingActive}
           storedMapInFlight={!settings.onlineMapInFlight}
-          style={[styles.pastTrackBanner, { right: bannerRight, top: bannerTopAt(firstBannerRow + (outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey ? 1 : 0)) }]}
+          style={[styles.pastTrackBanner, { right: bannerRight, top: bannerTopAt(offlineBannerRow) }]}
           textStyle={styles.pastTrackBannerTxt}
           onOpenOfflineData={(countries) => (navigation as unknown as { navigate: (n: string, p: object) => void }).navigate('OfflineData', { add: countries })}
+          onHeight={setOfflineBannerH}
         />
 
         {/* Runway focus (experimental aerodrome details): the sheet covers the map, so the focus outlives it and

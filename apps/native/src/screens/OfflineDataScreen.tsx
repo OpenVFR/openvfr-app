@@ -23,7 +23,8 @@ import { useCountries, useServedCountries } from '../hooks/useCountries'
 import { useRouteContext } from '../context/RouteContext'
 import { useSettingsContext } from '../context/SettingsContext'
 import { activeCountry } from '../config'
-import { countriesInScope, routeOfflineGaps } from '@open-vfr/shared/countryScope'
+import { routeOfflineGaps } from '@open-vfr/shared/countryScope'
+import { routeCountriesAlong } from '@open-vfr/shared/preflightPrompts'
 import { clearProtomapsStyleCache } from '../components/AviationMap'
 import { expiredOnDevice, agoText } from '@open-vfr/shared/deviceAviationData'
 
@@ -99,7 +100,9 @@ function OfflineDataBody() {
   const lastCheck = lastManifestCheck()
   // Countries the planned route crosses that will not be on the device: offline, the airspace, obstacle and MSA
   // checks of those legs would have no data.
-  const routeCountries = waypoints.length >= 2 ? countriesInScope({ served: countries, route: waypoints }) : []
+  // Only the countries the route surely reaches (as the pre-flight prompt and the map's offline status): the rough
+  // country boxes put Bornholm in Germany's, and the screen asked for Germany's whole map for a Malmö-Bornholm flight.
+  const routeCountries = waypoints.length >= 2 ? routeCountriesAlong(waypoints).filter(c => countries.includes(c)) : []
   // What is stored counts, not what is ticked (the home country is pre-ticked even if never downloaded): shared routeOfflineGaps.
   const { notSelected: routeMissing, notDownloaded: routeNotYet } = routeOfflineGaps(routeCountries, c => !!statuses[c]?.downloaded, chosen)
   const mb = (bytes: number | null) => (bytes == null ? '' : `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`)
@@ -209,7 +212,7 @@ function OfflineDataBody() {
           <Text style={styles.warningText}>
             The planned route crosses {routeMissing.map(c => `${nameOf(c)} (${levelOf(c)}: ${mb(sizeAt(c)) || '?'})`).join(', ')}.
             {routeMissing.every(hasAviationOnDevice)
-              ? ' Its aviation data is on the device, but offline the map shows only the overview there (no roads, towns or terrain).'
+              ? ' Its aviation data is on the device, but in flight and offline the map shows only the overview there (no roads, towns or terrain).'
               : ' Offline, airspace, obstacle and terrain checks there need that country\'s data.'} Tap to add.
           </Text>
         </TouchableOpacity>
@@ -220,8 +223,10 @@ function OfflineDataBody() {
           <Text style={styles.warningTitle}>Route countries not downloaded yet</Text>
           <Text style={styles.warningText}>
             The planned route crosses {routeNotYet.map(c => `${nameOf(c)} (${levelOf(c)}: ${mb(sizeAt(c)) || '?'})`).join(', ')}, selected
-            below but not on this device. Tap "Download for offline use" before flying: offline, airspace, obstacle and terrain checks there
-            need that country&apos;s data.
+            below but not on this device. Tap &quot;Download for offline use&quot; before flying:
+            {routeNotYet.every(hasAviationOnDevice)
+              ? ' their aviation data is on the device, but in flight and offline the map shows only the overview there (no roads, towns or terrain).'
+              : ' offline, airspace, obstacle and terrain checks there need that country\'s data.'}
           </Text>
         </View>
       )}
