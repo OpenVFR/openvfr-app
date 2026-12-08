@@ -186,7 +186,7 @@ countries to load (`packages/shared/src/countryScope.ts`):
   and tap lookups read the active set -- except the heavy point layers (obstacles, landmarks, taxiways: Germany alone
   24 MB), which the map also reads for the safety set only: a view touching a large country pulled its whole files and
   froze the JS thread on a device. On native the map draws these three from their display tiles for EVERY country that
-  has them (`<cc>-obstacles|landmarks|aeroways.pmtiles`, `PointTileLayers` in AviationMap: the same layer sets, ids
+  has them (`<cc>-obstacles|landmarks|aeroways.pmtiles`, `DisplayTileLayers` in AviationMap: the same layer sets, ids
   `<id>@cc`, tap and snap included; the stored copy when on the device -- the tiles travel with their dataset in the
   offline download and the automatic save), only what the view needs; the safety set's GeoJSON is for the alerts and the
   declutter, and is drawn only for a country without tiles. As GeoJSON sources the safety countries' points alone cost
