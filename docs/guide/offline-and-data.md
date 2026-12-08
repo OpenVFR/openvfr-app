@@ -73,8 +73,9 @@ shows. Two things keep it usable when the connection drops.
 While you are online, the aviation data (airspace, aerodromes, navaids,
 obstacles and the terrain maximum grid used for the minimum safe altitude;
 a few megabytes per country, no map) of your **home country,
-the country you are in and every country on your planned route** is saved
-on the device by itself. If the connection drops in flight, airspace,
+the country you are in and every country on your planned route** (and any
+country within about 15 NM of your position or route) is saved on the
+device by itself. If the connection drops in flight, airspace,
 obstacles and the alerts keep working there.
 
 - Countries saved this way are listed on the Offline data screen and are

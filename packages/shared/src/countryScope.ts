@@ -6,6 +6,7 @@
  *    view would pull half of Europe),
  *  - the route touches (legs sampled every LEG_STEP_KM),
  *  - the own position lies in,
+ *  (position and route: also a country within POINT_MARGIN_KM of them)
  *  - plus the home country (start position, fallback).
  * Country extents are the rough region boxes of ./regions (they overlap at
  * borders, which errs toward loading a neighbour too -- fine).
@@ -24,6 +25,12 @@ export const VIEW_MARGIN_DEG = 0.3
  */
 export const PREFETCH_MARGIN_DEG = 1.5
 const LEG_STEP_KM = 20
+/**
+ * Own position and route samples count for every country whose box lies within this distance, not only the box they are
+ * in: the boxes leave gaps over the sea (55.2 N 15.4 E, by Bornholm's danger areas, is in none of SE, DK, PL) and the
+ * alerts look ahead across a border before the aircraft reaches it. ~16 NM.
+ */
+export const POINT_MARGIN_KM = 30
 
 export interface ScopeInput {
   /** Served countries (only these can be returned). */
@@ -40,9 +47,12 @@ export interface ScopeInput {
 
 const BOX = new Map(EUROPEAN_REGIONS.map((r) => [r.code, r.bbox])) // [s, w, n, e]
 
-function containsPoint(code: string, lat: number, lng: number): boolean {
+function nearPoint(code: string, lat: number, lng: number): boolean {
   const b = BOX.get(code)
-  return !!b && lat >= b[0] && lat <= b[2] && lng >= b[1] && lng <= b[3]
+  if (!b) return false
+  const dLat = POINT_MARGIN_KM / 111
+  const dLng = POINT_MARGIN_KM / (111 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)))
+  return lat >= b[0] - dLat && lat <= b[2] + dLat && lng >= b[1] - dLng && lng <= b[3] + dLng
 }
 
 function intersectsView(code: string, v: LonLatBounds, margin: number): boolean {
@@ -85,7 +95,7 @@ export function countriesInScope(input: ScopeInput): string[] {
   }
   for (const c of served) {
     if (out.has(c)) continue
-    if (points.some((p) => containsPoint(c, p.lat, p.lng))) { out.add(c); continue }
+    if (points.some((p) => nearPoint(c, p.lat, p.lng))) { out.add(c); continue }
     if (input.view && (input.zoom ?? 0) >= MIN_VIEW_ZOOM && intersectsView(c, input.view, VIEW_MARGIN_DEG)) out.add(c)
   }
   return [...out].sort()

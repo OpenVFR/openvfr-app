@@ -176,7 +176,9 @@ The map supports swappable basemaps without reloading the MapLibre instance, pre
 There is no country picker. The data files are per country (`<cc>-airspace.geojson`, ...); the app derives which
 countries to load (`packages/shared/src/countryScope.ts`):
 
-- **Active set** = countries in view (from z6) + on the route + at the own position + the home country. Map layers,
+- **Active set** = countries in view (from z6) + on the route + at the own position + the home country (route and position:
+  also a country whose box lies within `POINT_MARGIN_KM`, 30 km: the boxes leave gaps over the sea, and the alerts look
+  across a border before the aircraft reaches it). Map layers,
   alerts, the vertical profile and lookups read these countries' files merged (`countryData.mergeFeatureCollections`,
   exact cross-border duplicates dropped). Web: `@open-vfr/shared/countryData`; native: `apps/native/src/utils/geoJsonCache.ts`
   (`loadTileGeoJson`, `tileDataSource`) and `hooks/useTileData.ts` for the map sources.
