@@ -23,6 +23,13 @@ test('own position adds its country', () => {
   expect(countriesInScope({ served, position: { lat: 48.2, lng: 16.4 } })).toEqual(['at'])
 })
 
+test('a position near a border (or in a sea gap between boxes) adds the countries within POINT_MARGIN_KM', () => {
+  // east of Bornholm, by its danger areas: inside none of the SE, DK, PL boxes
+  expect(countriesInScope({ served: ['se', 'dk', 'pl', 'de'], position: { lat: 55.2, lng: 15.4 } })).toEqual(expect.arrayContaining(['dk', 'se']))
+  // central Sweden: nothing else near
+  expect(countriesInScope({ served, position: { lat: 59.3, lng: 18.0 } })).toEqual(['se'])
+})
+
 test('a route leg crossing a third country adds it (legs are sampled)', () => {
   // Malmo -> Hamburg: crosses Denmark's box over the Baltic/Lolland
   const route = [{ lat: 55.6, lng: 13.0 }, { lat: 53.6, lng: 10.0 }]
