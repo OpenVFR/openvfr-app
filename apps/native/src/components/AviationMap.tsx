@@ -1385,9 +1385,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   // (landuseCountries, capped by device memory in MapScreen).
   const mountedByView = (cc: string) => !landuseCountries || landuseCountries.includes(cc)
 
-  // Taxiways, landmarks, obstacles: one layer set each, drawn from the GeoJSON of the safety countries (route,
-  // position, home: their data is on the device and the alerts read it) AND from the display tiles of the other countries
-  // in view (DisplayTileLayers: only what the view needs, instead of their whole files).
+  // Taxiways, landmarks, obstacles: one layer set each, drawn from the display tiles of every mounted country that has
+  // them (DisplayTileLayers: only what the view needs, instead of their whole files) and from the safety countries'
+  // GeoJSON only for a country without tiles.
   const aerowayLayers = React.useMemo((): LayerProps[] => [
     {
       id: 'taxiway-line', type: 'line', minzoom: 13,
@@ -2365,9 +2365,9 @@ export const AviationMap = React.memo(function AviationMap({
   const waypointsData        = useTileData('waypoints')
   const runwaysData          = useMapData('runways')
   const runwayThresholdsData = useMapData('runwayThresholds')
-  // The heavy point datasets only for the safety set (route + position + home), not the view: a view touching a large
-  // country loaded its whole files (Germany 24 MB) and froze the JS thread on a device. Browsing elsewhere shows them
-  // once that country is on the route or under the own position. (Proper fix: tiled data for display.)
+  // The heavy point datasets as GeoJSON only for the safety set (route + position + home), not the view: a view touching
+  // a large country loaded its whole files (Germany 24 MB) and froze the JS thread on a device. Drawn only for countries
+  // without display tiles; the parsed objects (obstaclesFc, landmarksFc) are for the declutter and the alerts.
   const aeroWaysData           = useMapData('aeroways', 'safety', tiledCountries.aeroways)
   const obstaclesData        = useMapData('obstacles', 'safety', tiledCountries.obstacles)
   const landmarksData        = useMapData('landmarks', 'safety', tiledCountries.landmarks)
@@ -2526,8 +2526,7 @@ export const AviationMap = React.memo(function AviationMap({
     })(),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [mapCountryList, manifestReady, archiveFilesKey, pointTilesKey])
-  // Heavy datasets from tiles: the countries mounted by view (landuseCountries: scope + ring, kept a few minutes) that
-  // are not in the safety set (those are drawn from their GeoJSON, which the alerts read and the device stores).
+  // Datasets from display tiles: the countries mounted by view (landuseCountries: scope + ring, kept a few minutes).
   const safetyCountries = useSafetyCountries()
   // Every mounted country (the safety countries too: their GeoJSON is for the alerts, not drawn when tiles exist).
   const pointTileCountries = useMemo(
