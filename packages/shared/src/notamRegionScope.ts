@@ -14,7 +14,8 @@
  * The region set must never be just "the selected country": a route that
  * leaves it, or a GPS position across the border, needs the neighbouring
  * country's NOTAMs too. notamRegionsFor() builds the set from the selected
- * region(s) plus every region a route leg or the current position touches.
+ * region(s) plus every country a route leg or the current position lies in
+ * (land outlines, offshore the nearest country).
  *
  * Every test here errs toward inclusion. Region bounding boxes are rough
  * and overlap near borders, so a NOTAM near a border is usually kept for
@@ -22,6 +23,10 @@
  */
 import { EUROPEAN_REGIONS, type Region } from './regions'
 import { REGION_ICAO_PREFIXES } from './notamRelevance'
+import { countryAt, nearestCountry } from './countryShapes'
+
+/** Over the sea, the nearest country within this distance counts (as in countryScope). */
+const OFFSHORE_NEAREST_KM = 150
 import {
   circleIntersectsBbox, pointNearBbox, polygonNearBbox,
   circleNearOutline, pointNearOutline, polygonNearOutline,
@@ -53,11 +58,6 @@ const LEG_SAMPLE_NM = 10
 function toBbox(r: Region): CoverageBbox {
   const [south, west, north, east] = r.bbox
   return { south, west, north, east }
-}
-
-function inBbox(p: LatLng, r: Region): boolean {
-  const [s, w, n, e] = r.bbox
-  return p.lat >= s && p.lat <= n && p.lng >= w && p.lng <= e
 }
 
 /**
@@ -99,17 +99,13 @@ export function notamRegionsFor(opts: {
   for (const code of opts.selected) if (REGION_BY_CODE.has(code)) out.add(code)
   const points = sampleRoute(opts.route ?? [])
   if (opts.position) points.push(opts.position)
-  // Region boxes are rough and overlap (Sweden's covers Skane and
-  // Copenhagen, Denmark's covers Malmo): a point already inside a selected
-  // region's box doesn't pull in the neighbour -- that would load the whole
-  // neighbouring country's NOTAMs for someone flying around Malmo. Cross-
-  // border NOTAMs that reach the selected country are still kept by their
-  // own geometry (notamInRegions). A point beyond the selected boxes does
-  // add the region it is in.
-  const selectedBoxes = [...out].map(c => REGION_BY_CODE.get(c)!)
-  for (const r of EUROPEAN_REGIONS) {
-    if (out.has(r.code)) continue
-    if (points.some(p => inBbox(p, r) && !selectedBoxes.some(s => inBbox(p, s)))) out.add(r.code)
+  // Each point adds the country whose land outline contains it, over the sea the nearest one (whose airspace it lies
+  // in) -- @open-vfr/shared/countryShapes. Not the rough region boxes: they overlap (Bornholm lay in Germany's box, so a
+  // Malmö-Bornholm route fetched Germany's NOTAMs). No margin: a NOTAM across a border that reaches the route's country
+  // is kept by its own geometry (notamInRegions); a route that crosses into the neighbour adds it.
+  for (const p of points) {
+    const cc = countryAt(p.lat, p.lng) ?? nearestCountry(p.lat, p.lng, OFFSHORE_NEAREST_KM)
+    if (cc && REGION_BY_CODE.has(cc)) out.add(cc)
   }
   return [...out].sort()
 }

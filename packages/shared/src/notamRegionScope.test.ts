@@ -38,6 +38,12 @@ describe('notamRegionsFor', () => {
     expect(notamRegionsFor({ selected: ['se'], position: malmo })).toEqual(['se'])
     expect(notamRegionsFor({ selected: ['se'], route: [malmo, { lat: 55.9, lng: 13.2 }] })).toEqual(['se'])
   })
+  it('a Malmö-Bornholm route asks for Sweden and Denmark, not Germany (the old boxes put Bornholm in Germany\'s)', () => {
+    expect(notamRegionsFor({ selected: ['se'], route: [malmo, { lat: 55.06, lng: 14.76 }] })).toEqual(['dk', 'se'])
+  })
+  it('a route over Czechia asks for Czechia', () => {
+    expect(notamRegionsFor({ selected: [], route: [{ lat: 47.79, lng: 13.0 }, { lat: 55.53, lng: 13.37 }] })).toContain('cz')
+  })
   it('is sorted and de-duplicated', () => {
     const r = notamRegionsFor({ selected: ['se', 'se'], route: [stockholm, stockholm] })
     expect(r).toEqual([...new Set(r)].sort())

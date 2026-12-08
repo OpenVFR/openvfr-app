@@ -35,3 +35,17 @@ test('status texts: online with gaps, offline with and without gaps, nothing whe
   expect(offlineStatusText(offlineGaps(['de'], on), true, name, { inFlight: true, flying: false })).toBe('Not on this device, so not shown in flight: DE (map). Tap to download.')
   expect(offlineStatusText([], true, name, { inFlight: true, flying: true })).toBe('')
 })
+
+test('refineTerrainGaps: a country whose route points the stored terrain covers is not a terrain gap', async () => {
+  const { refineTerrainGaps, routeSamplePoints } = await import('./offlineReadiness')
+  const pts = routeSamplePoints([{ lat: 55.5, lng: 13 }, { lat: 55.5, lng: 14 }], 5)
+  expect(pts.length).toBeGreaterThan(10)
+  const gaps = [{ country: 'se', aviation: false, map: true, terrain: true }, { country: 'no', aviation: false, map: false, terrain: true }]
+  const lookup = { elevationFt: async (_lat: number, lng: number) => (lng < 20 ? 100 : null) }
+  const r = await refineTerrainGaps(gaps, cc => (cc === 'se' ? pts : [{ lat: 60, lng: 25 }]), lookup)
+  expect(r).toEqual([{ country: 'se', aviation: false, map: true, terrain: false }, { country: 'no', aviation: false, map: false, terrain: true }])
+  // nothing left to say for a country with only a terrain gap that is covered: dropped
+  expect(await refineTerrainGaps([{ country: 'dk', aviation: false, map: false, terrain: true }], () => pts, lookup)).toEqual([])
+  // no lookup: unchanged
+  expect(await refineTerrainGaps(gaps, () => pts, null)).toEqual(gaps)
+})
