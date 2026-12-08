@@ -57,7 +57,7 @@ import {
   SATELLITE_STYLE,
   createProtomapsStyle,
   BASEMAP_ATTRIBUTION,
-  activeCountry,
+  homeCountry,
   countryArchivePmtilesUrl,
 } from '../config'
 import type { GpsPosition } from '../utils/gpsTypes'
@@ -72,17 +72,22 @@ import type { RouteWaypoint } from '../utils/routeCalc'
 import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../utils/routeCalc'
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom } from '../utils/offlineCache'
-import { countryArchiveFile, countryPointTilesFile, getServedCountries, type CountryDisplayTiles, type CountryArchive } from '@open-vfr/shared/countryData'
+import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom, isStored } from '../utils/offlineCache'
+import { countryArchiveFile, countryDisplayTilesFile, getServedCountries, type CountryDisplayTiles, type CountryArchive } from '@open-vfr/shared/countryData'
 import { airspaceDedupeFilters } from '@open-vfr/shared/airspaceTileDedupe'
 import { useSafetyCountries } from '../hooks/useCountries'
 
 const DISPLAY_TILE_KINDS: readonly CountryDisplayTiles[] = ['obstacles', 'landmarks', 'aeroways', 'airspace']
 
-/** A country's display tiles of a dataset can be drawn: published (manifest) or stored on the device. */
+/**
+ * A country's display tiles of a dataset can be drawn now: stored on the device, or published and the tile host reached
+ * this session. Offline with tiles published but not stored, the country's GeoJSON is drawn instead (else its airspace
+ * was missing from the map although its files were on the device).
+ */
 function hasDisplayTiles(cc: string, kind: CountryDisplayTiles): boolean {
-  const f = countryPointTilesFile(cc, kind)
-  return !!getCachedTileManifest()?.files?.[f] || resolveFileUri(f).startsWith('file://')
+  const f = countryDisplayTilesFile(cc, kind)
+  if (isStored(f)) return true
+  return !!getCachedTileManifest()?.files?.[f] && !isTileManifestFromStorage()
 }
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
@@ -397,10 +402,11 @@ export type AviationMapProps = {
   /** Countries whose basemap/landuse/relief/contours the map draws (every served country; each archive is cut at its
    *  border, so they meet without overlap). Default: the home country. */
   mapCountries?: string[]
-  /** Countries whose LANDUSE source is mounted (a subset of mapCountries; default: all of them). Each landuse source keeps
-   *  its own tile cache once used, so MapScreen passes only the countries in or near the scope (+ a few minutes, shared
-   *  retainRecentCountries). Landuse can come and go mid-session safely: its layers are placed by beforeId. */
-  landuseCountries?: string[]
+  /** Countries whose map sources are mounted (a subset of mapCountries; default: all of them): basemap, landuse, relief,
+   *  contours, the water cover and the display tiles. Each source keeps its own tile cache once used, so MapScreen passes
+   *  only the countries in or near the scope (+ a few minutes, shared retainRecentCountries), capped by device memory.
+   *  They can come and go mid-session safely: their layers are placed by beforeId / slot. */
+  mountedCountries?: string[]
   /** In flight without the "online map detail during flight" setting: mount only the map archives on the device (basemap,
    *  land use, relief, contours), so a dropped connection changes nothing. Aviation layers are not affected. */
   storedMapOnly?: boolean
@@ -1315,7 +1321,7 @@ const AerodromeDetailsLayers = React.memo(function AerodromeDetailsLayers({ data
 
 const StaticMapLayers = React.memo(function StaticMapLayers({
   distanceUnit,
-  landuseCountries,
+  mountedCountries,
   pointTileCountries,
   airspaceDedupe,
   aerodromesSource,
@@ -1390,8 +1396,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   const subClass = (f: unknown[], c: string) => ['all', f, ['==', ['get', 'class'], c]]
   type AsParams = { inset: { w: number; off: number; op: number }; bdr: { w: number; dash?: number[] }; label: { size: number; field: unknown } }
   // Basemap, relief, contours and the water cover are mounted only for the countries near the view / route / position
-  // (landuseCountries, capped by device memory in MapScreen).
-  const mountedByView = (cc: string) => !landuseCountries || landuseCountries.includes(cc)
+  // (mountedCountries, capped by device memory in MapScreen).
+  const mountedByView = (cc: string) => !mountedCountries || mountedCountries.includes(cc)
+  const archives = countryArchives as readonly CountryArchiveUrls[]
 
   // Taxiways, landmarks, obstacles: one layer set each, drawn from the display tiles of every mounted country that has
   // them (DisplayTileLayers: only what the view needs, instead of their whole files) and from the safety countries'
@@ -1542,11 +1549,11 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   return (
     <>
         {/* ── Basemap per country, mounted by view ──
-            Only the countries in landuseCountries (scope + the ring around the view, kept a few minutes, capped by device
+            Only the countries in mountedCountries (scope + the ring around the view, kept a few minutes, capped by device
             memory in MapScreen); the style holds the slots, each layer goes below its slot, so any set of countries mounted
             in any order keeps the interleaved order. Keyed by URL: a download swaps the source (local <-> remote). Before
             the landuse below: its layers are placed by the landuse slot and the water cover reads protomaps@cc. */}
-        {basemapMode !== 'satellite' && (countryArchives as CountryArchiveUrls[])
+        {basemapMode !== 'satellite' && archives
           .filter(({ cc, show }) => mountedByView(cc) && show.basemap)
           .map(({ cc, basemap, basemapMaxzoom, basemapRemote, basemapAboveFrom }) => (
           <React.Fragment key={`basemap@${cc}`}>
@@ -1568,7 +1575,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             below all aviation overlays. Lazy-mounted -- see landuseMounted
             comment above; only pays its ~87MB source cost once showLanduse
             has been true at least once this session (true by default). */}
-        {landuseMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc, show }) => (!landuseCountries || landuseCountries.includes(cc)) && show.landuse).map(({ cc, landuse, landuseMaxzoom }) => (
+        {landuseMounted && archives.filter(({ cc, show }) => mountedByView(cc) && show.landuse).map(({ cc, landuse, landuseMaxzoom }) => (
         <VectorSource
           // keyed by URL too: MapLibre RN does not re-read a mounted source's url, a new key remounts it (its layers keep
           // their place via beforeId)
@@ -1630,7 +1637,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             aviation overlays. Lazy-mounted -- see hillshadeMounted comment
             above; ~681MB source, only pays that cost once hillshade or
             terrain-color has actually been turned on this session. */}
-        {hillshadeMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc, show }) => mountedByView(cc) && show.hillshade).map(({ cc, hillshade }) => (
+        {hillshadeMounted && archives.filter(({ cc, show }) => mountedByView(cc) && show.hillshade).map(({ cc, hillshade }) => (
         <RasterDEMSource
           key={`osm-hillshade@${cc}`}
           id={`osm-hillshade@${cc}`}
@@ -1753,7 +1760,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             hillshadeMounted flag (never unmount a layer once added -- 'id
             cannot be changed'); visibility tied to showHillshade. Vector
             basemap only (satellite style has no 'protomaps' source). */}
-        {hillshadeMounted && basemapMode !== 'satellite' && (countryArchives as CountryArchiveUrls[]).filter(({ cc, show }) => mountedByView(cc) && show.basemap && show.hillshade).map(({ cc }) => (
+        {hillshadeMounted && basemapMode !== 'satellite' && archives.filter(({ cc, show }) => mountedByView(cc) && show.basemap && show.hillshade).map(({ cc }) => (
           <Layer
             key={`hillshade-water-cover@${cc}`}
             id={`hillshade-water-cover@${cc}`}
@@ -1783,7 +1790,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             toggled via layout.visibility. Lazy-mounted -- see contoursMounted
             comment above; ~234MB source, only pays that cost once contours
             has actually been turned on this session. */}
-        {contoursMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc, show }) => mountedByView(cc) && show.contours).map(({ cc, contours, contoursMaxzoom }) => (
+        {contoursMounted && archives.filter(({ cc, show }) => mountedByView(cc) && show.contours).map(({ cc, contours, contoursMaxzoom }) => (
         <VectorSource
           key={`osm-contours@${cc}`}
           id={`osm-contours@${cc}`}
@@ -1841,14 +1848,14 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         <GeoJSONSource id="ofm-airspace" onPress={() => {}} data={airspaceData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           {airspaceLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
-        <DisplayTileLayers kind="airspace" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={airspaceLayers} extraFilter={airspaceDedupe} />
+        <DisplayTileLayers kind="airspace" countries={pointTileCountries} archives={archives} layers={airspaceLayers} extraFilter={airspaceDedupe} />
 
 
         {/* ── OSM taxiways / aprons (under the runways, same toggle) ── */}
         <GeoJSONSource id="osm-aeroways" data={aeroWaysData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           {aerowayLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
-        <DisplayTileLayers kind="aeroways" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={aerowayLayers} />
+        <DisplayTileLayers kind="aeroways" countries={pointTileCountries} archives={archives} layers={aerowayLayers} />
 
         {/* ── Runways ──────────────────────────────────────── */}
         <GeoJSONSource id="ofm-runways" data={runwaysData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
@@ -1896,7 +1903,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         <GeoJSONSource id="osm-landmarks" onPress={() => {}} data={landmarksData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           {landmarkLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
-        <DisplayTileLayers kind="landmarks" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={landmarkLayers} />
+        <DisplayTileLayers kind="landmarks" countries={pointTileCountries} archives={archives} layers={landmarkLayers} />
 
         {/* ── Aerodrome details (experimental): areas, circuits, holding orbits ── */}
         {detailsData && <AerodromeDetailsLayers data={detailsData} showCircuits={showCircuits} showHoldings={showHoldings} showWaypoints={showVfrWaypoints}
@@ -2132,7 +2139,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         <GeoJSONSource id="openaip-obstacles" onPress={() => {}} data={obstaclesData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
             {obstacleLayers.map(p => <Layer key={p.id} {...p} />)}
           </GeoJSONSource>
-        <DisplayTileLayers kind="obstacles" countries={pointTileCountries} archives={countryArchives as CountryArchiveUrls[]} layers={obstacleLayers} />
+        <DisplayTileLayers kind="obstacles" countries={pointTileCountries} archives={archives} layers={obstacleLayers} />
         {/* ── Runway threshold designators ─────────────────── */}
         <GeoJSONSource id="ofm-runway-thresholds" data={runwayThresholdsData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           <Layer
@@ -2296,7 +2303,7 @@ export const AviationMap = React.memo(function AviationMap({
   onRulerTap,
   onMapReady,
   mapCountries,
-  landuseCountries,
+  mountedCountries,
   storedMapOnly = false,
   onViewportChange,
   bleedTop = 0,
@@ -2498,55 +2505,49 @@ export const AviationMap = React.memo(function AviationMap({
   // 'id cannot be changed' MapLibre Native restriction seen elsewhere in
   // this file if it ever raced with a Fast Refresh reconciliation.
   // One entry per map country; the downloaded copy of a file when cached (offline), else its versioned remote URL.
-  const mapCountriesKey = (mapCountries && mapCountries.length > 0 ? mapCountries : [activeCountry()]).join(',')
+  const mapCountriesKey = (mapCountries && mapCountries.length > 0 ? mapCountries : [homeCountry()]).join(',')
   const mapCountryList = useMemo(() => mapCountriesKey.split(','), [mapCountriesKey])
-  // Which of these archives are downloaded (and to which level): part of the memo key, so a download or delete gives the
-  // sources their new URL (local file <-> remote) instead of the URL of the first render -- found on device: after
-  // downloading DK, osm-landuse@dk kept fetching the remote file (offline: blank landuse) until an app restart.
-  const archiveFilesKey = mapCountryList.flatMap(cc => (['basemap', 'landuse', 'hillshade', 'contours'] as const).map(k => {
-    const f = countryArchiveFile(cc, k)
-    return resolveFileUri(f).startsWith('file://') ? `${f}:L${localMaxzoom(f) ?? ''}` : `${f}:R`
-  })).join(',')
-  // The display tiles of the heavy datasets, by their manifest version (a new version swaps the source).
-  const pointTilesKey = mapCountryList.flatMap(cc => DISPLAY_TILE_KINDS.map(k => {
-    const f = countryPointTilesFile(cc, k)
-    return `${f}:${getCachedTileManifest()?.files?.[f]?.sha256 ?? ''}:${resolveFileUri(f).startsWith('file://') ? 'L' : 'R'}`
-  })).join(',')
-  const countryArchives = useMemo<CountryArchiveUrls[]>(() => mapCountryList.map(cc => ({
-    cc,
-    // the stored copy when on the device (offline: the safety countries'), else the remote archive when published
-    pointTiles: Object.fromEntries(DISPLAY_TILE_KINDS
-      .filter(k => hasDisplayTiles(cc, k))
-      .map(k => [k, `pmtiles://${resolveFileUri(countryPointTilesFile(cc, k))}`])),
-    landuse:   countryArchivePmtilesUrl(cc, 'landuse', resolveFileUri),
-    hillshade: countryArchivePmtilesUrl(cc, 'hillshade', resolveFileUri),
-    contours:  countryArchivePmtilesUrl(cc, 'contours', resolveFileUri),
-    // a downloaded copy cut to an offline detail level has no deeper tiles: overzoom from its max zoom
-    landuseMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'landuse')) ?? 12,
-    contoursMaxzoom: localMaxzoom(countryArchiveFile(cc, 'contours')) ?? 12,
-    basemap:         countryArchivePmtilesUrl(cc, 'basemap', resolveFileUri),
-    basemapMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'basemap')) ?? 12,
-    basemapRemote:   countryArchivePmtilesUrl(cc, 'basemap'),
-    // As in the style: online, a stored Low/Medium copy gets the remote archive above its level (not with storedMapOnly).
-    basemapAboveFrom: (() => {
-      const f = countryArchiveFile(cc, 'basemap')
-      const mz = localMaxzoom(f)
-      const online = !!getCachedTileManifest() && !isTileManifestFromStorage()
-      return !storedMapOnly && online && mz != null && mz < 12 && resolveFileUri(f).startsWith('file://') ? mz + 1 : null
-    })(),
-    show: (() => {
-      const stored = (k: CountryArchive) => !storedMapOnly || resolveFileUri(countryArchiveFile(cc, k)).startsWith('file://')
-      return { basemap: stored('basemap'), landuse: stored('landuse'), hillshade: stored('hillshade'), contours: stored('contours') }
-    })(),
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  })), [mapCountryList, manifestReady, archiveFilesKey, pointTilesKey, storedMapOnly])
-  // Datasets from display tiles: the countries mounted by view (landuseCountries: scope + ring, kept a few minutes).
-  const safetyCountries = useSafetyCountries()
   // Every mounted country (the safety countries too: their GeoJSON is for the alerts, not drawn when tiles exist).
+  const safetyCountries = useSafetyCountries()
   const pointTileCountries = useMemo(
-    () => [...new Set([...(landuseCountries ?? mapCountryList), ...safetyCountries])],
-    [landuseCountries, mapCountryList, safetyCountries],
+    () => [...new Set([...(mountedCountries ?? mapCountryList), ...safetyCountries])].sort(),
+    [mountedCountries, mapCountryList, safetyCountries],
   )
+  // The archive URLs of the mounted countries only, computed when the set, the manifest or the stored files change
+  // (dataTick) -- not per render: AviationMap renders about once a second in flight, and each URL is a few file stats.
+  // A download or delete gives the sources their new URL (local file <-> remote): found on device, after downloading DK,
+  // osm-landuse@dk kept fetching the remote file (offline: blank landuse) until an app restart.
+  const pointTileKey = pointTileCountries.join(',')
+  const countryArchives = useMemo<CountryArchiveUrls[]>(() => pointTileCountries.filter(cc => mapCountryList.includes(cc)).map(cc => {
+    const isLocal = (k: CountryArchive) => isStored(countryArchiveFile(cc, k))
+    return {
+      cc,
+      // the stored copy when on the device (offline: the safety countries'), else the remote archive when published
+      pointTiles: Object.fromEntries(DISPLAY_TILE_KINDS
+        .filter(k => hasDisplayTiles(cc, k))
+        .map(k => [k, `pmtiles://${resolveFileUri(countryDisplayTilesFile(cc, k))}`])),
+      landuse:   countryArchivePmtilesUrl(cc, 'landuse', resolveFileUri),
+      hillshade: countryArchivePmtilesUrl(cc, 'hillshade', resolveFileUri),
+      contours:  countryArchivePmtilesUrl(cc, 'contours', resolveFileUri),
+      // a downloaded copy cut to an offline detail level has no deeper tiles: overzoom from its max zoom
+      landuseMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'landuse')) ?? 12,
+      contoursMaxzoom: localMaxzoom(countryArchiveFile(cc, 'contours')) ?? 12,
+      basemap:         countryArchivePmtilesUrl(cc, 'basemap', resolveFileUri),
+      basemapMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'basemap')) ?? 12,
+      basemapRemote:   countryArchivePmtilesUrl(cc, 'basemap'),
+      // As in the style: online, a stored Low/Medium copy gets the remote archive above its level (not with storedMapOnly).
+      basemapAboveFrom: (() => {
+        const mz = localMaxzoom(countryArchiveFile(cc, 'basemap'))
+        const online = !!getCachedTileManifest() && !isTileManifestFromStorage()
+        return !storedMapOnly && online && mz != null && mz < 12 && isLocal('basemap') ? mz + 1 : null
+      })(),
+      show: {
+        basemap: !storedMapOnly || isLocal('basemap'), landuse: !storedMapOnly || isLocal('landuse'),
+        hillshade: !storedMapOnly || isLocal('hillshade'), contours: !storedMapOnly || isLocal('contours'),
+      },
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [pointTileKey, mapCountryList, manifestReady, dataTick, storedMapOnly])
   // An airspace several countries publish is in each of their archives (each holds all of its country's own: SE's has
   // Bornholm's), flagged also_<cc>. Drawn from ONE of the archives shown: stored before remote (a remote one counts only
   // online), then alphabetical; the others hide it by the flags.
@@ -3976,7 +3977,7 @@ export const AviationMap = React.memo(function AviationMap({
           basemapMode={basemapMode}
           contoursMounted={contoursMounted}
           countryArchives={countryArchives}
-          landuseCountries={landuseCountries}
+          mountedCountries={mountedCountries}
           pointTileCountries={pointTileCountries}
           airspaceDedupe={airspaceDedupe}
           hillshadeMounted={hillshadeMounted}

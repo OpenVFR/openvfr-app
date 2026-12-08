@@ -91,7 +91,7 @@ export function saveEnvironment(id: AppEnvironmentId): void {
   if (id === 'staging' && !STAGING_AVAILABLE) throw new Error('This build has no staging environment')
   const f = new File(Paths.document, STORE_FILE)
   if (f.exists) f.delete()  // same write pattern as offlineCache.ts's sidecar
-  f.write(JSON.stringify({ environment: id }))
+  f.writeSync(JSON.stringify({ environment: id }))
   next = id
   applyUpdateChannel(id)
   listeners.forEach(l => l())

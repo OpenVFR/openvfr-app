@@ -10,7 +10,7 @@
  * GeoJSON draws it), one that leaves the view keeps them (a source out of view loads nothing).
  */
 import type * as maplibregl from 'maplibre-gl'
-import { countryFileUrl, countryPointTilesFile, type CountryPointTiles } from '@open-vfr/shared/countryData'
+import { countryFileUrl, countryDisplayTilesFile, type CountryPointTiles } from '@open-vfr/shared/countryData'
 import { getCachedTileManifest } from '@open-vfr/shared/tileManifest'
 
 /** The GeoJSON source each dataset is drawn from in map-style.ts. */
@@ -24,24 +24,31 @@ const KINDS = Object.keys(POINT_TILE_SOURCES) as CountryPointTiles[]
 const tileSourceId = (kind: CountryPointTiles, cc: string) => `${kind}-tiles@${cc}`
 const TILE_SOURCE_RE = /^(obstacles|landmarks|aeroways)-tiles@([a-z]{2})$/
 
-/** Clone layer ids now in the style. */
-const clones = new Set<string>()
+/** Clone layer ids added to each map (per map instance: a remounted map starts without any). */
+const _clones = new WeakMap<maplibregl.Map, Set<string>>()
+function clonesOf(map: maplibregl.Map): Set<string> {
+  let c = _clones.get(map)
+  if (!c) { c = new Set(); _clones.set(map, c) }
+  return c
+}
 
 /** `obstacles-circle@de` -> `obstacles-circle` (ids of other layers are returned as they are). */
 export function baseLayerId(id: string): string {
   return id.replace(/@[a-z]{2}$/, '')
 }
 
-/** The ids plus the tile clones of those among them (for queryRenderedFeatures layer lists). */
-export function withTileClones(ids: readonly string[]): string[] {
+/** The ids plus the tile clones of those among them that are in the map now (for queryRenderedFeatures layer lists: an
+ *  id not in the style makes MapLibre report an error and return nothing). */
+export function withTileClones(map: maplibregl.Map, ids: readonly string[]): string[] {
+  const clones = clonesOf(map)
   if (clones.size === 0) return [...ids]
   const base = new Set(ids)
-  return [...ids, ...[...clones].filter(c => base.has(baseLayerId(c)))]
+  return [...ids, ...[...clones].filter(c => base.has(baseLayerId(c)) && map.getLayer(c))]
 }
 
 /** The countries whose dataset is published as tiles (per the manifest). */
 export function publishedPointTiles(cc: string, kind: CountryPointTiles): boolean {
-  return !!getCachedTileManifest()?.files?.[countryPointTilesFile(cc, kind)]
+  return !!getCachedTileManifest()?.files?.[countryDisplayTilesFile(cc, kind)]
 }
 
 /**
@@ -50,6 +57,7 @@ export function publishedPointTiles(cc: string, kind: CountryPointTiles): boolea
  * every set change; does nothing before the style has the GeoJSON layers.
  */
 export function syncPointTiles(map: maplibregl.Map, countries: readonly string[], safety: readonly string[]): void {
+  const clones = clonesOf(map)
   const style = map.getStyle()
   if (!style?.layers) return
   // remove: sources of countries now in the safety set
@@ -71,7 +79,7 @@ export function syncPointTiles(map: maplibregl.Map, countries: readonly string[]
       if (originals.length === 0) continue
       map.addSource(srcId, {
         type: 'vector',
-        url: `pmtiles://${countryFileUrl(countryPointTilesFile(cc, kind))}`,
+        url: `pmtiles://${countryFileUrl(countryDisplayTilesFile(cc, kind))}`,
         attribution: kind === 'obstacles' ? undefined : '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors (ODbL)',
       })
       for (const l of originals) {
@@ -86,5 +94,5 @@ export function syncPointTiles(map: maplibregl.Map, countries: readonly string[]
 
 /** Every layer id of a base id in the style: the original and its tile clones (for setLayoutProperty / setFilter). */
 export function idsWithClones(map: maplibregl.Map, baseId: string): string[] {
-  return [baseId, ...[...clones].filter(c => baseLayerId(c) === baseId && map.getLayer(c))].filter(id => map.getLayer(id))
+  return [baseId, ...[...clonesOf(map)].filter(c => baseLayerId(c) === baseId && map.getLayer(c))].filter(id => map.getLayer(id))
 }

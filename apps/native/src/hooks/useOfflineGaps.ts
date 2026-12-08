@@ -8,7 +8,9 @@
  * gap. Recomputed when the route, the position's country or the stored files change -- not per frame.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { offlineGaps, refineTerrainGaps, routeSamplePoints, type CountryGap } from '@open-vfr/shared/offlineReadiness'
+import { offlineGaps, refineTerrainGaps, type CountryGap } from '@open-vfr/shared/offlineReadiness'
+import { samplesAlongRoute } from '@open-vfr/shared/routeSamples'
+import { POINT_MARGIN_KM } from '@open-vfr/shared/countryScope'
 import { routeCountriesAlong } from '@open-vfr/shared/preflightPrompts'
 import { countryAt, nearestCountry } from '@open-vfr/shared/countryShapes'
 import { countryOnDevice } from '../utils/offlineCache'
@@ -18,9 +20,9 @@ import { useServedCountries } from './useCountries'
 
 type Pt = { lat: number; lng: number }
 
-/** The country under a point, offshore the nearest coast within 30 km (not every neighbour near a border). */
+/** The country under a point, offshore the nearest coast within POINT_MARGIN_KM (not every neighbour near a border). */
 export function countryUnder(p: Pt | null): string | null {
-  return p ? countryAt(p.lat, p.lng) ?? nearestCountry(p.lat, p.lng, 30) : null
+  return p ? countryAt(p.lat, p.lng) ?? nearestCountry(p.lat, p.lng, POINT_MARGIN_KM) : null
 }
 
 export function useOfflineGaps(route: readonly Pt[], position: Pt | null, enabled = true): CountryGap[] {
@@ -28,7 +30,7 @@ export function useOfflineGaps(route: readonly Pt[], position: Pt | null, enable
   const served = useServedCountries()
   const posCc = countryUnder(position)
   const routeKey = route.map(p => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|')
-  const samples = useMemo(() => (route.length >= 2 ? routeSamplePoints(route, 5) : []),
+  const samples = useMemo(() => (route.length >= 2 ? samplesAlongRoute(route, 5) : []),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [routeKey])
   const countries = useMemo(() => {

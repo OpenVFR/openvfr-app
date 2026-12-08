@@ -1,5 +1,5 @@
 /**
- * Airspace display tiles per country (`<cc>-airspace.pmtiles`, pipeline airspace_tiles.py): each archive holds all of its
+ * Airspace display tiles per country (`<cc>-airspace.pmtiles`, built by the tile pipeline): each archive holds all of its
  * country's own airspace, so a country alone on a device (offline) draws everything its file has -- Sweden's file has
  * Bornholm's airspace. An airspace several countries publish is therefore in several archives, flagged `also_<cc>: 1` for
  * every OTHER country publishing it. With several archives shown, it must be drawn once: from the first of them in

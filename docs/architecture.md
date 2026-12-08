@@ -197,7 +197,7 @@ countries to load (`packages/shared/src/countryScope.ts`):
   declutter, and is drawn only for a country without tiles. As GeoJSON sources the safety countries' points alone cost
   ~300 MB natively (release, device). On web the countries in view outside the safety set use the tiles. Airspace on
   native likewise (`DisplayTileLayers` kind `airspace`, one layer list `airspaceLayers` for the GeoJSON source and the
-  tiles): `<cc>-airspace.pmtiles` per country (pipeline airspace_tiles.py, source layer `airspace`, z4-10, 1-3 MB each).
+  tiles): `<cc>-airspace.pmtiles` per country (from the tile pipeline, source layer `airspace`, z4-10, 1-3 MB each).
   Each archive holds all of its country's own airspace (SE's file has Bornholm's: SE alone on a device draws it offline);
   an airspace several countries publish is flagged `also_<cc>` and drawn from one shown archive only -- stored before
   remote (remote counts only online), then alphabetical -- the others hide it (`@open-vfr/shared/airspaceTileDedupe`,
@@ -209,12 +209,13 @@ countries to load (`packages/shared/src/countryScope.ts`):
   `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored
   copies wait for the ground; auto-saved countries unused for 60 days are removed; the pilot's own downloads are never
   removed.
-- **Temporary `next-` archives** (`NEXT_ARCHIVE_PREFIX` in `@open-vfr/shared/countryData`): until this reaches
-  production, the pipeline publishes the border-cut basemap/landuse and the neighbour-aware hillshade as
-  `next-<cc>-<kind>.pmtiles`, so the production single-country app on the same tile host keeps its files.
+- **Temporary `next-` archives** (`NEXT_ARCHIVE_PREFIX` in `@open-vfr/shared/tileManifest`, the one place it is
+  set): until this reaches production, the tile host publishes the border-cut basemap/landuse and the neighbour-aware
+  hillshade as `next-<cc>-<kind>.pmtiles`, so the production single-country app on the same tile host keeps its files.
   `countryArchiveFile` returns the `next-` name when the manifest lists it, else the plain one (self-hosters without
-  `next-` files are unaffected). At the release the prefix becomes '' here and in the pipeline (openvfr-infra
-  `scripts/published_names.py`).
+  `next-` files are unaffected). At the release the prefix becomes '' and the tile host publishes those files under the
+  plain names. A copy stored on a device under either name is found and the other one deleted on the next download or
+  removal (native `offlineCache` `storedName`, `ARCHIVE_TWIN_PREFIX`).
 - **Search index** (`search-index.json`, `@open-vfr/shared/searchIndex`): every served country's aerodromes, navaids and
   reporting points without their details; web search and flight-log place names, and the native aerodrome link (which
   then loads only that country's file). Without it the apps fall back to the per-country files.
@@ -232,6 +233,12 @@ countries to load (`packages/shared/src/countryScope.ts`):
   number of served countries and on devices up to 4 GB (cap 3).
 - A camera move by code (map link, search result, locate) feeds the scope an approximate view at once
   (`approxViewBounds`): native did not report the viewport for it, so the countries stayed those of the old view.
+- **Map files are versioned:** a stored copy keeps its URI when an update replaces it, so the map gets a copy named by its
+  size and modification time (`geoJsonCache` `versionedCopy`), joined files are named by those, every file is written
+  beside (unique `.part`) and moved into place, and the caches are dropped on a stored-file change. A load that missed a
+  country (its file failed) is returned marked `missingCountries`, not cached, and loaded again after 20 s
+  (`onPartialDataRetry` native, `onCountryDataRetry` web). Note: expo-file-system's `write`/`move`/`copy` are async;
+  the code uses the `*Sync` variants (an un-awaited `move` raced the next write).
 - **Native file order:** the stored copy when its recorded hash equals the manifest's (or no manifest is known), else the
   network with the stored copy as the fallback. Parsed files are cached per source and dropped a few minutes after their
   country left the active and safety sets.

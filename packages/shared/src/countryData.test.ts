@@ -4,7 +4,7 @@ import {
   configureCountryData, setActiveCountries, getActiveCountries, loadCountryGeojson,
   countryDatasetFile, countryArchiveFile, countryCuratedFiles, mergeFeatureCollections, countryDatasetSource,
   onActiveCountriesChange, invalidateCountryData, countryFileUrlReady,
-  getServedCountries, setServedCountries, onServedCountriesChange, prefetchCountryFiles,
+  getServedCountries, setServedCountries, onServedCountriesChange, prefetchCountryFiles, missingCountriesOf,
 } from './countryData'
 
 const fc = (...features: FeatureCollection['features']): FeatureCollection => ({ type: 'FeatureCollection', features })
@@ -78,6 +78,18 @@ describe('loadCountryGeojson', () => {
   })
   it('source key changes with the country set', () => {
     expect(countryDatasetSource('airspace', ['se']).key).not.toBe(countryDatasetSource('airspace', ['se', 'dk']).key)
+  })
+})
+
+describe('a country whose file fails', () => {
+  it('is reported as missing and the partial result is not cached (the next load tries it again)', async () => {
+    const r = await loadCountryGeojson('aerodromes', ['se', 'xx'])
+    expect(r.features.map(f => (f.properties as { icao: string }).icao)).toEqual(['ESSA', 'EKCH'])
+    expect(missingCountriesOf(r)).toEqual(['xx'])
+    fetched = []
+    await loadCountryGeojson('aerodromes', ['se', 'xx'])
+    expect(fetched).toEqual(['https://tiles/xx-aerodromes.geojson'])
+    expect(missingCountriesOf(await loadCountryGeojson('aerodromes', ['se']))).toEqual([])
   })
 })
 

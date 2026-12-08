@@ -1486,7 +1486,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     // look-ahead (asked again every few seconds) it goes first, so flying
     // costs the shared elevation budget nothing when it is downloaded.
     // A flight log is sampled densely from the downloaded DEM (~0.5 NM, free per sample).
-    fetchTerrainProfileShared(waypoints, API_BASE, controller.signal, getOfflineDem(), { preferLookup: !!followAircraft || logMode, denseLookup: logMode })
+    fetchTerrainProfileShared(waypoints, API_BASE, controller.signal, getOfflineDem(), { preferLookup: !!followAircraft || logMode, denseLookup: logMode, allowPartial: true })
       .then((pts) => {
         lastTerrainRef.current = { wps: waypoints, pts }
         setTerrainPts(pts)
@@ -2642,8 +2642,9 @@ export const VerticalProfile = React.memo(function VerticalProfile({
                   into mountains). */}
               {terrainGapNmValue >= 1 && (
                 <View style={[styles.offTrackBadge, { top: MARGIN_T + 14 + (crossTrackNm != null && Math.abs(crossTrackNm) > OFF_TRACK_BADGE_NM ? 18 : 0), maxWidth: Math.max(120, chartW - MARGIN_L - MARGIN_R - 4) }]} pointerEvents="none">
-                  <Text style={styles.offTrackTxt}>
-                    {`⚠ No terrain data for ${Math.round(terrainGapNmValue)} NM of the route: the ground line there is a guess (MSA only from the terrain grid, if on the device). Download the terrain of every country on the route under Settings → Offline Data.`}
+                  {/* short and larger: a safety message read in flight; how to fix it is in the pre-flight check and Offline data */}
+                  <Text style={[styles.offTrackTxt, { fontSize: 12 }]}>
+                    {`⚠ No terrain for ${Math.round(terrainGapNmValue)} NM: ground line is a guess`}
                   </Text>
                 </View>
               )}

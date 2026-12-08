@@ -931,7 +931,10 @@ export async function fetchTerrainProfile(
    *  TERRAIN_DENSE_MAX_PTS) instead of the API's 100-point cap. For long paths
    *  (a recorded flight): the DEM costs nothing per sample, the API has a
    *  per-call limit and a shared budget, so the API keeps its 100 points. */
-  opts?: { preferLookup?: boolean; denseLookup?: boolean },
+  /** allowPartial: when the API cannot be reached after a DEM-first try that failed only for want of FULL coverage,
+   *  return what the DEM has with the gaps marked `noData` instead of throwing. Only for a caller that shows those gaps
+   *  (the native vertical profile); the API's route terrain and the web chart rely on the throw. */
+  opts?: { preferLookup?: boolean; denseLookup?: boolean; allowPartial?: boolean },
 ): Promise<TerrainPoint[]> {
   if (waypoints.length < 2) return []
 
@@ -998,9 +1001,10 @@ export async function fetchTerrainProfile(
     }))
   } catch (err) {
     if ((err as { name?: string })?.name === 'AbortError' || !fallback) throw err
-    // The API is not there (offline): what the DEM has, gaps marked noData (the profile says so). Also after a DEM-first
-    // try that failed only for want of FULL coverage -- that used to throw here, so in flight a route leaving the stored
-    // terrain lost its whole ground line offline, also the covered part.
+    // After a DEM-first try that failed for want of full coverage: throw, unless the caller shows gaps (allowPartial) --
+    // in flight a route leaving the stored terrain would otherwise lose its whole ground line offline, the covered part too.
+    if (triedLookup && !opts?.allowPartial) throw err
+    // The API is not there (offline): what the DEM has, gaps marked noData.
     return terrainProfileFromLookup(samples, fallback, signal)
   }
 }

@@ -1,6 +1,6 @@
 /**
- * Traffic subscription by area instead of by country (no country picker,
- * infra docs/todo.md multi-country model).
+ * Traffic subscription by area instead of by country (no country picker in
+ * the multi-country model).
  *
  * The client asks for the cells of a fixed 1-degree grid that cover
  *  - the own position + POSITION_NM (always, it is the safety part),
@@ -16,6 +16,9 @@
  * Cell id: "<floor(lat)>_<floor(lng)>", e.g. "55_13" = 55..56 N, 13..14 E.
  */
 
+import type { LonLatBounds } from './countryShapes'
+import { samplesAlongRoute } from './routeSamples'
+
 export const CELL_DEG = 1
 export const POSITION_NM = 50
 export const ROUTE_NM = 20
@@ -23,7 +26,8 @@ export const VIEW_MIN_ZOOM = 8
 export const VIEW_MARGIN_DEG = 0.2
 export const MAX_TRAFFIC_CELLS = 400
 
-export type LonLatBounds = readonly [number, number, number, number]  // [w, s, e, n]
+export type { LonLatBounds }
+const KM_PER_NM = 1.852
 export interface LatLng { lat: number; lng: number }
 
 export function cellId(lat: number, lng: number): string {
@@ -53,18 +57,6 @@ function addAround(out: Set<string>, p: LatLng, nm: number): void {
   addBox(out, p.lat - dLat, p.lng - dLng, p.lat + dLat, p.lng + dLng)
 }
 
-function routeSamples(route: readonly LatLng[]): LatLng[] {
-  if (route.length < 2) return [...route]
-  const out: LatLng[] = [route[0]!]
-  for (let i = 1; i < route.length; i++) {
-    const a = route[i - 1]!, b = route[i]!
-    const nm = Math.hypot((b.lat - a.lat) * 60, (b.lng - a.lng) * 60 * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180))
-    const n = Math.max(1, Math.ceil(nm / ROUTE_NM))
-    for (let k = 1; k <= n; k++) out.push({ lat: a.lat + (b.lat - a.lat) * k / n, lng: a.lng + (b.lng - a.lng) * k / n })
-  }
-  return out
-}
-
 export interface TrafficCellInput {
   position?: LatLng | null
   route?: readonly LatLng[]
@@ -77,7 +69,7 @@ export function trafficCells(input: TrafficCellInput): string[] {
   const safety = new Set<string>()
   if (input.position) addAround(safety, input.position, POSITION_NM)
   const route = new Set<string>()
-  for (const p of routeSamples(input.route ?? [])) addAround(route, p, ROUTE_NM)
+  for (const p of samplesAlongRoute(input.route ?? [], ROUTE_NM * KM_PER_NM)) addAround(route, p, ROUTE_NM)
   const view = new Set<string>()
   if (input.view && (input.zoom ?? 0) >= VIEW_MIN_ZOOM) {
     const [w, s, e, n] = input.view
@@ -96,6 +88,19 @@ export function cellsQueryString(cells: readonly string[] | undefined): string {
   return cells && cells.length > 0 ? `?cells=${encodeURIComponent(cells.join(','))}` : ''
 }
 
+/**
+ * Query string for the traffic endpoints with the cells AND the regions: a current API uses the cells (they win, see the
+ * API's scopeForRequest), an older one does not know `cells` and keeps serving the regions -- sending cells alone made
+ * such an API fall back to its default region (Sweden) without any error.
+ */
+export function trafficQueryString(cells: readonly string[] | undefined, regions: readonly string[] | undefined): string {
+  const parts: string[] = []
+  if (cells && cells.length > 0) parts.push(`cells=${encodeURIComponent(cells.join(','))}`)
+  const r = [...new Set(regions ?? [])].sort()
+  if (r.length > 0) parts.push(`regions=${encodeURIComponent(r.join(','))}`)
+  return parts.length > 0 ? `?${parts.join('&')}` : ''
+}
+
 /** Parses a `cells` query value: null when absent/empty, `{ error }` for a malformed id or too many cells. */
 export function parseCellsParam(raw: string | undefined | null): string[] | { error: string } | null {
   if (!raw) return null
@@ -106,13 +111,20 @@ export function parseCellsParam(raw: string | undefined | null): string[] | { er
   return ids.sort()
 }
 
+/** How long a cell that left the wanted set stays subscribed (holdCells). */
+export const HOLD_MS = 60_000
+
 /**
  * Hysteresis for a moving view: cells that left the wanted set stay subscribed
  * for HOLD_MS, so panning back and forth across a cell edge does not reconnect
- * the stream each time. Returns the set to subscribe to now.
+ * the stream each time. Returns the set to subscribe to now: every wanted cell
+ * first (position and route cells are what matter), then held ones, most
+ * recently wanted first, up to MAX_TRAFFIC_CELLS; sorted.
  */
-export function holdCells(wanted: readonly string[], held: Map<string, number>, now: number, holdMs = 60_000): string[] {
+export function holdCells(wanted: readonly string[], held: Map<string, number>, now: number, holdMs = HOLD_MS): string[] {
   for (const c of wanted) held.set(c, now)
   for (const [c, at] of held) if (now - at > holdMs) held.delete(c)
-  return [...held.keys()].sort().slice(0, MAX_TRAFFIC_CELLS)
+  const want = new Set(wanted)
+  const rest = [...held].filter(([c]) => !want.has(c)).sort((a, b) => b[1] - a[1]).map(([c]) => c)
+  return [...wanted, ...rest].slice(0, MAX_TRAFFIC_CELLS).sort()
 }

@@ -300,7 +300,7 @@ function scopedJson(batch: TrafficBatch, scope: RegionScope): string {
   return (e.json ??= JSON.stringify(e.batch))
 }
 
-export function registerClient(write: SseWriter, req?: ScopeRequest | readonly string[] | null): () => void {
+export function registerClient(write: SseWriter, req?: ScopeRequest | null): () => void {
   _clients.set(write, scopeForRequest(req))
   _activeDirty = true
   touchActivity()
@@ -334,7 +334,7 @@ let _lastActivityAt = 0
 
 const _activityListeners: (() => void)[] = []
 
-export function touchActivity(req?: ScopeRequest | readonly string[] | null): void {
+export function touchActivity(req?: ScopeRequest | null): void {
   _lastActivityAt = Date.now()
   if (req !== undefined) {
     const scope = scopeForRequest(req)
@@ -422,7 +422,7 @@ function settleWaiters(): void {
  * OpenSky failing / backing off, and OGN disabled). Woken by the batch
  * updates, no polling loop.
  */
-export function getFreshBatch(maxWaitMs: number, req?: ScopeRequest | readonly string[] | null): Promise<{ batch: TrafficBatch | null; fresh: boolean }> {
+export function getFreshBatch(maxWaitMs: number, req?: ScopeRequest | null): Promise<{ batch: TrafficBatch | null; fresh: boolean }> {
   const scope = scopeForRequest(req)
   const answer = () => ({ batch: _lastBatch ? scopedFor(_lastBatch, scope).batch : null, fresh: batchIsFresh(_lastBatch) })
   if (batchIsFresh(_lastBatch) || !anyFeedCanProduce()) return Promise.resolve(answer())

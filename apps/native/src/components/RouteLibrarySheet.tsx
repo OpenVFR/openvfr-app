@@ -265,7 +265,7 @@ export function RouteLibrarySheet({
       const file = new FileSystem.File(FileSystem.Paths.cache, `${route.name.replace(/[^\w\- ]/g, '_')}.gpx`)
       if (file.exists) file.delete()
       file.create()
-      file.write(xml)
+      file.writeSync(xml)
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(file.uri, { mimeType: 'application/gpx+xml', dialogTitle: 'Export route as GPX' })
       }

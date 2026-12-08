@@ -19,8 +19,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { API_BASE_URL } from '../utils/env'
-import { regionsQueryString } from '@open-vfr/shared/notamRegionScope'
-import { cellsQueryString } from '@open-vfr/shared/trafficCells'
+import { trafficQueryString } from '@open-vfr/shared/trafficCells'
 import { trafficOnGround, trafficAltitudeM } from '@open-vfr/shared/trafficState'
 
 // ── Types exported to consumers ───────────────────────────────────────────────
@@ -193,8 +192,8 @@ const HIDDEN_PAUSE_MS = 60_000
 
 export function useTraffic(opts: UseTrafficOptions = {}): TrafficTarget[] {
   const { ownAltFt = null, enabled: enabledOpt = true, regions, cells, pauseWhenHidden = false } = opts
-  // cells (current) win over regions; an empty cell list = nothing to stream
-  const regionsQuery = cells ? cellsQueryString(cells) : regionsQueryString(regions)
+  // Both: a current API uses the cells, an older one the regions (trafficQueryString).
+  const regionsQuery = trafficQueryString(cells, regions)
   const enabled = enabledOpt && (cells === undefined || cells.length > 0)
   const pauseWhenHiddenRef = useRef(pauseWhenHidden)
   pauseWhenHiddenRef.current = pauseWhenHidden

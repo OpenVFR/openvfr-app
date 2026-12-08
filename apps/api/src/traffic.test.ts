@@ -146,6 +146,6 @@ test('cell scope: targets inside the cells only, OGN codes = regions the cells t
   assert.deepEqual(filterScope(batch, scope).states.map((s) => s.icao24), ['a'])
   // cells win over regions; a bare list is regions; neither = default region
   assert.equal(scopeForRequest({ regions: ['de'], cells: ['55_12', '55_13'] }), scope)
-  assert.equal(scopeForRequest(['dk', 'se']).key, 'dk,se')
+  assert.equal(scopeForRequest({ regions: ['dk', 'se'] }).key, 'dk,se')
   assert.equal(scopeForRequest({}).key, 'se')
 })

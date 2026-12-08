@@ -33,7 +33,10 @@ function mefSource(cc: string): { key: string; load: () => Promise<Uint8Array> }
     key: url,
     load: () => fetchBytes(url).catch((err: unknown) => {
       const stored = localUriIfCached(fileName)
-      if (stored) return fetchBytes(stored)
+      if (stored) {
+        console.warn(`[useMefGrids] ${fileName}: network failed, using the OLDER stored grid:`, err)
+        return fetchBytes(stored)
+      }
       throw err
     }),
   }

@@ -37,8 +37,9 @@ test('status texts: online with gaps, offline with and without gaps, nothing whe
 })
 
 test('refineTerrainGaps: a country whose route points the stored terrain covers is not a terrain gap', async () => {
-  const { refineTerrainGaps, routeSamplePoints } = await import('./offlineReadiness')
-  const pts = routeSamplePoints([{ lat: 55.5, lng: 13 }, { lat: 55.5, lng: 14 }], 5)
+  const { refineTerrainGaps } = await import('./offlineReadiness')
+  const { samplesAlongRoute } = await import('./routeSamples')
+  const pts = samplesAlongRoute([{ lat: 55.5, lng: 13 }, { lat: 55.5, lng: 14 }], 5)
   expect(pts.length).toBeGreaterThan(10)
   const gaps = [{ country: 'se', aviation: false, map: true, terrain: true }, { country: 'no', aviation: false, map: false, terrain: true }]
   const lookup = { elevationFt: async (_lat: number, lng: number) => (lng < 20 ? 100 : null) }

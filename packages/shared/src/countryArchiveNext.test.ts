@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 let files: Record<string, { sha256: string; bytes: number }> | null = null
 vi.mock('./tileManifest', () => ({
   getCachedTileManifest: () => (files ? { files } : null),
+  NEXT_ARCHIVE_PREFIX: 'next-',
 }))
 
 const { countryArchiveFile, NEXT_ARCHIVE_PREFIX } = await import('./countryData')

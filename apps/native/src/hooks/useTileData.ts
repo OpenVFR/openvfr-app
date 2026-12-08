@@ -8,8 +8,9 @@
  *
  *  - Keeps the data it has while the next set loads (no blank layer when a country is added).
  *  - Reloads when the active set or the data changes (useTileDataTick: country set, manifest, device data).
- *  - A failed load is tried again (RETRY_MS): MapLibre's own source fetch never retried, which left a layer empty for
- *    the whole session after one dropped request; the same holds here without a retry.
+ *  - A failed load is tried again (RETRY_MS), and a load that came back without some country's file is loaded again
+ *    when geoJsonCache announces the retry (useTileDataTick): MapLibre's own source fetch never retried, which left a
+ *    layer empty for the whole session after one dropped request.
  *  - Stored copies are read first when current (geoJsonCache), so a downloaded or auto-saved country works offline.
  */
 import { useEffect, useState } from 'react'
@@ -41,7 +42,8 @@ export function useMapData(
     const countries = (scope === 'safety' && safety.length > 0 ? safety : getActiveCountries()).filter(cc => !exclude.includes(cc))
     if (countries.length === 0) { setUri(null); return () => { alive = false } }
     mapDataUri(key, countries)
-      .then((u) => { if (alive && u) setUri(prev => (prev === u ? prev : u)) })
+      // null (none of this set has the file) clears the source too: the previous set's file must not stay drawn
+      .then((u) => { if (alive) setUri(prev => (prev === u ? prev : u)) })
       .catch(() => { if (alive) timer = setTimeout(() => setRetry(r => r + 1), RETRY_MS) })
     return () => { alive = false; if (timer) clearTimeout(timer) }
   // eslint-disable-next-line react-hooks/exhaustive-deps

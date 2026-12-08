@@ -33,6 +33,7 @@ vi.mock('expo-file-system', () => {
     get size() { return disk.get(this.uri)?.byteLength ?? 0 }
     delete() { disk.delete(this.uri) }
     write(t: string) { disk.set(this.uri, new TextEncoder().encode(t)) }
+    writeSync(t: string) { disk.set(this.uri, new TextEncoder().encode(t)) }
     textSync() { return new TextDecoder().decode(disk.get(this.uri)) }
     open() {
       const bytes = disk.get(this.uri)!

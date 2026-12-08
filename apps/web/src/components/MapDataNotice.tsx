@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type * as maplibregl from 'maplibre-gl'
 import {
   subscribePmtilesHealth, getPmtilesHealth, pmtilesSourceIds, recoveryDelayMs,
@@ -36,6 +36,9 @@ function reloadPmtilesSources(map: maplibregl.Map): void {
 export default function MapDataNotice({ map }: { map: maplibregl.Map | null }) {
   const health = useSyncExternalStore(subscribePmtilesHealth, getPmtilesHealth)
   const online = useOnlineStatus()
+  // The offline notice can be closed; it comes back with the next offline spell.
+  const [offlineDismissed, setOfflineDismissed] = useState(false)
+  useEffect(() => { if (online) setOfflineDismissed(false) }, [online])
   const mapRef = useRef(map)
   mapRef.current = map
 
@@ -62,9 +65,11 @@ export default function MapDataNotice({ map }: { map: maplibregl.Map | null }) {
   }, [failed])
 
   if (!online) {
+    if (offlineDismissed) return null
     return (
       <div className={`${css.notice} ${css.failed}`} role="status" data-testid="map-offline-notice">
         <span>Offline: only map data loaded earlier is available</span>
+        <button type="button" className={css.retry} aria-label="Dismiss" onClick={() => setOfflineDismissed(true)}>×</button>
       </div>
     )
   }

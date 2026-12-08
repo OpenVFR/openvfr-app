@@ -135,8 +135,8 @@ map, for use without any connection.
 - Offline terrain needs the terrain data of each country the route
   crosses; without it, terrain along the route and the height above ground
   fall back to the online service. Offline, the vertical profile warns
-  when part of the route has no terrain data (*No terrain data for ... NM
-  of the route*): the ground line there is a guess.
+  when part of the route has no terrain data (*No terrain for ... NM:
+  ground line is a guess*).
 
 ### Is the stored data current?
 
