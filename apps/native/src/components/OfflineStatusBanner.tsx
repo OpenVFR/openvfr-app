@@ -11,7 +11,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { View, Text, TouchableOpacity, type ViewStyle, type TextStyle } from 'react-native'
 import { offlineGaps, offlineStatusText } from '@open-vfr/shared/offlineReadiness'
-import { routeCountriesAlong, unambiguousRegion } from '@open-vfr/shared/preflightPrompts'
+import { routeCountriesAlong } from '@open-vfr/shared/preflightPrompts'
+import { countryAt, nearestCountry } from '@open-vfr/shared/countryShapes'
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
 import { useTileHostOnline } from '../utils/connectivity'
 import { useTileDataTick } from '../utils/tileDerived'
@@ -40,7 +41,8 @@ export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFl
   const online = useTileHostOnline()
   const tick = useTileDataTick()
   const served = useServedCountries()
-  const posCc = position ? unambiguousRegion(position) : null
+  // the country under the aircraft, offshore the nearest coast within 30 km (not every neighbour near a border)
+  const posCc = position ? countryAt(position.lat, position.lng) ?? nearestCountry(position.lat, position.lng, 30) : null
   const hasRoute = waypoints.length >= 2
   const countries = useMemo(() => {
     const out = hasRoute ? routeCountriesAlong(waypoints as RouteWaypoint[]) : []

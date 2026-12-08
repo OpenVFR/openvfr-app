@@ -181,6 +181,7 @@
     "./countryData": "./src/countryData.ts",
     "./airspaceTileDedupe": "./src/airspaceTileDedupe.ts",
     "./countryScope": "./src/countryScope.ts",
+    "./countryShapes": "./src/countryShapes.ts",
     "./deviceAviationData": "./src/deviceAviationData.ts",
     "./offlineReadiness": "./src/offlineReadiness.ts",
     "./searchIndex": "./src/searchIndex.ts",

@@ -23,11 +23,20 @@ test('own position adds its country', () => {
   expect(countriesInScope({ served, position: { lat: 48.2, lng: 16.4 } })).toEqual(['at'])
 })
 
-test('a position near a border (or in a sea gap between boxes) adds the countries within POINT_MARGIN_KM', () => {
-  // east of Bornholm, by its danger areas: inside none of the SE, DK, PL boxes
-  expect(countriesInScope({ served: ['se', 'dk', 'pl', 'de'], position: { lat: 55.2, lng: 15.4 } })).toEqual(expect.arrayContaining(['dk', 'se']))
+test('a position counts for every country within POINT_MARGIN_KM, over the sea for the nearest one', () => {
+  // east of Bornholm, by its danger areas (sea): Denmark (Bornholm ~15 km), not Germany or Poland (~90 km)
+  expect(countriesInScope({ served: ['se', 'dk', 'pl', 'de'], position: { lat: 55.2, lng: 15.4 } })).toEqual(['dk'])
+  // Öresund off Malmö: both sides
+  expect(countriesInScope({ served, position: { lat: 55.6, lng: 12.85 } })).toEqual(['dk', 'se'])
+  // middle of the Kattegat, more than 30 km from any coast: the nearest country
+  expect(countriesInScope({ served, position: { lat: 56.75, lng: 11.6 } })).toHaveLength(1)
   // central Sweden: nothing else near
   expect(countriesInScope({ served, position: { lat: 59.3, lng: 18.0 } })).toEqual(['se'])
+})
+
+test('a Malmö-Bornholm route does not touch Germany (the old boxes put Bornholm in Germany\'s)', () => {
+  const route = [{ lat: 55.53, lng: 13.37 }, { lat: 55.06, lng: 14.76 }]
+  expect(countriesInScope({ served, route })).toEqual(['dk', 'se'])
 })
 
 test('a route leg crossing a third country adds it (legs are sampled)', () => {
