@@ -259,12 +259,22 @@ async function fetchJson(url: string): Promise<unknown> {
 
 // Countries' extracts can overlap at borders (shared airspace, border
 // aerodromes). Same geometry + same identifying property = same feature.
-// The cheap part (id + limits) is compared first; the geometry is serialised only when that collides, which is rare
-// (serialising every airspace polygon of every country on each merge cost the JS thread for nothing).
+// The cheap part (id + limits + the geometry's first position) is compared first; the geometry is serialised only when
+// that collides, which is rare (serialising every airspace polygon of every country on each merge cost the JS thread for
+// nothing). The first position matters: obstacles and landmarks mostly have no id and share names ("Wind turbine"), so
+// without it tens of thousands of them fell into a few keys and each was compared with all the others -- DE + DK + SE
+// obstacles (48k) froze the native JS thread for minutes.
 function cheapKey(f: Feature): string {
   const p = (f.properties ?? {}) as Record<string, unknown>
   const id = p['icao'] ?? p['id'] ?? p['name'] ?? ''
-  return `${String(id)}|${p['lower_ft'] ?? ''}|${p['upper_ft'] ?? ''}|${f.geometry?.type ?? ''}`
+  return `${String(id)}|${p['lower_ft'] ?? ''}|${p['upper_ft'] ?? ''}|${f.geometry?.type ?? ''}|${firstPosition(f.geometry)}`
+}
+
+function firstPosition(g: Feature['geometry'] | null | undefined): string {
+  if (!g || g.type === 'GeometryCollection') return ''
+  let c: unknown = g.coordinates
+  while (Array.isArray(c) && Array.isArray(c[0])) c = c[0]
+  return Array.isArray(c) ? `${c[0]},${c[1]}` : ''
 }
 
 /** Concatenate FeatureCollections, dropping exact duplicates (same id/name, limits and geometry). */
