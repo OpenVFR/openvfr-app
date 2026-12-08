@@ -89,12 +89,19 @@ function countrySource(cc: string, key: TileKey): string {
   return local ? `L:${local}` : `R:${tileFileUrl(fileName)}`
 }
 
+/** Datasets a country may not publish (absent = nothing extra drawn there). */
+const OPTIONAL_DATASETS: ReadonlySet<TileKey> = new Set<TileKey>(['aerodromeDetails'])
+const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
 /** One country's file (see the module comment for the order). Waits for the manifest first (bounded). */
 export async function loadCountryGeoJson(cc: string, key: TileKey): Promise<GeoJSON.FeatureCollection> {
   await waitForTileManifest(TILE_BASE)
   const fileName = countryDatasetFile(cc, key)
   const local = currentLocalUri(fileName)
   if (local) return loadLocalOnce(fileName, local)
+  // An optional dataset the manifest does not list is not published for this country: empty, not a 404 per country.
+  const files = getCachedTileManifest()?.files
+  if (files && !files[fileName] && OPTIONAL_DATASETS.has(key)) return EMPTY_FC
   return loadGeoJsonOnce(tileFileUrl(fileName)).catch(async (err: unknown) => {
     const stored = await readLocalJson(fileName)
     if (isFc(stored)) return stored
