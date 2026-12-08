@@ -45,6 +45,7 @@ import {
   legCorridorMsaFt,
   terrainForMsa,
   terrainAt,
+  terrainGapNm,
   getMsaLookup,
   computeTrajectoryTicks,
   computeTrajectoryEndTick,
@@ -1530,6 +1531,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     () => mefGrids.length === 0 ? [] : terrainPts.map((p, i) => ({ distNm: p.distNm, elevFt: Math.max(p.elevFt, corridorFt[i] ?? 0) })),
     [mefGrids, terrainPts, corridorFt],
   )
+  const terrainGapNmValue = useMemo(() => terrainGapNm(terrainPts), [terrainPts])
   // Terrain the MSA is built on: the fetched samples, or, once the fetch has failed
   // (offline, no hillshade DEM), samples made from the terrain grid so the MSA is not lost.
   const msaTerrain = useMemo(
@@ -2632,6 +2634,16 @@ export const VerticalProfile = React.memo(function VerticalProfile({
                   <Text style={styles.offTrackTxt}>
                     {msaTerrain.fromGridOnly ? '⚠ No ground line: MSA from the terrain grid, AGL limits at raw height' : '⚠ No terrain data: MSA unavailable, AGL limits at raw height'}
                     {getOfflineDem() == null ? '. Download "Terrain elevation + hillshade" under Settings → Offline Data for ground without a connection.' : ''}
+                  </Text>
+                </View>
+              )}
+              {/* Part of the route without terrain (offline, a country whose terrain is not on the device): the
+                  ground line there only continues the last known height, which can be far too low (flat land
+                  into mountains). */}
+              {terrainGapNmValue >= 1 && (
+                <View style={[styles.offTrackBadge, { top: MARGIN_T + 14 + (crossTrackNm != null && Math.abs(crossTrackNm) > OFF_TRACK_BADGE_NM ? 18 : 0), maxWidth: Math.max(120, chartW - MARGIN_L - MARGIN_R - 4) }]} pointerEvents="none">
+                  <Text style={styles.offTrackTxt}>
+                    {`⚠ No terrain data for ${Math.round(terrainGapNmValue)} NM of the route: the ground line there is a guess (MSA only from the terrain grid, if on the device). Download the terrain of every country on the route under Settings → Offline Data.`}
                   </Text>
                 </View>
               )}

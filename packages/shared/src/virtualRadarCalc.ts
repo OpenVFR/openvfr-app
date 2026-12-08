@@ -143,6 +143,9 @@ export type LandmarkMarker = {
 export type TerrainPoint = {
   distNm: number
   elevFt: number
+  /** No elevation known here (offline DEM without coverage, e.g. a country whose terrain is not downloaded): `elevFt`
+   *  carries the last known value forward, so the profile must say the ground line is incomplete. */
+  noData?: true
 }
 
 /** Waypoint tick on the X axis. */
@@ -1019,11 +1022,24 @@ export async function terrainProfileFromLookup(
     const ft = await lookup.elevationFt(s.lat, s.lng)
     if (ft != null) { lastFt = ft; hits++ }
     // Gaps (water mask, edge of coverage) carry the last known value forward.
-    out.push({ distNm: Math.round(s.distNm * 100) / 100, elevFt: ft ?? lastFt ?? 0 })
+    const distNm = Math.round(s.distNm * 100) / 100
+    out.push(ft != null ? { distNm, elevFt: ft } : { distNm, elevFt: lastFt ?? 0, noData: true })
   }
   if (hits === 0) throw new Error('terrain: no DEM coverage along route')
   if (opts?.requireFull && hits < samples.length) throw new Error('terrain: DEM covers only part of the route')
   return out
+}
+
+/** Route distance (NM) whose terrain is unknown (`noData` samples, each counted for the half-gaps to its neighbours). */
+export function terrainGapNm(pts: readonly TerrainPoint[]): number {
+  let nm = 0
+  for (let i = 0; i < pts.length; i++) {
+    if (!pts[i]!.noData) continue
+    const prev = i > 0 ? pts[i - 1]!.distNm : pts[i]!.distNm
+    const next = i < pts.length - 1 ? pts[i + 1]!.distNm : pts[i]!.distNm
+    nm += (next - prev) / 2
+  }
+  return nm
 }
 
 // ---------------------------------------------------------------------------
