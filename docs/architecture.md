@@ -242,6 +242,10 @@ countries to load (`packages/shared/src/countryScope.ts`):
   data (`add` param ticks the countries), and on the map as `OfflineStatusBanner` (with a route or in flight; always
   when the tile host is unreachable). Connection = a HEAD of the tile manifest every 30 s while the map is shown
   (`utils/connectivity.ts`, two failures for offline); no NetInfo, which would change the native fingerprint.
+- **In flight, stored map only** (default; setting `onlineMapInFlight` turns it off): while a flight is active the
+  basemap, land use, relief and contours are mounted only from archives on the device (`storedMapOnly` prop of
+  AviationMap, `CountryArchiveUrls.show`), and no remote "above level" source. A dropped connection then changes nothing
+  on screen, and the pre-flight prompt describes exactly the in-flight map. Aviation layers are unaffected.
 
 Basemap on native, mounted by view: the style holds only the overview and one hidden placeholder layer per stack
 position (`basemapSlotLayers`, `slot:<base id>`); each country's stack is a `VectorSource` + layers mounted while the

@@ -31,4 +31,7 @@ test('status texts: online with gaps, offline with and without gaps, nothing whe
   expect(offlineStatusText([], false, name)).toBe('No connection: using the data on this device.')
   expect(offlineStatusText(offlineGaps(['de'], on), false, name)).toBe('No connection. Missing on this device: DE (map). Airspace and alerts are complete.')
   expect(offlineStatusText(offlineGaps(['at'], on), false, name)).not.toContain('Airspace and alerts are complete')
+  expect(offlineStatusText(offlineGaps(['de'], on), true, name, { inFlight: true, flying: true })).toBe('In flight the map shows only what is on this device. Not stored: DE (map).')
+  expect(offlineStatusText(offlineGaps(['de'], on), true, name, { inFlight: true, flying: false })).toBe('Not on this device, so not shown in flight: DE (map). Tap to download.')
+  expect(offlineStatusText([], true, name, { inFlight: true, flying: true })).toBe('')
 })

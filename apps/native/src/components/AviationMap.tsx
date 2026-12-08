@@ -73,7 +73,7 @@ import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom } from '../utils/offlineCache'
-import { countryArchiveFile, countryPointTilesFile, getServedCountries, type CountryDisplayTiles } from '@open-vfr/shared/countryData'
+import { countryArchiveFile, countryPointTilesFile, getServedCountries, type CountryDisplayTiles, type CountryArchive } from '@open-vfr/shared/countryData'
 import { airspaceDedupeFilters } from '@open-vfr/shared/airspaceTileDedupe'
 import { useSafetyCountries } from '../hooks/useCountries'
 
@@ -398,6 +398,9 @@ export type AviationMapProps = {
    *  its own tile cache once used, so MapScreen passes only the countries in or near the scope (+ a few minutes, shared
    *  retainRecentCountries). Landuse can come and go mid-session safely: its layers are placed by beforeId. */
   landuseCountries?: string[]
+  /** In flight without the "online map detail during flight" setting: mount only the map archives on the device (basemap,
+   *  land use, relief, contours), so a dropped connection changes nothing. Aviation layers are not affected. */
+  storedMapOnly?: boolean
   /** After every camera change: visible bounds [w, s, e, n] and zoom (MapScreen derives the active countries). */
   onViewportChange?: (bounds: readonly [number, number, number, number], zoom: number) => void
   /** Distance the map extends beyond its parent at the top / bottom, so it renders
@@ -750,6 +753,8 @@ const FARMLAND_CREAM = 'rgba(232, 240, 218, 0.85)'
 interface CountryArchiveUrls {
   cc: string; landuse: string; hillshade: string; contours: string; landuseMaxzoom: number; contoursMaxzoom: number
   basemap: string; basemapMaxzoom: number; basemapRemote: string; basemapAboveFrom: number | null
+  /** Which of the map archives to mount: all, except in flight with storedMapOnly those not on the device. */
+  show: { basemap: boolean; landuse: boolean; hillshade: boolean; contours: boolean }
   /** pmtiles:// URL of each display-tiles archive of the country (stored, else published), absent when there is none. */
   pointTiles: Partial<Record<CountryDisplayTiles, string>>
 }
@@ -1539,7 +1544,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             in any order keeps the interleaved order. Keyed by URL: a download swaps the source (local <-> remote). Before
             the landuse below: its layers are placed by the landuse slot and the water cover reads protomaps@cc. */}
         {basemapMode !== 'satellite' && (countryArchives as CountryArchiveUrls[])
-          .filter(({ cc }) => mountedByView(cc))
+          .filter(({ cc, show }) => mountedByView(cc) && show.basemap)
           .map(({ cc, basemap, basemapMaxzoom, basemapRemote, basemapAboveFrom }) => (
           <React.Fragment key={`basemap@${cc}`}>
             <VectorSource key={`${basemapSourceId(cc)}|${basemap}`} id={basemapSourceId(cc)} url={basemap} maxzoom={basemapMaxzoom} attribution={BASEMAP_ATTRIBUTION}>
@@ -1560,7 +1565,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             below all aviation overlays. Lazy-mounted -- see landuseMounted
             comment above; only pays its ~87MB source cost once showLanduse
             has been true at least once this session (true by default). */}
-        {landuseMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc }) => !landuseCountries || landuseCountries.includes(cc)).map(({ cc, landuse, landuseMaxzoom }) => (
+        {landuseMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc, show }) => (!landuseCountries || landuseCountries.includes(cc)) && show.landuse).map(({ cc, landuse, landuseMaxzoom }) => (
         <VectorSource
           // keyed by URL too: MapLibre RN does not re-read a mounted source's url, a new key remounts it (its layers keep
           // their place via beforeId)
@@ -1622,7 +1627,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             aviation overlays. Lazy-mounted -- see hillshadeMounted comment
             above; ~681MB source, only pays that cost once hillshade or
             terrain-color has actually been turned on this session. */}
-        {hillshadeMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc }) => mountedByView(cc)).map(({ cc, hillshade }) => (
+        {hillshadeMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc, show }) => mountedByView(cc) && show.hillshade).map(({ cc, hillshade }) => (
         <RasterDEMSource
           key={`osm-hillshade@${cc}`}
           id={`osm-hillshade@${cc}`}
@@ -1745,7 +1750,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             hillshadeMounted flag (never unmount a layer once added -- 'id
             cannot be changed'); visibility tied to showHillshade. Vector
             basemap only (satellite style has no 'protomaps' source). */}
-        {hillshadeMounted && basemapMode !== 'satellite' && (countryArchives as CountryArchiveUrls[]).filter(({ cc }) => mountedByView(cc)).map(({ cc }) => (
+        {hillshadeMounted && basemapMode !== 'satellite' && (countryArchives as CountryArchiveUrls[]).filter(({ cc, show }) => mountedByView(cc) && show.basemap && show.hillshade).map(({ cc }) => (
           <Layer
             key={`hillshade-water-cover@${cc}`}
             id={`hillshade-water-cover@${cc}`}
@@ -1775,7 +1780,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             toggled via layout.visibility. Lazy-mounted -- see contoursMounted
             comment above; ~234MB source, only pays that cost once contours
             has actually been turned on this session. */}
-        {contoursMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc }) => mountedByView(cc)).map(({ cc, contours, contoursMaxzoom }) => (
+        {contoursMounted && (countryArchives as CountryArchiveUrls[]).filter(({ cc, show }) => mountedByView(cc) && show.contours).map(({ cc, contours, contoursMaxzoom }) => (
         <VectorSource
           key={`osm-contours@${cc}`}
           id={`osm-contours@${cc}`}
@@ -2288,6 +2293,7 @@ export const AviationMap = React.memo(function AviationMap({
   onMapReady,
   mapCountries,
   landuseCountries,
+  storedMapOnly = false,
   onViewportChange,
   bleedTop = 0,
   bleedBottom = 0,
@@ -2517,15 +2523,19 @@ export const AviationMap = React.memo(function AviationMap({
     basemap:         countryArchivePmtilesUrl(cc, 'basemap', resolveFileUri),
     basemapMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'basemap')) ?? 12,
     basemapRemote:   countryArchivePmtilesUrl(cc, 'basemap'),
-    // As in the style: online, a stored Low/Medium copy gets the remote archive above its level.
+    // As in the style: online, a stored Low/Medium copy gets the remote archive above its level (not with storedMapOnly).
     basemapAboveFrom: (() => {
       const f = countryArchiveFile(cc, 'basemap')
       const mz = localMaxzoom(f)
       const online = !!getCachedTileManifest() && !isTileManifestFromStorage()
-      return online && mz != null && mz < 12 && resolveFileUri(f).startsWith('file://') ? mz + 1 : null
+      return !storedMapOnly && online && mz != null && mz < 12 && resolveFileUri(f).startsWith('file://') ? mz + 1 : null
+    })(),
+    show: (() => {
+      const stored = (k: CountryArchive) => !storedMapOnly || resolveFileUri(countryArchiveFile(cc, k)).startsWith('file://')
+      return { basemap: stored('basemap'), landuse: stored('landuse'), hillshade: stored('hillshade'), contours: stored('contours') }
     })(),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  })), [mapCountryList, manifestReady, archiveFilesKey, pointTilesKey])
+  })), [mapCountryList, manifestReady, archiveFilesKey, pointTilesKey, storedMapOnly])
   // Datasets from display tiles: the countries mounted by view (landuseCountries: scope + ring, kept a few minutes).
   const safetyCountries = useSafetyCountries()
   // Every mounted country (the safety countries too: their GeoJSON is for the alerts, not drawn when tiles exist).

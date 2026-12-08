@@ -161,8 +161,8 @@ export function usePreflightCheck(opts: {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, served, waypoints, dataTick])
   const prompts = useMemo(
-    () => computePrompts({ waypoints, legWinds, windsLoading, served, notOnDevice: device.notOnDevice, expiredOnDevice: device.expired, mapNotOnDevice: device.mapGaps }),
-    [waypoints, legWinds, windsLoading, served, device],
+    () => computePrompts({ waypoints, legWinds, windsLoading, served, notOnDevice: device.notOnDevice, expiredOnDevice: device.expired, mapNotOnDevice: device.mapGaps, storedMapOnlyInFlight: !settings.onlineMapInFlight }),
+    [waypoints, legWinds, windsLoading, served, device, settings.onlineMapInFlight],
   )
 
   return { warnings, prompts, loading: active && (!msa.ready || !profile), waypoints }
