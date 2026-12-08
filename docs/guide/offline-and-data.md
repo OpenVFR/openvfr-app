@@ -66,7 +66,25 @@ is out of date, a warning says so.
 ## Offline data on native
 
 Online, the native app works like the web app: it loads what the map
-shows. Two things keep it usable when the connection drops.
+shows, every country in full detail. **What you see on the ground with a
+connection is therefore not necessarily what you have in the air without
+one.** Two things keep the app usable when the connection drops, and the
+app tells you before take-off what would be missing.
+
+### Will I have the map in flight?
+
+- **Pre-flight check** (Flight Plan): *Map not on this device: ...* names
+  the route countries whose map is not stored (offline only the coarse
+  overview is left there), and those without terrain when another route
+  country has it. **Download…** opens Offline data with them ticked.
+- **On the map**, with a route or in flight, a notice says what of the
+  flight's countries is not on the device (*Not on this device for flying
+  without a connection: Germany (map), ...*); tap it to download.
+- **When the connection is gone**, the map says so (*No connection: using
+  the data on this device*, or what is missing now). The app checks every
+  30 seconds whether the map server is reachable.
+- A country downloaded at Low or Medium is not reported: that level was
+  your choice, and offline the map enlarges it.
 
 ### Aviation data is kept automatically
 

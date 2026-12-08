@@ -54,6 +54,7 @@ import { useCountries, useActiveCountry, useServedCountries } from '../hooks/use
 import { setActiveCountries, setSafetyCountries, getServedCountries } from '@open-vfr/shared/countryData'
 import { useAviationAutoSave } from '../hooks/useAviationAutoSave'
 import { airacNoticeText } from '@open-vfr/shared/deviceAviationData'
+import { OfflineStatusBanner } from '../components/OfflineStatusBanner'
 import { countriesInScope, countriesNearView, retainRecentCountries, capMapCountries, approxViewBounds } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
@@ -2394,6 +2395,17 @@ function MapScreenForCountry() {
             </TouchableOpacity>
           </View>
         )}
+
+        {/* Offline status of the flight: what is not on the device (online, with a route or in flight), or that the
+            connection is gone and what is missing then. Stacked under the AIRAC notice. */}
+        <OfflineStatusBanner
+          waypoints={waypoints}
+          position={scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null}
+          flying={flyingActive}
+          style={[styles.pastTrackBanner, { right: bannerRight, top: bannerTopAt(firstBannerRow + (outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey ? 1 : 0)) }]}
+          textStyle={styles.pastTrackBannerTxt}
+          onOpenOfflineData={(countries) => (navigation as unknown as { navigate: (n: string, p: object) => void }).navigate('OfflineData', { add: countries })}
+        />
 
         {/* Runway focus (experimental aerodrome details): the sheet covers the map, so the focus outlives it and
             is ended here (or by opening another aerodrome). */}

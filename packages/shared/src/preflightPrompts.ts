@@ -11,6 +11,8 @@
  *   - route-data-not-on-device: (native) the aviation data of a route country is not stored on the device, so it is
  *     missing if the connection drops in flight
  *   - route-data-expired: (native) the stored aviation data of a route country is from an AIRAC cycle that has ended
+ *   - route-map-not-on-device: (native) a route country's map, or its terrain while another route country has terrain,
+ *     is not stored: online the map shows it streamed, offline in flight it would be gone (./offlineReadiness)
  */
 
 import { EUROPEAN_REGIONS } from './regions'
@@ -33,6 +35,7 @@ export interface PromptParamsByCode {
   'no-aviation-data': { countries: string[] }
   'route-data-not-on-device': { countries: string[] }
   'route-data-expired': { countries: { country: string; cycle: string }[] }
+  'route-map-not-on-device': { countries: { country: string; map: boolean; terrain: boolean }[] }
 }
 export type PromptCode = keyof PromptParamsByCode
 export type PromptParams = PromptParamsByCode[PromptCode]
@@ -65,6 +68,18 @@ const WORDS: { [C in PromptCode]: (p: PromptParamsByCode[C]) => { title: string;
     title:  `Stored aviation data expired: ${listNames(p.countries.map(c => c.country))}`,
     detail: `${p.countries.map(c => `${countryName(c.country)}: AIRAC ${c.cycle}`).join(', ')}. Update before take-off, or verify against the AIP.`,
   }),
+  'route-map-not-on-device': p => {
+    const noMap = p.countries.filter(c => c.map).map(c => c.country)
+    const noTerrain = p.countries.filter(c => c.terrain).map(c => c.country)
+    return {
+      title:  `Map not on this device: ${listNames(p.countries.map(c => c.country))}`,
+      detail: [
+        noMap.length > 0 && `${listNames(noMap)}: the map shown now is loaded online. Without a connection in flight only the coarse overview is left there (no roads, towns or lakes).`,
+        noTerrain.length > 0 && `${listNames(noTerrain)}: no terrain stored, so offline the vertical profile has no ground line there.`,
+        'Airspace and alerts are not affected. Download these countries (Offline data) before take-off.',
+      ].filter(Boolean).join(' '),
+    }
+  },
 }
 
 function countryName(code: string): string {
@@ -92,6 +107,8 @@ export interface PromptInput {
   notOnDevice?: readonly string[]
   /** (native) Route countries whose stored aviation data is from an ended AIRAC cycle. */
   expiredOnDevice?: readonly { country: string; cycle: string }[]
+  /** (native) Route countries whose map (or terrain, see offlineReadiness) is not stored. */
+  mapNotOnDevice?: readonly { country: string; map: boolean; terrain: boolean }[]
 }
 
 /**
@@ -142,15 +159,13 @@ export function routeCountries(waypoints: RouteWaypoint[]): string[] {
 const LEG_STEP_KM = 20
 
 /**
- * Countries the route reaches that are not served: the waypoints (aerodrome ICAO prefix first, else an unambiguous
- * region box) and points every LEG_STEP_KM along the legs (unambiguous region box only). Region boxes overlap near
- * borders and a point in an overlap is left out, so this can miss a short crossing but never invents one. In route
- * order, no duplicates.
+ * Countries the route reaches: the waypoints (aerodrome ICAO prefix first, else an unambiguous region box) and points
+ * every LEG_STEP_KM along the legs (unambiguous region box only). Region boxes overlap near borders and a point in an
+ * overlap is left out, so this can miss a short crossing but never invents one. In route order, no duplicates.
  */
-export function routeUnservedCountries(waypoints: readonly RouteWaypoint[], served: readonly string[]): string[] {
-  const isServed = new Set(served.map(c => c.toLowerCase()))
+export function routeCountriesAlong(waypoints: readonly RouteWaypoint[]): string[] {
   const out: string[] = []
-  const add = (c: string | null) => { if (c && !isServed.has(c) && !out.includes(c)) out.push(c) }
+  const add = (c: string | null) => { if (c && !out.includes(c)) out.push(c) }
   for (let i = 0; i < waypoints.length; i++) {
     const w = waypoints[i]!
     if (i > 0) {
@@ -162,6 +177,12 @@ export function routeUnservedCountries(waypoints: readonly RouteWaypoint[], serv
     add(regionFromIcao(w.name) ?? unambiguousRegion(w))
   }
   return out
+}
+
+/** Countries the route reaches (routeCountriesAlong) that are not served. */
+export function routeUnservedCountries(waypoints: readonly RouteWaypoint[], served: readonly string[]): string[] {
+  const isServed = new Set(served.map(c => c.toLowerCase()))
+  return routeCountriesAlong(waypoints).filter(c => !isServed.has(c))
 }
 
 export function computePrompts(input: PromptInput): PreflightPrompt[] {
@@ -189,6 +210,10 @@ export function computePrompts(input: PromptInput): PreflightPrompt[] {
   }
   if (input.expiredOnDevice && input.expiredOnDevice.length > 0) {
     prompts.push({ code: 'route-data-expired', params: { countries: [...input.expiredOnDevice] } })
+  }
+  const mapGaps = (input.mapNotOnDevice ?? []).filter(g => g.map || g.terrain)
+  if (mapGaps.length > 0) {
+    prompts.push({ code: 'route-map-not-on-device', params: { countries: mapGaps.map(g => ({ country: g.country, map: g.map, terrain: g.terrain })) } })
   }
 
   return prompts.map(formatPreflightPrompt)

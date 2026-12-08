@@ -19,7 +19,8 @@ export type RootStackParamList = {
   Map:      undefined
   Plan:     undefined
   Settings: undefined
-  OfflineData: undefined
+  /** add: countries to tick for download (a pre-flight prompt or the map's offline status). */
+  OfflineData: { add?: string[] } | undefined
 }
 
 const Stack = createNativeStackNavigator<RootStackParamList>()

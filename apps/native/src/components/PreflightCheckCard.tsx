@@ -16,9 +16,18 @@ type Props = {
   loading: boolean
   onShowOnMap: (w: PreflightWarning) => void
   onRaiseLeg: (legIndex: number, altFt: number) => void
+  /** Prompts about data not on the device: open Offline data with these countries ticked. */
+  onOpenOfflineData?: (countries: string[]) => void
 }
 
-export function PreflightCheckCard({ warnings, prompts, loading, onShowOnMap, onRaiseLeg }: Props) {
+/** Countries of a prompt about data missing on the device, else null (no button). */
+function offlineCountries(p: PreflightPrompt): string[] | null {
+  if (p.code === 'route-data-not-on-device') return [...(p.params as { countries: string[] }).countries]
+  if (p.code === 'route-map-not-on-device') return (p.params as { countries: { country: string }[] }).countries.map(c => c.country)
+  return null
+}
+
+export function PreflightCheckCard({ warnings, prompts, loading, onShowOnMap, onRaiseLeg, onOpenOfflineData }: Props) {
   const theme = useScaledTheme()
   const styles = useThemedStyles(makeStyles)
   const problems = warnings.some((w) => w.level !== 'info')
@@ -59,12 +68,23 @@ export function PreflightCheckCard({ warnings, prompts, loading, onShowOnMap, on
         </View>
         )
       })}
-      {prompts.map((p) => (
+      {prompts.map((p) => {
+        const offline = onOpenOfflineData ? offlineCountries(p) : null
+        return (
         <View key={p.code} style={[styles.item, { borderLeftColor: theme.statusInfo }]}>
           <Text style={styles.itemTitle}><Text style={{ color: theme.statusInfo }}>i </Text>{p.title}</Text>
           <Text style={styles.detail}>{p.detail}</Text>
+          {offline && (
+            <View style={styles.actions}>
+              <TouchableOpacity onPress={() => onOpenOfflineData!(offline)} style={styles.btn} accessibilityRole="button"
+                accessibilityHint="Opens Offline data with these countries selected">
+                <Text style={styles.btnTxt}>Download…</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
-      ))}
+        )
+      })}
     </View>
   )
 }

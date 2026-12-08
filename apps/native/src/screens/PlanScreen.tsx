@@ -1125,6 +1125,7 @@ export function PlanScreen() {
             loading={preflight.loading}
             onShowOnMap={showWarningOnMap}
             onRaiseLeg={(i, altFt) => setLegOverride(i, { ...(legOverrides[i] ?? {}), altFt })}
+            onOpenOfflineData={(countries) => (navigation as unknown as { navigate: (n: string, p: object) => void }).navigate('OfflineData', { add: countries })}
           />
         )}
 
