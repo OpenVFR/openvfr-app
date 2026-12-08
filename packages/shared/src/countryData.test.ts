@@ -86,6 +86,17 @@ describe('mergeFeatureCollections', () => {
     const m = mergeFeatureCollections([fc(pt('X', 1, 1)), fc(pt('X', 2, 2))])
     expect(m.features).toHaveLength(2)
   })
+  it('drops exact duplicates across countries', () => {
+    const m = mergeFeatureCollections([fc(pt('X', 1, 1), pt('Y', 3, 3)), fc(pt('X', 1, 1))])
+    expect(m.features).toHaveLength(2)
+  })
+  it('merges tens of thousands of unnamed points quickly (was quadratic: froze the native JS thread)', () => {
+    const many = (n: number, off: number) => fc(...Array.from({ length: n }, (_, i) => pt('', off + i * 1e-4, 55)))
+    const t = Date.now()
+    const m = mergeFeatureCollections([many(20_000, 0), many(20_000, 10), many(5_000, 0)])
+    expect(m.features).toHaveLength(40_000)
+    expect(Date.now() - t).toBeLessThan(2000)
+  })
 })
 
 describe('waiting for final (versioned) URLs', () => {
