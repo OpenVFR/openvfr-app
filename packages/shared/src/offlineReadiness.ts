@@ -70,3 +70,44 @@ export function offlineStatusText(
   const aviationKept = gaps.every(g => !g.aviation)
   return `No connection. Missing on this device: ${list}.${aviationKept ? ' Airspace and alerts are complete.' : ''}`
 }
+
+/** Points every `stepKm` along a route (waypoints included), for coverage checks. */
+export function routeSamplePoints(route: readonly { lat: number; lng: number }[], stepKm = 5): { lat: number; lng: number }[] {
+  const out: { lat: number; lng: number }[] = route.length > 0 ? [{ lat: route[0]!.lat, lng: route[0]!.lng }] : []
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1]!, b = route[i]!
+    const km = Math.hypot((b.lat - a.lat) * 111, (b.lng - a.lng) * 111 * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180))
+    const n = Math.max(1, Math.ceil(km / stepKm))
+    for (let k = 1; k <= n; k++) out.push({ lat: a.lat + (b.lat - a.lat) * k / n, lng: a.lng + (b.lng - a.lng) * k / n })
+  }
+  return out
+}
+
+/**
+ * Terrain is judged per country first (is its own terrain file stored?), but terrain files overlap at borders: Denmark's
+ * can cover the Skåne coast a Malmö-Bornholm route crosses. A country flagged `terrain` is cleared when the stored
+ * terrain (`elevationFt`, every downloaded country's archive) answers at every one of its points (route samples inside
+ * it, up to `maxChecks` spread evenly). No points, or no lookup: stays flagged.
+ */
+export async function refineTerrainGaps(
+  gaps: readonly CountryGap[],
+  pointsOf: (cc: string) => readonly { lat: number; lng: number }[],
+  lookup: { elevationFt(lat: number, lng: number): Promise<number | null> } | null,
+  maxChecks = 24,
+): Promise<CountryGap[]> {
+  if (!lookup || !gaps.some(g => g.terrain)) return [...gaps]
+  const out: CountryGap[] = []
+  for (const g of gaps) {
+    if (!g.terrain) { out.push(g); continue }
+    const pts = pointsOf(g.country)
+    let covered = pts.length > 0
+    const step = Math.max(1, Math.ceil(pts.length / maxChecks))
+    for (let i = 0; covered && i < pts.length; i += step) {
+      const ft = await lookup.elevationFt(pts[i]!.lat, pts[i]!.lng).catch(() => null)
+      if (ft == null) covered = false
+    }
+    const r = covered ? { ...g, terrain: false } : g
+    if (r.aviation || r.map || r.terrain) out.push(r)
+  }
+  return out
+}

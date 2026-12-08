@@ -6,18 +6,15 @@
  *    in flight shows only what is stored, and the text says so;
  *  - tile host unreachable: that the device's data is in use, and what is missing now.
  * Nothing when all is on the device and the connection is up. Dismissable per content (a new gap shows it again).
- * Cheap: file checks only when the route, position country, connection or stored data change.
+ * Cheap: file checks (and a few terrain lookups) only when the route, the position's country or the stored data change
+ * (hooks/useOfflineGaps, shared with the pre-flight prompt).
  */
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, type ViewStyle, type TextStyle } from 'react-native'
-import { offlineGaps, offlineStatusText } from '@open-vfr/shared/offlineReadiness'
-import { routeCountriesAlong } from '@open-vfr/shared/preflightPrompts'
-import { countryAt, nearestCountry } from '@open-vfr/shared/countryShapes'
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
+import { offlineStatusText } from '@open-vfr/shared/offlineReadiness'
 import { useTileHostOnline } from '../utils/connectivity'
-import { useTileDataTick } from '../utils/tileDerived'
-import { useServedCountries } from '../hooks/useCountries'
-import { countryOnDevice } from '../utils/offlineCache'
+import { useOfflineGaps } from '../hooks/useOfflineGaps'
 import { AppIcon } from './AppIcon'
 import { useScaledTheme } from '../styles/theme'
 import type { RouteWaypoint } from '../types/db'
@@ -39,19 +36,8 @@ export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFl
 }) {
   const theme = useScaledTheme()
   const online = useTileHostOnline()
-  const tick = useTileDataTick()
-  const served = useServedCountries()
-  // the country under the aircraft, offshore the nearest coast within 30 km (not every neighbour near a border)
-  const posCc = position ? countryAt(position.lat, position.lng) ?? nearestCountry(position.lat, position.lng, 30) : null
   const hasRoute = waypoints.length >= 2
-  const countries = useMemo(() => {
-    const out = hasRoute ? routeCountriesAlong(waypoints as RouteWaypoint[]) : []
-    if (posCc && !out.includes(posCc)) out.push(posCc)
-    return out.filter(c => served.includes(c))
-  }, [waypoints, hasRoute, posCc, served])
-  const gaps = useMemo(() => offlineGaps(countries, countryOnDevice),
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  [countries, tick, online])
+  const gaps = useOfflineGaps(waypoints, position)
   const offline = online === false
   // Online: only for a planned or flown flight (browsing without a route is not a flight; a pilot who never downloads
   // would see it all the time).
