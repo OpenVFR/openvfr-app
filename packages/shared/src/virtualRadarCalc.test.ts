@@ -65,3 +65,16 @@ describe('distanceAlongRouteNm on a route that runs over its own track', () => {
     expect(distanceAlongRouteNm([A, B], mid)).toBeCloseTo(one / 2, 1)
   })
 })
+
+describe('terrainProfileFromLookup on a partly covered route (offline, a country without terrain)', () => {
+  it('marks the uncovered samples noData and terrainGapNm adds up their distance', async () => {
+    const { terrainProfileFromLookup, terrainGapNm } = await import('./virtualRadarCalc')
+    const samples = [0, 1, 2, 3, 4].map(d => ({ distNm: d, lat: 55, lng: 13 + d }))
+    // covered up to lng 14, nothing past it
+    const pts = await terrainProfileFromLookup(samples, { elevationFt: async (_lat, lng) => (lng <= 14 ? 300 : null) })
+    expect(pts.map(p => p.elevFt)).toEqual([300, 300, 300, 300, 300])
+    expect(pts.map(p => !!p.noData)).toEqual([false, false, true, true, true])
+    expect(terrainGapNm(pts)).toBeCloseTo(2.5)
+    expect(terrainGapNm(pts.slice(0, 2))).toBe(0)
+  })
+})
