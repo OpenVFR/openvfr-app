@@ -83,6 +83,17 @@ describe('fetchTerrainProfile preferLookup', () => {
     expect(out.every((p) => p.elevFt === Math.round(10 * 3.28084))).toBe(true)
   })
 
+  it('DEM covering only part of the route and no API (offline): the covered part, the rest marked noData', async () => {
+    globalThis.fetch = vi.fn(async () => { throw new TypeError('Network request failed') }) as unknown as typeof fetch
+    const lngs = r.map((w) => w.lng)
+    const mid = (Math.min(...lngs) + Math.max(...lngs)) / 2
+    // the western half of the route is covered (stored terrain), the eastern half not
+    const partial: ElevationLookup = { elevationFt: async (_lat, lng) => (lng <= mid ? 500 : null) }
+    const out = await fetchTerrainProfile(r, '', undefined, partial, { preferLookup: true })
+    expect(out.some((p) => p.elevFt === 500 && !p.noData)).toBe(true)
+    expect(out.some((p) => p.noData)).toBe(true)
+  })
+
   it('default: API first', async () => {
     const f = api()
     await fetchTerrainProfile(r, '', undefined, dem(500))
