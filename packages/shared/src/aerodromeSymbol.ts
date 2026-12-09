@@ -116,3 +116,31 @@ export const WINDSOCK_LAYER = {
     'icon-ignore-placement': true,
   },
 } as const
+
+/** Helipad glyph (public/poi_icons/osm-helipad.svg; native PNG by scripts/gen-poi-icons.mjs). */
+export const OSM_HELIPAD_IMAGE = 'osm-helipad'
+
+/**
+ * OSM helipads of the aeroways source (kind `helipad`, points; none within 300 m of an official heliport, which has its
+ * own symbol): a small outlined H from z12, under the "Aerodromes" switch, named from z14 (hospital pads are mostly
+ * named). Low-key: never hides other symbols or labels, but its name gives way to them.
+ */
+export const OSM_HELIPAD_LAYER = {
+  id: 'helipad-osm',
+  type: 'symbol',
+  minzoom: 12,
+  filter: ['==', ['get', 'kind'], 'helipad'],
+  layout: {
+    'icon-image': OSM_HELIPAD_IMAGE,
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 1.1],
+    'icon-allow-overlap': true,
+    'icon-ignore-placement': true,
+    'text-field': ['step', ['zoom'], '', 14, ['get', 'name']],
+    'text-font': ['Noto Sans Regular'],
+    'text-size': 10,
+    'text-anchor': 'top',
+    'text-offset': [0, 0.8],
+    'text-optional': true,
+  },
+  paint: { 'text-color': '#7e22ce', 'text-halo-color': '#ffffff', 'text-halo-width': 1.2 },
+} as const

@@ -25,6 +25,9 @@
  *  - aerial cableways and lifts (source-layer `aerialway`: cable cars, gondolas, chair lifts, goods ropeways, zip
  *    lines; drag lifts from z13) as a near-black line with round dots (the chart cableway sign), named from z13 -- a
  *    wire hazard across valleys, kept apart from the grey power lines;
+ *  - motor race circuits (source-layer `raceway`, only circuits of 1 km and more) as a brown double line from z11, no
+ *    name: below the aviation layers, so where a circuit shares its straight with an airfield (Anderstorp, ESMP) the
+ *    runway and the aerodrome symbol stay on top;
  *  - golf courses (landuse kind golf_course) in their own light green with a darker edge from z11, named (pois) from
  *    the theme's min_zoom, at the earliest z11 -- a landmark from the air;
  *  - labels in the LOCAL name (`name`), + a Latin second line for non-Latin
@@ -207,6 +210,11 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
             // through the legs: the glyph is 32x32 at pixelRatio 2, its arm at y=10 vs the centre 16 -> 6 px / 2 = 3
             'icon-anchor': 'center', 'icon-offset': [0, 3],
           } } as AnyLayer] : []),
+        // Race circuits: a brown casing with a light centre (a track, not a road)
+        { id: `raceway-casing${sfx}`, type: 'line', source: src, 'source-layer': 'raceway', minzoom: 11,
+          paint: { 'line-color': '#8d6e63', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 14, 5] } } as AnyLayer,
+        { id: `raceway-centre${sfx}`, type: 'line', source: src, 'source-layer': 'raceway', minzoom: 11,
+          paint: { 'line-color': '#efe6dc', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 14, 2.2] } } as AnyLayer,
         // Aerial cableways and lifts: a line with round dots on it (line-dasharray of zero-length dashes + round caps).
         { id: `aerialway-line${sfx}`, type: 'line', source: src, 'source-layer': 'aerialway', minzoom: 10,
           paint: {

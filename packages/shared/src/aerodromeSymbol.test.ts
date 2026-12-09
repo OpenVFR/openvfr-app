@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { AERODROME_SYMBOL_IDS, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from './aerodromeSymbol'
+import { AERODROME_SYMBOL_IDS, OSM_HELIPAD_IMAGE, OSM_HELIPAD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from './aerodromeSymbol'
 import { iosUnsafeCaseConditions } from './iosSafeExpression'
 
 const ROOT = join(__dirname, '..', '..', '..', 'apps')
 
 describe('aerodrome symbol images', () => {
   it('exist for web (SVG) and native (PNG)', () => {
-    for (const id of [...AERODROME_SYMBOL_IDS, 'ad-airport', 'ad-heliport', OSM_STRIP_IMAGE]) {
+    for (const id of [...AERODROME_SYMBOL_IDS, 'ad-airport', 'ad-heliport', OSM_STRIP_IMAGE, OSM_HELIPAD_IMAGE, WINDSOCK_IMAGE]) {
       expect(existsSync(join(ROOT, 'web', 'public', 'poi_icons', `${id}.svg`)), id).toBe(true)
       expect(existsSync(join(ROOT, 'native', 'assets', 'poi_icons', `${id}.png`)), id).toBe(true)
     }
@@ -39,5 +39,15 @@ describe('WINDSOCK_LAYER', () => {
     expect(WINDSOCK_LAYER.minzoom).toBe(13)
     expect(WINDSOCK_LAYER.layout['icon-image']).toBe(WINDSOCK_IMAGE)
     expect(WINDSOCK_LAYER.layout['icon-allow-overlap']).toBe(true)
+  })
+})
+
+describe('OSM_HELIPAD_LAYER', () => {
+  it('only helipad points, from z12, names from z14, iOS-safe', () => {
+    expect(OSM_HELIPAD_LAYER.filter).toEqual(['==', ['get', 'kind'], 'helipad'])
+    expect(OSM_HELIPAD_LAYER.minzoom).toBe(12)
+    expect(OSM_HELIPAD_LAYER.layout['icon-image']).toBe(OSM_HELIPAD_IMAGE)
+    expect(OSM_HELIPAD_LAYER.layout['text-field']).toEqual(['step', ['zoom'], '', 14, ['get', 'name']])
+    expect(iosUnsafeCaseConditions(OSM_HELIPAD_LAYER.layout)).toEqual([])
   })
 })

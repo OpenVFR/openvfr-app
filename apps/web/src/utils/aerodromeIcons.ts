@@ -21,7 +21,7 @@
 
 import type * as maplibregl from 'maplibre-gl'
 import { registerColoredSvgIcon } from './svgIconLoader'
-import { AERODROME_SYMBOL_COLORS, AERODROME_SYMBOL_IDS, OSM_STRIP_IMAGE, WINDSOCK_IMAGE } from '@open-vfr/shared/aerodromeSymbol'
+import { AERODROME_SYMBOL_COLORS, AERODROME_SYMBOL_IDS, OSM_HELIPAD_IMAGE, OSM_STRIP_IMAGE, WINDSOCK_IMAGE } from '@open-vfr/shared/aerodromeSymbol'
 
 const SZ2 = 56 // 28 logical px × 2 for HiDPI
 
@@ -31,6 +31,8 @@ const ICONS: [string, string, string][] = [
   ['ad-heliport-mil', '/poi_icons/ad-heliport.svg', AERODROME_SYMBOL_COLORS.military],
   // unverified OSM-only strips (source "osm"): own colours
   [OSM_STRIP_IMAGE,   '/poi_icons/ad-osm.svg',      AERODROME_SYMBOL_COLORS.minor],
+  // OSM helipads (OSM_HELIPAD_LAYER): own colours
+  [OSM_HELIPAD_IMAGE, '/poi_icons/osm-helipad.svg', AERODROME_SYMBOL_COLORS.heliport],
   // OSM windsocks (WINDSOCK_LAYER): own colours, the tint is unused
   [WINDSOCK_IMAGE,    '/poi_icons/ad-windsock.svg', AERODROME_SYMBOL_COLORS.civil],
   // Colours are in the generated SVGs; the tint only fills unset parts (none).

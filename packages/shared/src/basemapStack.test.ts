@@ -51,11 +51,12 @@ describe('slots (stacks mounted at runtime)', () => {
 })
 
 describe('aerial cableways', () => {
-  it('line, dots and a regular-font label, right after the power lines (below every theme label)', () => {
+  it('line, dots and a regular-font label, after the power lines and race circuits (below every theme label)', () => {
     const stack = basemapStack('at', { landuse: false, pylons: true })
     const ids = stack.map((l) => l.id)
     const i = ids.indexOf('aerialway-line@at')
-    expect(i).toBe(ids.indexOf('power-pylons@at') + 1)
+    expect(i).toBe(ids.indexOf('raceway-centre@at') + 1)
+    expect(ids.indexOf('raceway-casing@at')).toBe(ids.indexOf('power-pylons@at') + 1)
     expect(ids.slice(i, i + 3)).toEqual(['aerialway-line@at', 'aerialway-dots@at', 'aerialway-label@at'])
     const label = stack.find((l) => l.id === 'aerialway-label@at')!
     expect(label['source-layer']).toBe('aerialway')
@@ -80,3 +81,11 @@ describe('golf courses', () => {
   })
 })
 
+describe('race circuits', () => {
+  it('two line layers from the raceway source-layer, no label (an airfield on a circuit keeps its symbol free)', () => {
+    const stack = basemapStack('se', { landuse: false, pylons: true })
+    const rw = stack.filter((l) => l['source-layer'] === 'raceway')
+    expect(rw.map((l) => l.id)).toEqual(['raceway-casing@se', 'raceway-centre@se'])
+    expect(rw.every((l) => l.type === 'line')).toBe(true)
+  })
+})
