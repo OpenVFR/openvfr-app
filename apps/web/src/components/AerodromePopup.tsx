@@ -1,4 +1,5 @@
 import { pprBadge, pprExplain, pprModeOf } from '@open-vfr/shared/pprMode'
+import { isOsmStrip, OSM_STRIP_NOTE } from '@open-vfr/shared/aerodromeSymbol'
 import { aerodromeFuelLabel } from '@open-vfr/shared/fuelTypes'
 import { useState, useEffect, useMemo } from 'react'
 import css from './AerodromePopup.module.css'
@@ -123,6 +124,8 @@ export interface AerodromeFeatureProps {
   ad_use?: string
   /** Not in the official sources: added from a club or the airfield owner. */
   unofficial?: boolean
+  /** 'osm': an unverified strip only OpenStreetMap knows (isOsmStrip). */
+  source?: string
   type: string               // 'AD' | 'HP' | 'AH'
   elevation_ft: number | null
   frequencies: Frequency[]
@@ -686,6 +689,7 @@ export default function AerodromePopup({
                   Unofficial
                 </span>
               )}
+              {isOsmStrip(p) && <span className={css.badge} title={OSM_STRIP_NOTE}>Unverified (OSM)</span>}
               {atc && (
                 <span
                   className={`${css.badge} ${css[atc.status === 'open' ? 'atcOpen' : atc.status === 'closed' ? 'atcClosed' : 'atcUnknown']}`}
@@ -768,6 +772,7 @@ export default function AerodromePopup({
         {/* ── Info tab ────────────────────────────────────────────────── */}
         {!forcedTab && activeTab === 'info' && (
           <>
+            {isOsmStrip(p) && <div className={`${css.section} ${css.osmNote}`} role="note">⚠ {OSM_STRIP_NOTE}</div>}
             {/* Sunrise / Sunset */}
             <div className={css.section}>
               <div className={css.sectionTitle}>Sun (UTC)</div>

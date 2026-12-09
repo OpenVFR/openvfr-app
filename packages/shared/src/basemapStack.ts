@@ -22,6 +22,11 @@
  *  - railways grey + white dashes (the theme's dotted rail reads as nothing);
  *  - power lines (source-layer `power`) as one thin dark-grey line (thicker >= 220 kV) with upright pylon
  *    glyphs from z11.5, villages/hamlets as small circles with the label beside them;
+ *  - aerial cableways and lifts (source-layer `aerialway`: cable cars, gondolas, chair lifts, goods ropeways, zip
+ *    lines; drag lifts from z13) as a near-black line with round dots (the chart cableway sign), named from z13 -- a
+ *    wire hazard across valleys, kept apart from the grey power lines;
+ *  - golf courses (landuse kind golf_course) in their own light green with a darker edge from z11, named (pois) from
+ *    the theme's min_zoom, at the earliest z11 -- a landmark from the air;
  *  - labels in the LOCAL name (`name`), + a Latin second line for non-Latin
  *    scripts; country and sea names in English.
  */
@@ -38,6 +43,12 @@ export const TOWN_EDGE = '#d99a1e'
 // (purple/magenta is the airspace colour -- a purple power line could be taken for a CTR boundary).
 export const POWER_COLOR = '#4d4d4d'
 export const PYLON_IMAGE = 'ovfr-pylon'
+// Near-black, darker than the power lines: a cable across a valley is the bigger hazard (no pylons every 300 m to see).
+export const AERIALWAY_COLOR = '#1f1f1f'
+export const GOLF_GREEN = '#c6e6a3'
+export const GOLF_EDGE = '#5f9e46'
+/** Cables high above the ground (vs drag lifts, a few metres up): drawn stronger. */
+const HIGH_AERIALWAY: ExpressionSpecification = ['in', ['get', 'kind'], ['literal', ['cable_car', 'gondola', 'mixed_lift', 'goods', 'zip_line']]]
 
 export const basemapSourceId = (cc: string) => `protomaps@${cc}`
 export const landuseSourceId = (cc: string) => `osm-landuse@${cc}`
@@ -79,11 +90,21 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
   const { landuse = true, pylons = true } = opts
   const src = basemapSourceId(cc)
   const sfx = `@${cc}`
-  const theme = (layers(src, LIGHT, { lang: 'en' }) as unknown as AnyLayer[])
+  const themeAll = layers(src, LIGHT, { lang: 'en' }) as unknown as AnyLayer[]
+  // the theme's own label font, for the cableway names
+  const fonts = themeAll.map((l) => l.layout?.['text-font'] as string[] | undefined).filter((f): f is string[] => Array.isArray(f))
+  const labelFont = fonts.find((f) => f.some((x) => /Regular/.test(x))) ?? fonts[0]
+  const theme = themeAll
     // one background for all countries (the overview's, drawn under everything)
     .filter((l) => l.id !== 'background')
     .map((l): AnyLayer => {
       let layer: AnyLayer = { ...l, id: `${l.id}${sfx}` }
+      if (l.id === 'landuse_park') {
+        // golf courses in their own lighter, yellower green (the theme paints them like parks and forest): a distinct
+        // pattern from the air, outlined and named by the golf-* layers below
+        const paint = l.paint ?? {}
+        layer = { ...layer, paint: { ...paint, 'fill-color': ['case', ['==', ['get', 'kind'], 'golf_course'], GOLF_GREEN, paint['fill-color']] } } as AnyLayer
+      }
       if (l.id === 'landcover') {
         const paint = l.paint ?? {}
         const color = paint['fill-color'] as unknown[]
@@ -186,6 +207,31 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
             // through the legs: the glyph is 32x32 at pixelRatio 2, its arm at y=10 vs the centre 16 -> 6 px / 2 = 3
             'icon-anchor': 'center', 'icon-offset': [0, 3],
           } } as AnyLayer] : []),
+        // Aerial cableways and lifts: a line with round dots on it (line-dasharray of zero-length dashes + round caps).
+        { id: `aerialway-line${sfx}`, type: 'line', source: src, 'source-layer': 'aerialway', minzoom: 10,
+          paint: {
+            'line-color': AERIALWAY_COLOR,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 10, ['case', HIGH_AERIALWAY, 1.0, 0.7], 14, ['case', HIGH_AERIALWAY, 1.8, 1.1]],
+          } } as AnyLayer,
+        { id: `aerialway-dots${sfx}`, type: 'line', source: src, 'source-layer': 'aerialway', minzoom: 11,
+          layout: { 'line-cap': 'round' },
+          paint: {
+            'line-color': AERIALWAY_COLOR,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', HIGH_AERIALWAY, 4, 3], 14, ['case', HIGH_AERIALWAY, 6, 4.5]],
+            'line-dasharray': [0, 4],
+          } } as AnyLayer,
+        ...(labelFont ? [{ id: `aerialway-label${sfx}`, type: 'symbol', source: src, 'source-layer': 'aerialway', minzoom: 13,
+          filter: ['has', 'name'],
+          layout: {
+            'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': labelFont,
+            'text-size': 11, 'text-offset': [0, 0.9], 'text-max-angle': 30,
+          },
+          paint: { 'text-color': AERIALWAY_COLOR, 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } } as AnyLayer] : []),
+        // Golf course names (pois kind golf_course: the named polygon's point, min_zoom by its size), dark green
+        ...(labelFont ? [{ id: `golf-label${sfx}`, type: 'symbol', source: src, 'source-layer': 'pois', minzoom: 11,
+          filter: ['all', ['==', ['get', 'kind'], 'golf_course'], ['has', 'name'], ['>=', ['zoom'], ['coalesce', ['get', 'min_zoom'], 0]]],
+          layout: { 'text-field': ['get', 'name'], 'text-font': labelFont, 'text-size': 11, 'text-max-width': 8 },
+          paint: { 'text-color': '#3d6b2c', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } } as AnyLayer] : []),
         ...VILLAGE_KINDS.map((kd, i) => ({
           id: `village-circle-${kd}${sfx}`, type: 'circle', source: src, 'source-layer': 'places', minzoom: i === 0 ? 9 : 11,
           filter: ['all', ['==', ['get', 'kind'], 'locality'], ['==', ['get', 'kind_detail'], kd]],
@@ -196,6 +242,11 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
       )
     }
     out.push(l)
+    if (base === 'landuse_park') {
+      out.push({ id: `golf-outline${sfx}`, type: 'line', source: src, 'source-layer': 'landuse', minzoom: 11,
+        filter: ['==', ['get', 'kind'], 'golf_course'],
+        paint: { 'line-color': GOLF_EDGE, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 14, 1.2], 'line-opacity': 0.8 } } as AnyLayer)
+    }
     if (base === 'places_locality') {
       out.push({
         ...l,
@@ -259,6 +310,12 @@ export function aboveLevelStack(stack: readonly AnyLayer[], cc: string, fromZoom
 export function stackBaseId(layerId: string): string {
   return layerId.replace(/\+hi$/, '').replace(/@[a-z]{2}$/, '')
 }
+
+/** Base ids of the chart layers each basemap switch (web Layers panel, native Map display sheet) shows or hides. */
+export const BASEMAP_TOGGLE_LAYERS = {
+  power: ['power-line', 'power-minor', 'power-pylons'],
+  aerialways: ['aerialway-line', 'aerialway-dots', 'aerialway-label'],
+} as const satisfies Record<string, readonly string[]>
 
 /** The slot a per-country layer is inserted below. */
 export function stackSlotId(layerId: string): string {

@@ -120,3 +120,26 @@ describe('route coverage prompts', () => {
     expect(q[0]!.detail).toContain('In flight the map shows only what is on this device')
   })
 })
+
+describe('unverified-strip', () => {
+  const strip = { lat: 57.2, lng: 14.9, name: 'ESALVE' }
+  const aerodromes = { features: [
+    { properties: { icao: 'ESSA', name: 'Arlanda' } },
+    { properties: { icao: 'ESALVE', name: 'Alvesta Airfield', source: 'osm' } },
+    { properties: { icao: 'ESKOLA', name: 'Kolåsens flygfält', source: 'osm' } },
+  ] }
+
+  it('names an OSM-only strip the route lands at, with its role', () => {
+    const p = computePrompts({ waypoints: [stockholm, strip], aerodromes })
+    expect(codes(p)).toContain('unverified-strip')
+    const u = p.find(x => x.code === 'unverified-strip')!
+    expect(u.title).toBe('Unverified strip: Alvesta Airfield (destination)')
+    expect(u.detail).toContain('no take-off or landing distance check')
+  })
+  it('not for a strip only flown over, nor without the aerodromes', () => {
+    expect(codes(computePrompts({ waypoints: [stockholm, strip, gothenburg], aerodromes }))).not.toContain('unverified-strip')
+    expect(codes(computePrompts({ waypoints: [strip, gothenburg] }))).not.toContain('unverified-strip')
+    const fuel = computePrompts({ waypoints: [stockholm, { ...strip, fuelStop: true }, gothenburg], aerodromes })
+    expect(fuel.find(x => x.code === 'unverified-strip')!.title).toContain('(fuel stop)')
+  })
+})

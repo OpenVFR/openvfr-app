@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { AERODROME_SYMBOL_IDS, aerodromeIconImage, aerodromeIconRotate } from './aerodromeSymbol'
+import { AERODROME_SYMBOL_IDS, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from './aerodromeSymbol'
 import { iosUnsafeCaseConditions } from './iosSafeExpression'
 
 const ROOT = join(__dirname, '..', '..', '..', 'apps')
 
 describe('aerodrome symbol images', () => {
   it('exist for web (SVG) and native (PNG)', () => {
-    for (const id of [...AERODROME_SYMBOL_IDS, 'ad-airport', 'ad-heliport']) {
+    for (const id of [...AERODROME_SYMBOL_IDS, 'ad-airport', 'ad-heliport', OSM_STRIP_IMAGE]) {
       expect(existsSync(join(ROOT, 'web', 'public', 'poi_icons', `${id}.svg`)), id).toBe(true)
       expect(existsSync(join(ROOT, 'native', 'assets', 'poi_icons', `${id}.png`)), id).toBe(true)
     }
@@ -30,5 +30,14 @@ describe('iosUnsafeCaseConditions', () => {
       ['concat', ['case', ['==', ['get', 't'], 1], 'a', ['!', ['has', 'b']], 'b', 'c']],
     )).toEqual(['$[1][3]'])
     expect(iosUnsafeCaseConditions(['case', ['has', 'a'], 'x', ['==', ['get', 'b'], 2], 'y', 'z'])).toEqual([])
+  })
+})
+
+describe('WINDSOCK_LAYER', () => {
+  it('draws only the windsock points of the aeroways source, from z13, always placed', () => {
+    expect(WINDSOCK_LAYER.filter).toEqual(['==', ['get', 'kind'], 'windsock'])
+    expect(WINDSOCK_LAYER.minzoom).toBe(13)
+    expect(WINDSOCK_LAYER.layout['icon-image']).toBe(WINDSOCK_IMAGE)
+    expect(WINDSOCK_LAYER.layout['icon-allow-overlap']).toBe(true)
   })
 })

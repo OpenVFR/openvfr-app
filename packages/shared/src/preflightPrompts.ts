@@ -11,6 +11,8 @@
  *   - route-data-not-on-device: (native) the aviation data of a route country is not stored on the device, so it is
  *     missing if the connection drops in flight
  *   - route-data-expired: (native) the stored aviation data of a route country is from an AIRAC cycle that has ended
+ *   - unverified-strip: the route departs from, lands at or refuels at a strip only OpenStreetMap knows (isOsmStrip):
+ *     not verified, no runway data (so no take-off/landing distance check)
  *   - route-map-not-on-device: (native) a route country's map, or its terrain while another route country has terrain,
  *     is not stored: online the map shows it streamed, offline in flight it would be gone (./offlineReadiness)
  */
@@ -20,6 +22,8 @@ import { countryAt } from './countryShapes'
 import { samplesAlongRoute } from './routeSamples'
 import { REGION_ICAO_PREFIXES } from './notamRelevance'
 import type { RouteWaypoint } from './types'
+import { isOsmStrip } from './aerodromeSymbol'
+import { landingPoints } from './routeCalc'
 
 export interface PreflightPrompt {
   code:   string
@@ -38,6 +42,7 @@ export interface PromptParamsByCode {
   'route-data-not-on-device': { countries: string[] }
   'route-data-expired': { countries: { country: string; cycle: string }[] }
   'route-map-not-on-device': { countries: { country: string; map: boolean; terrain: boolean }[]; storedMapOnlyInFlight?: boolean }
+  'unverified-strip': { strips: { code: string; name: string; role: 'departure' | 'fuel stop' | 'destination' }[] }
 }
 export type PromptCode = keyof PromptParamsByCode
 export type PromptParams = PromptParamsByCode[PromptCode]
@@ -69,6 +74,14 @@ const WORDS: { [C in PromptCode]: (p: PromptParamsByCode[C]) => { title: string;
   'route-data-expired': p => ({
     title:  `Stored aviation data expired: ${listNames(p.countries.map(c => c.country))}`,
     detail: `${p.countries.map(c => `${countryName(c.country)}: AIRAC ${c.cycle}`).join(', ')}. Update before take-off, or verify against the AIP.`,
+  }),
+  'unverified-strip': p => ({
+    title:  p.strips.length === 1
+      ? `Unverified strip: ${p.strips[0]!.name} (${p.strips[0]!.role})`
+      : `Unverified strips: ${p.strips.map(s => s.name).join(', ')}`,
+    detail: `${p.strips.length === 1 ? 'This strip is' : 'These strips are'} only in OpenStreetMap, not in the AIP or other aviation ` +
+      'data: it may be private, need permission (PPR), be closed or no longer exist, and its runway is not known, so no ' +
+      'take-off or landing distance check was made. Contact the owner before you go.',
   }),
   'route-map-not-on-device': p => {
     const noMap = p.countries.filter(c => c.map).map(c => c.country)
@@ -115,6 +128,22 @@ export interface PromptInput {
   mapNotOnDevice?: readonly { country: string; map: boolean; terrain: boolean }[]
   /** (native) In flight the map shows only what is stored (setting "online map detail during flight" off). */
   storedMapOnlyInFlight?: boolean
+  /** The aerodromes the route's codes refer to; omit to skip the unverified-strip prompt. */
+  aerodromes?: { features: readonly { properties: Record<string, unknown> | null }[] } | null
+}
+
+/** Departure, fuel stops and destination of the route that are OpenStreetMap-only strips (isOsmStrip), by their code. */
+export function unverifiedStripsOnRoute(waypoints: readonly RouteWaypoint[],
+  aerodromes: { features: readonly { properties: Record<string, unknown> | null }[] }): PromptParamsByCode['unverified-strip']['strips'] {
+  const osm = new Map<string, string>()
+  for (const f of aerodromes.features) {
+    const p = f.properties
+    if (p && isOsmStrip(p) && typeof p['icao'] === 'string') osm.set(p['icao'].toUpperCase(), String(p['name'] ?? p['icao']))
+  }
+  if (osm.size === 0) return []
+  return landingPoints(waypoints)
+    .filter(l => osm.has(l.name.toUpperCase()))
+    .map(l => ({ code: l.name.toUpperCase(), name: osm.get(l.name.toUpperCase())!, role: l.role }))
 }
 
 /**
@@ -185,6 +214,11 @@ export function computePrompts(input: PromptInput): PreflightPrompt[] {
   if (countries.length > 1) {
     prompts.push({ code: 'flightplan-likely', params: {} })
     if (countries.includes('gb')) prompts.push({ code: 'gar-uk', params: {} })
+  }
+
+  if (input.aerodromes) {
+    const strips = unverifiedStripsOnRoute(waypoints, input.aerodromes)
+    if (strips.length > 0) prompts.push({ code: 'unverified-strip', params: { strips } })
   }
 
   if (input.served && input.served.length > 0) {

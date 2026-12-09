@@ -21,7 +21,7 @@ The map combines a basemap with aviation layers. Open the layer panel (the
 | Airspace | CTR, TMA / CTA, RMZ / ATZ / TMZ, Restricted / danger / TRA, Glider areas / sectors, Model flying areas, Nature reserves, Low-flying areas, Regional NOTAMs |
 | Aerodromes | Aerodromes, Runways & taxiways, Traffic circuits |
 | Navigation | VOR, NDB, Mandatory reporting points, VFR reporting points, Holding points, Obstacles, Landmarks, Places (web) |
-| Terrain | Land use, Hillshade, Contour lines, Terrain colour |
+| Terrain | Land use, Power lines, Cableways & lifts, Hillshade, Contour lines, Terrain colour |
 | Live | Air traffic, Wind arrows |
 
 Your choices are remembered. On native the layers are in the **Map
@@ -43,11 +43,21 @@ keep a good lookout. On the web, hover a layer row for the same short explanatio
 name and height limits.
 
 Glider areas / sectors, Model flying areas, Nature reserves and Low-flying areas are only listed when at least one of your
-selected countries publishes that kind of area (today Nature reserves and Low-flying areas: Germany). In a country
+selected countries publishes that kind of area (today Nature reserves: Germany and Austria; Low-flying areas: Germany). In a country
 without them the switch is hidden, not empty. Your on/off choice is kept for when you select a country that has them.
 
 Nature reserves and low-flying areas are advisory and off by default. Their look-ahead alerts follow the **Nature reserves / low-flying / other** alert
 level (a quiet blue chip by default), whether the layer is shown or not.
+
+**Runways & taxiways** also shows the windsocks mapped in OpenStreetMap (an orange and white sock on a pole, from about
+1:70,000). Many fields have no windsock mapped there, so a missing symbol does not mean there is none, and a
+mapped one can be misplaced.
+
+**Power lines** and **Cableways & lifts** are part of the basemap and are wire hazards. Power lines are a thin dark-grey
+line with small pylons. Cableways are a near-black line with round dots: cable cars, gondolas, chair lifts, goods
+ropeways and zip lines from regional zoom, drag lifts only close in, with their name when zoomed in. Their cables can
+span a whole valley with no pylon in between, and the map has no height for them: check the official obstacle charts
+in mountain areas. Both are on by default.
 
 **Traffic circuits** shows the circuits (and fly-in routes) drawn on the map and **Holding points** the orbit at each holding point; both are described under
 [Local information](./aerodromes-and-briefing.md#local-information). The reporting points of an airfield's own chart or club map

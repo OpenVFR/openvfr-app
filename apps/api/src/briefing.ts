@@ -471,7 +471,7 @@ export async function buildRouteBriefing(
     aerodromes,
     enRoute,
     warnings,
-    prompts: computePrompts({ waypoints, legWinds, windsLoading: false }).map(p => ({ title: p.title, detail: p.detail })),
+    prompts: computePrompts({ waypoints, legWinds, windsLoading: false, aerodromes: aerodromesFc }).map(p => ({ title: p.title, detail: p.detail })),
     daylight,
     legs,
     terrainSource,

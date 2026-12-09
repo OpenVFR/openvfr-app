@@ -4,12 +4,12 @@
  */
 
 import {
-  PYLON_IMAGE, aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, stackSlotId, type AnyLayer,
+  BASEMAP_TOGGLE_LAYERS, PYLON_IMAGE, aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, stackBaseId, stackSlotId, type AnyLayer,
 } from '@open-vfr/shared/basemapStack'
 import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
 import { NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
-import { aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Linking, useWindowDimensions, AppState } from 'react-native'
 import {
   Map,
@@ -172,6 +172,9 @@ export type AviationMapProps = {
   runwayWindHighlight?: { icao: string; ends: RunwayWindHighlightEnd[] } | null
   showLandmarks?:  boolean
   showLanduse?:    boolean
+  /** Basemap chart layers (BASEMAP_TOGGLE_LAYERS): overhead power lines, aerial cableways and lifts. Default on. */
+  showPower?:      boolean
+  showAerialways?: boolean
   showHillshade?:  boolean
   showContours?:   boolean
   /** EXPERIMENTAL — color-relief has a known GPU/Adreno rendering bug on
@@ -829,9 +832,12 @@ function withFilter(base: unknown, extra: unknown[]): unknown[] {
   return base ? ['all', base, extra] : extra
 }
 
-/** A per-country basemap layer as a component, inserted below its slot (see @open-vfr/shared/basemapStack slots). */
-function StackLayer({ spec }: { spec: AnyLayer }) {
-  return <Layer {...(spec as unknown as React.ComponentProps<typeof Layer>)} beforeId={stackSlotId(spec.id)} />
+/** A per-country basemap layer as a component, inserted below its slot (see @open-vfr/shared/basemapStack slots);
+ *  hidden (visibility none, not unmounted) when its base id is switched off (BASEMAP_TOGGLE_LAYERS). */
+function StackLayer({ spec, hidden }: { spec: AnyLayer; hidden: ReadonlySet<string> }) {
+  const off = hidden.size > 0 && hidden.has(stackBaseId(spec.id))
+  const props = off ? { ...spec, layout: { ...(spec.layout ?? {}), visibility: 'none' } } : spec
+  return <Layer {...(props as unknown as React.ComponentProps<typeof Layer>)} beforeId={stackSlotId(spec.id)} />
 }
 
 const LANDUSE_FILLS = [
@@ -1355,6 +1361,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   showHillshade,
   showLandmarks,
   showLanduse,
+  hiddenBaseLayers,
   showNavaids,
   showObstacles,
   showRestricted,
@@ -1426,6 +1433,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       },
       paint: { 'text-color': '#4a3f10', 'text-halo-color': '#fffce0', 'text-halo-width': 2 },
     },
+    // OSM windsocks at the aerodromes (shared spec)
+    { ...WINDSOCK_LAYER, layout: { ...WINDSOCK_LAYER.layout, visibility: showRunways ? 'visible' : 'none' } },
   ] as unknown as LayerProps[], [showRunways])
   const landmarkLayers = React.useMemo((): LayerProps[] => [
     {
@@ -1555,11 +1564,11 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
           .map(({ cc, basemap, basemapMaxzoom, basemapRemote, basemapAboveFrom }) => (
           <React.Fragment key={`basemap@${cc}`}>
             <VectorSource key={`${basemapSourceId(cc)}|${basemap}`} id={basemapSourceId(cc)} url={basemap} maxzoom={basemapMaxzoom} attribution={BASEMAP_ATTRIBUTION}>
-              {countryStack(cc).map(spec => <StackLayer key={spec.id} spec={spec} />)}
+              {countryStack(cc).map(spec => <StackLayer key={spec.id} spec={spec} hidden={hiddenBaseLayers} />)}
             </VectorSource>
             {basemapAboveFrom != null && (
               <VectorSource key={`${basemapAboveSourceId(cc)}|${basemapRemote}`} id={basemapAboveSourceId(cc)} url={basemapRemote} maxzoom={12} attribution={BASEMAP_ATTRIBUTION}>
-                {countryAboveStack(cc, basemapAboveFrom).map(spec => <StackLayer key={spec.id} spec={spec} />)}
+                {countryAboveStack(cc, basemapAboveFrom).map(spec => <StackLayer key={spec.id} spec={spec} hidden={hiddenBaseLayers} />)}
               </VectorSource>
             )}
           </React.Fragment>
@@ -2228,6 +2237,8 @@ export const AviationMap = React.memo(function AviationMap({
   runwayWindHighlight = null,
   showLandmarks  = false,
   showLanduse    = true,
+  showPower      = true,
+  showAerialways = true,
   showHillshade  = false,
   showTerrainColor     = false,
   showContours   = false,
@@ -2725,6 +2736,11 @@ export const AviationMap = React.memo(function AviationMap({
     return () => { cancelled = true; clearInterval(poll) }
   }, [readyStage])
   const [landuseMounted,   setLanduseMounted]   = useState(false)
+  // Base ids of the basemap chart layers switched off (power lines, cableways), one stable Set per combination.
+  const hiddenBaseLayers = React.useMemo(() => new Set<string>([
+    ...(showPower ? [] : BASEMAP_TOGGLE_LAYERS.power),
+    ...(showAerialways ? [] : BASEMAP_TOGGLE_LAYERS.aerialways),
+  ]), [showPower, showAerialways])
   const [hillshadeMounted, setHillshadeMounted] = useState(false)
   const [contoursMounted,  setContoursMounted]  = useState(false)
   // A basemap switch (vector <-> satellite) replaces the whole style, and the map is remounted for it (`key` below): a style swapped
@@ -3999,6 +4015,7 @@ export const AviationMap = React.memo(function AviationMap({
           showHillshade={showHillshade}
           showLandmarks={showLandmarks}
           showLanduse={showLanduse}
+          hiddenBaseLayers={hiddenBaseLayers}
           showNavaids={showNavaids}
           showObstacles={showObstacles}
           distanceUnit={distanceUnit}
@@ -4469,6 +4486,7 @@ export const AviationMap = React.memo(function AviationMap({
           'wind-barb-100':    require('../../assets/poi_icons/wind-barb-100.png'),
           // power-line pylons of the basemap stack (@2x/@3x carry the scale: scripts/gen-pylon-icon.mjs)
           [PYLON_IMAGE]:      require('../../assets/poi_icons/power-pylon.png'),
+          [WINDSOCK_IMAGE]:   require('../../assets/poi_icons/ad-windsock.png'),
           'obs-wind-turbine': require('../../assets/poi_icons/obs-wind-turbine.png'),
           'obs-tower':        require('../../assets/poi_icons/obs-tower.png'),
           'obs-chimney':      require('../../assets/poi_icons/obs-chimney.png'),
@@ -4502,6 +4520,7 @@ export const AviationMap = React.memo(function AviationMap({
           'ad-minor-soft':    require('../../assets/poi_icons/ad-minor-soft.png'),
           'ad-minor-none':    require('../../assets/poi_icons/ad-minor-none.png'),
           'ad-closed':        require('../../assets/poi_icons/ad-closed.png'),
+          [OSM_STRIP_IMAGE]:  require('../../assets/poi_icons/ad-osm.png'),
           'ad-heliport-mil':  require('../../assets/poi_icons/ad-heliport-mil.png'),
           // Traffic silhouettes -- id-for-id parity with web's TRAFFIC_ICON_ENTRIES
           // (apps/web/src/utils/trafficIcons.ts), pre-rasterized by

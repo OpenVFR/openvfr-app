@@ -161,8 +161,8 @@ export function usePreflightCheck(opts: {
   // (the same answer as the map's offline status).
   const mapGaps = useOfflineGaps(waypoints, null, active)
   const prompts = useMemo(
-    () => computePrompts({ waypoints, legWinds, windsLoading, served, notOnDevice: device.notOnDevice, expiredOnDevice: device.expired, mapNotOnDevice: mapGaps, storedMapOnlyInFlight: !settings.onlineMapInFlight }),
-    [waypoints, legWinds, windsLoading, served, device, mapGaps, settings.onlineMapInFlight],
+    () => computePrompts({ waypoints, legWinds, windsLoading, served, aerodromes: aerodromeGeo, notOnDevice: device.notOnDevice, expiredOnDevice: device.expired, mapNotOnDevice: mapGaps, storedMapOnlyInFlight: !settings.onlineMapInFlight }),
+    [waypoints, legWinds, windsLoading, served, aerodromeGeo, device, mapGaps, settings.onlineMapInFlight],
   )
 
   return { warnings, prompts, loading: active && (!msa.ready || !profile), waypoints }

@@ -13,7 +13,7 @@ information dialog shows the same list.
 
 | On the map | Source |
 | --- | --- |
-| Airspace, aerodromes, navaids, waypoints, runways | OpenFlightMaps; OpenAIP fills gaps in airspace and aerodromes |
+| Airspace, aerodromes, navaids, waypoints, runways | OpenFlightMaps; OpenAIP fills gaps in airspace and aerodromes; small strips no aviation source has come from OpenStreetMap and are marked unverified |
 | Obstacles (towers, chimneys, wind turbines) | OpenAIP; in Sweden also LFV and Vindbrukskollen; in Denmark also Energistyrelsen's wind turbine register; in Germany also the Bundesnetzagentur's Marktstammdatenregister (dl-de/by-2-0) and the DFS obstacle data set (CC BY 4.0); in Austria also the wind turbine register of Land Niederösterreich (CC BY 4.0), the obstacle registers of Land Steiermark and Land Vorarlberg (CC BY 4.0) and Austro Control's obstacle data set |
 | Base map, landmarks, water | OpenStreetMap, rendered from Protomaps tiles |
 | Hillshade, contour lines, offline terrain | Copernicus DEM GLO-30 |
