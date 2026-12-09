@@ -220,8 +220,8 @@ export default function PreflightWarnings(props: Props) {
   }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, unavailable, surfaceWinds, surfaceTempsC, props.routeReview, mefGrids, lakes])
 
   const prompts = useMemo(
-    () => computePrompts({ waypoints, legWinds, windsLoading, served }),
-    [waypoints, legWinds, windsLoading, served],
+    () => computePrompts({ waypoints, legWinds, windsLoading, served, aerodromes: aerodromeGeo }),
+    [waypoints, legWinds, windsLoading, served, aerodromeGeo],
   )
 
   const loading = !terrainDone && waypoints.length >= 2

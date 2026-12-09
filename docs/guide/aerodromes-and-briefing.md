@@ -43,6 +43,14 @@ longest runway's surface and size; both are listed in full below.
   to call (on web also those in the local rules).
 - A button to make it your **home airfield**.
 
+**Unverified strips.** Small strips and microlight fields that no aviation
+source lists, but OpenStreetMap does, are on the map with a small **dashed
+circle**. Their card says **Unverified (OSM)**: the strip may be private,
+need permission, be closed or no longer exist, and there are no frequencies,
+runways or hours. You can still plan to one; the pre-flight check then
+reminds you (see [Planning a route](./planning-a-route.md#pre-flight-checks)).
+Contact the owner before you go.
+
 **Weather (Wx)**
 - Choose a source: **METAR** (the aerodrome's own report, falling back to
   the nearest station that has one) or **Weather station** (a model-based

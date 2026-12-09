@@ -14,6 +14,7 @@
 
 import { aerodromeTypeLabel } from '@open-vfr/shared/waypointLabels'
 import { pprBadge, pprExplain, pprModeOf } from '@open-vfr/shared/pprMode'
+import { isOsmStrip, OSM_STRIP_NOTE } from '@open-vfr/shared/aerodromeSymbol'
 import { splitPhoneNumbers } from '@open-vfr/shared/phoneTextSegments'
 import React, { useEffect, useState } from 'react'
 import { aerodromeFuelLabel } from '@open-vfr/shared/fuelTypes'
@@ -152,6 +153,8 @@ export interface AerodromeFeatureProps {
   ad_use?:      string
   /** Not in the official sources: added from a club or the airfield owner. */
   unofficial?:  boolean
+  /** 'osm': an unverified strip only OpenStreetMap knows (isOsmStrip). */
+  source?:      string
   name:         string
   type?:        string
   elevation_ft?: number
@@ -324,6 +327,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
             {feature.unofficial && (
               <Text style={styles.notamHint}>Unofficial: not in the official sources (club / airfield owner)</Text>
             )}
+            {isOsmStrip(feature) && <Text style={styles.notamHint}>⚠ {OSM_STRIP_NOTE}</Text>}
             {closure && (
               <Text style={styles.closureBanner}>⛔ {closureLabel(closure)} — see NOTAMs</Text>
             )}

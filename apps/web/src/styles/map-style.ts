@@ -4,7 +4,7 @@ import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
 import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, RUNWAY_COLORS } from '@open-vfr/shared/featureColors'
-import { aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import {
   RUNWAY_LABEL_DEFAULT_SIZE,
   RUNWAY_LABEL_DEFAULT_OPACITY,
@@ -16,7 +16,7 @@ import { CIRCUIT_LAYER_IDS, HOLDING_ORBIT_LAYER, REPORTING_POINT_LAYER_IDS, LABE
 import { versionedTileUrl } from '@open-vfr/shared/tileManifest'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
 import { countryDatasetFile, countryArchiveFile, type CountryDataset } from '@open-vfr/shared/countryData'
-import { basemapStack, basemapSourceId, hillshadeWaterCover, interleaveStacks, landuseSourceId } from './basemapStack'
+import { BASEMAP_TOGGLE_LAYERS, basemapStack, basemapSourceId, hillshadeWaterCover, interleaveStacks, landuseSourceId } from './basemapStack'
 
 // Airspace on-map label text — class/type short code + altitude range, placed
 // along the boundary line (symbol-placement: 'line') so it repeats around the
@@ -527,7 +527,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
   {
     id: 'runways',
     // OFM runway centre-lines with width-accurate rendering + threshold labels.
-    // Also includes OSM taxiways/aprons (static per-country GeoJSON).
+    // Also includes OSM taxiways/aprons and windsocks (static per-country GeoJSON / display tiles).
     label: 'Runways & taxiways',
     cssClass: 'groupRunways',
     layerIds: [
@@ -536,6 +536,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
       'runways-line',
       'runway-threshold-label',
       'taxiway-label',
+      'windsock',
     ],
     defaultOn: true,
     section: 'Aerodromes',
@@ -648,11 +649,21 @@ export const LAYER_GROUPS: LayerGroup[] = [
   {
     id: 'power',
     // Overhead power lines from the basemap (source-layer 'power'): a VFR
-    // landmark and a wire hazard. Chart style: two thin purple lines with
-    // pylon marks; >= 110 kV from z9, other lines z11, local lines z12.
+    // landmark and a wire hazard. Chart style: one thin dark-grey line with
+    // upright pylon marks (basemapStack.ts).
     label: 'Power lines',
     cssClass: 'groupTerrain',
-    layerIds: ['power-line', 'power-minor', 'power-pylons'],
+    layerIds: [...BASEMAP_TOGGLE_LAYERS.power],
+    defaultOn: true,
+    section: 'Terrain',
+  },
+  {
+    id: 'aerialways',
+    // Aerial cableways and lifts from the basemap (source-layer 'aerialway'): cable cars, gondolas, chair lifts, goods
+    // ropeways, zip lines from z10-11, drag lifts z13. A wire hazard across valleys. Near-black line with dots.
+    label: 'Cableways & lifts',
+    cssClass: 'groupTerrain',
+    layerIds: [...BASEMAP_TOGGLE_LAYERS.aerialways],
     defaultOn: true,
     section: 'Terrain',
   },
@@ -1704,6 +1715,9 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           'text-halo-width': 2,
         },
       },
+
+      // ── OSM windsocks at the aerodromes (shared spec, same switch as the taxiways) ──
+      { ...WINDSOCK_LAYER, source: 'osm-aeroways' } as unknown as StyleSpecification['layers'][number],
 
       // ── Layer 11b: Towered-airport ATC status ring ────────────────────────
       // Drawn UNDER the icon symbol layer (declared before it) so the icon

@@ -61,6 +61,9 @@ export type LayerState = {
   // PMTiles -- matches web's 'terrain' (landuse) LAYER_GROUP. On by default,
   // same as web.
   landuse: boolean
+  // Overhead power lines and aerial cableways/lifts of the basemap -- web's 'power' / 'aerialways' groups. On by default.
+  power: boolean
+  aerialways: boolean
   // Terrain relief shading (Copernicus GLO-30 DEM, self-hosted PMTiles)
   hillshade:  boolean
   // EXPERIMENTAL -- terrain colour-relief (color-relief layer type). Known
@@ -98,6 +101,8 @@ export const LAYER_DEFAULTS: LayerState = {
   satellite:  false,
   landmarks:  true,
   landuse: true,
+  power: true,
+  aerialways: true,
   hillshade:  false,
   terrainColor: false,
   contours: false,
@@ -150,13 +155,13 @@ const WEATHER_GROUPS: Group[] = [
   { key: 'wind', label: 'Wind arrows', color: '#38bdf8' },
 ]
 
-// Order matches web's Terrain section (map-style.ts LAYER_GROUPS): hillshade,
-// then contours -- native has no separate 'Terrain (landuse)' toggle (its
-// landuse-fill layer is always rendered, unconditional), so hillshade is
-// first here same as web's second Terrain entry. terrainColor is native-only
-// (no web equivalent) and kept last so it doesn't interrupt the shared order.
+// Same entries and order as web's Terrain section (map-style.ts LAYER_GROUPS): land use, power lines, cableways & lifts,
+// hillshade, contours. terrainColor is native-only (no web equivalent) and kept last so it doesn't interrupt the shared order.
+const LIGHT_TERRAIN_KEYS: ReadonlySet<keyof LayerState> = new Set(['landuse', 'power', 'aerialways'])
 const TERRAIN_GROUPS: Group[] = [
   { key: 'landuse',      label: 'Land use',                color: '#c9a876' },
+  { key: 'power',        label: 'Power lines',             color: '#4d4d4d' },
+  { key: 'aerialways',   label: 'Cableways & lifts',       color: '#1f1f1f' },
   { key: 'hillshade',    label: 'Hillshade',              color: '#8d6e63' },
   { key: 'contours',     label: 'Contour lines',                   color: '#785023' },
   { key: 'terrainColor', label: 'Terrain colour (experimental)',    color: '#ef4444' },
@@ -294,11 +299,12 @@ export function MapDisplaySheet({
             {terrainMemoryLocked && (
               <Text style={styles.basemapNote}>
                 Hillshade, Contour lines and Terrain colour are disabled on this device to
-                avoid running out of memory. Land use is unaffected.
+                avoid running out of memory. Land use, power lines and cableways are unaffected.
               </Text>
             )}
             {TERRAIN_GROUPS.map(g => {
-              const heavyLocked = terrainMemoryLocked && g.key !== 'landuse'
+              // only the heavy relief archives are locked; land use, power lines and cableways cost no extra memory
+              const heavyLocked = terrainMemoryLocked && !LIGHT_TERRAIN_KEYS.has(g.key)
               return (
                 <LayerRow key={g.key} label={g.label} color={g.color}
                   on={layers[g.key]} onToggle={() => onLayerChange(g.key, !layers[g.key])}

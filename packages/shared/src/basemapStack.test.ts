@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { aboveLevelStack, basemapStack, basemapAboveSourceId, basemapSourceId, basemapSlotLayers, interleaveStacks, layersWithBaseId, stackBaseId, stackSlotId } from './basemapStack'
+import { BASEMAP_TOGGLE_LAYERS, aboveLevelStack, basemapStack, basemapAboveSourceId, basemapSourceId, basemapSlotLayers, interleaveStacks, layersWithBaseId, stackBaseId, stackSlotId } from './basemapStack'
 
 describe('aboveLevelStack', () => {
   const stack = basemapStack('dk', { landuse: false, pylons: true })
@@ -49,3 +49,34 @@ describe('slots (stacks mounted at runtime)', () => {
     expect(stackBaseId('village-circle-village@at')).toBe('village-circle-village')
   })
 })
+
+describe('aerial cableways', () => {
+  it('line, dots and a regular-font label, right after the power lines (below every theme label)', () => {
+    const stack = basemapStack('at', { landuse: false, pylons: true })
+    const ids = stack.map((l) => l.id)
+    const i = ids.indexOf('aerialway-line@at')
+    expect(i).toBe(ids.indexOf('power-pylons@at') + 1)
+    expect(ids.slice(i, i + 3)).toEqual(['aerialway-line@at', 'aerialway-dots@at', 'aerialway-label@at'])
+    const label = stack.find((l) => l.id === 'aerialway-label@at')!
+    expect(label['source-layer']).toBe('aerialway')
+    expect(String(label.layout?.['text-font'])).toMatch(/Regular/)
+  })
+  it('the layer switches name real stack layers (web and native hide the same ones)', () => {
+    const bases = new Set(basemapStack('at', { landuse: false, pylons: true }).map((l) => stackBaseId(l.id)))
+    for (const ids of Object.values(BASEMAP_TOGGLE_LAYERS)) for (const id of ids) expect(bases.has(id)).toBe(true)
+  })
+})
+
+describe('golf courses', () => {
+  const stack = basemapStack('dk', { landuse: false, pylons: true })
+  it('own fill colour in landuse_park, an outline right after it and a label from the pois', () => {
+    const ids = stack.map((l) => l.id)
+    const park = stack.find((l) => l.id === 'landuse_park@dk')!
+    expect(JSON.stringify(park.paint?.['fill-color'])).toContain('golf_course')
+    expect(ids.indexOf('golf-outline@dk')).toBe(ids.indexOf('landuse_park@dk') + 1)
+    const label = stack.find((l) => l.id === 'golf-label@dk')!
+    expect(label['source-layer']).toBe('pois')
+    expect(label.minzoom).toBe(11)
+  })
+})
+

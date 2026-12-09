@@ -115,6 +115,7 @@ function aerodromePropsFromFeature(p: Record<string, unknown>, coords: [number, 
     lat: coords ? coords[1] : undefined,
     ad_use:       typeof p.ad_use === 'string' ? p.ad_use : undefined,
     unofficial:   p.unofficial === true,
+    source:       typeof p.source === 'string' ? p.source : undefined,
     local: localInfo(p),
   }
 }
@@ -2147,6 +2148,8 @@ function MapScreenForCountry() {
           // Terrain layers are never drawn over satellite imagery (see
           // MapDisplaySheet's Terrain section).
           showLanduse={layers.landuse && !layers.satellite}
+          showPower={layers.power}
+          showAerialways={layers.aerialways}
           showHillshade={layers.hillshade && !layers.satellite}
           showTerrainColor={layers.terrainColor && !layers.satellite}
           terrainColorRefAltFt={settings.terrainColorRefAltFt}

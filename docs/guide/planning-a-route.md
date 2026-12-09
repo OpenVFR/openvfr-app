@@ -132,6 +132,11 @@ MSA in red in the route table:
   file of the country; a country without one is checked over the sea only.
   Land outside the terrain grid of your countries is not seen. Gusts, turns and the time to set up a glide are not modelled.
 
+Below the warnings, blue **reminders** never count as a problem with the
+route. Among them: **Unverified strip** when the departure, a fuel stop or the
+destination is a strip only OpenStreetMap knows (no runway data, so the
+runway length check above cannot be made there).
+
 Warnings are advice. They do not replace your own planning.
 
 ## Aircraft and fuel

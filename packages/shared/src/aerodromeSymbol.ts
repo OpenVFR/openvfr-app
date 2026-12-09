@@ -15,6 +15,8 @@
  *                    joint, minor (private / ultralight / glider)
  *                    bar:  hard (paved), soft (unpaved), none (no runway data)
  *   ad-closed, ad-heliport, ad-heliport-mil
+ *   ad-osm           unverified strip from OpenStreetMap only (`source: "osm"`):
+ *                    the small-field circle, dashed (isOsmStrip)
  *   ad-airport       the older plain symbol, for data without these properties
  */
 
@@ -38,6 +40,23 @@ export const AERODROME_SYMBOL_COLORS = {
   minor: '#64748b',
 }
 
+/** Image of an unverified OpenStreetMap-only strip (public/poi_icons/ad-osm.svg, hand-drawn). */
+export const OSM_STRIP_IMAGE = 'ad-osm'
+
+/**
+ * An aerodrome that only OpenStreetMap knows (the pipeline adds named OSM strips no aviation source has, `source: "osm"`):
+ * not verified -- it may be private, need permission, be closed or gone. The cards say so and the pre-flight check asks
+ * before a route uses one.
+ */
+export function isOsmStrip(p: { source?: unknown } | null | undefined): boolean {
+  return p?.source === 'osm'
+}
+
+/** The card note of an OSM-only strip (web and native). */
+export const OSM_STRIP_NOTE =
+  'Unverified: only in OpenStreetMap, not in the AIP or other aviation data. It may be private, need permission (PPR), ' +
+  'be closed or no longer exist. Check with the owner before you plan to land.'
+
 /**
  * Style expression: the image id for an aerodrome feature.
  *
@@ -52,6 +71,7 @@ export const aerodromeIconImage: unknown[] = [
   ['==', ['get', 'type'], 'HP'],
   ['case', ['==', ['get', 'ad_use'], 'military'], 'ad-heliport-mil', 'ad-heliport'],
   ['==', ['get', 'ad_use'], 'closed'], 'ad-closed',
+  ['==', ['get', 'source'], 'osm'], OSM_STRIP_IMAGE,
   ['has', 'ad_use'],
   [
     'concat', 'ad-',
@@ -73,3 +93,26 @@ export const aerodromeIconImage: unknown[] = [
  *  `icon-rotation-alignment: 'map'` so it keeps the true runway direction
  *  when the map is turned (track up). */
 export const aerodromeIconRotate: unknown[] = ['coalesce', ['get', 'rwy_brg'], 0]
+
+/** Windsock glyph (public/poi_icons/ad-windsock.svg; native PNG by scripts/gen-poi-icons.mjs). */
+export const WINDSOCK_IMAGE = 'ad-windsock'
+
+/**
+ * The windsock layer of the OSM aeroways source (kind `windsock`, points), web and native alike: from z13, under the
+ * "Runways & taxiways" switch. The glyph's pole foot stands on the mapped position (anchor bottom of a 28-unit glyph,
+ * foot at x 6 / y 25.5 -> shifted 8 right, 2.5 down). Never hides a label or another symbol, and nothing hides it.
+ */
+export const WINDSOCK_LAYER = {
+  id: 'windsock',
+  type: 'symbol',
+  minzoom: 13,
+  filter: ['==', ['get', 'kind'], 'windsock'],
+  layout: {
+    'icon-image': WINDSOCK_IMAGE,
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.65, 16, 1],
+    'icon-anchor': 'bottom',
+    'icon-offset': [8, 2.5],
+    'icon-allow-overlap': true,
+    'icon-ignore-placement': true,
+  },
+} as const

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
+  <!-- Windsock (aeroway=windsock): pole + striped cone blowing to the right. Own colours (the tint is unused). -->
+  <path d="M6 3.5V25.5" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M7 5.00L24 8.00L24 10.00L7 13.00Z" fill="#ffffff" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+  <path d="M6 3.5V25.5" stroke="#333333" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M7.00 5.00L11.25 5.75L11.25 12.25L7.00 13.00Z" fill="#e8590c"/>
+  <path d="M11.25 5.75L15.50 6.50L15.50 11.50L11.25 12.25Z" fill="#ffffff"/>
+  <path d="M15.50 6.50L19.75 7.25L19.75 10.75L15.50 11.50Z" fill="#e8590c"/>
+  <path d="M19.75 7.25L24.00 8.00L24.00 10.00L19.75 10.75Z" fill="#ffffff"/>
+  <path d="M7 5.00L24 8.00L24 10.00L7 13.00Z" fill="none" stroke="#333333" stroke-width="1.1" stroke-linejoin="round"/>
+</svg>
