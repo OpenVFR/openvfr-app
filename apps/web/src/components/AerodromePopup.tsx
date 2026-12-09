@@ -1,5 +1,5 @@
 import { pprBadge, pprExplain, pprModeOf } from '@open-vfr/shared/pprMode'
-import { isOsmStrip, OSM_STRIP_NOTE } from '@open-vfr/shared/aerodromeSymbol'
+import { aerodromeActivityBadges, isOsmStrip, OSM_STRIP_NOTE } from '@open-vfr/shared/aerodromeSymbol'
 import { aerodromeFuelLabel } from '@open-vfr/shared/fuelTypes'
 import { useState, useEffect, useMemo } from 'react'
 import css from './AerodromePopup.module.css'
@@ -129,6 +129,9 @@ export interface AerodromeFeatureProps {
   unofficial?: boolean
   /** 'osm': an unverified strip only OpenStreetMap knows (isOsmStrip). */
   source?: string
+  /** Activities at the field (data pipeline flags, aerodromeActivityBadges). */
+  parachuting?: boolean
+  model_flying?: boolean
   type: string               // 'AD' | 'HP' | 'AH'
   elevation_ft: number | null
   frequencies: Frequency[]
@@ -680,6 +683,7 @@ export default function AerodromePopup({
                 </span>
               )}
               {isOsmStrip(p) && <span className={css.badge} title={OSM_STRIP_NOTE}>Unverified (OSM)</span>}
+              {aerodromeActivityBadges(p).map((b) => <span key={b.key} className={css.badge} title={b.title}>{b.label}</span>)}
               {atc && (
                 <span
                   className={`${css.badge} ${css[atc.status === 'open' ? 'atcOpen' : atc.status === 'closed' ? 'atcClosed' : 'atcUnknown']}`}

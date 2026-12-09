@@ -89,3 +89,11 @@ describe('race circuits', () => {
     expect(rw.every((l) => l.type === 'line')).toBe(true)
   })
 })
+
+describe('quarries', () => {
+  it('fill and outline right after the golf outline', () => {
+    const ids = basemapStack('dk', { landuse: false, pylons: true }).map((l) => l.id)
+    const g = ids.indexOf('golf-outline@dk')
+    expect(ids.slice(g + 1, g + 3)).toEqual(['quarry-fill@dk', 'quarry-outline@dk'])
+  })
+})

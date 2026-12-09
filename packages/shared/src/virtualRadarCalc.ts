@@ -135,7 +135,7 @@ export type LandmarkMarker = {
   lateralNm?: number
   /** OSM height in metres, 0 when unknown (an estimate is used then). */
   heightM: number
-  kind:   string   // 'church' | 'mast' | 'windmill' | 'water_tower' | 'chimney' | …
+  kind:   string   // 'church' | 'mast' | 'windmill' | 'water_tower' | 'chimney' | 'lighthouse' | …
   name:   string
 }
 

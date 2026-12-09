@@ -33,6 +33,10 @@ Nature reserves, Low-flying areas, Hillshade, Contour lines, Terrain colour, Air
 as are VFR reporting points;
 everything else listed above is on.
 
+**Model flying areas** in Denmark and Germany, whose aviation data publishes none, are model flying fields mapped in
+OpenStreetMap: a small amber circle with an aeroplane, named when zoomed in. Model aircraft fly up to about 400 ft
+there. Where a country publishes model flying areas (Sweden, Austria), those are shown instead.
+
 **Glider areas / sectors** shows the glider sites (the small areas around a field where gliders launch) and, where the national gliding federation publishes them, its soaring sectors (Sweden: Svenska Segelflygförbundet's file, not part of the AIP, so check the current release). **Model flying areas** are a separate layer.
 
 **Nature reserves** (NRA) are protected areas where you are asked to stay above a published minimum height to
@@ -59,8 +63,10 @@ mapped one can be misplaced.
 1:140,000; named when zoomed in), for example on hospitals: expect helicopters there. They are not official
 heliports and are not listed in the aviation data; none is drawn where an official heliport is.
 
-The basemap also draws large motor race circuits (a brown track line, from about 1:280,000) and golf courses (light
-green with a darker edge, named when zoomed in) as landmarks. Where a circuit shares a straight with an airfield,
+The basemap also draws large motor race circuits (a brown track line, from about 1:280,000), golf courses (light
+green with a darker edge, named when zoomed in) and quarries and open-pit mines (a light grey-beige patch, dashed edge
+when zoomed in) as landmarks. **Landmarks** include lighthouses (an indigo tower symbol) next to churches, masts,
+windmills, water towers and chimneys. Where a circuit shares a straight with an airfield,
 the runway and the aerodrome symbol are drawn on top.
 
 **Power lines** and **Cableways & lifts** are part of the basemap and are wire hazards. Power lines are a thin dark-grey

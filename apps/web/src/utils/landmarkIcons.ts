@@ -10,6 +10,7 @@
  *   lmk-windmill    Temaki windmill.svg         (brown)
  *   lmk-water-tower Temaki water_tower.svg      (teal)
  *   lmk-chimney     Temaki chimney.svg          (rust — shares source with obs-chimney, different tint)
+ *   lmk-lighthouse  hand-drawn lighthouse.svg   (indigo)
  *
  * Call registerLandmarkImages(map) inside a styledata event handler.
  */
@@ -27,6 +28,7 @@ const ICONS: [string, string, string][] = [
   ['lmk-windmill',    '/poi_icons/lmk-windmill.svg',    '#5d4037'],
   ['lmk-water-tower', '/poi_icons/lmk-water-tower.svg', '#00695c'],
   ['lmk-chimney',     '/poi_icons/lmk-chimney.svg',     '#bf360c'],
+  ['lmk-lighthouse',  '/poi_icons/lmk-lighthouse.svg',  '#283593'],
 ]
 
 /**

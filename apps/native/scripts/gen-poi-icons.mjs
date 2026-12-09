@@ -27,6 +27,7 @@ const ICONS = [
   ['lmk-windmill',    '#5d4037', 56],
   ['lmk-water-tower', '#00695c', 56],
   ['lmk-chimney',     '#bf360c', 56],
+  ['lmk-lighthouse',  '#283593', 56],
   // Navaids/waypoints (SZ2=48)
   ['nav-vor', '#5c4ae4', 48],
   ['nav-ndb', '#c05200', 48],
@@ -40,6 +41,9 @@ const ICONS = [
   // unverified OSM strip and OSM windsock (own colours in the SVG)
   ['ad-osm', AD.minor, 56],
   ['osm-helipad', AD.heliport, 56],
+  ['osm-model-field', AD.minor, 56],
+  ['ad-act-para', AD.civil, 56],
+  ['ad-act-model', AD.civil, 56],
   ['ad-windsock', AD.civil, 56],
   // Runway chart symbols (web scripts/gen-aerodrome-icons.mjs): colours are
   // in the SVGs, the tint only fills unset parts.

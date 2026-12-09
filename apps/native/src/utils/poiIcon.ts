@@ -17,6 +17,7 @@ const LANDMARK: Record<string, ImageSourcePropType> = {
   windmill:    require('../../assets/poi_icons/lmk-windmill.png'),
   water_tower: require('../../assets/poi_icons/lmk-water-tower.png'),
   chimney:     require('../../assets/poi_icons/lmk-chimney.png'),
+  lighthouse:  require('../../assets/poi_icons/lmk-lighthouse.png'),
 }
 
 export function obstacleIcon(kind: unknown): ImageSourcePropType {

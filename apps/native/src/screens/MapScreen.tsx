@@ -88,6 +88,7 @@ const LANDMARK_LABELS: Record<string, string> = {
   windmill: 'Windmill',
   water_tower: 'Water tower',
   chimney: 'Chimney',
+  lighthouse: 'Lighthouse',
 }
 
 /** GeoJSON aerodrome feature properties -> AerodromePopup props. Nested
@@ -116,6 +117,8 @@ function aerodromePropsFromFeature(p: Record<string, unknown>, coords: [number, 
     ad_use:       typeof p.ad_use === 'string' ? p.ad_use : undefined,
     unofficial:   p.unofficial === true,
     source:       typeof p.source === 'string' ? p.source : undefined,
+    parachuting:  p.parachuting === true,
+    model_flying: p.model_flying === true,
     local: localInfo(p),
   }
 }

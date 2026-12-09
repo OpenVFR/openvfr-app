@@ -54,6 +54,7 @@ import {
   getContoursSource,
 } from '../styles/map-style'
 import { addCountryToMap, layersWithBaseId, PYLON_IMAGE, pylonImage } from '../styles/basemapStack'
+import { AERODROME_ACTIVITY_SOURCE, aerodromeActivityPoints } from '@open-vfr/shared/aerodromeSymbol'
 import { K_COUNTRIES_AVAILABLE } from '../utils/countryData'
 
 /**
@@ -4624,6 +4625,10 @@ export default function MapView({ auth }: { auth: AuthState }) {
             if (sent[sourceId] === fc) return
             sent[sourceId] = fc
             ;(map.getSource(sourceId) as GeoJSONSource | undefined)?.setData(fc)
+            // the parachuting / model flying symbols stand at their own points, derived from the aerodromes
+            if (sourceId === 'ofm-aerodromes') {
+              ;(map.getSource(AERODROME_ACTIVITY_SOURCE) as GeoJSONSource | undefined)?.setData(aerodromeActivityPoints(fc as never) as never)
+            }
           })
           .catch((err) => {
             // once per source until it loads again (panning while offline re-runs this for every set change)

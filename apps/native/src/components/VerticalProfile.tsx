@@ -258,7 +258,7 @@ const MIN_PX_PER_NM = 30
 
 /** Which obstacle shape a landmark kind is drawn as when it is tall enough. */
 const LANDMARK_SHAPE_KIND: Record<string, string> = {
-  church: 'building', mast: 'tower', chimney: 'chimney', water_tower: 'water_tower', windmill: 'tower',
+  church: 'building', mast: 'tower', chimney: 'chimney', water_tower: 'water_tower', windmill: 'tower', lighthouse: 'tower',
 }
 
 /** A touch within this many px of a leg's drawn line starts a level drag (if it moves vertically). */
@@ -325,6 +325,7 @@ const LANDMARK_ICONS: Record<string, ReturnType<typeof require>> = {
   windmill:     require('../../assets/poi_icons/lmk-windmill.png'),
   water_tower:  require('../../assets/poi_icons/lmk-water-tower.png'),
   chimney:      require('../../assets/poi_icons/lmk-chimney.png'),
+  lighthouse:   require('../../assets/poi_icons/lmk-lighthouse.png'),
 }
 const LANDMARK_ICON_FALLBACK = require('../../assets/poi_icons/lmk-church.png')
 

@@ -24,6 +24,7 @@ export const LANDMARK_KIND_LABEL: Record<string, string> = {
   windmill:     'Windmill',
   water_tower:  'Water Tower',
   chimney:      'Chimney',
+  lighthouse:   'Lighthouse',
 }
 
 /**
@@ -99,7 +100,7 @@ const OBSTACLE_ICON: Record<string, string> = {
   water_tower: 'lmk-water-tower', other: 'obs-other',
 }
 const LANDMARK_ICON: Record<string, string> = {
-  church: 'lmk-church', mast: 'lmk-mast', windmill: 'lmk-windmill', water_tower: 'lmk-water-tower', chimney: 'lmk-chimney',
+  church: 'lmk-church', mast: 'lmk-mast', windmill: 'lmk-windmill', water_tower: 'lmk-water-tower', chimney: 'lmk-chimney', lighthouse: 'lmk-lighthouse',
 }
 
 /**
