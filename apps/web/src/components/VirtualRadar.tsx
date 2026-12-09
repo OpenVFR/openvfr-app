@@ -272,7 +272,7 @@ function renderBarbAt(cx: number, cy: number, dirDeg: number, speedKt: number, c
  *  on a zero-height obstacle or a landmark at ground level drew below 0 ft). */
 /** Which obstacle shape a landmark kind is drawn as when it is tall enough. */
 const LANDMARK_SHAPE_KIND: Record<string, string> = {
-  church: 'building', mast: 'tower', chimney: 'chimney', water_tower: 'water_tower', windmill: 'tower',
+  church: 'building', mast: 'tower', chimney: 'chimney', water_tower: 'water_tower', windmill: 'tower', lighthouse: 'tower',
 }
 
 /** SVG for the primitives of obstacleSymbol(); `dash` primitives (assumed height) are dashed. */

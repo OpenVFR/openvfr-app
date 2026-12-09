@@ -28,6 +28,7 @@
  *  - motor race circuits (source-layer `raceway`, only circuits of 1 km and more) as a brown double line from z11, no
  *    name: below the aviation layers, so where a circuit shares its straight with an airfield (Anderstorp, ESMP) the
  *    runway and the aerodrome symbol stay on top;
+ *  - quarries / open-pit mines (landuse kind quarry) as a light beige-grey patch from z9, dashed edge from z11;
  *  - golf courses (landuse kind golf_course) in their own light green with a darker edge from z11, named (pois) from
  *    the theme's min_zoom, at the earliest z11 -- a landmark from the air;
  *  - labels in the LOCAL name (`name`), + a Latin second line for non-Latin
@@ -50,6 +51,8 @@ export const PYLON_IMAGE = 'ovfr-pylon'
 export const AERIALWAY_COLOR = '#1f1f1f'
 export const GOLF_GREEN = '#c6e6a3'
 export const GOLF_EDGE = '#5f9e46'
+export const QUARRY_FILL = '#ddd5c7'
+export const QUARRY_EDGE = '#9c8f7a'
 /** Cables high above the ground (vs drag lifts, a few metres up): drawn stronger. */
 const HIGH_AERIALWAY: ExpressionSpecification = ['in', ['get', 'kind'], ['literal', ['cable_car', 'gondola', 'mixed_lift', 'goods', 'zip_line']]]
 
@@ -254,6 +257,14 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
       out.push({ id: `golf-outline${sfx}`, type: 'line', source: src, 'source-layer': 'landuse', minzoom: 11,
         filter: ['==', ['get', 'kind'], 'golf_course'],
         paint: { 'line-color': GOLF_EDGE, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 14, 1.2], 'line-opacity': 0.8 } } as AnyLayer)
+      // Quarries / open-pit mines (landuse kind quarry, from our profile): light grey-beige with a darker edge, from z9
+      out.push(
+        { id: `quarry-fill${sfx}`, type: 'fill', source: src, 'source-layer': 'landuse', minzoom: 9,
+          filter: ['==', ['get', 'kind'], 'quarry'], paint: { 'fill-color': QUARRY_FILL, 'fill-opacity': 0.9 } } as AnyLayer,
+        { id: `quarry-outline${sfx}`, type: 'line', source: src, 'source-layer': 'landuse', minzoom: 11,
+          filter: ['==', ['get', 'kind'], 'quarry'],
+          paint: { 'line-color': QUARRY_EDGE, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 14, 1.2], 'line-dasharray': [3, 1.5] } } as AnyLayer,
+      )
     }
     if (base === 'places_locality') {
       out.push({

@@ -9,7 +9,7 @@ import {
 import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
 import { NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
-import { OSM_HELIPAD_IMAGE, OSM_HELIPAD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, aerodromeActivityPoints, MODEL_FLYING_IMAGE, PARACHUTING_IMAGE, OSM_HELIPAD_IMAGE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_IMAGE, OSM_MODEL_FIELD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Linking, useWindowDimensions, AppState } from 'react-native'
 import {
   Map,
@@ -636,7 +636,8 @@ const LANDMARK_LABEL_COLORS = [
   { k: 'windmill',    f: ['==', ['get', 'kind'], 'windmill'],    col: '#5d4037' },
   { k: 'water-tower', f: ['==', ['get', 'kind'], 'water_tower'], col: '#00695c' },
   { k: 'chimney',     f: ['==', ['get', 'kind'], 'chimney'],     col: '#bf360c' },
-  { k: 'other',       f: ['!', ['in', ['get', 'kind'], ['literal', ['mast', 'windmill', 'water_tower', 'chimney']]]], col: '#455a64' },
+  { k: 'lighthouse',  f: ['==', ['get', 'kind'], 'lighthouse'],  col: '#283593' },
+  { k: 'other',       f: ['!', ['in', ['get', 'kind'], ['literal', ['mast', 'windmill', 'water_tower', 'chimney', 'lighthouse']]]], col: '#455a64' },
 ]
 
 const AIRSPACE_LABEL_TEXT_FIELD: any = [
@@ -1402,6 +1403,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   // Basemap, relief, contours and the water cover are mounted only for the countries near the view / route / position
   // (mountedCountries, capped by device memory in MapScreen).
   const mountedByView = (cc: string) => !mountedCountries || mountedCountries.includes(cc)
+  // parachuting / model flying symbol points of the aerodromes (aerodromeActivityPoints)
+  const activityPoints = React.useMemo(() => aerodromeActivityPoints(aerodromesData as never), [aerodromesData])
   const archives = countryArchives as readonly CountryArchiveUrls[]
 
   // Taxiways, landmarks, obstacles: one layer set each, drawn from the display tiles of every mounted country that has
@@ -1437,7 +1440,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     { ...WINDSOCK_LAYER, layout: { ...WINDSOCK_LAYER.layout, visibility: showRunways ? 'visible' : 'none' } },
     // OSM helipads (shared spec), under the Aerodromes switch
     { ...OSM_HELIPAD_LAYER, layout: { ...OSM_HELIPAD_LAYER.layout, visibility: showAerodromes ? 'visible' : 'none' } },
-  ] as unknown as LayerProps[], [showRunways, showAerodromes])
+    // OSM model flying fields (shared spec), under the Model flying areas switch
+    { ...OSM_MODEL_FIELD_LAYER, layout: { ...OSM_MODEL_FIELD_LAYER.layout, visibility: showModel ? 'visible' : 'none' } },
+  ] as unknown as LayerProps[], [showRunways, showAerodromes, showModel])
   const landmarkLayers = React.useMemo((): LayerProps[] => [
     {
       id: 'landmarks-circle', type: 'symbol', minzoom: 10,
@@ -1445,7 +1450,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         visibility: showLandmarks ? 'visible' : 'none',
         'icon-image': ['match', ['get', 'kind'],
           'church', 'lmk-church', 'mast', 'lmk-mast', 'windmill', 'lmk-windmill', 'water_tower', 'lmk-water-tower', 'chimney', 'lmk-chimney',
-          'lmk-church'],
+          'lighthouse', 'lmk-lighthouse', 'lmk-church'],
         'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.3, 14, 0.5],
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
@@ -2011,6 +2016,13 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
               }}
             />
           </GeoJSONSource>
+
+        {/* ── Parachuting / model flying symbols near the aerodromes (shared spec and points, same as web) ── */}
+        <GeoJSONSource id={AERODROME_ACTIVITY_SOURCE} data={activityPoints as any} maxzoom={AVIATION_SOURCE_MAXZOOM}>
+          {AERODROME_ACTIVITY_LAYERS.map(l => (
+            <Layer key={l.id} {...({ ...l, layout: { ...l.layout, visibility: showAerodromes ? 'visible' : 'none' } } as unknown as React.ComponentProps<typeof Layer>)} />
+          ))}
+        </GeoJSONSource>
 
         {/* ── Navaids ──────────────────────────────────────── */}
         <GeoJSONSource id="ofm-navaids" onPress={() => {}} data={navaidsData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
@@ -4490,6 +4502,9 @@ export const AviationMap = React.memo(function AviationMap({
           [PYLON_IMAGE]:      require('../../assets/poi_icons/power-pylon.png'),
           [WINDSOCK_IMAGE]:   require('../../assets/poi_icons/ad-windsock.png'),
           [OSM_HELIPAD_IMAGE]: require('../../assets/poi_icons/osm-helipad.png'),
+          [OSM_MODEL_FIELD_IMAGE]: require('../../assets/poi_icons/osm-model-field.png'),
+          [PARACHUTING_IMAGE]: require('../../assets/poi_icons/ad-act-para.png'),
+          [MODEL_FLYING_IMAGE]: require('../../assets/poi_icons/ad-act-model.png'),
           'obs-wind-turbine': require('../../assets/poi_icons/obs-wind-turbine.png'),
           'obs-tower':        require('../../assets/poi_icons/obs-tower.png'),
           'obs-chimney':      require('../../assets/poi_icons/obs-chimney.png'),
@@ -4500,6 +4515,7 @@ export const AviationMap = React.memo(function AviationMap({
           'lmk-windmill':     require('../../assets/poi_icons/lmk-windmill.png'),
           'lmk-water-tower':  require('../../assets/poi_icons/lmk-water-tower.png'),
           'lmk-chimney':      require('../../assets/poi_icons/lmk-chimney.png'),
+          'lmk-lighthouse':   require('../../assets/poi_icons/lmk-lighthouse.png'),
           'nav-vor':          require('../../assets/poi_icons/nav-vor.png'),
           'nav-ndb':          require('../../assets/poi_icons/nav-ndb.png'),
           'wp-mrp':           require('../../assets/poi_icons/wp-mrp.png'),

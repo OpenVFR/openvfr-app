@@ -35,6 +35,13 @@ longest runway's surface and size; both are listed in full below.
   to call (on web also those in the local rules).
 - A button to make it your **home airfield**.
 
+**Parachuting and model flying.** Where the data says parachutists jump or model aircraft fly at or next to an
+aerodrome, a parachute canopy and/or a ring with a model aeroplane are drawn near it when zoomed in (from about
+1:70,000): at the drop zone or model field when its position is known, otherwise on a free spot of the field away from
+the runways. The card shows a **Parachuting** / **Model flying** badge. They come from the aerodrome's remarks,
+OpenAIP and the model flying areas within 1.5 km. A missing symbol does not mean there is no such activity: listen
+out on the frequency.
+
 **Unverified strips.** Small strips and microlight fields that no aviation
 source lists, but OpenStreetMap does, are on the map with a small **dashed
 circle**. Their card says **Unverified (OSM)**: the strip may be private,

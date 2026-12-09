@@ -14,7 +14,7 @@
 
 import { aerodromeTypeLabel } from '@open-vfr/shared/waypointLabels'
 import { pprBadge, pprExplain, pprModeOf } from '@open-vfr/shared/pprMode'
-import { isOsmStrip, OSM_STRIP_NOTE } from '@open-vfr/shared/aerodromeSymbol'
+import { aerodromeActivityBadges, isOsmStrip, OSM_STRIP_NOTE } from '@open-vfr/shared/aerodromeSymbol'
 import { splitPhoneNumbers } from '@open-vfr/shared/phoneTextSegments'
 import React, { useEffect, useState } from 'react'
 import { aerodromeFuelLabel } from '@open-vfr/shared/fuelTypes'
@@ -156,6 +156,9 @@ export interface AerodromeFeatureProps {
   unofficial?:  boolean
   /** 'osm': an unverified strip only OpenStreetMap knows (isOsmStrip). */
   source?:      string
+  /** Activities at the field (data pipeline flags, aerodromeActivityBadges). */
+  parachuting?: boolean
+  model_flying?: boolean
   name:         string
   type?:        string
   elevation_ft?: number
@@ -314,6 +317,11 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
               <Text style={styles.notamHint}>Unofficial: not in the official sources (club / airfield owner)</Text>
             )}
             {isOsmStrip(feature) && <Text style={styles.notamHint}>⚠ {OSM_STRIP_NOTE}</Text>}
+            {aerodromeActivityBadges(feature).map(b => (
+              <View key={b.key} style={[styles.atcBadge, { borderColor: theme.textSecondary }]}>
+                <Text style={[styles.atcBadgeTxt, { color: theme.textSecondary }]}>{b.label}</Text>
+              </View>
+            ))}
             {closure && (
               <Text style={styles.closureBanner}>⛔ {closureLabel(closure)} — see NOTAMs</Text>
             )}
