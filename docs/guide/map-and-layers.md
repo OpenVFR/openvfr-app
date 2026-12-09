@@ -36,14 +36,16 @@ everything else listed above is on.
 **Glider areas / sectors** shows the glider sites (the small areas around a field where gliders launch) and, where the national gliding federation publishes them, its soaring sectors (Sweden: Svenska Segelflygförbundet's file, not part of the AIP, so check the current release). **Model flying areas** are a separate layer.
 
 **Nature reserves** (NRA) are protected areas where you are asked to stay above a published minimum height to
-spare wildlife and breeding birds (Germany: 2000 ft above ground). They are a request, not a ban: you may
+spare wildlife and breeding birds (Germany: 2000 ft above ground; Denmark's areas with sensitive fauna, birds and
+seals: up to 1000 ft). In Sweden, national parks and bird sanctuaries with flight rules are published as restricted
+areas (for example ESR31 Stora och Lilla Karlsö) and are shown and checked as such. They are a request, not a ban: you may
 cross them, but not below that height. **Low-flying areas** (LFA) are military low-level training areas where
 military aircraft can be flying fast and low (Germany: 250 to 500 ft above ground). You may enter them, but
 keep a good lookout. On the web, hover a layer row for the same short explanation; tap an area on the map to see its
 name and height limits.
 
 Glider areas / sectors, Model flying areas, Nature reserves and Low-flying areas are only listed when at least one of your
-selected countries publishes that kind of area (today Nature reserves: Germany and Austria; Low-flying areas: Germany). In a country
+selected countries publishes that kind of area (today Nature reserves: Germany, Austria and Denmark; Low-flying areas: Germany). In a country
 without them the switch is hidden, not empty. Your on/off choice is kept for when you select a country that has them.
 
 Nature reserves and low-flying areas are advisory and off by default. Their look-ahead alerts follow the **Nature reserves / low-flying / other** alert
@@ -52,6 +54,14 @@ level (a quiet blue chip by default), whether the layer is shown or not.
 **Runways & taxiways** also shows the windsocks mapped in OpenStreetMap (an orange and white sock on a pole, from about
 1:70,000). Many fields have no windsock mapped there, so a missing symbol does not mean there is none, and a
 mapped one can be misplaced.
+
+**Aerodromes** also shows helipads mapped in OpenStreetMap (a small white disc with a purple H, from about
+1:140,000; named when zoomed in), for example on hospitals: expect helicopters there. They are not official
+heliports and are not listed in the aviation data; none is drawn where an official heliport is.
+
+The basemap also draws large motor race circuits (a brown track line, from about 1:280,000) and golf courses (light
+green with a darker edge, named when zoomed in) as landmarks. Where a circuit shares a straight with an airfield,
+the runway and the aerodrome symbol are drawn on top.
 
 **Power lines** and **Cableways & lifts** are part of the basemap and are wire hazards. Power lines are a thin dark-grey
 line with small pylons. Cableways are a near-black line with round dots: cable cars, gondolas, chair lifts, goods

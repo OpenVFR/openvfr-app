@@ -9,7 +9,7 @@ import {
 import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
 import { NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
-import { OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { OSM_HELIPAD_IMAGE, OSM_HELIPAD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Linking, useWindowDimensions, AppState } from 'react-native'
 import {
   Map,
@@ -1438,7 +1438,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     },
     // OSM windsocks at the aerodromes (shared spec)
     { ...WINDSOCK_LAYER, layout: { ...WINDSOCK_LAYER.layout, visibility: showRunways ? 'visible' : 'none' } },
-  ] as unknown as LayerProps[], [showRunways])
+    // OSM helipads (shared spec), under the Aerodromes switch
+    { ...OSM_HELIPAD_LAYER, layout: { ...OSM_HELIPAD_LAYER.layout, visibility: showAerodromes ? 'visible' : 'none' } },
+  ] as unknown as LayerProps[], [showRunways, showAerodromes])
   const landmarkLayers = React.useMemo((): LayerProps[] => [
     {
       id: 'landmarks-circle', type: 'symbol', minzoom: 10,
@@ -4497,6 +4499,7 @@ export const AviationMap = React.memo(function AviationMap({
           // power-line pylons of the basemap stack (@2x/@3x carry the scale: scripts/gen-pylon-icon.mjs)
           [PYLON_IMAGE]:      require('../../assets/poi_icons/power-pylon.png'),
           [WINDSOCK_IMAGE]:   require('../../assets/poi_icons/ad-windsock.png'),
+          [OSM_HELIPAD_IMAGE]: require('../../assets/poi_icons/osm-helipad.png'),
           'obs-wind-turbine': require('../../assets/poi_icons/obs-wind-turbine.png'),
           'obs-tower':        require('../../assets/poi_icons/obs-tower.png'),
           'obs-chimney':      require('../../assets/poi_icons/obs-chimney.png'),

@@ -39,6 +39,7 @@ const ICONS = [
   ['ad-heliport-mil', AD.military, 56, 'ad-heliport'],
   // unverified OSM strip and OSM windsock (own colours in the SVG)
   ['ad-osm', AD.minor, 56],
+  ['osm-helipad', AD.heliport, 56],
   ['ad-windsock', AD.civil, 56],
   // Runway chart symbols (web scripts/gen-aerodrome-icons.mjs): colours are
   // in the SVGs, the tint only fills unset parts.

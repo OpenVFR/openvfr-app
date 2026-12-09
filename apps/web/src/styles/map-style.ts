@@ -4,7 +4,7 @@ import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
 import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, RUNWAY_COLORS } from '@open-vfr/shared/featureColors'
-import { WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { OSM_HELIPAD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import {
   RUNWAY_LABEL_DEFAULT_SIZE,
   RUNWAY_LABEL_DEFAULT_OPACITY,
@@ -520,7 +520,8 @@ export const LAYER_GROUPS: LayerGroup[] = [
     id: 'aerodromes',
     label: 'Aerodromes',
     cssClass: 'groupAerodromes',
-    layerIds: ['aerodromes-icon', 'aerodromes-label', 'aerodromes-atc-ring', 'aerodromes-notam-hint'],
+    // helipad-osm: OSM helipads (aeroways source), not official heliports
+    layerIds: ['aerodromes-icon', 'aerodromes-label', 'aerodromes-atc-ring', 'aerodromes-notam-hint', 'helipad-osm'],
     defaultOn: true,
     section: 'Aerodromes',
   },
@@ -1718,6 +1719,8 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
 
       // ── OSM windsocks at the aerodromes (shared spec, same switch as the taxiways) ──
       { ...WINDSOCK_LAYER, source: 'osm-aeroways' } as unknown as StyleSpecification['layers'][number],
+      // ── OSM helipads (shared spec, under the Aerodromes switch) ──
+      { ...OSM_HELIPAD_LAYER, source: 'osm-aeroways' } as unknown as StyleSpecification['layers'][number],
 
       // ── Layer 11b: Towered-airport ATC status ring ────────────────────────
       // Drawn UNDER the icon symbol layer (declared before it) so the icon

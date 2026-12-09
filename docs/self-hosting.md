@@ -40,7 +40,7 @@ native reads the same files over HTTP from wherever you serve them (see
 | `se-runways.geojson` | GeoJSON | Runway centerlines |
 | `se-obstacles.geojson` | GeoJSON | Obstacle points (towers, turbines, etc.) |
 | `se-landmarks.geojson` | GeoJSON | Visual landmarks (churches, masts, water towers) |
-| `se-aeroways.geojson` | GeoJSON | Taxiways/aprons/unlabelled runways, windsocks (points) |
+| `se-aeroways.geojson` | GeoJSON | Taxiways/aprons/unlabelled runways, windsocks and helipads (points) |
 | `se-water.geojson` | GeoJSON | Water polygons (kept for older app versions' offline download; the apps and the API no longer read it) |
 | `se-lakes.geojson` | GeoJSON | Large lakes (surface 10 km² or more), simplified polygons taken from the water polygons; the glide check ("can I land on water") reads this file. Without it, the glide check covers the sea only and the briefing says so |
 | `se-landuse.pmtiles` | PMTiles | Landuse polygons (farmland/residential/etc.), tiled |
