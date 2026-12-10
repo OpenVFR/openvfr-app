@@ -43,13 +43,15 @@ export function airspaceUnitFrequencies(
   const out: AirspaceUnitFrequency[] = []
   for (const a of [...airspaces].sort((x, y) => x.lower_ft - y.lower_ft)) {
     if (a.lower_ft > ceiling) continue
-    for (const f of a.frequencies ?? []) {
+    for (const f of sortFrequencies(a.frequencies ?? [])) {
       if (f.freq_mhz == null) continue
       const k = Math.round(f.freq_mhz * 1000)
       if (own.has(k) || seen.has(k)) continue
       seen.add(k)
       out.push({ service: f.service, freq_mhz: f.freq_mhz, callsign: f.callsign, ...(f.note ? { note: f.note } : {}), airspace: a.name, airspaceClass: a.class, lower: a.lower })
+      if (out.length >= MAX_UNIT_ROWS) break
     }
+    if (out.length >= MAX_UNIT_ROWS) break
   }
-  return sortFrequencies(out).slice(0, MAX_UNIT_ROWS)
+  return sortFrequencies(out)
 }

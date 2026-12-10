@@ -4168,12 +4168,11 @@ export const AviationMap = React.memo(function AviationMap({
           </GeoJSONSource>
         )}
 
-        {dupActiveAirspaceFC && dupActiveAirspaceFC.features.length > 0 && (
-          <GeoJSONSource id="dup-active-airspace-src" data={dupActiveAirspaceFC} onPress={() => {}}>
-            <Layer id="dup-active-airspace-fill" type="fill" paint={{ 'fill-color': '#f08c00', 'fill-opacity': 0.16 }} />
-            <Layer id="dup-active-airspace-border" type="line" paint={{ 'line-color': '#f08c00', 'line-width': 3, 'line-opacity': 0.9 }} />
-          </GeoJSONSource>
-        )}
+        {/* Always mounted (empty when off or outside active plan windows): MapLibre Native throws on re-adding a removed source id. */}
+        <GeoJSONSource id="dup-active-airspace-src" data={dupActiveAirspaceFC ?? EMPTY_FC} onPress={() => {}}>
+          <Layer id="dup-active-airspace-fill" type="fill" paint={{ 'fill-color': '#f08c00', 'fill-opacity': 0.16 }} />
+          <Layer id="dup-active-airspace-border" type="line" paint={{ 'line-color': '#f08c00', 'line-width': 3, 'line-opacity': 0.9 }} />
+        </GeoJSONSource>
 
         {notamPolygonsFC && notamPolygonsFC.features.length > 0 && (
           <GeoJSONSource id="notam-polygons-src" data={notamPolygonsFC} onPress={() => {}}>

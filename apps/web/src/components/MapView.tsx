@@ -1552,7 +1552,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   )
   const { matches: notamAirspaceMatches, matchedNotamIds } = useNotamAirspaceMatch(mapNotams)
   // Restricted/danger areas the country's Daily Use Plan has active now (planned activity), see useDailyUsePlanAreas.ts.
-  const dupActiveAreas = useDailyUsePlanAreas()
+  const dupActiveAreas = useDailyUsePlanAreas(visibility['restricted'] ?? true)
   const matchedAirspaceRef = useRef(notamAirspaceMatches)
   useEffect(() => { matchedAirspaceRef.current = notamAirspaceMatches }, [notamAirspaceMatches])
 

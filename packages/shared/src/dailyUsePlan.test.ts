@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { plannedActiveDesignators, plannedActiveFeatures, areaDesignator, configureDailyUsePlans, dailyUsePlanLines, loadDailyUsePlans, parseDailyUsePlans, PLAN_CACHE_MS } from './dailyUsePlan'
+import {
+  plannedActiveDesignators, plannedActiveFeatures, areaDesignator, configureDailyUsePlans, dailyUsePlanLines,
+  invalidateDailyUsePlans, loadDailyUsePlans, parseDailyUsePlans, PLAN_CACHE_MS, watchDailyUsePlanAreas,
+} from './dailyUsePlan'
 
 const row = (desig: string, start_raw: string, end_raw: string, extra = {}) => ({ desig, name: 'X', upper: '2000ft', start: null as string | null, end: null as string | null, start_raw, end_raw, activity: '', info: '', section: '1. R/D', ...extra })
 const FILE = {
@@ -77,16 +80,90 @@ describe('dailyUsePlan', () => {
     expect(dailyUsePlanLines('ESR16 X', parseDailyUsePlans(FILE), Date.parse('2026-12-20T00:00:00Z'))).toBeNull()
   })
 
-  it('loads through the platform loader, caches, and never throws', async () => {
+  it('loads through the platform loader, caches, keeps stale plans on transient error, deduplicates in-flight loads, and invalidates', async () => {
     expect(await loadDailyUsePlans(NOW)).toEqual([])
     let n = 0
     configureDailyUsePlans(async () => { n++; return [FILE] })
-    expect(await loadDailyUsePlans(NOW)).toHaveLength(3)
+    const [a, b] = await Promise.all([loadDailyUsePlans(NOW), loadDailyUsePlans(NOW)])
+    expect(a).toHaveLength(3)
+    expect(b).toHaveLength(3)
+    expect(n).toBe(1)
     await loadDailyUsePlans(NOW + 1000)
     expect(n).toBe(1)
     await loadDailyUsePlans(NOW + PLAN_CACHE_MS + 1)
     expect(n).toBe(2)
-    configureDailyUsePlans(async () => { throw new Error('offline') })
+
+    // Transient failure after cache expiry keeps the last good plans instead of wiping them.
+    let fail = true
+    configureDailyUsePlans(async () => {
+      n++
+      if (fail) throw new Error('offline')
+      return [FILE]
+    })
     expect(await loadDailyUsePlans(NOW)).toEqual([])
+    fail = false
+    expect(await loadDailyUsePlans(NOW + 1)).toHaveLength(3)
+    fail = true
+    expect(await loadDailyUsePlans(NOW + PLAN_CACHE_MS + 2)).toHaveLength(3)
+
+    // Invalidation clears the cache so the next country / manifest version does not see stale plans.
+    invalidateDailyUsePlans()
+    expect(await loadDailyUsePlans(NOW + PLAN_CACHE_MS + 3)).toEqual([])
+  })
+
+  it('deduplicates multiple versions of the same day to the latest version in popup lines', () => {
+    const dup = parseDailyUsePlans({
+      ...FILE,
+      plans: [
+        { date: '2026-12-10', version: 3, created: '2026-12-10T10:00:00Z', areas: { ESR16: [row('ESR16', '06:00', '08:00')] } },
+        { date: '2026-12-10', version: 5, created: '2026-12-10T17:57:15Z', areas: { ESR16: [row('ESR16', '09:00', '15:00')] } },
+      ],
+    })
+    const t = dailyUsePlanLines('ESR16 KUNGSÄNGEN', dup, NOW)!
+    expect(t).toContain('version 5')
+    expect(t).not.toContain('version 3')
+    expect(t).not.toContain('06:00Z')
+  })
+
+  it('normalizes missing or non-string row fields without throwing', () => {
+    const partial = parseDailyUsePlans({
+      ...FILE,
+      plans: [{
+        date: '2026-12-10',
+        version: 1,
+        created: null,
+        areas: {
+          ESR16: [{ start_raw: '09:00', end_raw: null, activity: 42, info: undefined, section: null }],
+        },
+      }],
+    })
+    expect(partial[0]?.areas['ESR16']).toHaveLength(1)
+    expect(dailyUsePlanLines('ESR16 KUNGSÄNGEN', partial, NOW)).toContain('from 09:00Z')
+    expect(() => plannedActiveDesignators(partial, NOW)).not.toThrow()
+  })
+
+  it('watches active plan polygons and stops on cleanup', async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    const start = new Date(Date.now() - 60_000).toISOString()
+    const end = new Date(Date.now() + 3600_000).toISOString()
+    configureDailyUsePlans(async () => [{
+      ...FILE,
+      plans: [{ date: today, version: 1, created: null, areas: { ESR16: [{ ...row('ESR16', '00:00', '23:59'), start, end }] } }],
+    }])
+    const fc = {
+      type: 'FeatureCollection' as const,
+      features: [{
+        type: 'Feature' as const,
+        properties: { name: 'ESR16 KUNGSÄNGEN', class: 'R', type: 'R' },
+        geometry: { type: 'Polygon' as const, coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] },
+      }],
+    }
+    const seen: string[][] = []
+    const stop = watchDailyUsePlanAreas(async () => fc, (features) => {
+      seen.push(features.map((f) => String(f.properties?.name ?? '')))
+    }, 60_000)
+    await new Promise((r) => setTimeout(r, 20))
+    stop()
+    expect(seen).toEqual([['ESR16 KUNGSÄNGEN']])
   })
 })

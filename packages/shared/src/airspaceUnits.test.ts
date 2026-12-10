@@ -27,4 +27,33 @@ describe('airspaceUnitFrequencies', () => {
     const got = airspaceUnitFrequencies([area('HIGH CTA', 9500, [{ freq_mhz: 128.7, callsign: 'SWEDEN CONTROL', service: 'ACC' }])], 300)
     expect(got).toEqual([])
   })
+
+  it('keeps the units of the lowest areas before sorting by service rank when capped at MAX_UNIT_ROWS', () => {
+    const got = airspaceUnitFrequencies([
+      area('HIGH TMA', 4500, [
+        { freq_mhz: 120.1, callsign: 'HIGH ATIS', service: 'ATIS' },
+        { freq_mhz: 120.2, callsign: 'HIGH APP 1', service: 'APP' },
+        { freq_mhz: 120.3, callsign: 'HIGH APP 2', service: 'APP' },
+      ]),
+      area('LOW TIZ', 0, [
+        { freq_mhz: 118.1, callsign: 'LOW INFO', service: 'FIS' },
+        { freq_mhz: 118.2, callsign: 'LOW AFIS', service: 'AFIS' },
+      ]),
+      area('MID TMA', 1500, [
+        { freq_mhz: 119.1, callsign: 'MID APP 1', service: 'APP' },
+        { freq_mhz: 119.2, callsign: 'MID APP 2', service: 'APP' },
+        { freq_mhz: 119.3, callsign: 'MID ACC', service: 'ACC' },
+      ]),
+    ], 100)
+    // 2 from LOW TIZ + 3 from MID TMA + 1 (highest-ranked: ATIS) from HIGH TMA = 6 rows, then sorted by service rank.
+    expect(got).toHaveLength(6)
+    expect(got.map((g) => g.callsign)).toEqual([
+      'HIGH ATIS',
+      'LOW AFIS',
+      'MID APP 1',
+      'MID APP 2',
+      'LOW INFO',
+      'MID ACC',
+    ])
+  })
 })

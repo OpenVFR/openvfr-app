@@ -4,8 +4,9 @@
  */
 
 import { onTileManifestChanged } from '@open-vfr/shared/tileManifest'
-import { configureDailyUsePlans } from '@open-vfr/shared/dailyUsePlan'
-import { TILE_BASE, activeCountry, tileFileUrl, tileFileUrlReady, tileUrlReady, type TileKey } from '../config'
+import { configureDailyUsePlans, invalidateDailyUsePlans } from '@open-vfr/shared/dailyUsePlan'
+import { fetchWithRetry } from '@open-vfr/shared/fetchWithRetry'
+import { TILE_BASE, activeCountry, onTileDataChange, tileFileUrl, tileFileUrlReady, tileUrlReady, type TileKey } from '../config'
 import { readCachedAssetJson } from './offlineCache'
 
 // ---------------------------------------------------------------------------
@@ -99,11 +100,14 @@ export function loadGeoJsonOnce(url: string): Promise<GeoJSON.FeatureCollection>
   return p
 }
 
-// Daily Use Plan of the active country (optional file `<cc>-activation.json`: a country without a plan has none, a 404 is normal).
-// Network only: the plan changes several times a day, an old offline copy would be wrong.
+// Daily Use Plan of the active country (optional file `<cc>-activation.json`: only a 404 means no plan, while transient network /
+// server errors reject so loadDailyUsePlans keeps the last good plans). Network only: the plan changes several times a day, an old
+// offline copy would be wrong.
 configureDailyUsePlans(async () => {
-  try {
-    const res = await fetch(await tileFileUrlReady(`${activeCountry()}-activation.json`), { credentials: 'include' })
-    return res.ok ? [await res.json() as unknown] : []
-  } catch { return [] }
+  const url = await tileFileUrlReady(`${activeCountry()}-activation.json`)
+  const res = await fetchWithRetry(url, { credentials: 'include' })
+  if (res.status === 404) return []
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`)
+  return [await res.json() as unknown]
 })
+onTileDataChange(invalidateDailyUsePlans)
