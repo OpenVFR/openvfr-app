@@ -60,11 +60,11 @@ export function OfflineDataScreen() {
   )
 }
 
-const LEVEL_NAME: Record<OfflineDetailLevel, string> = { low: 'Overview', medium: 'Standard', high: 'Everything' }
+const LEVEL_NAME: Record<OfflineDetailLevel, string> = { low: 'Coarse', medium: 'Standard', high: 'Detailed' }
 const LEVEL_HELP: Record<OfflineDetailLevel, string> = {
-  low: 'Overview: the map for overview flying; the smallest download.',
+  low: 'Coarse: roads and towns for overview flying; the smallest download.',
   medium: 'Standard: the usual detail for VFR navigation.',
-  high: 'Everything: all roads and paths; the largest download.',
+  high: 'Detailed: all roads and paths; the largest download.',
 }
 
 /** What happens to a country on "Download / Update": state-specific, so unticking a stored one does not read like removal. */

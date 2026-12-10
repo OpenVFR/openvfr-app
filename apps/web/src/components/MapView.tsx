@@ -5177,6 +5177,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
     countries: availableCountries,
     selectedCountries: selectedRegions,
     countryChosen,
+    homeIcao: homeAirfield?.icao ?? null,
+    // the airfield's country is where the pilot flies: the home country follows (changed on its own afterwards if wanted)
+    onHomeAirfieldChoose: (e: { id: string; name: string; lng: number; lat: number; cc: string }) => {
+      setHomeAirfield({ icao: e.id, name: e.name, lng: e.lng, lat: e.lat })
+      if (availableCountries?.some(c => c.code === e.cc) && !selectedRegions.includes(e.cc)) setSelectedRegions([e.cc])
+    },
+    onHomeAirfieldClear: () => setHomeAirfield(null),
     onSelectedCountriesChange: setSelectedRegions,
     theme,
     onThemeChange: setTheme,

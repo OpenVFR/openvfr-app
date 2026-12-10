@@ -188,6 +188,7 @@
     "./basemapStack": "./src/basemapStack.ts",
     "./countryList": "./src/countryList.ts",
     "./homeCountryText": "./src/homeCountryText.ts",
+    "./homeAirfield": "./src/homeAirfield.ts",
     "./modalGate": "./src/modalGate.ts",
     "./chartsIndex": "./src/chartsIndex.ts",
     "./chartDocument": "./src/chartDocument.ts",

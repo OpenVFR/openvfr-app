@@ -2,7 +2,7 @@
  * SettingsScreen — app preferences.
  */
 
-import React, { useState, useCallback, useEffect, useRef } from 'react'
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import {
   View, Text, Switch, ScrollView, TextInput,
@@ -36,13 +36,18 @@ import { useAerodromeElevation } from '../hooks/useAerodromeElevation'
 import { useNearestAerodrome } from '../hooks/useNearestAerodrome'
 import { useCountries } from '../hooks/useCountries'
 import { CountryCard } from '../components/CountryCard'
+import { ClearableTextInput } from '../components/ClearableTextInput'
+import { getServedCountries } from '@open-vfr/shared/countryData'
+import { loadCountryGeoJson } from '../utils/geoJsonCache'
 import { deviceLocaleTag, suggestedCountry } from '@open-vfr/shared/countryList'
+import { aerodromeEntriesOfFile, HOME_AIRFIELD_HELP, HOME_AIRFIELD_NONE, HOME_AIRFIELD_SEARCH_PLACEHOLDER, HOME_AIRFIELD_TITLE, searchAerodromes } from '@open-vfr/shared/homeAirfield'
+import { SEARCH_INDEX_FILE, loadSearchIndex, searchIndexPublished, type SearchEntry } from '@open-vfr/shared/searchIndex'
 import { HOME_COUNTRY_AUTO_NOTE, HOME_COUNTRY_HELP_NATIVE, HOME_COUNTRY_TITLE } from '@open-vfr/shared/homeCountryText'
 import { useFlightActive } from '../utils/flightActive'
 import { useFlightLogSync } from '../hooks/useFlightLogSync'
 import { qnhFromStationPressure } from '@open-vfr/shared/baroAltitude'
 import { Location } from 'expo-location/next'
-import { API_BASE, TILE_BASE, SITE_BASE } from '../config'
+import { API_BASE, TILE_BASE, SITE_BASE, tileFileUrlReady } from '../config'
 import { runningUpdate } from '../appUpdates'
 import * as Updates from 'expo-updates'
 import { refreshTileManifest, getCachedTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
@@ -663,6 +668,7 @@ export function SettingsScreen() {
 
       <Section title="Country">
         <CountriesSection />
+        <HomeAirfieldSection />
         <AiracStatusRows data={dataStatus} />
       </Section>
 
@@ -944,6 +950,110 @@ function CountriesSection() {
               secondaryLabel="Cancel"
               onSecondary={() => setOpen(false)}
             />
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
+  )
+}
+
+/**
+ * Home airfield: a row that opens a search of the published aerodrome index. Choosing one also makes its country the
+ * home country (the setting above); Clear removes the airfield only. Not in flight (the country change reloads the map).
+ */
+function HomeAirfieldSection() {
+  const styles = useThemedStyles(makeStyles)
+  const { settings, update } = useSettingsContext()
+  const { available, selected, setSelected } = useCountries()
+  const inFlight = useFlightActive()
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [index, setIndex] = useState<SearchEntry[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  useEffect(() => { if (open && inFlight) setOpen(false) }, [open, inFlight])
+  const requested = useRef(false)
+  useEffect(() => {
+    if (!open || requested.current) return
+    requested.current = true
+    setLoading(true)
+    ;(async () => {
+      try {
+        // the published search index, else the aerodromes files of the served countries (a deployment without the index)
+        const url = await tileFileUrlReady(SEARCH_INDEX_FILE)
+        let entries = searchIndexPublished() ? await loadSearchIndex(url) : null
+        if (!entries) {
+          const lists = await Promise.all(getServedCountries().map(cc =>
+            loadCountryGeoJson(cc, 'aerodromes').then(fc => aerodromeEntriesOfFile(cc, fc as never)).catch(() => [] as SearchEntry[])))
+          const all = lists.flat()
+          entries = all.length > 0 ? all : null
+        }
+        setIndex(entries)
+        if (!entries) requested.current = false
+      } catch { requested.current = false } finally { setLoading(false) }
+    })()
+  }, [open])
+  const results = useMemo(() => (index ? searchAerodromes(index, query) : []), [index, query])
+  const home = settings.homeAirfield
+  const choose = (e: SearchEntry) => {
+    setOpen(false); setQuery('')
+    void update({ homeAirfield: e.id.toUpperCase() })
+    // the airfield's country is where the pilot flies: the home country follows (changed on its own afterwards if wanted)
+    if (available?.some(c => c.code === e.cc) && !selected.includes(e.cc)) setSelected([e.cc])
+  }
+  return (
+    <>
+      <TouchableOpacity
+        style={[styles.row, inFlight && { opacity: 0.4 }]}
+        disabled={inFlight}
+        onPress={() => { setQuery(''); setOpen(true) }}
+        accessibilityRole="button"
+        accessibilityLabel={`${HOME_AIRFIELD_TITLE}: ${home || HOME_AIRFIELD_NONE}`}
+        accessibilityHint={inFlight ? 'Not available during flight' : 'Opens the airfield search'}
+        testID="home-airfield-row"
+      >
+        <Text style={styles.rowLabel}>{HOME_AIRFIELD_TITLE}</Text>
+        <Text style={styles.dropdownValue}>{home || HOME_AIRFIELD_NONE}{'  \u25BE'}</Text>
+      </TouchableOpacity>
+      <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>{HOME_AIRFIELD_HELP}</Text>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        {/* near the top: the results stay above the on-screen keyboard */}
+        <Pressable style={[styles.countryBackdrop, { justifyContent: 'flex-start', paddingTop: theme.space6 }]} onPress={() => setOpen(false)} accessible={false}>
+          <Pressable style={[styles.countryCardWrap, { alignItems: 'stretch' }]} onPress={() => {}} accessible={false}>
+            <View style={styles.airfieldCard}>
+              <Text style={styles.airfieldTitle}>{HOME_AIRFIELD_TITLE}</Text>
+              <ClearableTextInput
+                style={styles.airfieldInput}
+                value={query}
+                onChangeText={setQuery}
+                placeholder={HOME_AIRFIELD_SEARCH_PLACEHOLDER}
+                placeholderTextColor={theme.textMuted}
+                autoFocus
+                autoCapitalize="characters"
+                autoCorrect={false}
+                testID="home-airfield-search"
+              />
+              {loading && <Text style={styles.optionalWithout}>Loading the airfield list…</Text>}
+              {!loading && !index && <Text style={styles.optionalWithout}>The airfield list is not available now (needs a connection once).</Text>}
+              {/* handled taps: a tap on a result works while the keyboard is open (else the first tap only closes it) */}
+              <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 320 }}>
+                {results.map(e => (
+                  <TouchableOpacity key={`${e.cc}-${e.id}`} style={styles.dropdownItem} onPress={() => choose(e)} accessibilityRole="button" accessibilityLabel={`${e.id}, ${e.name}`}>
+                    <Text style={styles.dropdownItemText}>{e.id}  {e.name}  ·  {e.cc.toUpperCase()}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+              {!!query && index && results.length === 0 && <Text style={styles.optionalWithout}>No aerodrome matches.</Text>}
+              <View style={styles.airfieldActions}>
+                {!!home && (
+                  <TouchableOpacity onPress={() => { setOpen(false); void update({ homeAirfield: '' }) }} accessibilityRole="button">
+                    <Text style={[styles.dropdownItemText, { color: theme.statusDanger }]}>Clear home airfield</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity onPress={() => setOpen(false)} accessibilityRole="button">
+                  <Text style={styles.dropdownItemText}>Cancel</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -1450,6 +1560,25 @@ function makeStyles(theme: ScaledTheme) {
     backgroundColor: 'rgba(0,0,0,0.6)',
     padding:         theme.space4,
   },
+  airfieldCard: {
+    backgroundColor: theme.surfacePanel,
+    borderRadius:    theme.radiusMd,
+    borderWidth:     1,
+    borderColor:     theme.borderSubtle,
+    padding:         theme.space4,
+    gap:             theme.space2,
+  },
+  airfieldTitle: { color: theme.textPrimary, fontSize: theme.textMd, fontWeight: '700' },
+  airfieldInput: {
+    color:             theme.textPrimary,
+    backgroundColor:   theme.surfaceBase,
+    borderRadius:      theme.radiusSm,
+    paddingHorizontal: theme.space3,
+    paddingVertical:   theme.space2,
+    minHeight:         44,
+    fontSize:          theme.textSm,
+  },
+  airfieldActions: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: theme.space2 },
   countryCardWrap: {
     width:    '100%',
     maxWidth: 420,
