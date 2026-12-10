@@ -150,6 +150,7 @@ import { notamRegionsFor, regionsForIcaos } from '@open-vfr/shared/notamRegionSc
 import { useNotamWarnings } from '../hooks/useNotamWarnings'
 import { useNotamNotifications } from '../hooks/useNotamNotifications'
 import { useNotamAirspaceMatch } from '../hooks/useNotamAirspaceMatch'
+import { useDailyUsePlanAreas } from '../hooks/useDailyUsePlanAreas'
 import { notamMapFeatures, matchedAirspaceFeatures, notamsInWindow, NOTAM_MAP_HORIZON_MS, NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { registerTrafficIcons, selectTrafficIcon } from '../utils/trafficIcons'
@@ -1550,6 +1551,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
     [regionalNotams, notamClock],
   )
   const { matches: notamAirspaceMatches, matchedNotamIds } = useNotamAirspaceMatch(mapNotams)
+  // Restricted/danger areas the country's Daily Use Plan has active now (planned activity), see useDailyUsePlanAreas.ts.
+  const dupActiveAreas = useDailyUsePlanAreas()
   const matchedAirspaceRef = useRef(notamAirspaceMatches)
   useEffect(() => { matchedAirspaceRef.current = notamAirspaceMatches }, [notamAirspaceMatches])
 
@@ -1584,6 +1587,14 @@ export default function MapView({ auth }: { auth: AuthState }) {
 
     src.setData({ type: 'FeatureCollection', features: matchedAirspaceFeatures(notamAirspaceMatches) })
   }, [notamAirspaceMatches, mapReady])
+
+  // Feed the areas the Daily Use Plan has active now into the 'dup-active-airspace' highlight source.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    const src = map.getSource('dup-active-airspace') as import('maplibre-gl').GeoJSONSource | undefined
+    src?.setData({ type: 'FeatureCollection', features: dupActiveAreas })
+  }, [dupActiveAreas, mapReady])
 
   // Proactive lookahead alerts + silent entry/exit toasts for NOTAM circles --
   // same treatment as se-airspace.geojson polygons (useAirspaceWarnings/
@@ -3042,6 +3053,25 @@ export default function MapView({ auth }: { auth: AuthState }) {
           'line-width': 2.5,
           'line-opacity': 0.9,
         },
+      })
+
+      // ── Areas the Daily Use Plan has active now ─────────────────────────────
+      // Amber, so it reads apart from the red restricted fill and the pink NOTAM highlight. Planned activity, not a clearance.
+      map.addSource('dup-active-airspace', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      })
+      map.addLayer({
+        id: 'dup-active-airspace-fill',
+        type: 'fill',
+        source: 'dup-active-airspace',
+        paint: { 'fill-color': '#f08c00', 'fill-opacity': 0.16 },
+      })
+      map.addLayer({
+        id: 'dup-active-airspace-border',
+        type: 'line',
+        source: 'dup-active-airspace',
+        paint: { 'line-color': '#f08c00', 'line-width': 3, 'line-opacity': 0.9 },
       })
 
       // ── Point-only NOTAM markers (clustered) ─────────────────────

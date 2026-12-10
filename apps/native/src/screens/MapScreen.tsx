@@ -45,6 +45,7 @@ import { useTraffic }        from '../hooks/useTraffic'
 import { useAppActive }      from '../hooks/useAppActive'
 import { useRegionalNotams } from '../hooks/useRegionalNotams'
 import { useNotamAirspaceMatch } from '../hooks/useNotamAirspaceMatch'
+import { useDailyUsePlanAreas } from '../hooks/useDailyUsePlanAreas'
 import { notamMapFeatures, matchedAirspaceFeatures, notamsInWindow, NOTAM_MAP_HORIZON_MS } from '@open-vfr/shared/notamMapLayers'
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
@@ -919,6 +920,11 @@ function MapScreenForCountry() {
       ? { type: 'FeatureCollection' as const, features: matchedAirspaceFeatures(notamAirspaceMatches) }
       : emptyFC),
     [notamAirspaceMatches, layers.notamCircles])
+  // Restricted/danger areas the Daily Use Plan has active now (planned activity), see useDailyUsePlanAreas.ts.
+  const dupActiveAreas = useDailyUsePlanAreas(layers.restricted)
+  const dupActiveAirspaceFC = useMemo(
+    () => (layers.restricted ? { type: 'FeatureCollection' as const, features: dupActiveAreas } : emptyFC),
+    [dupActiveAreas, layers.restricted])
 
   const [aerodromeFeature, setAerodromeFeature] = useState<AerodromeFeatureProps | null>(null)
 
@@ -2060,6 +2066,7 @@ function MapScreenForCountry() {
           notamObstaclesFC={notamObstaclesFC}
           notamPolygonsFC={notamPolygonsFC}
           notamMatchedAirspaceFC={notamMatchedAirspaceFC}
+          dupActiveAirspaceFC={dupActiveAirspaceFC}
           userWaypointsFC={userWaypointsFC}
           basemapMode={layers.satellite ? 'satellite' : 'vector'}
           flyToTarget={findDestFlyTarget}

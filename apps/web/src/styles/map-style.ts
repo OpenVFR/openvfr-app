@@ -474,7 +474,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
     // R = Restricted / Danger / Prohibited areas, TRA = Temporary Reserved Areas
     label: 'Restricted / danger / TRA',
     cssClass: 'groupRestricted',
-    layerIds: ['airspace-fill-restricted', 'airspace-inset-restricted', 'airspace-border-restricted', 'airspace-border-danger', 'airspace-label-restricted'],
+    layerIds: ['airspace-fill-restricted', 'airspace-inset-restricted', 'airspace-border-restricted', 'airspace-border-danger', 'airspace-label-restricted', 'dup-active-airspace-fill', 'dup-active-airspace-border'],
     defaultOn: true,
     section: 'Airspace',
   },

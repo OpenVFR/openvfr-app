@@ -330,6 +330,9 @@ export type AviationMapProps = {
    *  by designator -- highlight over the plain airspace layers, mirrors web's
    *  'notam-matched-airspace' source (see @open-vfr/shared/notamMapLayers). */
   notamMatchedAirspaceFC?: FeatureCollection
+  /** Restricted/danger areas the country's Daily Use Plan has active now (planned activity): amber highlight, mirrors web's
+   *  'dup-active-airspace' source (see hooks/useDailyUsePlanAreas.ts). */
+  dupActiveAirspaceFC?: FeatureCollection
   /** Route planning mode — mirrors web's "Plan route" button. While true,
    *  every map tap adds a waypoint (snapped to a nearby feature within a
    *  screen-pixel radius when unambiguous) instead of opening feature popups. */
@@ -2208,6 +2211,7 @@ export const AviationMap = React.memo(function AviationMap({
   notamObstaclesFC,
   notamPolygonsFC,
   notamMatchedAirspaceFC,
+  dupActiveAirspaceFC,
   planningMode = false,
   editLocked = false,
   unlockedLeg = null,
@@ -4161,6 +4165,13 @@ export const AviationMap = React.memo(function AviationMap({
               id="notam-matched-airspace-border" type="line"
               paint={{ 'line-color': '#e64980', 'line-width': 2.5, 'line-opacity': 0.9 }}
             />
+          </GeoJSONSource>
+        )}
+
+        {dupActiveAirspaceFC && dupActiveAirspaceFC.features.length > 0 && (
+          <GeoJSONSource id="dup-active-airspace-src" data={dupActiveAirspaceFC} onPress={() => {}}>
+            <Layer id="dup-active-airspace-fill" type="fill" paint={{ 'fill-color': '#f08c00', 'fill-opacity': 0.16 }} />
+            <Layer id="dup-active-airspace-border" type="line" paint={{ 'line-color': '#f08c00', 'line-width': 3, 'line-opacity': 0.9 }} />
           </GeoJSONSource>
         )}
 

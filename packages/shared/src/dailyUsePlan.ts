@@ -10,10 +10,15 @@
  * Each platform registers how to load the files once (configureDailyUsePlans); loading never throws (no file, no plan).
  */
 
+import type { Feature, MultiPolygon, Polygon } from 'geojson'
+
 export interface DailyUsePlanRow {
   desig: string
   name: string
   upper: string
+  /** The window in UTC (ISO), null when the plan's cells could not be resolved. */
+  start: string | null
+  end: string | null
   start_raw: string
   end_raw: string
   activity: string
@@ -48,7 +53,9 @@ export function parseDailyUsePlans(raw: unknown): DailyUsePlan[] {
     const areas: Record<string, DailyUsePlanRow[]> = {}
     for (const [desig, rows] of Object.entries((q['areas'] ?? {}) as Record<string, unknown>)) {
       if (!Array.isArray(rows)) continue
-      areas[desig] = rows.filter((x): x is DailyUsePlanRow => !!x && typeof x === 'object' && typeof (x as DailyUsePlanRow).start_raw === 'string')
+      areas[desig] = rows
+        .filter((x): x is DailyUsePlanRow => !!x && typeof x === 'object' && typeof (x as DailyUsePlanRow).start_raw === 'string')
+        .map((x) => ({ ...x, start: typeof x.start === 'string' ? x.start : null, end: typeof x.end === 'string' ? x.end : null }))
     }
     out.push({
       country: String(r['country'] ?? ''),
@@ -133,4 +140,42 @@ export function dailyUsePlanLines(name: string, plans: readonly DailyUsePlan[], 
   const who = mine[0]!.attribution
   lines.push(`Planned activity only, not a clearance: check NOTAM before flight.${who ? ` Source: ${who}.` : ''}`)
   return lines.join('\n')
+}
+
+/** The plan sections that list standing areas (H24 active, military flight permitted): charted as they are, nothing planned about them. */
+const STANDING_SECTION = /^[78]\./
+
+/** A window this long is a standing or seasonal use (a year-long area, a winter's laser zone), not what the day's plan is about: no highlight. */
+const SEASONAL_MS = 31 * 24 * 3600 * 1000
+
+/**
+ * Designators whose area the plan of today (UTC) has active right now: a row whose window contains `nowMs`. Standing areas
+ * (sections 7 and 8) and windows of a month or more are left out. Planned activity, not a clearance: this only marks the area on the map, the text says the rest.
+ */
+export function plannedActiveDesignators(plans: readonly DailyUsePlan[], nowMs: number = Date.now()): Set<string> {
+  const today = new Date(nowMs).toISOString().slice(0, 10)
+  const out = new Set<string>()
+  const plan = plans.filter((p) => p.date === today).sort((a, b) => b.version - a.version)[0]
+  if (!plan) return out
+  for (const [desig, rows] of Object.entries(plan.areas)) {
+    for (const r of rows) {
+      if (STANDING_SECTION.test(r.section) || !r.start || !r.end) continue
+      const a = Date.parse(r.start)
+      const b = Date.parse(r.end)
+      if (b - a >= SEASONAL_MS) continue
+      if (a <= nowMs && nowMs <= b) { out.add(desig); break }
+    }
+  }
+  return out
+}
+
+/** The charted polygons of the areas the plan has active now, for a highlight source (properties: name). */
+export function plannedActiveFeatures(
+  index: readonly { name: string; designator: string; geometry: Polygon | MultiPolygon }[],
+  plans: readonly DailyUsePlan[],
+  nowMs: number = Date.now(),
+): Feature<Polygon | MultiPolygon>[] {
+  const active = plannedActiveDesignators(plans, nowMs)
+  if (active.size === 0) return []
+  return index.filter((e) => active.has(e.designator)).map((e) => ({ type: 'Feature', geometry: e.geometry, properties: { name: e.name } }))
 }

@@ -82,6 +82,9 @@ On native the same switches are in the **Map display** sheet:
   Use Plan: the planned times today and tomorrow, with the plan's version and
   creation time, or "not listed". It is planned activity only, not a
   clearance, and the plan changes several times a day: check the NOTAMs.
+  With the restricted / danger layer on, a Swedish area that today's plan has
+  active right now is outlined in amber on the map (areas listed for months,
+  and the standing ones, are not).
 
 ## Terrain colour
 

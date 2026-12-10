@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { areaDesignator, configureDailyUsePlans, dailyUsePlanLines, loadDailyUsePlans, parseDailyUsePlans, PLAN_CACHE_MS } from './dailyUsePlan'
+import { plannedActiveDesignators, plannedActiveFeatures, areaDesignator, configureDailyUsePlans, dailyUsePlanLines, loadDailyUsePlans, parseDailyUsePlans, PLAN_CACHE_MS } from './dailyUsePlan'
 
-const row = (desig: string, start_raw: string, end_raw: string, extra = {}) => ({ desig, name: 'X', upper: '2000ft', start_raw, end_raw, activity: '', info: '', section: '1. R/D', ...extra })
+const row = (desig: string, start_raw: string, end_raw: string, extra = {}) => ({ desig, name: 'X', upper: '2000ft', start: null as string | null, end: null as string | null, start_raw, end_raw, activity: '', info: '', section: '1. R/D', ...extra })
 const FILE = {
   schema: 'openvfr.activation/1', country: 'se', source: { name: 'LFV Daily Use Plan', attribution: 'LFV' },
   plans: [
@@ -11,6 +11,30 @@ const FILE = {
   ],
 }
 const NOW = Date.parse('2026-12-10T10:00:00Z')
+
+describe('planned active now', () => {
+  const win = (desig: string, start: string, end: string, section = '1. R/D') => ({ ...row(desig, 'x', 'y', { section }), start, end })
+  const plans = parseDailyUsePlans({ ...FILE, plans: [
+    { date: '2026-12-10', version: 5, created: null, areas: {
+      ESR16: [win('ESR16', '2026-12-10T09:00:00Z', '2026-12-10T15:00:00Z'), win('ESR16', '2026-12-10T18:00:00Z', '2026-12-10T21:00:00Z')],
+      ESR47: [win('ESR47', '2026-01-01T00:00:00Z', '2026-12-31T23:59:59Z', '7. R/D H24 Active')],
+      ESR22A: [{ ...row('ESR22A', 'x', 'y') }],
+      ESD182: [win('ESD182', '2026-11-26T00:00:00Z', '2027-01-31T23:59:59Z')],   // a winter's laser zone: not today's news
+    } },
+    { date: '2026-12-11', version: 1, created: null, areas: { ESR45: [win('ESR45', '2026-12-10T00:00:00Z', '2026-12-13T23:59:59Z')] } },
+  ] })
+  it('marks the areas whose window contains now, not standing areas, not other days plans', () => {
+    expect([...plannedActiveDesignators(plans, Date.parse('2026-12-10T10:00:00Z'))]).toEqual(['ESR16'])
+    expect([...plannedActiveDesignators(plans, Date.parse('2026-12-10T16:00:00Z'))]).toEqual([])
+    expect([...plannedActiveDesignators(plans, Date.parse('2026-12-10T19:00:00Z'))]).toEqual(['ESR16'])
+    expect(plannedActiveDesignators(plans, Date.parse('2026-12-20T10:00:00Z')).size).toBe(0)
+  })
+  it('gives the polygons of the active areas', () => {
+    const g = { type: 'Polygon' as const, coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] }
+    const idx = [{ name: 'ESR16 KUNGSÄNGEN', designator: 'ESR16', geometry: g }, { name: 'ESR160 X', designator: 'ESR160', geometry: g }]
+    expect(plannedActiveFeatures(idx, plans, Date.parse('2026-12-10T10:00:00Z')).map((f) => f.properties?.name)).toEqual(['ESR16 KUNGSÄNGEN'])
+  })
+})
 
 describe('dailyUsePlan', () => {
   beforeEach(() => configureDailyUsePlans(null))

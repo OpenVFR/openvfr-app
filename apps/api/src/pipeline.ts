@@ -27,6 +27,8 @@ export const PIPELINE_JOBS = {
   // Soaring sectors added to the airspace file as class GLDR; keep in sync with the pipeline's gliding_sectors_ext.py FETCHERS.
   // Sweden: Svenska Segelflygförbundet (OpenAir). Denmark: soaringweb.org's AY GSEC blocks (unofficial, volunteer-maintained).
   gliding_sectors: { label: 'Gliding sectors', when: 'ready', countries: ['se', 'dk'] },
+  // Daily Use Plan into <cc>-activation.json (planned activity of restricted / danger areas); keep in sync with the pipeline's dup_activation.py FETCHERS.
+  dup_activation: { label: 'Daily use plan', when: 'ready', countries: ['se'] },
   obstacles:    { label: 'Obstacles',                 when: 'ready' },
   landmarks:    { label: 'Landmarks',                 when: 'ready' },
   water:        { label: 'Water',                     when: 'ready' },
