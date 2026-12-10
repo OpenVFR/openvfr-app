@@ -34,7 +34,13 @@
         "react-native-safe-area-context",
         "react-native-keyboard-controller",
         "react-native-svg",
-        "@react-native-community/slider"
+        "@react-native-community/slider",
+        "expo",
+        "react-native",
+        "expo-file-system",
+        "expo-secure-store",
+        "expo-status-bar",
+        "@expo/ui"
       ]
     },
     "autolinking": {
