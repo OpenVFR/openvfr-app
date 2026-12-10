@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { countriesInScope, countriesNearView, routeOfflineGaps, retainRecentCountries, capMapCountries, approxViewBounds, trackCountries } from './countryScope'
+import { countriesInScope, countriesNearView, routeOfflineGaps, retainRecentCountries, capMapCountries, approxViewBounds, trackCountries, groundSourcesWanted } from './countryScope'
 
 const served = ['se', 'dk', 'de', 'at']
 
@@ -100,4 +100,13 @@ test('trackCountries: the served countries a logged track crosses', () => {
   const track = [{ lat: 55.6, lng: 13.0 }, ...Array.from({ length: 40 }, (_, i) => ({ lat: 55.6 - i * 0.05, lng: 13.0 - i * 0.07 }))]
   expect(trackCountries(JSON.stringify(track), served)).toEqual(expect.arrayContaining(['se', 'dk']))
   expect(trackCountries('not json', served)).toEqual([])
+})
+
+test('groundSourcesWanted: off in an overview, on from zoom 6.2, off again below 5.7 (hysteresis)', () => {
+  expect(groundSourcesWanted(5.3, false)).toBe(false)
+  expect(groundSourcesWanted(6.1, false)).toBe(false)
+  expect(groundSourcesWanted(6.2, false)).toBe(true)
+  expect(groundSourcesWanted(5.9, true)).toBe(true)
+  expect(groundSourcesWanted(5.6, true)).toBe(false)
+  expect(groundSourcesWanted(12, false)).toBe(true)
 })
