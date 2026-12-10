@@ -49,15 +49,22 @@ import { notamMapFeatures, matchedAirspaceFeatures, notamsInWindow, NOTAM_MAP_HO
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
-import { useCountries, useActiveCountry } from '../hooks/useCountries'
+import { trafficCells } from '@open-vfr/shared/trafficCells'
+import { useCountries, useHomeCountry, useServedCountries } from '../hooks/useCountries'
+import { setActiveCountries, setSafetyCountries, getServedCountries } from '@open-vfr/shared/countryData'
+import { useAviationAutoSave } from '../hooks/useAviationAutoSave'
+import { airacNoticeText } from '@open-vfr/shared/deviceAviationData'
+import { OfflineStatusBanner } from '../components/OfflineStatusBanner'
+import { scopeSets, countriesNearView, retainRecentCountries, capMapCountries, approxViewBounds } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { NotificationCenter } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
-import { tileUrlReady, fetchTile } from '../config'
-import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { homeCountry, tileFileUrlReady } from '../config'
+import { tileDataSourceReady, loadCountryGeoJson } from '../utils/geoJsonCache'
+import { SEARCH_INDEX_FILE, aerodromeCountry, loadSearchIndex, searchIndexPublished } from '@open-vfr/shared/searchIndex'
 import { localInfo } from '@open-vfr/shared/aerodromeDetails'
 import { setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { parseMapLink, hasMapLink } from '@open-vfr/shared/deepLink'
@@ -80,6 +87,7 @@ const LANDMARK_LABELS: Record<string, string> = {
   windmill: 'Windmill',
   water_tower: 'Water tower',
   chimney: 'Chimney',
+  lighthouse: 'Lighthouse',
 }
 
 /** GeoJSON aerodrome feature properties -> AerodromePopup props. Nested
@@ -107,6 +115,9 @@ function aerodromePropsFromFeature(p: Record<string, unknown>, coords: [number, 
     lat: coords ? coords[1] : undefined,
     ad_use:       typeof p.ad_use === 'string' ? p.ad_use : undefined,
     unofficial:   p.unofficial === true,
+    source:       typeof p.source === 'string' ? p.source : undefined,
+    parachuting:  p.parachuting === true,
+    model_flying: p.model_flying === true,
     local: localInfo(p),
   }
 }
@@ -196,7 +207,6 @@ import { isLowMemoryDevice } from '../utils/deviceMemory'
 import { NativeSheet } from '../components/NativeSheet'
 import { BaroPromptModal } from '../components/BaroPromptModal'
 import { alertCardBudget } from '@open-vfr/shared/alertStack'
-import { CountryPromptModal } from '../components/CountryPromptModal'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
 import { CIRCUIT_FOCUS_COLOR } from '@open-vfr/shared/featureColors'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
@@ -272,7 +282,7 @@ const NO_LEG_OVERRIDES: never[] = []
  * never remounts mid-flight.
  */
 export function MapScreen() {
-  const { country, ready } = useActiveCountry()
+  const { country, ready } = useHomeCountry()
   if (!ready) return null
   // One provider over the whole screen: its frames share the map screen's
   // coordinate space (status block, camera and fold on iPhone Duo).
@@ -467,6 +477,9 @@ function MapScreenForCountry() {
   useGpsLostVoice(voiceActive && flying && !simFlight.active && !simPosition)
   // Lets Settings lock the country picker in flight (see MapScreen wrapper).
   useEffect(() => { setFlightActive(flyingActive) }, [flyingActive])
+  // In flight the map shows only what is on the device unless the pilot allows online map detail in flight (setting):
+  // a dropped connection then changes nothing on screen.
+  const storedMapOnly = flyingActive && !settings.onlineMapInFlight
   useEffect(() => () => setFlightActive(false), [])
 
   // NM along the planned route where the aircraft currently is, and its
@@ -826,15 +839,71 @@ function MapScreenForCountry() {
   // rounded to 0.1 deg so a GPS tick doesn't recompute this every second.
   // Selected countries come from Settings (useCountries).
   const { selected: selectedCountries } = useCountries()
-  const notamPosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
-  const notamPosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
+  // ── Map + active countries (multi-country model, no picker) ───────────────
+  // The map draws every served country's basemap/landuse/relief/contours; the
+  // aviation data of the countries in view (from z6), on the route, at the own
+  // position + home is loaded (countriesInScope). The viewport arrives from
+  // AviationMap after every camera change (not every frame); the shared
+  // setActiveCountries only notifies when the SET changes.
+  const servedCountries = useServedCountries()
+  // The safety set's aviation files on the device, kept up to date (see the hook).
+  useAviationAutoSave()
+  const viewportRef = React.useRef<{ bounds: readonly [number, number, number, number]; zoom: number } | null>(null)
+  const waypointsRef = React.useRef(waypoints)
+  waypointsRef.current = waypoints
+  const scopePosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
+  const scopePosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
+  // Countries whose map sources are mounted (basemap, landuse, relief, contours, display tiles): those in scope or within
+  // the prefetch ring of the view (mounted a little before they come into view), kept for a while after leaving (retainRecentCountries) -- each source holds its tile cache for good once used
+  // (release build: ~100-200 MB per visited country, device test 2026-12-05).
+  const [mountedCountries, setMountedCountries] = React.useState<string[]>(() => [homeCountry()])
+  const mountedSeenRef = React.useRef<Record<string, number>>({})
+  const applyScope = React.useCallback(() => {
+    const served = getServedCountries()
+    const view = viewportRef.current?.bounds ?? null
+    const zoom = viewportRef.current?.zoom
+    const position = scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null
+    const { active: scope, safety } = scopeSets({ served, view, zoom, route: waypointsRef.current, position, home: homeCountry() })
+    // Safety set (no view): their aviation files are kept on the device (useAviationAutoSave), so a dropped connection in
+    // flight cannot take airspace and obstacles away. Set before the active set: the cache pruning reads both.
+    setSafetyCountries(safety)
+    setActiveCountries(scope)
+    const r = retainRecentCountries(mountedSeenRef.current, [...new Set([...scope, ...countriesNearView(served, view, zoom)])], Date.now())
+    mountedSeenRef.current = r.lastSeen
+    // This list also decides the basemap, relief and contour sources (mounted by view): capped by device memory, the
+    // safety countries always in, the others nearest to the view first.
+    const mounted = capMapCountries(r.countries, safety, view, isLowMemoryDevice() ? 3 : 6)
+    setMountedCountries(prev => (prev.join(',') === mounted.join(',') ? prev : mounted))
+  }, [scopePosLat, scopePosLng])
+  // drops countries left a while ago even when the camera does not move
+  React.useEffect(() => {
+    const t = setInterval(() => applyScope(), 60_000)
+    return () => clearInterval(t)
+  }, [applyScope])
+  React.useEffect(() => { applyScope() }, [applyScope, waypoints, servedCountries, selectedCountries])
+  const scopeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const handleViewportChange = React.useCallback((bounds: readonly [number, number, number, number], zoom: number) => {
+    viewportRef.current = { bounds, zoom }
+    if (scopeTimerRef.current) clearTimeout(scopeTimerRef.current)
+    scopeTimerRef.current = setTimeout(applyScope, 400)
+  }, [applyScope])
+  React.useEffect(() => () => { if (scopeTimerRef.current) clearTimeout(scopeTimerRef.current) }, [])
+  // The position rounded to 0.1 deg (a GPS tick does not change these sets): the same as the country scope's.
   const notamRegions = React.useMemo(
     () => notamRegionsFor({
       selected: selectedCountries,
       route: waypoints,
-      position: notamPosLat !== null && notamPosLng !== null ? { lat: notamPosLat, lng: notamPosLng } : null,
+      position: scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null,
     }),
-    [selectedCountries, waypoints, notamPosLat, notamPosLng],
+    [selectedCountries, waypoints, scopePosLat, scopePosLng],
+  )
+  // Traffic by area: cells around the own position (rounded, so a GPS tick does not change the set) and the route.
+  const trafficCellList = React.useMemo(
+    () => trafficCells({
+      position: scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null,
+      route: waypoints,
+    }),
+    [scopePosLat, scopePosLng, waypoints],
   )
   const trafficStore = useTraffic({
     enabled:  layers.traffic && mapReady && appActive,
@@ -843,6 +912,7 @@ function MapScreenForCountry() {
     ownLat:   activePosition?.lat   ?? null,
     ownLon:   activePosition?.lng   ?? null,
     regions:  notamRegions,
+    cells:    trafficCellList,
   })
 
   const regionalNotamsAll = useRegionalNotams(authenticated && mapReady && appActive, notamRegions)
@@ -1152,9 +1222,8 @@ function MapScreenForCountry() {
     const [lng, lat] = info.lngLat ?? [0, 0]
     let airspaces: AirspaceFeatureProps[] = []
     try {
-      const airspaceUrl = await tileUrlReady('airspace')
       // Not waited on for long: the first lookup loads the whole airspace file, and a tap must not seem dead on a slow link.
-      airspaces = await withTimeout(queryAirspaceAtPoint(lng, lat, { key: airspaceUrl, load: () => loadTileGeoJson('airspace') }), AIRSPACE_LOOKUP_TIMEOUT_MS, [])
+      airspaces = await withTimeout(queryAirspaceAtPoint(lng, lat, await tileDataSourceReady('airspace')), AIRSPACE_LOOKUP_TIMEOUT_MS, [])
     } catch { /* the feature sheet alone is still right */ }
     if (seq !== tapSeqRef.current) return
     if (airspaces.length === 0 && notamHits.length === 0) { setFeatureInfo(info); return }
@@ -1342,10 +1411,9 @@ function MapScreenForCountry() {
     // Independent of the altitude-ceiling filter and per-class layer toggles —
     // those only control what's drawn on the map, not what's reported here.
     // Always query the full dataset directly.
-    // Through loadTileGeoJson: the same parsed copy the alerts use, and the downloaded file when offline
+    // Through the shared tile data (geoJsonCache): the same parsed copy the alerts use, and the stored file when offline
     // (a plain fetch here found nothing in flight without mobile data).
-    const airspaceUrl = await tileUrlReady('airspace')
-    const airspaces = await queryAirspaceAtPoint(tapLng, tapLat, { key: airspaceUrl, load: () => loadTileGeoJson('airspace') })
+    const airspaces = await queryAirspaceAtPoint(tapLng, tapLat, await tileDataSourceReady('airspace'))
     if (seq !== tapSeqRef.current) return
     // NOTAMs naming a tapped charted area by designator (their circle is
     // hidden, see notamAirspaceMatches) -- attached as sibling cards, same as
@@ -1374,6 +1442,16 @@ function MapScreenForCountry() {
   // this via flyToTarget; nonce forces the effect even on a repeat tap of
   // the same aerodrome (identical lat/lng wouldn't otherwise re-trigger it).
   const [findDestFlyTarget, setFindDestFlyTarget] = useState<{ lat: number; lng: number; zoom?: number; nonce: number } | null>(null)
+  // A camera move by code (a map link, a search result, the locate button) did not report the viewport on device: the
+  // active countries stayed those of the old view until the pilot panned (seen with openvfr://map?c=55.62,12.65 from
+  // Sweden: no Danish data until a pan). Feed the scope the target's approximate view at once; the real camera event,
+  // when it comes, replaces it.
+  React.useEffect(() => {
+    if (!findDestFlyTarget) return
+    const zoom = findDestFlyTarget.zoom ?? viewportRef.current?.zoom ?? 10
+    handleViewportChange(approxViewBounds({ lat: findDestFlyTarget.lat, lng: findDestFlyTarget.lng }, zoom, windowWidth, windowHeight), zoom)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [findDestFlyTarget?.nonce])
   // Fallback centre when no GPS/sim fix yet: home airfield, else Stockholm
   // -- mirrors web's FindDestPanel wiring in MapView.tsx.
   const mapCentreForFindDest = homeCoord
@@ -1471,10 +1549,23 @@ function MapScreenForCountry() {
       if (link.center) setFindDestFlyTarget({ lat: link.center.lat, lng: link.center.lng, zoom: link.zoom, nonce: Date.now() })
       if (link.ad) {
         const icao = link.ad
-        fetchTile('aerodromes')
-          .then(r => (r.ok ? r.json() : null))
-          .then((fc: GeoJSON.FeatureCollection | null) => {
-            const f = fc?.features.find(x => String((x.properties ?? {}).icao ?? '').toUpperCase() === icao)
+        // Any served country's aerodrome (no country picker: EKCH must be found while the home country is SE). The search
+        // index names its country, so only that file is loaded; without an index (older deployment), the home country
+        // first, then the other served countries one by one until the ICAO is found. Through the shared cache: a stored
+        // copy is read first, so the link also works offline for a country on the device.
+        ;(async () => {
+          const indexed = searchIndexPublished()
+            ? aerodromeCountry((await loadSearchIndex(await tileFileUrlReady(SEARCH_INDEX_FILE))) ?? [], icao)
+            : null
+          const order = indexed ? [indexed] : [homeCountry(), ...getServedCountries().filter(cc => cc !== homeCountry())]
+          for (const cc of order) {
+            const fc = await loadCountryGeoJson(cc, 'aerodromes').catch(() => null)
+            const hit = fc?.features.find(x => String((x.properties ?? {}).icao ?? '').toUpperCase() === icao)
+            if (hit) return hit
+          }
+          return null
+        })()
+          .then((f) => {
             if (!f || f.geometry.type !== 'Point') return
             const [lng, lat] = (f.geometry as Point).coordinates
             setFindDestFlyTarget({ lat, lng, zoom: link.zoom, nonce: Date.now() })
@@ -1491,8 +1582,12 @@ function MapScreenForCountry() {
   // Outdated-AIRAC warning (re-checked on app foreground). Session-only
   // dismissal keyed on the exact outdated set so a newly superseded cycle
   // re-shows it.
-  const { outdatedAirac, currentAirac, checking: airacChecking, recheck: recheckAirac } = useDataFreshness()
+  const { outdatedAirac: publishedOutdated, expiredOnDevice, lastCheck: manifestLastCheck, currentAirac, checking: airacChecking, recheck: recheckAirac } = useDataFreshness()
+  // One notice for both: data published from an old cycle, and stored copies (used offline) whose cycle has ended.
+  const outdatedAirac = React.useMemo(() => [...publishedOutdated, ...expiredOnDevice], [publishedOutdated, expiredOnDevice])
   const outdatedAiracKey = outdatedAirac.map(o => `${o.country}:${o.cycle}`).join(',')
+  const airacNotice = React.useMemo(() => airacNoticeText(publishedOutdated, expiredOnDevice, currentAirac, manifestLastCheck),
+    [publishedOutdated, expiredOnDevice, currentAirac, manifestLastCheck])
   const [dismissedAiracKey, setDismissedAiracKey] = useState<string | null>(null)
   const circuitFocus = useCircuitFocus()
   const [snapPicker, setSnapPicker] = useState<{ candidates: SnapCandidate[]; onPick: (wp: RouteWaypoint) => void } | null>(null)
@@ -1690,6 +1785,8 @@ function MapScreenForCountry() {
   const gpsDegraded = flying && !simFlight.active && !simPosition && (gpsLost || (position?.noAlt === true && bestAltFt == null))
   const bannerTopAt = (row: number) => scaledTheme.space2 + (editBannerShown ? EDIT_BANNER_H : 0) + row * BANNER_ROW_H
   const firstBannerRow = selectedLog ? 1 : 0
+  const [offlineBannerH, setOfflineBannerH] = useState(0)
+  const offlineBannerRow = firstBannerRow + (outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey ? 1 : 0)
   const bannerApply = useCallback(() => { if (extending) finishExtending(); else applyEditSession() }, [extending, finishExtending, applyEditSession])
   const bannerCancel = useCallback(() => { if (editSessionActive) cancelEditAndStopExtending(); else finishExtending() }, [editSessionActive, cancelEditAndStopExtending, finishExtending])
 
@@ -2014,7 +2111,6 @@ function MapScreenForCountry() {
           the status icons legible on a light map. */}
       <StatusScrim height={insets.top} />
       <BaroPromptModal />
-      <CountryPromptModal />
       <View style={styles.mapContainer} onLayout={(e) => setMapAreaH(Math.round(e.nativeEvent.layout.height))}>
         <AviationMap
           gpsPosition={activePosition}
@@ -2045,6 +2141,8 @@ function MapScreenForCountry() {
           // Terrain layers are never drawn over satellite imagery (see
           // MapDisplaySheet's Terrain section).
           showLanduse={layers.landuse && !layers.satellite}
+          showPower={layers.power}
+          showAerialways={layers.aerialways}
           showHillshade={layers.hillshade && !layers.satellite}
           showTerrainColor={layers.terrainColor && !layers.satellite}
           terrainColorRefAltFt={settings.terrainColorRefAltFt}
@@ -2137,6 +2235,10 @@ function MapScreenForCountry() {
           rulerPoints={rulerPoints}
           onRulerTap={setRulerPoints}
           onMapReady={handleMapReady}
+          mapCountries={servedCountries}
+          mountedCountries={mountedCountries}
+          storedMapOnly={storedMapOnly}
+          onViewportChange={handleViewportChange}
           bleedTop={insets.top}
           bleedBottom={bottomStackPresent ? 0 : insets.bottom}
           overlayRight={insets.railRight}
@@ -2264,7 +2366,9 @@ function MapScreenForCountry() {
           planningNotice={planningNotice}
           onDismissPlanning={dismissPlanningNotice}
           // Below the route edit banner and the route hint pill (top left).
-          topInset={(editBannerShown ? EDIT_BANNER_H : 0) + (routeHint ? ROUTE_HINT_H : 0)}
+          topInset={(editBannerShown ? EDIT_BANNER_H : 0) + (routeHint ? ROUTE_HINT_H : 0)
+            // below the offline status banner (it is drawn over the same corner)
+            + (offlineBannerH > 0 ? offlineBannerRow * BANNER_ROW_H + offlineBannerH + scaledTheme.space2 : 0)}
           rightInset={insets.railRight}
           controls={controlsInStrip ? 'none' : controlsRow ? 'row' : 'column'}
           maxCards={alertMaxCards}
@@ -2292,7 +2396,7 @@ function MapScreenForCountry() {
           <View style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: bannerTopAt(firstBannerRow) }]}>
             <AppIcon name="warning" size={13} color={theme.statusWarn} />
             <Text style={styles.pastTrackBannerTxt} numberOfLines={2}>
-              Airspace data outdated — {outdatedAirac.map(o => `${o.country.toUpperCase()} AIRAC ${o.cycle}`).join(', ')} (current {currentAirac}). Verify against official AIP.
+              {airacNotice}
             </Text>
             <TouchableOpacity onPress={recheckAirac} disabled={airacChecking} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <AppIcon name="refresh" size={15} color={airacChecking ? theme.textFaint : theme.textMuted} />
@@ -2302,6 +2406,19 @@ function MapScreenForCountry() {
             </TouchableOpacity>
           </View>
         )}
+
+        {/* Offline status of the flight: what is not on the device (online, with a route or in flight), or that the
+            connection is gone and what is missing then. Stacked under the AIRAC notice. */}
+        <OfflineStatusBanner
+          waypoints={waypoints}
+          position={scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null}
+          flying={flyingActive}
+          storedMapInFlight={!settings.onlineMapInFlight}
+          style={[styles.pastTrackBanner, { right: bannerRight, top: bannerTopAt(offlineBannerRow) }]}
+          textStyle={styles.pastTrackBannerTxt}
+          onOpenOfflineData={(countries) => (navigation as unknown as { navigate: (n: string, p: object) => void }).navigate('OfflineData', { add: countries })}
+          onHeight={setOfflineBannerH}
+        />
 
         {/* Runway focus (experimental aerodrome details): the sheet covers the map, so the focus outlives it and
             is ended here (or by opening another aerodrome). */}

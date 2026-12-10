@@ -12,6 +12,7 @@
  * near borders, which errs toward inclusion (safe for traffic awareness).
  */
 import { DEFAULT_REGION_CODES, EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
+import { cellBox, cellId } from '@open-vfr/shared/trafficCells'
 import type { TrafficBatch, TrafficState } from './traffic'
 
 /** [latMin, lonMin, latMax, lonMax] */
@@ -70,6 +71,8 @@ export interface RegionScope {
   readonly key: string
   readonly codes: readonly string[]
   readonly boxes: readonly Box[]
+  /** Cell scopes only: the subscribed cell ids (filterScope). */
+  readonly cells?: ReadonlySet<string>
 }
 
 const _scopes = new Map<string, RegionScope>()
@@ -90,4 +93,43 @@ export function makeScope(regions?: readonly string[] | null): RegionScope {
   if (_scopes.size >= MAX_CACHED_SCOPES) _scopes.clear()
   _scopes.set(key, scope)
   return scope
+}
+
+// ── Cell scopes (subscription by area, @open-vfr/shared/trafficCells) ─────────
+
+/** A scope for a client's `cells` list: targets inside those 1-degree cells; `codes` = the regions the cells touch (for
+ *  the OGN filter); same cell set -> same object. */
+export function makeCellScope(cells: readonly string[]): RegionScope {
+  const ids = [...new Set(cells)].filter(c => cellBox(c)).sort()
+  const key = `c:${ids.join(',')}`
+  const hit = _scopes.get(key)
+  if (hit) return hit
+  const cellBoxes = ids.map(c => cellBox(c)!) as Box[]
+  const codes = [...BOX_BY_CODE.entries()]
+    .filter(([, b]) => cellBoxes.some(c => !(c[0] > b[2] || c[2] < b[0] || c[1] > b[3] || c[3] < b[1])))
+    .map(([code]) => code).sort()
+  const scope: RegionScope = { key, codes, boxes: cellBoxes, cells: new Set(ids) }
+  if (_scopes.size >= MAX_CACHED_SCOPES) _scopes.clear()
+  _scopes.set(key, scope)
+  return scope
+}
+
+/** What a client asks for: region codes (released apps) or cells (current apps). */
+export interface ScopeRequest {
+  regions?: readonly string[] | null
+  cells?: readonly string[] | null
+}
+
+/** Scope for a request: cells win when given, else regions (absent = default region). */
+export function scopeForRequest(req?: ScopeRequest | null): RegionScope {
+  const r: ScopeRequest = req ?? {}
+  return r.cells && r.cells.length > 0 ? makeCellScope(r.cells) : makeScope(r.regions)
+}
+
+/** The batch reduced to a scope: a set lookup per target for cell scopes, the region boxes otherwise. */
+export function filterScope(batch: TrafficBatch, scope: RegionScope): TrafficBatch {
+  if (!scope.cells) return filterBatch(batch, scope.boxes)
+  const cells = scope.cells
+  const states = batch.states.filter((s: TrafficState) => s.lat != null && s.lon != null && cells.has(cellId(s.lat, s.lon)))
+  return states.length === batch.states.length ? batch : { ...batch, states }
 }

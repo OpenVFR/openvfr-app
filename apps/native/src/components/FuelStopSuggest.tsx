@@ -13,11 +13,11 @@ import { FUEL_LABELS, preferenceLabel } from '@open-vfr/shared/fuelTypes'
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import type { LegOverride } from '@open-vfr/shared/types'
 import type { AircraftProfileDocType } from '../db'
-import { createTileDerived } from '../utils/tileDerived'
+import { createSafetyTileDerived } from '../utils/tileDerived'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 
 // One parse of the aerodrome file per file version, shared by every mount (utils/tileDerived).
-const loadAerodromes: () => Promise<AerodromeEntry[]> = createTileDerived('aerodromes', fc => parseAerodromesGeoJson(fc as unknown as Parameters<typeof parseAerodromesGeoJson>[0]))
+const loadAerodromes: () => Promise<AerodromeEntry[]> = createSafetyTileDerived('aerodromes', fc => parseAerodromesGeoJson(fc as unknown as Parameters<typeof parseAerodromesGeoJson>[0]))
 
 function fmtTime(mins: number): string {
   const h = Math.floor(mins / 60)

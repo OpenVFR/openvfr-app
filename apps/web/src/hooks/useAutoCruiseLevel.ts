@@ -16,7 +16,7 @@ import { buildVirtualRadarProfile, terrainAt, terrainForMsa } from '@open-vfr/sh
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
 import { useMefGrids } from './useMefGrids'
 import { requiredLegAltFt, newLegsAfterChange, autoLevelMessage } from '@open-vfr/shared/autoCruiseLevel'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
+import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
 import { getRemoteDem } from '../utils/terrainDem'
 import { getMsaMargins } from '../db/useSettings'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
@@ -54,8 +54,8 @@ export function useAutoCruiseLevel(opts: {
       const legWps = [waypoints[legIndex], waypoints[legIndex + 1]]
       Promise.all([
         fetchTerrainProfileShared(legWps, API_BASE_URL, undefined, getRemoteDem()).catch(() => []),
-        loadCountryGeojson('obstacles').catch(() => EMPTY_FC),
-        loadCountryGeojson('landmarks').catch(() => EMPTY_FC),
+        loadSafetyCountryGeojson('obstacles').catch(() => EMPTY_FC),
+        loadSafetyCountryGeojson('landmarks').catch(() => EMPTY_FC),
       ]).then(([terrain, obstacles, landmarks]) => {
         // Stale if the leg's endpoints changed while the lookup ran (or the
         // route went away).

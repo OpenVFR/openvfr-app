@@ -6,6 +6,10 @@ import type { Theme, TrajectoryMode, AirspaceWarnLookahead, ParkTimeoutOption } 
 import { AIRSPACE_WARN_LOOKAHEAD_OPTIONS, AIRSPACE_WARN_VERTICAL_MIN, AIRSPACE_WARN_VERTICAL_MAX, AIRSPACE_WARN_VERTICAL_STEP, PARK_TIMEOUT_OPTIONS } from '../db/useSettings'
 import type { DataManifest } from '../hooks/useDataManifest'
 import RegionSelector from './RegionSelector'
+import { HOME_AIRFIELD_HELP, HOME_AIRFIELD_TITLE } from '@open-vfr/shared/homeAirfield'
+import type { SearchEntry } from '@open-vfr/shared/searchIndex'
+import HomeAirfieldPicker from './HomeAirfieldPicker'
+import { HOME_COUNTRY_AUTO_NOTE, HOME_COUNTRY_HELP, HOME_COUNTRY_TITLE } from '@open-vfr/shared/homeCountryText'
 import type { AvailableCountry } from '@open-vfr/shared/countries'
 import { airacDataStatus, relativeTime } from '@open-vfr/shared/airac'
 import { describeGpsAltitudeReference, gpsAltitudeReferenceStatus, subscribeGpsAltitudeReference } from '@open-vfr/shared/gpsAltitudeReference'
@@ -43,6 +47,12 @@ interface Props {
   onUnitsChange:     (u: Units) => void
   countries:         AvailableCountry[] | null
   selectedCountries: string[]
+  /** The pilot picked a home country (else it follows the device region). */
+  countryChosen?: boolean
+  /** Home airfield (ICAO) and its setter; choosing one also sets the home country (the caller). */
+  homeIcao?: string | null
+  onHomeAirfieldChoose?: (entry: SearchEntry) => void
+  onHomeAirfieldClear?: () => void
   onSelectedCountriesChange: (codes: string[]) => void
   theme:             Theme
   onThemeChange:     (t: Theme) => void
@@ -140,7 +150,7 @@ function MsaMarginsSettings() {
   )
 }
 
-export default function SettingsPanel({ units, onUnitsChange, countries, selectedCountries, onSelectedCountriesChange, theme, onThemeChange, trajectoryMode, onTrajectoryModeChange, airspaceWarnLookahead, onAirspaceWarnLookaheadChange, airspaceWarnVerticalFt, onAirspaceWarnVerticalFtChange, parkTimeout, onParkTimeoutChange, recordSimulatedFlights, onRecordSimulatedFlightsChange, autoFlyMode, onAutoFlyModeChange, inFlight, onClose, manifest, isOnline = true, checking = false, onRefresh }: Props) {
+export default function SettingsPanel({ units, onUnitsChange, countries, selectedCountries, countryChosen = true, homeIcao = null, onHomeAirfieldChoose, onHomeAirfieldClear, onSelectedCountriesChange, theme, onThemeChange, trajectoryMode, onTrajectoryModeChange, airspaceWarnLookahead, onAirspaceWarnLookaheadChange, airspaceWarnVerticalFt, onAirspaceWarnVerticalFtChange, parkTimeout, onParkTimeoutChange, recordSimulatedFlights, onRecordSimulatedFlightsChange, autoFlyMode, onAutoFlyModeChange, inFlight, onClose, manifest, isOnline = true, checking = false, onRefresh }: Props) {
   const [flownTrail, setFlownTrail] = useFlownTrail()
   const [cruiseScale, setCruiseScale] = useCruiseMapScale()
   const cruiseIdx = Math.max(0, CRUISE_SCALE_OPTIONS.indexOf(cruiseScale))
@@ -199,14 +209,26 @@ export default function SettingsPanel({ units, onUnitsChange, countries, selecte
       </div>
 
       <div className={css.section}>
-        <span className={css.label}>Country</span>
+        <span className={css.label}>{HOME_COUNTRY_TITLE}</span>
         <div>
           <RegionSelector countries={countries} selected={selectedCountries} onChange={onSelectedCountriesChange} disabled={inFlight} />
+          <span className={css.lockedNote}>{HOME_COUNTRY_HELP}</span>
+          {!countryChosen && <span className={css.lockedNote}>{HOME_COUNTRY_AUTO_NOTE}</span>}
           {inFlight && (
             <span className={css.lockedNote}>Not available during flight</span>
           )}
         </div>
       </div>
+
+      {onHomeAirfieldChoose && onHomeAirfieldClear && (
+        <div className={css.section}>
+          <span className={css.label}>{HOME_AIRFIELD_TITLE}</span>
+          <div>
+            <HomeAirfieldPicker icao={homeIcao} onChoose={onHomeAirfieldChoose} onClear={onHomeAirfieldClear} disabled={inFlight} />
+            <span className={css.lockedNote}>{HOME_AIRFIELD_HELP}</span>
+          </div>
+        </div>
+      )}
 
       <div className={css.section}>
         <span className={css.label}>Trajectory</span>

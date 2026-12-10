@@ -22,6 +22,11 @@ describe('resolveSelectedCountries', () => {
   it('falls back to the first available when the default is not served', () => {
     expect(resolveSelectedCountries([], [no, dk])).toEqual(['no'])
   })
+  it('starts on the device region when nothing is saved and it is served', () => {
+    expect(resolveSelectedCountries([], [se, no, dk], 'dk')).toEqual(['dk'])
+    expect(resolveSelectedCountries([], [se, no], 'dk')).toEqual(['se'])      // not served: the default
+    expect(resolveSelectedCountries(['no'], [se, no, dk], 'dk')).toEqual(['no'])   // a saved choice wins
+  })
   it('empty when the server serves nothing', () => {
     expect(resolveSelectedCountries(['se'], [])).toEqual([])
   })

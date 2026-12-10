@@ -21,10 +21,14 @@ import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
 import { resolveAirspaceLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
-import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { loadSafetyGeoJson } from '../utils/geoJsonCache'
 import { useMefGrids } from './useMefGrids'
 import { useAppActive } from './useAppActive'
-import { useCountries } from './useCountries'
+import { useCountries, useServedCountries } from './useCountries'
+import { countriesInScope } from '@open-vfr/shared/countryScope'
+import { expiredOnDevice, routeNotOnDevice } from '@open-vfr/shared/deviceAviationData'
+import { deviceAviation } from '../utils/offlineCache'
+import { useOfflineGaps } from './useOfflineGaps'
 import { useRegionalNotamsState } from './useRegionalNotams'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import type { LegMsa } from './useLegMsa'
@@ -83,8 +87,9 @@ export function usePreflightCheck(opts: {
     if (!active) return
     let alive = true
     setAirspaceFailed(false); setAerodromesFailed(false)
-    loadTileGeoJson('airspace').then((d) => alive && setAirspaceGeo(d)).catch(() => { if (alive) { setAirspaceGeo(EMPTY_FC); setAirspaceFailed(true) } })
-    loadTileGeoJson('aerodromes').then((d) => alive && setAerodromeGeo(d)).catch(() => { if (alive) { setAerodromeGeo(null); setAerodromesFailed(true) } })
+    // The safety set (route + position + home): panning the map does not redo the check.
+    loadSafetyGeoJson('airspace').then((d) => alive && setAirspaceGeo(d)).catch(() => { if (alive) { setAirspaceGeo(EMPTY_FC); setAirspaceFailed(true) } })
+    loadSafetyGeoJson('aerodromes').then((d) => alive && setAerodromeGeo(d)).catch(() => { if (alive) { setAerodromeGeo(null); setAerodromesFailed(true) } })
     return () => { alive = false }
   }, [active, dataTick])
 
@@ -96,7 +101,7 @@ export function usePreflightCheck(opts: {
   useEffect(() => {
     if (!active) return
     let alive = true
-    loadTileGeoJson('lakes').then((d) => alive && setLakes(d)).catch(() => { if (alive) setLakes(null) })
+    loadSafetyGeoJson('lakes').then((d) => alive && setLakes(d)).catch(() => { if (alive) setLakes(null) })
     return () => { alive = false }
   }, [active, dataTick])
   const margins = settings.msaMargins
@@ -140,9 +145,24 @@ export function usePreflightCheck(opts: {
     )
   }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, airspaceFailed, aerodromesFailed, signedIn, regional.failed, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
 
+  // Route coverage: countries without OpenVFR data at all (served list), and served route countries whose aviation data
+  // is not on the device or is stored from an ended cycle. Online, the automatic save fills the device within seconds
+  // and these prompts go away by themselves (dataTick: stored files changed); offline they stay, which is the point.
+  const served = useServedCountries()
+  const device = useMemo(() => {
+    if (!active) return { notOnDevice: [] as string[], expired: [] as { country: string; cycle: string }[] }
+    const routeCc = countriesInScope({ served, route: waypoints })
+    const stored = deviceAviation()
+    const expired = expiredOnDevice(stored).filter(e => routeCc.includes(e.country))
+    return { notOnDevice: routeNotOnDevice(routeCc, stored), expired }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, served, waypoints, dataTick])
+  // Map and terrain: the countries the route surely reaches (land outlines), terrain checked against the stored terrain
+  // (the same answer as the map's offline status).
+  const mapGaps = useOfflineGaps(waypoints, null, active)
   const prompts = useMemo(
-    () => computePrompts({ waypoints, legWinds, windsLoading }),
-    [waypoints, legWinds, windsLoading],
+    () => computePrompts({ waypoints, legWinds, windsLoading, served, aerodromes: aerodromeGeo, notOnDevice: device.notOnDevice, expiredOnDevice: device.expired, mapNotOnDevice: mapGaps, storedMapOnlyInFlight: !settings.onlineMapInFlight }),
+    [waypoints, legWinds, windsLoading, served, aerodromeGeo, device, mapGaps, settings.onlineMapInFlight],
   )
 
   return { warnings, prompts, loading: active && (!msa.ready || !profile), waypoints }

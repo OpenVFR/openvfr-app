@@ -45,6 +45,7 @@ import {
   legCorridorMsaFt,
   terrainForMsa,
   terrainAt,
+  terrainGapNm,
   getMsaLookup,
   computeTrajectoryTicks,
   computeTrajectoryEndTick,
@@ -99,7 +100,8 @@ import { usePersistedFlag } from '../utils/usePersistedFlag'
 import { projectTrafficMarks, trafficOpacity, type RadarTrafficTarget } from '@open-vfr/shared/radarTraffic'
 import { API_BASE } from '../config'
 import { getOfflineDem } from '../utils/terrainDem'
-import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { loadSafetyGeoJson } from '../utils/geoJsonCache'
+import { useTileDataTick } from '../utils/tileDerived'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { AppIcon } from './AppIcon'
 import type { RouteWeatherStation } from '../hooks/useWeatherAlongRoute'
@@ -256,7 +258,7 @@ const MIN_PX_PER_NM = 30
 
 /** Which obstacle shape a landmark kind is drawn as when it is tall enough. */
 const LANDMARK_SHAPE_KIND: Record<string, string> = {
-  church: 'building', mast: 'tower', chimney: 'chimney', water_tower: 'water_tower', windmill: 'tower',
+  church: 'building', mast: 'tower', chimney: 'chimney', water_tower: 'water_tower', windmill: 'tower', lighthouse: 'tower',
 }
 
 /** A touch within this many px of a leg's drawn line starts a level drag (if it moves vertically). */
@@ -323,6 +325,7 @@ const LANDMARK_ICONS: Record<string, ReturnType<typeof require>> = {
   windmill:     require('../../assets/poi_icons/lmk-windmill.png'),
   water_tower:  require('../../assets/poi_icons/lmk-water-tower.png'),
   chimney:      require('../../assets/poi_icons/lmk-chimney.png'),
+  lighthouse:   require('../../assets/poi_icons/lmk-lighthouse.png'),
 }
 const LANDMARK_ICON_FALLBACK = require('../../assets/poi_icons/lmk-church.png')
 
@@ -1438,22 +1441,24 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     return { rocSlFpm, rocCeilingFpm: rocCeilingFpm ?? 50, serviceCeilingFt: serviceCeilingFt || 15000, climbIas, descentFpm, descentIas }
   }, [aircraftProfile])
 
-  // Load GeoJSON once per app lifetime (module-level cache above) — cheap on
-  // every mount after the first, since repeat calls just resolve an
-  // already-settled promise instead of re-fetching/re-parsing.
+  // Load GeoJSON from the shared cache (geoJsonCache) -- cheap on every mount after the first, since repeat calls just
+  // resolve an already-settled promise. Again when the active countries or the data change (a route into another
+  // country brings its airspace and obstacles).
+  const dataTick = useTileDataTick()
   useEffect(() => {
-    loadTileGeoJson('airspace').then(setAirspaceGeo).catch(() => setProfileDataFailed(true))
-    loadTileGeoJson('obstacles').then(setObstacleGeo).catch(() => setProfileDataFailed(true))
-    loadTileGeoJson('landmarks').then(setLandmarkGeo).catch(() => { /* optional layer — offline-safe no-op */ }).finally(() => setLandmarksSettled(true))
+    // The safety set (route + position + home): panning the map does not rebuild the profile.
+    loadSafetyGeoJson('airspace').then(setAirspaceGeo).catch(() => setProfileDataFailed(true))
+    loadSafetyGeoJson('obstacles').then(setObstacleGeo).catch(() => setProfileDataFailed(true))
+    loadSafetyGeoJson('landmarks').then(setLandmarkGeo).catch(() => { /* optional layer — offline-safe no-op */ }).finally(() => setLandmarksSettled(true))
     {
       const none = () => null
       Promise.all([
-        loadTileGeoJson('aerodromes').catch(none),
-        loadTileGeoJson('waypoints').catch(none),
-        loadTileGeoJson('navaids').catch(none),
+        loadSafetyGeoJson('aerodromes').catch(none),
+        loadSafetyGeoJson('waypoints').catch(none),
+        loadSafetyGeoJson('navaids').catch(none),
       ]).then(([aerodromes, reporting, navaids]) => setPoiSets({ aerodromes, reporting, navaids }))
     }
-  }, [])
+  }, [dataTick])
 
   // Fetch terrain profile whenever the route changes
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
@@ -1482,7 +1487,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     // look-ahead (asked again every few seconds) it goes first, so flying
     // costs the shared elevation budget nothing when it is downloaded.
     // A flight log is sampled densely from the downloaded DEM (~0.5 NM, free per sample).
-    fetchTerrainProfileShared(waypoints, API_BASE, controller.signal, getOfflineDem(), { preferLookup: !!followAircraft || logMode, denseLookup: logMode })
+    fetchTerrainProfileShared(waypoints, API_BASE, controller.signal, getOfflineDem(), { preferLookup: !!followAircraft || logMode, denseLookup: logMode, allowPartial: true })
       .then((pts) => {
         lastTerrainRef.current = { wps: waypoints, pts }
         setTerrainPts(pts)
@@ -1527,6 +1532,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     () => mefGrids.length === 0 ? [] : terrainPts.map((p, i) => ({ distNm: p.distNm, elevFt: Math.max(p.elevFt, corridorFt[i] ?? 0) })),
     [mefGrids, terrainPts, corridorFt],
   )
+  const terrainGapNmValue = useMemo(() => terrainGapNm(terrainPts), [terrainPts])
   // Terrain the MSA is built on: the fetched samples, or, once the fetch has failed
   // (offline, no hillshade DEM), samples made from the terrain grid so the MSA is not lost.
   const msaTerrain = useMemo(
@@ -2629,6 +2635,17 @@ export const VerticalProfile = React.memo(function VerticalProfile({
                   <Text style={styles.offTrackTxt}>
                     {msaTerrain.fromGridOnly ? '⚠ No ground line: MSA from the terrain grid, AGL limits at raw height' : '⚠ No terrain data: MSA unavailable, AGL limits at raw height'}
                     {getOfflineDem() == null ? '. Download "Terrain elevation + hillshade" under Settings → Offline Data for ground without a connection.' : ''}
+                  </Text>
+                </View>
+              )}
+              {/* Part of the route without terrain (offline, a country whose terrain is not on the device): the
+                  ground line there only continues the last known height, which can be far too low (flat land
+                  into mountains). */}
+              {terrainGapNmValue >= 1 && (
+                <View style={[styles.offTrackBadge, { top: MARGIN_T + 14 + (crossTrackNm != null && Math.abs(crossTrackNm) > OFF_TRACK_BADGE_NM ? 18 : 0), maxWidth: Math.max(120, chartW - MARGIN_L - MARGIN_R - 4) }]} pointerEvents="none">
+                  {/* short and larger: a safety message read in flight; how to fix it is in the pre-flight check and Offline data */}
+                  <Text style={[styles.offTrackTxt, { fontSize: 12 }]}>
+                    {`⚠ No terrain for ${Math.round(terrainGapNmValue)} NM: ground line is a guess`}
                   </Text>
                 </View>
               )}

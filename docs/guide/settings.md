@@ -27,7 +27,8 @@ banners, Navigation, Vario, Simulator, Country, Offline Data and About.
 | Speed | kt, km/h | kt | |
 | Theme | Dark, Light, High contrast (shown as Hi-Con) | Dark | |
 | UI scale (native) | multiplier | 1.0 | For kneeboard or dashboard mounts viewed from a distance |
-| Country | one of the available countries (a button that opens a searchable list) | | Switches map and data; also asked once on first use. See [Offline use](./offline-and-data.md) |
+| Home airfield | search by ICAO code or name | None | Also sets the home country to the airfield's country. Same as the *Home* button on an aerodrome card. |
+| Home country | one of the available countries (a button that opens a searchable list) | the country of your device's region if we cover it, else Sweden | Where the map opens. The map and aviation data of every country we cover are shown anyway, so there is nothing to switch. On native its aviation data is also always kept on the device. Not asked on first use; Settings says when the value comes from your device region. See [Countries](./offline-and-data.md#countries) |
 
 Altitudes, speeds and other flying numbers always show the same way on every device: a comma between thousands and a dot for decimals (1,300 ft), whatever language or region the phone or browser is set to. Dates and times follow the device.
 

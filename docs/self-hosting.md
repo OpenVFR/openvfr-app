@@ -40,17 +40,20 @@ native reads the same files over HTTP from wherever you serve them (see
 | `se-runways.geojson` | GeoJSON | Runway centerlines |
 | `se-obstacles.geojson` | GeoJSON | Obstacle points (towers, turbines, etc.) |
 | `se-landmarks.geojson` | GeoJSON | Visual landmarks (churches, masts, water towers) |
-| `se-aeroways.geojson` | GeoJSON | Taxiways/aprons/unlabelled runways |
+| `se-aeroways.geojson` | GeoJSON | Taxiways/aprons/unlabelled runways, windsocks, helipads and model flying fields (points) |
 | `se-water.geojson` | GeoJSON | Water polygons (kept for older app versions' offline download; the apps and the API no longer read it) |
 | `se-lakes.geojson` | GeoJSON | Large lakes (surface 10 km² or more), simplified polygons taken from the water polygons; the glide check ("can I land on water") reads this file. Without it, the glide check covers the sea only and the briefing says so |
 | `se-landuse.pmtiles` | PMTiles | Landuse polygons (farmland/residential/etc.), tiled |
 | `se-hillshade.pmtiles` | PMTiles (raster-dem, Terrarium encoding) | Relief shading |
 | `se-contours.pmtiles` | PMTiles (vector) | Elevation isolines |
+| `se-obstacles.pmtiles`, `se-landmarks.pmtiles`, `se-aeroways.pmtiles` | PMTiles (vector), optional | The same three datasets tiled for display (source layers `obstacles` z8-12, `landmarks` z10-12, `aeroways` z12-14, every feature kept). The native app draws these for countries in view that are not on the route, under the own position or home; without them it draws only the GeoJSON of those countries |
+| `se-airspace.pmtiles` | PMTiles (vector), optional | The country's airspace tiled for display (source layer `airspace`, z4-10, tile buffer 64, every feature kept). Holds ALL of the country's own airspace; an airspace that another country's file also has (same identity, limits and geometry) carries `also_<cc>: 1` for each such country, so the app draws it once. The native app draws airspace from these; without one it draws that country's GeoJSON |
+| `search-index.json` | JSON, optional | Every country's aerodromes, navaids and reporting points, only what a search result shows: `{"v":1,"countries":[...],"items":[[kind,id,name,sub,cc,lng,lat],...]}` (format in `packages/shared/src/searchIndex.ts`). Search, flight-log place names and the aerodrome link use it; without it they load every country's files |
 | `manifest.json` | JSON | Content hashes per file, for cache-busting (see `packages/shared/src/tileManifest.ts`) |
 
-Every file except `europe-overview.pmtiles` and `manifest.json` is per country
+Every file except `europe-overview.pmtiles`, `search-index.json` and `manifest.json` is per country
 (`se-*` = Sweden, `no-*` = Norway, ...). The apps load the files of the
-**active country** chosen in Settings (one at a time; see below); see
+countries they need (view, route, own position, home country; see `docs/architecture.md`); see
 `apps/web/src/styles/map-style.ts` / `@open-vfr/shared/countryData` for the
 wiring and `docs/architecture.md`'s data table for the property schema each
 file needs.
@@ -144,9 +147,22 @@ The general shape of a data-prep pipeline for each dataset type:
    then either encode as Terrarium-RGB PNG raster-dem PMTiles (hillshade)
    or extract vector isolines with `gdal_contour` and tile with tippecanoe
    (contours, source-layer `contours`, `elev_m` property).
+5b. **Display tiles and search index** (optional): tile obstacles, landmarks, taxiways and airspace (with the `also_<cc>`
+   flags, see the table) with tippecanoe without
+   dropping anything (`-r1 --no-feature-limit --no-tile-size-limit`, zooms as in the table above), and write
+   `search-index.json` from the aerodromes, navaids and waypoints files.
 6. **Manifest**: compute a sha256 per output file and write `manifest.json`
    in the shape `packages/shared/src/tileManifest.ts` expects, so the app's
    cache-busting/update-check logic works.
+   Per file: `{"sha256": "...", "bytes": N}`, optionally `"levels": {"low":
+   {"maxzoom": 10, "bytes": N1}, "medium": {"maxzoom": 11, "bytes": N2}}` for
+   the basemap, landuse and contour archives: the native offline download at
+   Low/Medium fetches only the first `bytes` of the archive (one Range
+   request) and sets its max zoom. Publish levels only for an archive laid
+   out so that its first `bytes` hold every tile up to `maxzoom` (directories
+   and tiles in zoom order); otherwise the device stores a cut-off file that
+   still passes the size check. Without `levels` a level download fetches the
+   whole file.
 7. Drop all output files into `apps/web/public/tiles/` for local dev, or
    your own object storage / static file host in production (set
    `VITE_TILES_BASE_URL` / `EXPO_PUBLIC_TILE_BASE` to point at it).

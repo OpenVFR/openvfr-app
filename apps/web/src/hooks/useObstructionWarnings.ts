@@ -17,8 +17,8 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { GpsPosition } from '../utils/gpsTypes'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
-import { useActiveCountries } from '../utils/countryData'
+import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
+import { useSafetyCountries } from '../utils/countryData'
 import { buildObstructionPoints, obstructionTipFt, groupObstructionAlerts, obstructionAlertsSig, obstructionReachNm, obstructionThreatDistNm, obstructionRiskAltFt, OBSTRUCTION_VERTICAL_BUFFER_FT, type ObstructionPoint } from '@open-vfr/shared/obstructionPoints'
 import { filterDismissed } from '@open-vfr/shared/alertDismiss'
 import { updateClimbRate, type ClimbState } from '@open-vfr/shared/climbRate'
@@ -62,10 +62,11 @@ export function useObstructionWarnings(position: (GpsPosition & { terrainFt?: nu
   const climbRef = useRef<ClimbState | null>(null)
 
   // ── Load once ───────────────────────────────────────────────────────────────
-  const { key: countriesKey } = useActiveCountries()
+  // The safety set (route + position + home): the warnings concern the flight, not the countries in view.
+  const { key: countriesKey } = useSafetyCountries()
   useEffect(() => {
-    loadCountryGeojson('obstacles').then(setObstacleFc).catch(() => { /* silently ignore offline */ })
-    loadCountryGeojson('landmarks').then(setLandmarkFc).catch(() => { /* optional dataset */ })
+    loadSafetyCountryGeojson('obstacles').then(setObstacleFc).catch(() => { /* silently ignore offline */ })
+    loadSafetyCountryGeojson('landmarks').then(setLandmarkFc).catch(() => { /* optional dataset */ })
   }, [countriesKey])
 
   // ── Evaluate on every position update ───────────────────────────────────────

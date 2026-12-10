@@ -50,9 +50,39 @@
 // the change listeners fire (as for a real data update), so caches keyed by
 // URL can drop what they loaded unversioned (see `onTileManifestChanged`).
 
+/** Offline detail level of a PMTiles archive (manifest `files[name].levels`, see docs/self-hosting.md): the first
+ *  `bytes` of the file hold every tile up to `maxzoom` (the archive is laid out with lower zooms first). High = the whole
+ *  file, never listed. */
+export interface TileManifestLevel {
+  maxzoom: number
+  bytes: number
+}
+
+export type OfflineDetailLevel = 'low' | 'medium' | 'high'
+
 export interface TileManifestFileEntry {
   sha256: string
   bytes: number
+  levels?: Partial<Record<'low' | 'medium', TileManifestLevel>>
+}
+
+/** Byte length + max zoom of a file at a detail level, or null when the level is the whole file (High, or the
+ *  manifest lists no levels for it). */
+export function levelPrefix(entry: TileManifestFileEntry | undefined, level: OfflineDetailLevel): TileManifestLevel | null {
+  if (!entry || level === 'high') return null
+  const l = entry.levels?.[level]
+  return l && l.bytes > 0 && l.bytes < entry.bytes ? l : null
+}
+
+function sanitizeLevels(raw: unknown): TileManifestFileEntry['levels'] {
+  if (!raw || typeof raw !== 'object') return undefined
+  const out: NonNullable<TileManifestFileEntry['levels']> = {}
+  for (const k of ['low', 'medium'] as const) {
+    const l = (raw as Record<string, { maxzoom?: unknown; bytes?: unknown }>)[k]
+    const maxzoom = Number(l?.maxzoom), bytes = Number(l?.bytes)
+    if (Number.isInteger(maxzoom) && maxzoom >= 0 && maxzoom < 24 && Number.isFinite(bytes) && bytes > 0) out[k] = { maxzoom, bytes }
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 export interface TileManifestDataset {
@@ -125,7 +155,10 @@ function sanitizeManifest(raw: unknown): TileManifest | null {
   if (!m || typeof m !== 'object' || !m.files || typeof m.files !== 'object') return null
   const files: Record<string, TileManifestFileEntry> = {}
   for (const [name, e] of Object.entries(m.files as Record<string, Partial<TileManifestFileEntry>>)) {
-    if (typeof e?.sha256 === 'string' && SHA256_RE.test(e.sha256)) files[name] = { sha256: e.sha256, bytes: Number(e.bytes) || 0 }
+    if (typeof e?.sha256 === 'string' && SHA256_RE.test(e.sha256)) {
+      const levels = sanitizeLevels(e.levels)
+      files[name] = { sha256: e.sha256, bytes: Number(e.bytes) || 0, ...(levels ? { levels } : {}) }
+    }
   }
   return {
     generated_at: String(m.generated_at ?? ''),
@@ -158,6 +191,11 @@ export function enableTileManifestPersistence(store: TileManifestStore): void {
 /** True while the manifest in use is the stored copy (no fresh one fetched this session yet). */
 export function isTileManifestFromStorage(): boolean {
   return state.fromStorage
+}
+
+/** The tile host was reached this session: a manifest is cached and it is not the stored copy. */
+export function manifestFetchedThisSession(): boolean {
+  return state.manifest !== null && !isTileManifestFromStorage()
 }
 
 function readStoredManifest(tilesBaseUrl: string): Promise<TileManifest | null> {
@@ -199,7 +237,21 @@ function changedFiles(a: TileManifest, b: TileManifest): string[] {
   return [...names].filter(n => an[n]?.sha256 !== bn[n]?.sha256).sort()
 }
 
-const COUNTRY_FILE = /^([a-z]{2})-/
+/**
+ * TEMPORARY, until the multi-country app reaches production: the tile host publishes the archives the multi-country
+ * pipeline builds differently under the same name -- basemap and landuse cut at the border partition, hillshade whose
+ * relief fades inside a served neighbour -- as `next-<cc>-<kind>.pmtiles`, so the production single-country app (same
+ * tile host) keeps the files it was made for while staging tests the new ones. The apps read the next- name when the
+ * manifest lists it, else the plain one (countryArchiveFile in ./countryData).
+ * At the release this is set to '' (the only place in the apps); the tile host then publishes those files under the
+ * plain names and drops the next- ones. ARCHIVE_TWIN_PREFIX stays, so copies stored under either name are still found
+ * and cleaned up (native offlineCache).
+ */
+export const NEXT_ARCHIVE_PREFIX = 'next-'
+/** The prefix the archive twins were ever published under (see NEXT_ARCHIVE_PREFIX); not changed at the release. */
+export const ARCHIVE_TWIN_PREFIX = 'next-'
+
+const COUNTRY_FILE = new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?([a-z]{2})-`)
 
 /**
  * Whether a published file matters to someone using these countries: a country file (`se-...`) only for its own
@@ -222,7 +274,7 @@ export function hasRelevantChange(changed: readonly string[], countries: readonl
  */
 export function changedSince(seen: Record<string, string>, manifest: TileManifest): string[] {
   const files = manifest.files ?? {}
-  return Object.keys(files).filter(n => n in seen && seen[n] !== files[n].sha256).sort()
+  return Object.keys(files).filter(n => n in seen && seen[n] !== files[n]?.sha256).sort()
 }
 
 /** `seen` plus the manifest's files it does not know yet, at their current hash, so later changes to them count. */
@@ -467,7 +519,7 @@ export function getCachedTileManifest(): TileManifest | null {
  */
 export function manifestFilesOfCountry(country: string): string[] {
   const prefix = `${country.toLowerCase()}-`
-  return Object.keys(state.manifest?.files ?? {}).filter(n => n.startsWith(prefix)).sort()
+  return Object.keys(state.manifest?.files ?? {}).filter(n => n.startsWith(prefix) || n.startsWith(`${ARCHIVE_TWIN_PREFIX}${prefix}`)).sort()
 }
 
 /**

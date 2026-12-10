@@ -58,14 +58,15 @@ export function fetchTerrainProfileShared(
   baseUrl = '',
   signal?: AbortSignal,
   fallback?: ElevationLookup | null,
-  opts?: { preferLookup?: boolean; denseLookup?: boolean },
+  opts?: { preferLookup?: boolean; denseLookup?: boolean; allowPartial?: boolean },
 ): Promise<TerrainPoint[]> {
   if (waypoints.length < 2) return Promise.resolve([])
   if (signal?.aborted) return Promise.reject(abortError())
 
   // Dense DEM sampling gives a different answer for the same path: its own entry. Only when
   // there is a DEM to sample (without one fetchTerrainProfile asks the API as usual).
-  const key = terrainRouteKey(waypoints, baseUrl) + (opts?.preferLookup && opts.denseLookup && fallback ? '|dense' : '')
+  // A partial answer (allowPartial) is not what a caller without it expects: its own entry too.
+  const key = terrainRouteKey(waypoints, baseUrl) + (opts?.preferLookup && opts.denseLookup && fallback ? '|dense' : '') + (opts?.allowPartial ? '|partial' : '')
   let entry = cache.get(key)
   if (!entry) {
     const controller = new AbortController()

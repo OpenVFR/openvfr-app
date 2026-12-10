@@ -16,6 +16,7 @@
  */
 import type { Feature, FeatureCollection } from 'geojson'
 import { DEFAULT_REGION_CODES } from './regions'
+import { getCachedTileManifest, NEXT_ARCHIVE_PREFIX } from './tileManifest'
 
 export type CountryDataset =
   | 'airspace' | 'aerodromes' | 'navaids' | 'waypoints' | 'runways'
@@ -57,12 +58,35 @@ export function countryDatasetFile(country: string, kind: CountryDataset): strin
   return `${country}-${SUFFIX[kind]}`
 }
 
-/** File name of one country's PMTiles archive, e.g. ('se', 'basemap') -> 'se-basemap.pmtiles'. */
+/** See ./tileManifest NEXT_ARCHIVE_PREFIX (the one place it is set; '' at the release). Re-exported for callers. */
+export { NEXT_ARCHIVE_PREFIX }
+const NEXT_ARCHIVES: ReadonlySet<CountryArchive> = new Set<CountryArchive>(['basemap', 'landuse', 'hillshade'])
+
+/** File name of one country's PMTiles archive, e.g. ('se', 'basemap') -> 'se-basemap.pmtiles' (or its next- twin, above). */
 export function countryArchiveFile(country: string, kind: CountryArchive): string {
+  const plain = `${country}-${kind}.pmtiles`
+  if (!NEXT_ARCHIVE_PREFIX || !NEXT_ARCHIVES.has(kind)) return plain
+  const next = `${NEXT_ARCHIVE_PREFIX}${plain}`
+  return getCachedTileManifest()?.files?.[next] ? next : plain
+}
+
+/** The heavy point/line datasets also published as PMTiles for display (by the tile pipeline; source layer = kind). */
+export type CountryPointTiles = 'obstacles' | 'landmarks' | 'aeroways'
+
+/**
+ * Every per-country display archive of a dataset (source layer = kind): the heavy point/line datasets above and the
+ * airspace (z4-10). Each country's airspace archive holds ALL of its own airspace; one several countries publish is in
+ * each of their archives, flagged `also_<cc>` for the others, and the apps draw it from one shown archive only
+ * (./airspaceTileDedupe). The GeoJSON files stay for alerts, profile and taps.
+ */
+export type CountryDisplayTiles = CountryPointTiles | 'airspace'
+
+/** File name of one country's display tiles of a dataset, e.g. ('de', 'obstacles') -> 'de-obstacles.pmtiles'. */
+export function countryDisplayTilesFile(country: string, kind: CountryDisplayTiles): string {
   return `${country}-${kind}.pmtiles`
 }
 
-/** File name of one country's grid-maximum-elevation file, e.g. 'se' -> 'se-mef.mef' (see infra scripts/mef_format.py). */
+/** File name of one country's grid-maximum-elevation file, e.g. 'se' -> 'se-mef.mef' (format: ./mefGrid). */
 export function countryMefFile(country: string): string {
   return `${country}-mef.mef`
 }
@@ -97,10 +121,36 @@ let _config: CountryDataConfig | null = null
 let _active: string[] = [...DEFAULT_REGION_CODES]
 const _listeners = new Set<(countries: string[]) => void>()
 const _cache = new Map<string, Promise<FeatureCollection>>()
+/** One entry per file URL: a file is fetched once, whatever set of countries it is merged into (panning across a border
+ *  loads only the newly visible country). */
+const _fileCache = new Map<string, Promise<FeatureCollection | null>>()
+let _served: string[] = [...DEFAULT_REGION_CODES]
+const _servedListeners = new Set<(countries: string[]) => void>()
 
 export function configureCountryData(config: CountryDataConfig): void {
   _config = config
   _cache.clear()
+  _fileCache.clear()
+}
+
+/**
+ * Every country the deployment serves (no country picker: the active set is derived from what the map shows, the route
+ * and the own position, see ./countryScope). Search-like features (find an aerodrome, flight logs) load all of these.
+ */
+export function getServedCountries(): string[] {
+  return _served
+}
+
+export function setServedCountries(countries: readonly string[]): void {
+  const next = [...new Set(countries.map(c => c.toLowerCase()))].sort()
+  if (next.length === 0 || next.join(',') === _served.join(',')) return
+  _served = next
+  _servedListeners.forEach(l => l(next))
+}
+
+export function onServedCountriesChange(listener: (countries: string[]) => void): () => void {
+  _servedListeners.add(listener)
+  return () => { _servedListeners.delete(listener) }
 }
 
 /** Countries whose data is loaded and shown. Sorted, de-duplicated. */
@@ -117,6 +167,7 @@ export function setActiveCountries(countries: readonly string[]): void {
   const next = [...new Set(countries)].sort()
   if (next.join(',') === _active.join(',')) return
   _active = next
+  releaseUnusedCountries()
   _listeners.forEach(l => l(next))
 }
 
@@ -125,13 +176,50 @@ export function onActiveCountriesChange(listener: (countries: string[]) => void)
   return () => { _listeners.delete(listener) }
 }
 
+// The SAFETY set: the countries of the own position, the route and the home country (never the view). A subset of the
+// active set. What has to work without a connection: native keeps these countries' aviation files on the device, and
+// the pre-flight check looks at them. It changes rarely (a new route, crossing a border), unlike the view.
+let _safety: string[] = []
+const _safetyListeners = new Set<(countries: string[]) => void>()
+
+export function getSafetyCountries(): string[] {
+  return _safety
+}
+
+export function setSafetyCountries(countries: readonly string[]): void {
+  const next = [...new Set(countries.map(c => c.toLowerCase()))].sort()
+  if (next.join(',') === _safety.join(',')) return
+  _safety = next
+  releaseUnusedCountries()
+  _safetyListeners.forEach(l => l(next))
+}
+
+export function onSafetyCountriesChange(listener: (countries: string[]) => void): () => void {
+  _safetyListeners.add(listener)
+  return () => { _safetyListeners.delete(listener) }
+}
+
+/**
+ * One dataset for the safety set (route + position + home), for readers about the flight (profile, MSA, obstacle and
+ * airspace warnings): panning the map neither reloads it nor pulls in the countries in view (a view touching Germany
+ * pulled its 20 MB of obstacles and landmarks into every such reader). The active set stands in while no safety set is
+ * known yet (the first moments after start).
+ */
+export function loadSafetyCountryGeojson(kind: CountryDataset): Promise<FeatureCollection> {
+  return loadCountryGeojson(kind, _safety.length > 0 ? _safety : _active)
+}
+
 /**
  * Drops the cached datasets loaded from a URL that is no longer the current one for its file (an older version, or an
  * unversioned fallback from a start without the manifest), so the next load fetches them again; unchanged files stay
  * cached. The platform wiring calls it when the tile manifest changes.
  */
 export function invalidateCountryData(): void {
-  if (!_config) { _cache.clear(); return }
+  if (!_config) { _cache.clear(); _fileCache.clear(); return }
+  for (const u of [..._fileCache.keys()]) {
+    const file = (u.split('?')[0] ?? '').split('/').pop() ?? ''
+    if (countryFileUrl(file) !== u) _fileCache.delete(u)
+  }
   for (const key of [..._cache.keys()]) {
     const urls = key.split('|').slice(1)
     const fileOf = (u: string) => (u.split('?')[0] ?? '').split('/').pop() ?? ''
@@ -167,22 +255,38 @@ async function fetchJson(url: string): Promise<unknown> {
 
 // Countries' extracts can overlap at borders (shared airspace, border
 // aerodromes). Same geometry + same identifying property = same feature.
-function featureKey(f: Feature): string {
+// The cheap part (id + limits + the geometry's first position) is compared first; the geometry is serialised only when
+// that collides, which is rare (serialising every airspace polygon of every country on each merge cost the JS thread for
+// nothing). The first position matters: obstacles and landmarks mostly have no id and share names ("Wind turbine"), so
+// without it tens of thousands of them fell into a few keys and each was compared with all the others -- DE + DK + SE
+// obstacles (48k) froze the native JS thread for minutes.
+function cheapKey(f: Feature): string {
   const p = (f.properties ?? {}) as Record<string, unknown>
   const id = p['icao'] ?? p['id'] ?? p['name'] ?? ''
-  return `${String(id)}|${p['lower_ft'] ?? ''}|${p['upper_ft'] ?? ''}|${JSON.stringify(f.geometry)}`
+  return `${String(id)}|${p['lower_ft'] ?? ''}|${p['upper_ft'] ?? ''}|${f.geometry?.type ?? ''}|${firstPosition(f.geometry)}`
 }
 
-/** Concatenate FeatureCollections, dropping exact duplicates (see featureKey). */
+function firstPosition(g: Feature['geometry'] | null | undefined): string {
+  if (!g || g.type === 'GeometryCollection') return ''
+  let c: unknown = g.coordinates
+  while (Array.isArray(c) && Array.isArray(c[0])) c = c[0]
+  return Array.isArray(c) ? `${c[0]},${c[1]}` : ''
+}
+
+/** Concatenate FeatureCollections, dropping exact duplicates (same id/name, limits and geometry). */
 export function mergeFeatureCollections(collections: readonly FeatureCollection[]): FeatureCollection {
   if (collections.length === 1) return collections[0]!
-  const seen = new Set<string>()
+  // cheap key -> features kept with it, and their serialised geometry once needed
+  const seen = new Map<string, { f: Feature; geom?: string }[]>()
   const features: Feature[] = []
   for (const fc of collections) {
     for (const f of fc.features) {
-      const k = featureKey(f)
-      if (seen.has(k)) continue
-      seen.add(k)
+      const k = cheapKey(f)
+      const same = seen.get(k)
+      if (!same) { seen.set(k, [{ f }]); features.push(f); continue }
+      const geom = JSON.stringify(f.geometry)
+      if (same.some(s => (s.geom ??= JSON.stringify(s.f.geometry)) === geom)) continue
+      same.push({ f, geom })
       features.push(f)
     }
   }
@@ -208,28 +312,111 @@ export async function loadCountryGeojson(
   return loadResolved(kind, snapshot)
 }
 
+/** One file, cached by URL; a failed or malformed load is not cached (the next call retries). */
+function loadFile(url: string): Promise<FeatureCollection | null> {
+  const cc = countryOfUrl(url)
+  if (cc) _lastUsed.set(cc, Date.now())
+  let p = _fileCache.get(url)
+  if (!p) {
+    p = fetchJson(url).then(v => (v && Array.isArray((v as FeatureCollection).features) ? (v as FeatureCollection) : null))
+    p.then(v => { if (v === null && _fileCache.get(url) === p) _fileCache.delete(url) },
+      () => { if (_fileCache.get(url) === p) _fileCache.delete(url) })
+    _fileCache.set(url, p)
+  }
+  return p
+}
+
+/**
+ * Fetches these countries' files of these datasets into the per-file cache without merging or showing them, so a later
+ * loadCountryGeojson that includes them only merges (the map prefetches the countries near the view). Never rejects: a
+ * failed file is not cached and the real load retries it.
+ */
+export async function prefetchCountryFiles(countries: readonly string[], kinds: readonly CountryDataset[]): Promise<void> {
+  if (countries.length === 0 || kinds.length === 0) return
+  try { await countryDataReady() } catch { return }
+  await Promise.allSettled(countries.flatMap(c => kinds.map(k => loadFile(countryFileUrl(countryDatasetFile(c, k))))))
+}
+
 function loadResolved(kind: CountryDataset, countries: readonly string[]): Promise<FeatureCollection> {
   const urls = countries.map(c => countryFileUrl(countryDatasetFile(c, kind)))
   const key = `${kind}|${urls.join('|')}`
   let p = _cache.get(key)
-  if (!p) {
-    p = Promise.allSettled(urls.map(u => fetchJson(u))).then((results) => {
+  if (p) {
+    // most recently used last (the per-kind bound below drops the oldest)
+    _cache.delete(key)
+    _cache.set(key, p)
+  } else {
+    const mine: Promise<FeatureCollection> = Promise.allSettled(urls.map(u => loadFile(u))).then((results) => {
       const ok: FeatureCollection[] = []
+      const missing: string[] = []
       results.forEach((r, i) => {
-        if (r.status === 'fulfilled' && r.value && Array.isArray((r.value as FeatureCollection).features)) {
-          ok.push(r.value as FeatureCollection)
+        if (r.status === 'fulfilled' && r.value) {
+          ok.push(r.value)
         } else {
+          missing.push(countries[i]!)
           console.warn(`[countryData] ${kind} for ${countries[i]} failed to load:`, r.status === 'rejected' ? r.reason : 'not a FeatureCollection')
         }
       })
       if (ok.length === 0 && urls.length > 0) throw new Error(`No ${kind} data could be loaded`)
-      return ok.length === 0 ? { type: 'FeatureCollection', features: [] } : mergeFeatureCollections(ok)
+      const merged = ok.length === 0 ? { type: 'FeatureCollection' as const, features: [] } : mergeFeatureCollections(ok)
+      if (missing.length === 0) return merged
+      // Partial: not kept (the next load tries the missing countries again), marked, and a retry is announced.
+      if (_cache.get(key) === mine) _cache.delete(key)
+      scheduleRetry()
+      return { ...merged, missingCountries: missing } as FeatureCollection
     })
+    p = mine
     // A failed load must not stick: next call retries.
-    p.catch(() => { if (_cache.get(key) === p) _cache.delete(key) })
-    _cache.set(key, p)
+    mine.catch(() => { if (_cache.get(key) === mine) _cache.delete(key) })
+    _cache.set(key, mine)
+    const ofKind = [..._cache.keys()].filter(k => k.startsWith(`${kind}|`))
+    for (const old of ofKind.slice(0, Math.max(0, ofKind.length - MERGED_PER_KIND))) _cache.delete(old)
   }
   return p
+}
+
+/** Countries a merged result lacks because their file failed to load (empty when complete). */
+export function missingCountriesOf(fc: FeatureCollection): string[] {
+  const m = (fc as { missingCountries?: unknown }).missingCountries
+  return Array.isArray(m) ? m as string[] : []
+}
+
+/** Merged sets kept per dataset (the map's active set, the safety set, one spare while a set changes). */
+const MERGED_PER_KIND = 3
+/** A load that missed a country is announced for a retry after this. */
+export const RETRY_MISSING_MS = 20_000
+const _retryListeners = new Set<() => void>()
+let _retryTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleRetry(): void {
+  if (_retryTimer) return
+  _retryTimer = setTimeout(() => { _retryTimer = null; _retryListeners.forEach(l => l()) }, RETRY_MISSING_MS)
+}
+/** Called RETRY_MISSING_MS after a load returned without some country's file: load again. */
+export function onCountryDataRetry(listener: () => void): () => void {
+  _retryListeners.add(listener)
+  return () => { _retryListeners.delete(listener) }
+}
+
+// ── Releasing countries no longer in use ──
+// The active set follows the view: without this every country panned over (and prefetched) stayed parsed for the
+// session. A country's files go a while after it was last used outside the active and safety sets.
+const RELEASE_AFTER_MS = 5 * 60_000
+const _lastUsed = new Map<string, number>()
+const COUNTRY_OF_URL = /\/([a-z]{2})-[^/?]*\.(?:geojson|json)(?:\?|$)/
+
+function countryOfUrl(url: string): string | null {
+  return COUNTRY_OF_URL.exec(url)?.[1] ?? null
+}
+
+function releaseUnusedCountries(): void {
+  const now = Date.now()
+  const keep = new Set([..._active, ..._safety])
+  for (const cc of keep) _lastUsed.set(cc, now)
+  const gone = new Set([..._lastUsed].filter(([cc, t]) => !keep.has(cc) && now - t > RELEASE_AFTER_MS).map(([cc]) => cc))
+  if (gone.size === 0) return
+  for (const cc of gone) _lastUsed.delete(cc)
+  for (const u of [..._fileCache.keys()]) { const cc = countryOfUrl(u); if (cc && gone.has(cc)) _fileCache.delete(u) }
+  for (const k of [..._cache.keys()]) if (k.split('|').slice(1).some(u => gone.has(countryOfUrl(u) ?? ''))) _cache.delete(k)
 }
 
 /**

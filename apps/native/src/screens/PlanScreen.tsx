@@ -321,7 +321,7 @@ export function PlanScreen() {
       const file = new FileSystem.File(FileSystem.Paths.cache, filename)
       if (file.exists) file.delete()
       file.create()
-      file.write(xml)
+      file.writeSync(xml)
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(file.uri, { mimeType: 'application/gpx+xml', dialogTitle: 'Export flight as GPX' })
       }
@@ -1125,6 +1125,7 @@ export function PlanScreen() {
             loading={preflight.loading}
             onShowOnMap={showWarningOnMap}
             onRaiseLeg={(i, altFt) => setLegOverride(i, { ...(legOverrides[i] ?? {}), altFt })}
+            onOpenOfflineData={(countries) => (navigation as unknown as { navigate: (n: string, p: object) => void }).navigate('OfflineData', { add: countries })}
           />
         )}
 

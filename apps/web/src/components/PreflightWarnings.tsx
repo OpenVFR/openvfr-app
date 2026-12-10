@@ -35,7 +35,7 @@ import type { RouteWeatherStation } from '../hooks/useWeatherAlongRoute'
 import { ownSurfaceConditions } from '@open-vfr/shared/crosswindCheck'
 import type { LegOverride, AircraftProfileDocType } from '../db/index'
 import css from './PreflightWarnings.module.css'
-import { loadCountryGeojson, activeCountriesKey } from '@open-vfr/shared/countryData'
+import { loadSafetyCountryGeojson, activeCountriesKey, getSafetyCountries } from '@open-vfr/shared/countryData'
 import { IconCheck } from '@tabler/icons-react'
 import type { AssistantReview } from '@open-vfr/shared/types'
 
@@ -50,10 +50,12 @@ const _geo: Partial<Record<GeoKind, { key: string; p: Promise<GeoJSON.FeatureCol
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
 function loadGeo(kind: GeoKind): Promise<GeoJSON.FeatureCollection> {
-  const key = activeCountriesKey()   // a new country selection drops the cached data
+  // The safety set (route + position + home): the check is about the route, not the countries in view. A new set drops
+  // the cached data.
+  const key = getSafetyCountries().join(',') || activeCountriesKey()
   const cur = _geo[kind]
   if (cur && cur.key === key) return cur.p
-  const p = loadCountryGeojson(kind)
+  const p = loadSafetyCountryGeojson(kind)
   p.catch(() => { if (_geo[kind]?.p === p) delete _geo[kind] })
   _geo[kind] = { key, p }
   return p
@@ -176,7 +178,10 @@ export default function PreflightWarnings(props: Props) {
   )
 
   // Regional NOTAMs for the countries the route touches (restricted areas a NOTAM creates).
-  const { selected: selectedRegions } = useCountries()
+  const { selected: selectedRegions, available: availableCountries } = useCountries()
+  // Served countries (null until the list is known: the no-aviation-data prompt then waits rather than guessing).
+  const servedKey = availableCountries ? [...selectedRegions, ...availableCountries.map(c => c.code)].join(',') : ''
+  const served = useMemo(() => (servedKey ? servedKey.split(',') : undefined), [servedKey])
   const notamRegions = useMemo(
     () => notamRegionsFor({ selected: selectedRegions, route: waypoints }),
     [selectedRegions, waypoints],
@@ -215,8 +220,8 @@ export default function PreflightWarnings(props: Props) {
   }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, unavailable, surfaceWinds, surfaceTempsC, props.routeReview, mefGrids, lakes])
 
   const prompts = useMemo(
-    () => computePrompts({ waypoints, legWinds, windsLoading }),
-    [waypoints, legWinds, windsLoading],
+    () => computePrompts({ waypoints, legWinds, windsLoading, served, aerodromes: aerodromeGeo }),
+    [waypoints, legWinds, windsLoading, served, aerodromeGeo],
   )
 
   const loading = !terrainDone && waypoints.length >= 2

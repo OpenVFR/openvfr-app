@@ -12,7 +12,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { distanceNm } from '../utils/routeCalc'
-import { createTileDerived, useTileDerived } from '../utils/tileDerived'
+import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
 
 export interface NearbyFreq {
   service:  string   // TWR, AFIS, APP, GND, ATIS, FIS, INFO, RDO…
@@ -94,7 +94,7 @@ function parseAerodromesFC(fc: GeoJSON.FeatureCollection): CachedAerodrome[] {
   return arr
 }
 
-const loadAerodromes = createTileDerived('aerodromes', parseAerodromesFC)
+const loadAerodromes = createSafetyTileDerived('aerodromes', parseAerodromesFC)
 const NO_AERODROMES: CachedAerodrome[] = []
 
 /**

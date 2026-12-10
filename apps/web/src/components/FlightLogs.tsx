@@ -12,7 +12,12 @@ import SyncRefusedNote from './SyncRefusedNote'
 import { flightLogEventsForLog } from '@open-vfr/shared/flightLogEvents'
 import { formatElapsed, formatUtcTime, type FlownEvent } from '@open-vfr/shared/flightLogProfile'
 import { mergeCandidates, mergeLogs } from '@open-vfr/shared/flightLogRoute'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
+import { loadCountryGeojson, getServedCountries, countryFileUrlReady } from '@open-vfr/shared/countryData'
+import { trackCountries as trackCountriesOf } from '@open-vfr/shared/countryScope'
+import { SEARCH_INDEX_FILE, entriesOfCountries, loadSearchIndex, searchIndexPublished } from '@open-vfr/shared/searchIndex'
+
+/** Served countries the logged track crosses: only their airspace is loaded for the log's events. */
+const trackCountries = (trackJson: string) => trackCountriesOf(trackJson, getServedCountries())
 import { logEndAerodromes, normalizeLogPlace, LOG_PLACE_MAX_CHARS, type LogAerodrome, type LogPlace } from '@open-vfr/shared/flightLogAerodromes'
 import type { AircraftProfileDocType } from '../db'
 import css from './FlightLogs.module.css'
@@ -29,9 +34,18 @@ const EVENT_ICON: Record<FlownEvent['kind'], string> = {
  * worked out when opened: the track is parsed and the airspace it crosses looked
  * up only then. Picking one opens the log on the map at that moment.
  */
-/** Aerodromes with a code, from the country aerodrome layer (rejects offline). */
+/** Aerodromes with a code (logged flights may be anywhere): the published search index when there is one (a small file
+ *  for every country), else every served country's aerodrome file. Rejects offline. */
 async function loadLogAerodromes(): Promise<LogAerodrome[]> {
-  const fc = await loadCountryGeojson('aerodromes')
+  const url = await countryFileUrlReady(SEARCH_INDEX_FILE)
+  if (searchIndexPublished()) {
+    const entries = await loadSearchIndex(url)
+    if (entries) {
+      return entriesOfCountries(entries, getServedCountries())
+        .filter(e => e.kind === 'AD').map(e => ({ icao: e.sub, lat: e.lat, lng: e.lng }))
+    }
+  }
+  const fc = await loadCountryGeojson('aerodromes', getServedCountries())
   const aerodromes: LogAerodrome[] = []
   for (const f of fc.features) {
     if (f.geometry?.type !== 'Point') continue
@@ -60,7 +74,7 @@ function LogEvents({ log, aircraft, onPick }: {
   const [events, setEvents] = useState<FlownEvent[] | null>(null)
   useEffect(() => {
     let cancelled = false
-    void flightLogEventsForLog(log, aircraft, () => loadCountryGeojson('airspace'), loadEventNaming)
+    void flightLogEventsForLog(log, aircraft, () => loadCountryGeojson('airspace', trackCountries(log.trackJson)), loadEventNaming)
       .then((ev) => { if (!cancelled) setEvents(ev) })
     return () => { cancelled = true }
   // eslint-disable-next-line react-hooks/exhaustive-deps

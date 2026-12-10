@@ -30,6 +30,7 @@ const ICONS: Record<string, number> = {
   'lmk-windmill':     require('../../assets/poi_icons/lmk-windmill.png'),
   'lmk-water-tower':  require('../../assets/poi_icons/lmk-water-tower.png'),
   'lmk-chimney':      require('../../assets/poi_icons/lmk-chimney.png'),
+  'lmk-lighthouse':   require('../../assets/poi_icons/lmk-lighthouse.png'),
 }
 
 const KIND_COLOR: Record<string, string> = {

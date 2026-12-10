@@ -20,7 +20,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import type { AircraftProfileDocType } from '../db/index'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import css from './FindDestPanel.module.css'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
+import { loadCountryGeojson, getServedCountries } from '@open-vfr/shared/countryData'
 import {
   parseAerodromesGeoJson, filterAndSortAerodromes, computeGlideRangeNm,
   aerodromeToWaypoint, isRouteEnd, hasAvgas, hasJet, isHard, isGrass, fmtBrg, fmtDist,
@@ -66,7 +66,8 @@ export default function FindDestPanel({
 
   // ── Load once ──────────────────────────────────────────────────────────────
   useEffect(() => {
-    loadCountryGeojson('aerodromes')
+    // every served country: a destination may be anywhere we cover
+    loadCountryGeojson('aerodromes', getServedCountries())
       .then(fc => setAerodromes(parseAerodromesGeoJson(fc as unknown as Parameters<typeof parseAerodromesGeoJson>[0])))
       .catch(console.error)
 

@@ -9,9 +9,11 @@
  */
 import { useEffect, useState } from 'react'
 import {
-  configureCountryData, setActiveCountries, getActiveCountries, onActiveCountriesChange, invalidateCountryData,
+  configureCountryData, setActiveCountries, setServedCountries, getActiveCountries, onActiveCountriesChange, invalidateCountryData,
+  getSafetyCountries, onSafetyCountriesChange,
 } from '@open-vfr/shared/countryData'
 import { resolveSelectedCountries, type AvailableCountry } from '@open-vfr/shared/countries'
+import { deviceRegionCode } from '@open-vfr/shared/countryList'
 import { versionedTileUrl, waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { TILES_BASE_URL } from './env'
 
@@ -34,16 +36,31 @@ configureCountryData({
   whenReady: () => waitForTileManifest(TILES_BASE_URL),
 })
 onTileManifestChanged(invalidateCountryData)
-setActiveCountries(resolveSelectedCountries(
+// Start on the home country; MapView then derives the active set from the view, route and position (countryScope).
+const _home = resolveSelectedCountries(
   readJson<string[]>(K_COUNTRIES_SELECTED) ?? [],
   readJson<AvailableCountry[]>(K_COUNTRIES_AVAILABLE),
-))
+  deviceRegionCode(),
+)
+setActiveCountries(_home)
+// Served countries from the last known list (search covers all of them from the first second); useCountries refreshes it.
+setServedCountries([..._home, ...(readJson<AvailableCountry[]>(K_COUNTRIES_AVAILABLE) ?? []).map(c => c.code)])
 
 /**
  * Active countries, re-rendering on change. Use the returned key as an
  * effect dependency wherever country data is loaded, so a new selection
  * reloads it.
  */
+/** The safety set (route + position + home), re-rendering on change; key as an effect dependency (see useActiveCountries). */
+export function useSafetyCountries(): { countries: string[]; key: string } {
+  const [countries, setCountries] = useState(getSafetyCountries)
+  useEffect(() => {
+    setCountries(getSafetyCountries())
+    return onSafetyCountriesChange(setCountries)
+  }, [])
+  return { countries, key: countries.join(',') }
+}
+
 export function useActiveCountries(): { countries: string[]; key: string } {
   const [countries, setCountries] = useState(getActiveCountries)
   useEffect(() => {

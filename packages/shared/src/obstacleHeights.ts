@@ -26,6 +26,7 @@ export const ESTIMATED_HEIGHT_M: Readonly<Record<string, number>> = {
   water_tower: 30,
   church: 25,
   windmill: 20,
+  lighthouse: 25,
 }
 /** Kinds not listed above. */
 export const DEFAULT_ESTIMATED_HEIGHT_M = 60

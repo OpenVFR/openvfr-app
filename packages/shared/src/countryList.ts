@@ -42,3 +42,8 @@ export function suggestedCountry(
 export function deviceLocaleTag(): string | null {
   try { return Intl.DateTimeFormat().resolvedOptions().locale || null } catch { return null }
 }
+
+/** The device's region ("se"), null when the runtime gives none. */
+export function deviceRegionCode(): string | null {
+  return regionFromLocale(deviceLocaleTag())
+}

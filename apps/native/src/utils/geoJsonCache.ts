@@ -1,11 +1,26 @@
 /**
- * loadGeoJsonOnce: shared load-once cache for the GeoJSON data files
- * (airspace, obstacles, landmarks, ...), keyed by URL.
+ * The aviation GeoJSON files (airspace, obstacles, landmarks, ...) of the ACTIVE countries (view + route + position +
+ * home, set by MapScreen), loaded per country and merged: loadTileGeoJson(key) / tileDataSource(key).
+ *
+ * Per country file: the copy stored on the device first when it is the current version (or nothing newer is known), so
+ * a downloaded or auto-saved country costs no network and works offline; else the network, with the stored copy as the
+ * fallback when that fails. Parsed files are cached per source, and dropped a few minutes after their country left the
+ * active and safety sets (each country's files are several MB parsed; a tour over many countries must not keep them all).
  */
 
-import { onTileManifestChanged } from '@open-vfr/shared/tileManifest'
-import { TILE_BASE, tileFileUrl, tileUrlReady, type TileKey } from '../config'
-import { readCachedAssetJson } from './offlineCache'
+import { onTileManifestChanged, waitForTileManifest, getCachedTileManifest } from '@open-vfr/shared/tileManifest'
+import { File, Directory, Paths } from 'expo-file-system'
+import { joinFeatureCollectionTexts } from '@open-vfr/shared/geojsonText'
+import {
+  countryDatasetFile, getActiveCountries, getSafetyCountries, mergeFeatureCollections, onActiveCountriesChange,
+  onSafetyCountriesChange, type DatasetSource,
+} from '@open-vfr/shared/countryData'
+import { retainRecentCountries } from '@open-vfr/shared/countryScope'
+import { TILE_BASE, tileFileUrl, type TileKey as ConfigTileKey } from '../config'
+import { currentLocalUri, discardStored, downloadWithStallGuard, localUriIfCached, onDeviceDataChange, readLocalJson } from './offlineCache'
+
+/** A per-country GeoJSON dataset: the tile datasets plus the optional aerodrome details (circuits, areas, holdings). */
+export type TileKey = ConfigTileKey | 'aerodromeDetails'
 
 // ---------------------------------------------------------------------------
 // Module-level GeoJSON cache — fetch + JSON.parse each file exactly once per
@@ -39,28 +54,365 @@ export function isOutdatedTileUrl(url: string): boolean {
 }
 onTileManifestChanged(() => {
   for (const url of [..._geoJsonCache.keys()]) if (isOutdatedTileUrl(url)) _geoJsonCache.delete(url)
+  _merged.clear()
 })
 
-/** One of the active country's data files by its versioned URL (waits for the manifest, see tileUrlReady).
- *  Offline, the downloaded copy (Settings > offline data) is used, see loadTileGeoJsonAt. */
-export async function loadTileGeoJson(key: TileKey): Promise<GeoJSON.FeatureCollection> {
-  return loadTileGeoJsonAt(key, await tileUrlReady(key))
+// ── Per country ──
+
+/** Parsed stored copies, keyed by file URI. Emptied when the device data changes (a save replaces a file in place). */
+const _localCache = new Map<string, Promise<GeoJSON.FeatureCollection>>()
+// The map files too: a stored copy keeps its URI when an update replaces it, so files made from it are made again.
+onDeviceDataChange(() => { _localCache.clear(); _merged.clear(); _onDisk.clear(); _mergedFiles.clear() })
+
+function isFc(v: unknown): v is GeoJSON.FeatureCollection {
+  return !!v && Array.isArray((v as GeoJSON.FeatureCollection).features)
 }
 
-/**
- * `url` (the versioned URL of tile file `key`) from the network, or the downloaded offline copy
- * of that file when the network load fails. Before this the JS-side readers (airspace alerts,
- * the airspace tap lookup, the vertical profile) only ever fetched: in flight without mobile data
- * they had nothing unless the file was fetched before take-off, while the map itself drew from the
- * download. The network still goes first, so a current file wins over an older download.
- */
-export function loadTileGeoJsonAt(key: TileKey, url: string): Promise<GeoJSON.FeatureCollection> {
-  return loadGeoJsonOnce(url).catch((err: unknown) => {
-    const local = readCachedAssetJson(key) as GeoJSON.FeatureCollection | null
-    if (local && Array.isArray(local.features)) return local
+function loadLocalOnce(fileName: string, uri: string): Promise<GeoJSON.FeatureCollection> {
+  let p = _localCache.get(uri)
+  if (!p) {
+    p = readLocalJson(fileName).then((v) => {
+      if (v == null) throw new Error(`stored ${fileName} could not be read`)
+      // parses but is no FeatureCollection: would fail forever, so it goes (fetched again)
+      if (!isFc(v)) { discardStored(fileName, 'not a FeatureCollection'); throw new Error(`stored ${fileName} is not a FeatureCollection`) }
+      return v
+    })
+    p.catch(() => { if (_localCache.get(uri) === p) _localCache.delete(uri) })
+    _localCache.set(uri, p)
+  }
+  return p
+}
+
+/** Where one country's file is read from right now: the current stored copy ('L:' + URI) or the network ('R:' + URL). */
+function countrySource(cc: string, key: TileKey): string {
+  const fileName = countryDatasetFile(cc, key)
+  const local = currentLocalUri(fileName)
+  return local ? `L:${local}` : `R:${tileFileUrl(fileName)}`
+}
+
+/** Datasets a country may not publish (absent = nothing extra drawn there). */
+const OPTIONAL_DATASETS: ReadonlySet<TileKey> = new Set<TileKey>(['aerodromeDetails'])
+const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+/** One country's file (see the module comment for the order). Waits for the manifest first (bounded). */
+export async function loadCountryGeoJson(cc: string, key: TileKey): Promise<GeoJSON.FeatureCollection> {
+  await waitForTileManifest(TILE_BASE)
+  const fileName = countryDatasetFile(cc, key)
+  const local = currentLocalUri(fileName)
+  // An unreadable stored copy: the network instead (else the country dropped out of every merge).
+  if (local) return loadLocalOnce(fileName, local).catch((err: unknown) => {
+    console.warn(`[geoJsonCache] stored ${fileName} unusable, loading it from the network:`, err)
+    return loadGeoJsonOnce(tileFileUrl(fileName))
+  })
+  // An optional dataset the manifest does not list is not published for this country: empty, not a 404 per country.
+  const files = getCachedTileManifest()?.files
+  if (files && !files[fileName] && OPTIONAL_DATASETS.has(key)) return EMPTY_FC
+  return loadGeoJsonOnce(tileFileUrl(fileName)).catch(async (err: unknown) => {
+    const stored = await readLocalJson(fileName)
+    if (isFc(stored)) {
+      // an older version than the server's (currentLocalUri said so): say that the data in use is outdated, and why
+      console.warn(`[geoJsonCache] ${fileName}: network failed, using the OLDER stored copy:`, err)
+      return stored
+    }
     throw err
   })
 }
+
+// ── Merged over countries ──
+
+/** Merged collections by data key, least recently used first; a few per dataset are kept (each holds every feature of
+ *  its set): the map's (active set), the route/position readers' (safety set), and one spare while a set changes. */
+const _merged = new Map<string, Promise<GeoJSON.FeatureCollection>>()
+const MERGED_PER_DATASET = 3
+
+/** Identifies what loadTileGeoJson(key, countries) returns now: changes when the set, a file version or the local/remote
+ *  choice changes. For caches of derived data (airspace index, station list, ...). */
+export function tileDataKey(key: TileKey, countries: readonly string[] = getActiveCountries()): string {
+  return `${key}|${countries.map(cc => countrySource(cc, key)).join('|')}`
+}
+
+/**
+ * One dataset for these countries (default: the active set), merged; exact duplicates across countries (a border
+ * aerodrome, a shared area in both extracts) dropped. A country whose file fails is skipped with a warning; only when
+ * every country fails does it reject. Waits for the manifest first (bounded).
+ */
+export async function loadTileGeoJson(key: TileKey, countries: readonly string[] = getActiveCountries()): Promise<GeoJSON.FeatureCollection> {
+  const set = [...countries]
+  if (set.length === 0) return { type: 'FeatureCollection', features: [] }
+  await waitForTileManifest(TILE_BASE)
+  const mergedKey = tileDataKey(key, set)
+  let p = _merged.get(mergedKey)
+  if (p) {
+    // Most recently used: move to the end, so a set in use is never the one evicted.
+    _merged.delete(mergedKey)
+    _merged.set(mergedKey, p)
+  } else {
+    const mine: Promise<GeoJSON.FeatureCollection> = Promise.allSettled(set.map(cc => loadCountryGeoJson(cc, key))).then((results) => {
+      const ok: GeoJSON.FeatureCollection[] = []
+      const missing: string[] = []
+      results.forEach((r, i) => {
+        if (r.status === 'fulfilled') ok.push(r.value)
+        else { missing.push(set[i]!); console.warn(`[geoJsonCache] ${key} for ${set[i]} failed:`, r.reason) }
+      })
+      if (ok.length === 0) throw new Error(`No ${key} data could be loaded`)
+      const merged = mergeFeatureCollections(ok)
+      if (missing.length === 0) return merged
+      // Partial: not kept (its key would not change, so alerts, profile and MSA would run without that country until
+      // some unrelated change), marked, and every reader told to load again after a while (onPartialDataRetry).
+      if (_merged.get(mergedKey) === mine) _merged.delete(mergedKey)
+      schedulePartialRetry()
+      return { ...merged, missingCountries: missing } as GeoJSON.FeatureCollection
+    })
+    p = mine
+    mine.catch(() => { if (_merged.get(mergedKey) === mine) _merged.delete(mergedKey) })
+    _merged.set(mergedKey, mine)
+    // Bound: drop the oldest merged entries of this dataset beyond MERGED_PER_DATASET (Map keeps insertion order).
+    const ofKey = [..._merged.keys()].filter(k => k.startsWith(`${key}|`))
+    for (const old of ofKey.slice(0, Math.max(0, ofKey.length - MERGED_PER_DATASET))) _merged.delete(old)
+  }
+  return p
+}
+
+// ── Retrying what came back incomplete ──
+
+/** A merge or map file that missed a country is loaded again after this. */
+const PARTIAL_RETRY_MS = 20_000
+const _partialListeners = new Set<() => void>()
+let _partialTimer: ReturnType<typeof setTimeout> | null = null
+
+function schedulePartialRetry(): void {
+  if (_partialTimer) return
+  _partialTimer = setTimeout(() => { _partialTimer = null; _partialListeners.forEach(l => { try { l() } catch { /* a listener's problem */ } }) }, PARTIAL_RETRY_MS)
+}
+
+/** Called PARTIAL_RETRY_MS after some load came back without a country's file (useTileDataTick ticks on it). */
+export function onPartialDataRetry(listener: () => void): () => void {
+  _partialListeners.add(listener)
+  return () => { _partialListeners.delete(listener) }
+}
+
+/** Countries a merged result lacks because their file failed (empty when complete). */
+export function missingCountriesOf(fc: GeoJSON.FeatureCollection): string[] {
+  const m = (fc as { missingCountries?: unknown }).missingCountries
+  return Array.isArray(m) ? m as string[] : []
+}
+
+/**
+ * One dataset for the SAFETY set (route + position + home, never the view): for readers about the flight -- alerts, the
+ * vertical profile, MSA, the pre-flight check. Panning the map does not change it, so their heavy derived work (profile,
+ * MSA) is not redone for a set change that does not concern the route. The home country stands in while the set is not
+ * known yet (first moments after start).
+ */
+export function loadSafetyGeoJson(key: TileKey): Promise<GeoJSON.FeatureCollection> {
+  const safety = getSafetyCountries()
+  return loadTileGeoJson(key, safety.length > 0 ? safety : getActiveCountries())
+}
+
+/** A key + loader pair for the shared modules that keep a derived cache (airspace query/index, full rings, stations). */
+export function tileDataSource(key: TileKey, countries: readonly string[] = getActiveCountries()): DatasetSource {
+  const set = [...countries]
+  return { key: tileDataKey(key, set), load: () => loadTileGeoJson(key, set) }
+}
+
+/** tileDataSource after the manifest wait, so the key names the versioned URLs (use for cache keys built once). */
+export async function tileDataSourceReady(key: TileKey, countries?: readonly string[]): Promise<DatasetSource> {
+  await waitForTileManifest(TILE_BASE)
+  return tileDataSource(key, countries)
+}
+
+// ── Map sources: files, not objects ──
+// MapLibre's GeoJSONSource stringifies an object `data` in JS and passes the string as a prop: the object, the string
+// (kept in React's props), the native copies of the prop and MapLibre's own parse all stay in memory -- a release build
+// measured 1.0 GB at start and 2.0 GB over four countries with objects, against 0.58 / 1.16 GB when the map read files.
+// So the map gets a file URI: one country's file as it is (the current stored copy, else a copy downloaded by the native
+// downloader, else an older stored copy), several countries' files joined as text into one cached file
+// (@open-vfr/shared/geojsonText: nothing parsed, no object built).
+
+let _mapDirReady = false
+function mapCacheDir(): Directory {
+  const d = new Directory(Paths.cache, 'ovfr-map')
+  if (!d.exists) d.create({ intermediates: true })
+  if (!_mapDirReady) {
+    _mapDirReady = true
+    // `.part` files of a run the app was closed during: nothing is being written at start
+    for (const e of d.list()) if (e instanceof File && e.name.endsWith('.part')) { try { e.delete() } catch { /* next start */ } }
+  }
+  return d
+}
+
+/** A unique `.part` file beside `name`: two runs for the same file (a data change while one is writing) must never
+ *  write, move or delete each other's -- that handed MapLibre a file deleted under it ("The document is empty"). */
+function partFile(dir: Directory, name: string): File {
+  return new File(dir, `.${name}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.part`)
+}
+
+/** Moves a finished `.part` into place unless another run already put a complete file there (then it is kept). */
+function settle(part: File, dest: File): void {
+  if (dest.exists && (dest.size ?? 0) > 0) { part.delete(); return }
+  if (dest.exists) dest.delete()
+  part.moveSync(dest)
+}
+
+/** One country's file for a map source: its URI (null when there is none) and whether getting the current one failed
+ *  (then the older stored copy at most, and a retry is due). */
+interface OnDisk { uri: string | null; failed: boolean }
+const _onDisk = new Map<string, Promise<OnDisk>>()
+
+/** A map-cache download with no progress for this long is cancelled (a stalled link must not hang the source). */
+const MAP_FILE_STALL_MS = 30_000
+
+const downloadMapFile = (url: string, dest: File): Promise<void> => downloadWithStallGuard(url, dest, { stallMs: MAP_FILE_STALL_MS, label: 'map file download' })
+
+/** Deletes this file's other versions in the map cache, never the ones named in `keep`. */
+function dropOtherVersions(dir: Directory, fileName: string, keep: readonly string[]): void {
+  for (const e of dir.list()) {
+    if (e instanceof File && e.name.endsWith(`-${fileName}`) && !keep.includes(e.name)) {
+      try { e.delete() } catch { /* in use: next time */ }
+    }
+  }
+}
+
+/**
+ * A stored copy as a map file named by its version (size + modification time): a stored copy keeps its URI when an
+ * update replaces it, so MapLibre (and the joined files) would never see the update under the same name.
+ */
+async function versionedCopy(uri: string, fileName: string): Promise<string> {
+  const src = new File(uri)
+  const name = `L${textHash(`${src.size ?? 0}:${src.modificationTime ?? 0}`)}-${fileName}`
+  const dir = mapCacheDir()
+  const dest = new File(dir, name)
+  if (dest.exists && (dest.size ?? 0) > 0) return dest.uri
+  const part = partFile(dir, name)
+  try {
+    src.copySync(part)
+    settle(part, dest)
+  } catch (err) {
+    if (part.exists) part.delete()
+    throw err
+  }
+  const sha = getCachedTileManifest()?.files?.[fileName]?.sha256?.slice(0, 12)
+  dropOtherVersions(dir, fileName, [name, ...(sha ? [`${sha}-${fileName}`] : [])])
+  return dest.uri
+}
+
+/** A file URI holding one country's dataset (see OnDisk). */
+function countryFileOnDisk(cc: string, key: TileKey): Promise<OnDisk> {
+  const fileName = countryDatasetFile(cc, key)
+  const local = currentLocalUri(fileName)
+  const sha = getCachedTileManifest()?.files?.[fileName]?.sha256?.slice(0, 12)
+  const name = local ? `local:${local}` : sha ? `${sha}-${fileName}` : `old:${fileName}`
+  let p = _onDisk.get(name)
+  if (p) return p
+  p = (async (): Promise<OnDisk> => {
+    if (local) return { uri: await versionedCopy(local, fileName), failed: false }
+    if (!sha) {
+      // not published (an optional file): an old stored copy at most
+      const old = localUriIfCached(fileName)
+      return { uri: old ? await versionedCopy(old, fileName) : null, failed: false }
+    }
+    const dir = mapCacheDir()
+    const dest = new File(dir, name)
+    if (dest.exists && (dest.size ?? 0) > 0) return { uri: dest.uri, failed: false }
+    const part = partFile(dir, name)
+    try {
+      await downloadMapFile(tileFileUrl(fileName), part)
+      if (!part.exists || (part.size ?? 0) === 0) throw new Error('empty download')
+      settle(part, dest)
+      // older versions go -- not the one the manifest names NOW (it may have moved on during this download)
+      const now = getCachedTileManifest()?.files?.[fileName]?.sha256?.slice(0, 12)
+      dropOtherVersions(dir, fileName, [name, ...(now ? [`${now}-${fileName}`] : [])])
+      return { uri: dest.uri, failed: false }
+    } catch (err) {
+      if (part.exists) part.delete()
+      const old = localUriIfCached(fileName)
+      console.warn(`[geoJsonCache] ${fileName} not downloaded for the map${old ? ' (using the older stored copy)' : ''}:`, err)
+      return { uri: old ? await versionedCopy(old, fileName).catch(() => null) : null, failed: true }
+    }
+  })()
+  // a failure is not kept (the retry loads again); a success until the version or the stored copy changes
+  p.then((v) => { if (v.failed && _onDisk.get(name) === p) _onDisk.delete(name) }, () => { if (_onDisk.get(name) === p) _onDisk.delete(name) })
+  _onDisk.set(name, p)
+  return p
+}
+
+function textHash(s: string): string {
+  let h = 5381
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
+  return (h >>> 0).toString(36)
+}
+
+const _mergedFiles = new Map<string, Promise<string | null>>()
+
+/**
+ * A file URI with one dataset of these countries for a map source; null when none of them has the file. One country: its
+ * file (a versioned name, so an update is a new URI); several: a cached joined file named by the joined files (which
+ * carry their versions), written beside and moved into place. When some country's current file could not be had, what
+ * there is is returned and a retry announced (onPartialDataRetry). The newest few joined files per dataset are kept.
+ */
+export async function mapDataUri(key: TileKey, countries: readonly string[]): Promise<string | null> {
+  await waitForTileManifest(TILE_BASE)
+  const results = await Promise.all(countries.map(cc => countryFileOnDisk(cc, key).catch((err): OnDisk => {
+    console.warn(`[geoJsonCache] ${key} for ${cc}: no map file:`, err)
+    return { uri: null, failed: true }
+  })))
+  if (results.some(r => r.failed)) schedulePartialRetry()
+  const files = results.map(r => r.uri).filter((u): u is string => !!u)
+  if (files.length <= 1) return files[0] ?? null
+  const name = `merged-${key}-${textHash(files.join('|'))}.geojson`
+  let p = _mergedFiles.get(name)
+  if (!p) {
+    p = (async () => {
+      const dir = mapCacheDir()
+      const out = new File(dir, name)
+      if (!out.exists || (out.size ?? 0) === 0) {
+        const texts = await Promise.all(files.map(u => new File(u).text()))
+        // beside, then moved: a write cut short (disk full, app killed) must not leave a truncated file that is trusted
+        const part = partFile(dir, name)
+        try {
+          part.writeSync(joinFeatureCollectionTexts(texts))
+          settle(part, out)
+        } catch (err) {
+          if (part.exists) part.delete()
+          throw err
+        }
+        const old = dir.list()
+          .filter((e): e is File => e instanceof File && e.name.startsWith(`merged-${key}-`) && e.name !== name)
+          .sort((a, b) => (b.modificationTime ?? 0) - (a.modificationTime ?? 0))
+        for (const e of old.slice(2)) {
+          try { e.delete(); _mergedFiles.delete(e.name) } catch { /* in use: next time */ }     // its entry goes with it: a cached request must not name a deleted file
+        }
+      }
+      return out.uri
+    })()
+    p.catch(() => { if (_mergedFiles.get(name) === p) _mergedFiles.delete(name) })
+    _mergedFiles.set(name, p)
+  }
+  return p
+}
+
+// ── Releasing countries no longer in use ──
+
+let _lastSeen: Record<string, number> = {}
+const COUNTRY_IN_URL = /\/([a-z]{2})-[^/?]*\.geojson(\?|$)/
+
+/** Country code of a country file URL/URI, or null. */
+export function countryOfFileUrl(url: string): string | null {
+  return COUNTRY_IN_URL.exec(url)?.[1] ?? null
+}
+
+function pruneCountryCaches(): void {
+  const r = retainRecentCountries(_lastSeen, [...new Set([...getActiveCountries(), ...getSafetyCountries()])], Date.now())
+  _lastSeen = r.lastSeen
+  const keep = new Set(r.countries)
+  for (const cache of [_geoJsonCache, _localCache]) {
+    for (const k of [...cache.keys()]) {
+      const cc = countryOfFileUrl(k)
+      if (cc && !keep.has(cc)) cache.delete(k)
+    }
+  }
+}
+onActiveCountriesChange(pruneCountryCaches)
+onSafetyCountriesChange(pruneCountryCaches)
 
 /** Per attempt: the server must answer (headers) within this. RN fetch has no timeout of its own: a connected link
  *  that carries no data would hold the load for the OS TCP timeout, and in flight that is no airspace alerts. */

@@ -15,6 +15,8 @@
  *                    joint, minor (private / ultralight / glider)
  *                    bar:  hard (paved), soft (unpaved), none (no runway data)
  *   ad-closed, ad-heliport, ad-heliport-mil
+ *   ad-osm           unverified strip from OpenStreetMap only (`source: "osm"`):
+ *                    the small-field circle, dashed (isOsmStrip)
  *   ad-airport       the older plain symbol, for data without these properties
  */
 
@@ -38,6 +40,23 @@ export const AERODROME_SYMBOL_COLORS = {
   minor: '#64748b',
 }
 
+/** Image of an unverified OpenStreetMap-only strip (public/poi_icons/ad-osm.svg, hand-drawn). */
+export const OSM_STRIP_IMAGE = 'ad-osm'
+
+/**
+ * An aerodrome that only OpenStreetMap knows (the pipeline adds named OSM strips no aviation source has, `source: "osm"`):
+ * not verified -- it may be private, need permission, be closed or gone. The cards say so and the pre-flight check asks
+ * before a route uses one.
+ */
+export function isOsmStrip(p: { source?: unknown } | null | undefined): boolean {
+  return p?.source === 'osm'
+}
+
+/** The card note of an OSM-only strip (web and native). */
+export const OSM_STRIP_NOTE =
+  'Unverified: only in OpenStreetMap, not in the AIP or other aviation data. It may be private, need permission (PPR), ' +
+  'be closed or no longer exist. Check with the owner before you plan to land.'
+
 /**
  * Style expression: the image id for an aerodrome feature.
  *
@@ -52,6 +71,7 @@ export const aerodromeIconImage: unknown[] = [
   ['==', ['get', 'type'], 'HP'],
   ['case', ['==', ['get', 'ad_use'], 'military'], 'ad-heliport-mil', 'ad-heliport'],
   ['==', ['get', 'ad_use'], 'closed'], 'ad-closed',
+  ['==', ['get', 'source'], 'osm'], OSM_STRIP_IMAGE,
   ['has', 'ad_use'],
   [
     'concat', 'ad-',
@@ -73,3 +93,162 @@ export const aerodromeIconImage: unknown[] = [
  *  `icon-rotation-alignment: 'map'` so it keeps the true runway direction
  *  when the map is turned (track up). */
 export const aerodromeIconRotate: unknown[] = ['coalesce', ['get', 'rwy_brg'], 0]
+
+/** Windsock glyph (public/poi_icons/ad-windsock.svg; native PNG by scripts/gen-poi-icons.mjs). */
+export const WINDSOCK_IMAGE = 'ad-windsock'
+
+/**
+ * The windsock layer of the OSM aeroways source (kind `windsock`, points), web and native alike: from z13, under the
+ * "Runways & taxiways" switch. The glyph's pole foot stands on the mapped position (anchor bottom of a 28-unit glyph,
+ * foot at x 6 / y 25.5 -> shifted 8 right, 2.5 down). Never hides a label or another symbol, and nothing hides it.
+ */
+export const WINDSOCK_LAYER = {
+  id: 'windsock',
+  type: 'symbol',
+  minzoom: 13,
+  filter: ['==', ['get', 'kind'], 'windsock'],
+  layout: {
+    'icon-image': WINDSOCK_IMAGE,
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.65, 16, 1],
+    'icon-anchor': 'bottom',
+    'icon-offset': [8, 2.5],
+    'icon-allow-overlap': true,
+    'icon-ignore-placement': true,
+  },
+} as const
+
+/** Helipad glyph (public/poi_icons/osm-helipad.svg; native PNG by scripts/gen-poi-icons.mjs). */
+export const OSM_HELIPAD_IMAGE = 'osm-helipad'
+
+/**
+ * OSM helipads of the aeroways source (kind `helipad`, points; none within 300 m of an official heliport, which has its
+ * own symbol): a small outlined H from z12, under the "Aerodromes" switch, named from z14 (hospital pads are mostly
+ * named). Low-key: never hides other symbols or labels, but its name gives way to them.
+ */
+export const OSM_HELIPAD_LAYER = {
+  id: 'helipad-osm',
+  type: 'symbol',
+  minzoom: 12,
+  filter: ['==', ['get', 'kind'], 'helipad'],
+  layout: {
+    'icon-image': OSM_HELIPAD_IMAGE,
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 1.1],
+    'icon-allow-overlap': true,
+    'icon-ignore-placement': true,
+    'text-field': ['step', ['zoom'], '', 14, ['get', 'name']],
+    'text-font': ['Noto Sans Regular'],
+    'text-size': 10,
+    'text-anchor': 'top',
+    'text-offset': [0, 0.8],
+    'text-optional': true,
+  },
+  paint: { 'text-color': '#7e22ce', 'text-halo-color': '#ffffff', 'text-halo-width': 1.2 },
+} as const
+
+/** Model flying field glyph (public/poi_icons/osm-model-field.svg; native PNG by scripts/gen-poi-icons.mjs). */
+export const OSM_MODEL_FIELD_IMAGE = 'osm-model-field'
+
+/**
+ * OSM model flying fields of the aeroways source (kind `model_field`, points), published only for countries whose aviation
+ * data has no model flying areas (Denmark, Germany): a model-aeroplane symbol from z11 under the "Model flying areas"
+ * switch, named from z13. Model aircraft fly up to about 400 ft above such a field.
+ */
+export const OSM_MODEL_FIELD_LAYER = {
+  id: 'model-field-osm',
+  type: 'symbol',
+  minzoom: 11,
+  filter: ['==', ['get', 'kind'], 'model_field'],
+  layout: {
+    'icon-image': OSM_MODEL_FIELD_IMAGE,
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 16, 1],
+    'icon-allow-overlap': true,
+    'icon-ignore-placement': true,
+    'text-field': ['step', ['zoom'], '', 13, ['get', 'name']],
+    'text-font': ['Noto Sans Regular'],
+    'text-size': 10,
+    'text-anchor': 'top',
+    'text-offset': [0, 0.9],
+    'text-optional': true,
+  },
+  paint: { 'text-color': '#8a6200', 'text-halo-color': '#ffffff', 'text-halo-width': 1.2 },
+} as const
+
+/** Activity symbols beside an aerodrome (public/poi_icons/ad-act-*.svg; native PNGs by scripts/gen-poi-icons.mjs). */
+export const PARACHUTING_IMAGE = 'ad-act-para'
+export const MODEL_FLYING_IMAGE = 'ad-act-model'
+
+/**
+ * Activity symbols near an aerodrome, as VFR charts draw them: a parachute canopy where the data says parachute jumping
+ * takes place (`parachuting`), a model-aeroplane ring where model aircraft fly at or next to the field (`model_flying`;
+ * a model flying area within 1.5 km counts). The flags come from the data pipeline (aerodrome remarks, OpenAIP, model
+ * areas, reviewed local rules), and so do the positions: the drop zone / model field itself when its coordinates are
+ * known (`parachuting_at`, `model_flying_at`), else a free spot of the aerodrome clear of the runways (`activity_at`),
+ * else the aerodrome point. Drawn from the points of aerodromeActivityPoints (source AERODROME_ACTIVITY_SOURCE), from z13,
+ * two symbols at one spot side by side. Under the "Aerodromes" switch, independent of the "Model flying areas" layer.
+ * iOS: one-condition `case` only (./iosSafeExpression.ts).
+ */
+export const AERODROME_ACTIVITY_SOURCE = 'aerodrome-activities'
+const ACTIVITY_SIZE: unknown[] = ['interpolate', ['linear'], ['zoom'], 13, 0.7, 16, 1.1]
+export const AERODROME_ACTIVITY_LAYERS = [
+  {
+    id: 'aerodromes-parachuting',
+    type: 'symbol',
+    minzoom: 13,
+    filter: ['==', ['get', 'kind'], 'parachuting'],
+    layout: {
+      'icon-image': PARACHUTING_IMAGE, 'icon-size': ACTIVITY_SIZE,
+      // left of the shared spot when the model ring stands there too
+      'icon-offset': ['case', ['==', ['get', 'beside'], true], ['literal', [-16, 0]], ['literal', [0, 0]]],
+      'icon-allow-overlap': true, 'icon-ignore-placement': true,
+    },
+  },
+  {
+    id: 'aerodromes-model-flying',
+    type: 'symbol',
+    minzoom: 13,
+    filter: ['==', ['get', 'kind'], 'model_flying'],
+    layout: {
+      'icon-image': MODEL_FLYING_IMAGE, 'icon-size': ACTIVITY_SIZE,
+      'icon-offset': ['case', ['==', ['get', 'beside'], true], ['literal', [16, 0]], ['literal', [0, 0]]],
+      'icon-allow-overlap': true, 'icon-ignore-placement': true,
+    },
+  },
+] as const
+
+type Pos = [number, number]
+const isPos = (v: unknown): v is Pos => Array.isArray(v) && v.length >= 2 && typeof v[0] === 'number' && typeof v[1] === 'number'
+const parsePos = (v: unknown): Pos | null => {
+  if (typeof v === 'string') { try { v = JSON.parse(v) } catch { return null } }
+  return isPos(v) ? [v[0], v[1]] : null
+}
+
+/**
+ * The activity symbol points of an aerodromes collection: one point per flag, at the activity's own position, else the
+ * aerodrome's free spot, else the aerodrome. `beside` marks two symbols that share a spot (drawn side by side).
+ */
+export function aerodromeActivityPoints(fc: { features: readonly { geometry: unknown; properties: Record<string, unknown> | null }[] } | null | undefined):
+  { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: { type: 'Point'; coordinates: Pos }; properties: { kind: string; icao: string; beside: boolean } }[] } {
+  const features: { type: 'Feature'; geometry: { type: 'Point'; coordinates: Pos }; properties: { kind: string; icao: string; beside: boolean } }[] = []
+  for (const f of fc?.features ?? []) {
+    const p = f.properties
+    if (!p || (p['parachuting'] !== true && p['model_flying'] !== true)) continue
+    const g = f.geometry as { type?: string; coordinates?: unknown } | null
+    const ad = g?.type === 'Point' && isPos(g.coordinates) ? [g.coordinates[0], g.coordinates[1]] as Pos : null
+    const spot = parsePos(p['activity_at']) ?? ad
+    const para = p['parachuting'] === true ? parsePos(p['parachuting_at']) ?? spot : null
+    const model = p['model_flying'] === true ? parsePos(p['model_flying_at']) ?? spot : null
+    const beside = !!para && !!model && para[0] === model[0] && para[1] === model[1]
+    const icao = String(p['icao'] ?? '')
+    if (para) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: para }, properties: { kind: 'parachuting', icao, beside } })
+    if (model) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: model }, properties: { kind: 'model_flying', icao, beside } })
+  }
+  return { type: 'FeatureCollection', features }
+}
+
+/** Card badges for the activity flags (web and native). */
+export function aerodromeActivityBadges(p: { parachuting?: unknown; model_flying?: unknown } | null | undefined): { key: string; label: string; title: string }[] {
+  const out: { key: string; label: string; title: string }[] = []
+  if (p?.parachuting === true) out.push({ key: 'para', label: 'Parachuting', title: 'Parachute jumping at or over this aerodrome: listen out on the frequency and keep clear of the drop zone.' })
+  if (p?.model_flying === true) out.push({ key: 'model', label: 'Model flying', title: 'Model aircraft fly at or next to this aerodrome (up to about 400 ft or the published area limit).' })
+  return out
+}

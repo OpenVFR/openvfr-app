@@ -42,19 +42,23 @@ export const MAX_SELECTED_COUNTRIES = 1
 /**
  * The selection actually in effect: the saved selection limited to
  * countries still available, at most MAX_SELECTED_COUNTRIES. Never empty
- * while anything is available -- falls back to the default country if
- * available, else the first one. With no known list yet (first start
+ * while anything is available -- with nothing saved: the country of the
+ * device's region when served, else the default country if available, else
+ * the first one. With no known list yet (first start
  * offline), the saved selection is trusted, or the default country.
  */
 export function resolveSelectedCountries(
   saved: readonly string[],
   available: readonly AvailableCountry[] | null,
+  /** Region of the device (countryList regionFromLocale): the home country of a pilot who never chose one, when served. */
+  deviceRegion?: string | null,
 ): string[] {
   const cap = (codes: string[]) => [...new Set(codes)].slice(0, MAX_SELECTED_COUNTRIES)
   if (!available) return saved.length > 0 ? cap([...saved]) : [DEFAULT_REGION_CODE]
   const codes = new Set(available.map(c => c.code))
   const kept = saved.filter(c => codes.has(c))
   if (kept.length > 0) return cap(kept)
+  if (deviceRegion && codes.has(deviceRegion)) return [deviceRegion]
   if (codes.has(DEFAULT_REGION_CODE)) return [DEFAULT_REGION_CODE]
   return available[0] ? [available[0].code] : []
 }

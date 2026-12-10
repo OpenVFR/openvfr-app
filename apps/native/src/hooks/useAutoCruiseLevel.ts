@@ -19,7 +19,7 @@ import { requiredLegAltFt, newLegsAfterChange, autoLevelMessage } from '@open-vf
 import { resolveMsaMargins, type MsaMargins } from '@open-vfr/shared/msaMargins'
 import { obstacleTipsForMsa } from '@open-vfr/shared/obstacleHeights'
 import { API_BASE } from '../config'
-import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { loadSafetyGeoJson } from '../utils/geoJsonCache'
 import { getOfflineDem } from '../utils/terrainDem'
 import type { RouteWaypoint, LegOverride } from '../types/db'
 
@@ -27,8 +27,9 @@ const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', feature
 
 // Obstacles file (0.5-3 MB, fine for fetch() on native -- see AGENTS.md on large GeoJSON) and landmarks (masts,
 // chimneys... count towards the MSA like the chart does): the shared per-URL cache, the same parse VerticalProfile uses.
-export const loadObstacles = () => loadTileGeoJson('obstacles')
-export const loadLandmarks = () => loadTileGeoJson('landmarks')
+// The safety set (route + position + home): route MSA and cruise level do not change when the map is panned.
+export const loadObstacles = () => loadSafetyGeoJson('obstacles')
+export const loadLandmarks = () => loadSafetyGeoJson('landmarks')
 
 export function useAutoCruiseLevel(opts: {
   waypoints: RouteWaypoint[]

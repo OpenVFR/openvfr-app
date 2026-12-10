@@ -1,6 +1,7 @@
 /**
- * Data derived from one of the active country's tile files (an aerodrome list,
- * airspace polygons, ...), cached per versioned URL.
+ * Data derived from one of the tile datasets of the active countries (an
+ * aerodrome list, airspace polygons, ...), cached per data key (the set of
+ * countries and each file's version, see geoJsonCache.tileDataKey).
  *
  * Replaces the per-hook "module cache + loading flag + listeners" pattern,
  * which had two problems once URLs became versioned: a reset on a manifest
@@ -13,18 +14,35 @@
  * out for the current one. Hooks re-run their load on `useTileDataTick()`.
  */
 import { useEffect, useState } from 'react'
-import { tileUrlReady, onTileDataChange, type TileKey } from '../config'
-import { loadTileGeoJsonAt } from './geoJsonCache'
+import { onTileDataChange, type TileKey } from '../config'
+import { missingCountriesOf, onPartialDataRetry, tileDataSourceReady } from './geoJsonCache'
+import { getSafetyCountries } from '@open-vfr/shared/countryData'
+import { onDeviceDataChange } from './offlineCache'
 
 /** Wait before a failed load is repeated. */
 const RETRY_FAILED_LOAD_MS = 20_000
 
-export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T): () => Promise<T> {
-  let cur: { url: string; p: Promise<T> } | null = null
+/**
+ * `scope`: 'active' (default) = the countries the map shows too, for what is about the map (lookups, map layers);
+ * 'safety' = route + position + home only, for what is about the flight (alerts, nearest aerodrome, route weather):
+ * panning the map does not change that set, so the derived data is not rebuilt while panning.
+ */
+export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T, scope: 'active' | 'safety' = 'active'): () => Promise<T> {
+  let cur: { key: string; p: Promise<T> } | null = null
   return async () => {
-    const url = await tileUrlReady(key)
-    if (!cur || cur.url !== url) {
-      const mine = { url, p: loadTileGeoJsonAt(key, url).then(derive) }
+    // The data key names the countries and each file's version and source (stored copy or network).
+    const safety = getSafetyCountries()
+    const src = await tileDataSourceReady(key, scope === 'safety' && safety.length > 0 ? safety : undefined)
+    const dataKey = src.key
+    if (!cur || cur.key !== dataKey) {
+      const mine: { key: string; p: Promise<T> } = {
+        key: dataKey,
+        p: src.load().then((fc) => {
+          // without some country's file: not kept, the next tick (onPartialDataRetry) derives again
+          if (missingCountriesOf(fc).length > 0) queueMicrotask(() => { if (cur === mine) cur = null })
+          return derive(fc)
+        }),
+      }
       cur = mine
       mine.p.catch(() => { if (cur === mine) cur = null })        // a failed load is retried next time
     }
@@ -32,10 +50,22 @@ export function createTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureC
   }
 }
 
-/** Ticks when data loaded earlier may be outdated (country or manifest change): put it in a load effect's deps. */
+/** createTileDerived over the SAFETY set (route + position + home): for flight-related derived data. */
+export function createSafetyTileDerived<T>(key: TileKey, derive: (fc: GeoJSON.FeatureCollection) => T): () => Promise<T> {
+  return createTileDerived(key, derive, 'safety')
+}
+
+/** Ticks when data loaded earlier may be outdated (country set, manifest, a file saved to / removed from the device, or
+ *  a load that missed a country is due again): put it in a load effect's deps. */
 export function useTileDataTick(): number {
   const [tick, setTick] = useState(0)
-  useEffect(() => onTileDataChange(() => setTick(t => t + 1)), [])
+  useEffect(() => {
+    const bump = () => setTick(t => t + 1)
+    const offData = onTileDataChange(bump)
+    const offDevice = onDeviceDataChange(bump)
+    const offRetry = onPartialDataRetry(bump)   // a load came back without some country: load again
+    return () => { offData(); offDevice(); offRetry() }
+  }, [])
   return tick
 }
 

@@ -135,7 +135,7 @@ export type LandmarkMarker = {
   lateralNm?: number
   /** OSM height in metres, 0 when unknown (an estimate is used then). */
   heightM: number
-  kind:   string   // 'church' | 'mast' | 'windmill' | 'water_tower' | 'chimney' | …
+  kind:   string   // 'church' | 'mast' | 'windmill' | 'water_tower' | 'chimney' | 'lighthouse' | …
   name:   string
 }
 
@@ -143,6 +143,9 @@ export type LandmarkMarker = {
 export type TerrainPoint = {
   distNm: number
   elevFt: number
+  /** No elevation known here (offline DEM without coverage, e.g. a country whose terrain is not downloaded): `elevFt`
+   *  carries the last known value forward, so the profile must say the ground line is incomplete. */
+  noData?: true
 }
 
 /** Waypoint tick on the X axis. */
@@ -928,7 +931,10 @@ export async function fetchTerrainProfile(
    *  TERRAIN_DENSE_MAX_PTS) instead of the API's 100-point cap. For long paths
    *  (a recorded flight): the DEM costs nothing per sample, the API has a
    *  per-call limit and a shared budget, so the API keeps its 100 points. */
-  opts?: { preferLookup?: boolean; denseLookup?: boolean },
+  /** allowPartial: when the API cannot be reached after a DEM-first try that failed only for want of FULL coverage,
+   *  return what the DEM has with the gaps marked `noData` instead of throwing. Only for a caller that shows those gaps
+   *  (the native vertical profile); the API's route terrain and the web chart rely on the throw. */
+  opts?: { preferLookup?: boolean; denseLookup?: boolean; allowPartial?: boolean },
 ): Promise<TerrainPoint[]> {
   if (waypoints.length < 2) return []
 
@@ -994,7 +1000,11 @@ export async function fetchTerrainProfile(
       elevFt: Math.round((r.elevation ?? 0) * 3.28084),
     }))
   } catch (err) {
-    if ((err as { name?: string })?.name === 'AbortError' || !fallback || triedLookup) throw err
+    if ((err as { name?: string })?.name === 'AbortError' || !fallback) throw err
+    // After a DEM-first try that failed for want of full coverage: throw, unless the caller shows gaps (allowPartial) --
+    // in flight a route leaving the stored terrain would otherwise lose its whole ground line offline, the covered part too.
+    if (triedLookup && !opts?.allowPartial) throw err
+    // The API is not there (offline): what the DEM has, gaps marked noData.
     return terrainProfileFromLookup(samples, fallback, signal)
   }
 }
@@ -1019,11 +1029,24 @@ export async function terrainProfileFromLookup(
     const ft = await lookup.elevationFt(s.lat, s.lng)
     if (ft != null) { lastFt = ft; hits++ }
     // Gaps (water mask, edge of coverage) carry the last known value forward.
-    out.push({ distNm: Math.round(s.distNm * 100) / 100, elevFt: ft ?? lastFt ?? 0 })
+    const distNm = Math.round(s.distNm * 100) / 100
+    out.push(ft != null ? { distNm, elevFt: ft } : { distNm, elevFt: lastFt ?? 0, noData: true })
   }
   if (hits === 0) throw new Error('terrain: no DEM coverage along route')
   if (opts?.requireFull && hits < samples.length) throw new Error('terrain: DEM covers only part of the route')
   return out
+}
+
+/** Route distance (NM) whose terrain is unknown (`noData` samples, each counted for the half-gaps to its neighbours). */
+export function terrainGapNm(pts: readonly TerrainPoint[]): number {
+  let nm = 0
+  for (let i = 0; i < pts.length; i++) {
+    if (!pts[i]!.noData) continue
+    const prev = i > 0 ? pts[i - 1]!.distNm : pts[i]!.distNm
+    const next = i < pts.length - 1 ? pts[i + 1]!.distNm : pts[i]!.distNm
+    nm += (next - prev) / 2
+  }
+  return nm
 }
 
 // ---------------------------------------------------------------------------

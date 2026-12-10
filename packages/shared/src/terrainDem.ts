@@ -233,3 +233,35 @@ export class PmtilesDem implements ElevationLookup {
     return m == null ? null : Math.round(m * FT_PER_M)
   }
 }
+
+/** A DEM that also says whether it covers a point (PmtilesDem does). */
+export type CoveringDem = ElevationLookup & { covers(lat: number, lng: number): Promise<boolean> }
+
+/**
+ * Several countries' DEM archives as one lookup: the first archive that covers the point and has a value answers.
+ * Archives overlap at borders (each continues a strip past its border), so a null from one (outside its data, a
+ * failed read) falls through to the next instead of ending the lookup. Native: every downloaded country's terrain.
+ */
+export class CompositeDem implements ElevationLookup {
+  constructor(private readonly dems: readonly CoveringDem[]) {}
+  /** Archives whose read failure was logged (once each: this runs per profile point). */
+  private readonly logged = new Set<CoveringDem>()
+
+  private failed(dem: CoveringDem, what: string, err: unknown): void {
+    if (this.logged.has(dem)) return
+    this.logged.add(dem)
+    // A damaged or truncated archive must be told apart from a real coverage gap ("no terrain here").
+    console.warn(`[terrainDem] terrain archive ${what} failed (treated as no coverage):`, err)
+  }
+
+  async elevationFt(lat: number, lng: number): Promise<number | null> {
+    for (const dem of this.dems) {
+      let inside = false
+      try { inside = await dem.covers(lat, lng) } catch (err) { this.failed(dem, 'header read', err); inside = false }
+      if (!inside) continue
+      const ft = await dem.elevationFt(lat, lng).catch((err) => { this.failed(dem, 'tile read', err); return null })
+      if (ft != null) return ft
+    }
+    return null
+  }
+}

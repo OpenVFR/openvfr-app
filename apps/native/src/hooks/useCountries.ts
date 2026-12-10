@@ -8,7 +8,7 @@
  *
  * The effective selection is also pushed into @open-vfr/shared/countryData's
  * active-country store, which config.ts / offlineCache.ts read to pick the
- * per-country data files. useActiveCountry() exposes it (plus whether the
+ * per-country data files. useHomeCountry() exposes it (plus whether the
  * stored selection has been read yet) for the map screen, which waits for
  * that and remounts when the country changes.
  */
@@ -16,10 +16,14 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   fetchAvailableCountries, resolveSelectedCountries, type AvailableCountry,
 } from '@open-vfr/shared/countries'
-import { setActiveCountries, getActiveCountries, onActiveCountriesChange } from '@open-vfr/shared/countryData'
+import {
+  setActiveCountries, getActiveCountries, setServedCountries, getServedCountries, onServedCountriesChange,
+  getSafetyCountries, onSafetyCountriesChange,
+} from '@open-vfr/shared/countryData'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
+import { deviceRegionCode } from '@open-vfr/shared/countryList'
 import { settings as db } from '../db'
-import { API_BASE } from '../config'
+import { API_BASE, homeCountry, setHomeCountry } from '../config'
 
 const K_AVAILABLE = 'countries_available'
 const K_SELECTED  = 'countries_selected'
@@ -35,7 +39,17 @@ function set(patch: Partial<State>) {
   state = { ...state, ...patch }
   // Only once the stored selection is known -- otherwise a stored non-default
   // country would briefly activate the default one first.
-  if (state.loaded) setActiveCountries(resolveSelectedCountries(state.saved, state.available))
+  if (state.loaded) {
+    // No country picker online (multi-country model): the selection is only the
+    // HOME country; every served country is published (the map draws them all,
+    // search covers them), and MapScreen derives the active set from the view,
+    // route and position (@open-vfr/shared/countryScope) -- here only made to
+    // contain the home country.
+    const home = resolveSelectedCountries(state.saved, state.available, deviceRegionCode())[0] ?? DEFAULT_REGION_CODE
+    setHomeCountry(home)
+    setServedCountries([home, ...(state.available ?? []).map(c => c.code)])
+    if (!getActiveCountries().includes(home)) setActiveCountries([home])
+  }
   listeners.forEach(l => l(state))
 }
 
@@ -89,7 +103,7 @@ export function useCountries(): {
     return () => { listeners.delete(setS) }
   }, [])
   // Joined key keeps the array identity stable across unrelated renders.
-  const selectedKey = resolveSelectedCountries(s.saved, s.available).join(',')
+  const selectedKey = resolveSelectedCountries(s.saved, s.available, deviceRegionCode()).join(',')
   const selected = useMemo(() => (selectedKey ? selectedKey.split(',') : []), [selectedKey])
   return {
     available: s.available, selected, setSelected: setSelectedCountries,
@@ -98,20 +112,39 @@ export function useCountries(): {
 }
 
 /**
- * The active country and whether the stored selection has been read. Data
+ * The HOME country (Settings) and whether the stored selection has been read. Data
  * consumers should not start loading per-country files before `ready`.
  */
-export function useActiveCountry(): { country: string; ready: boolean } {
+export function useHomeCountry(): { country: string; ready: boolean } {
   const [loaded, setLoaded] = useState(state.loaded)
-  const [country, setCountry] = useState(() => getActiveCountries()[0] ?? DEFAULT_REGION_CODE)
+  const [country, setCountry] = useState(homeCountry)
   useEffect(() => {
     start()
-    const onState = (s: State) => setLoaded(s.loaded)
+    const onState = (s: State) => { setLoaded(s.loaded); setCountry(homeCountry()) }
     listeners.add(onState)
-    setLoaded(state.loaded)
-    setCountry(getActiveCountries()[0] ?? DEFAULT_REGION_CODE)
-    const off = onActiveCountriesChange(c => setCountry(c[0] ?? DEFAULT_REGION_CODE))
-    return () => { listeners.delete(onState); off() }
+    onState(state)
+    return () => { listeners.delete(onState) }
   }, [])
   return { country, ready: loaded }
+}
+
+/** The safety set (route + position + home), re-rendering on change. */
+export function useSafetyCountries(): string[] {
+  const [safety, setSafety] = useState(getSafetyCountries)
+  useEffect(() => {
+    setSafety(getSafetyCountries())
+    return onSafetyCountriesChange(setSafety)
+  }, [])
+  return safety
+}
+
+/** Every served country (the map draws all their basemaps), re-rendering on change. */
+export function useServedCountries(): string[] {
+  const [served, setServed] = useState(getServedCountries)
+  useEffect(() => {
+    start()
+    setServed(getServedCountries())
+    return onServedCountriesChange(setServed)
+  }, [])
+  return served
 }

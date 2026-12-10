@@ -1,0 +1,78 @@
+/**
+ * One aviation dataset of the ACTIVE countries (view + route + position + home), merged, for a map source:
+ * <GeoJSONSource data={useTileData('airspace')}>. Shares the parsed files with every other reader (alerts, profile,
+ * lookups) through utils/geoJsonCache, so the map costs no second copy.
+ *
+ * Replaces handing MapLibre one country's file URL: the map now draws every active country's airspace, aerodromes,
+ * obstacles, ... -- a route or a view across a border shows both sides.
+ *
+ *  - Keeps the data it has while the next set loads (no blank layer when a country is added).
+ *  - Reloads when the active set or the data changes (useTileDataTick: country set, manifest, device data).
+ *  - A failed load is tried again (RETRY_MS), and a load that came back without some country's file is loaded again
+ *    when geoJsonCache announces the retry (useTileDataTick): MapLibre's own source fetch never retried, which left a
+ *    layer empty for the whole session after one dropped request.
+ *  - Stored copies are read first when current (geoJsonCache), so a downloaded or auto-saved country works offline.
+ */
+import { useEffect, useState } from 'react'
+import { useTileDataTick } from '../utils/tileDerived'
+import { loadSafetyGeoJson, loadTileGeoJson, mapDataUri, type TileKey } from '../utils/geoJsonCache'
+import { getActiveCountries, getSafetyCountries } from '@open-vfr/shared/countryData'
+
+const RETRY_MS = 20_000
+
+/**
+ * One dataset of the active (or safety) countries for a MAP SOURCE, as a file URI (geoJsonCache.mapDataUri): MapLibre
+ * reads the file itself, no JS object or prop string is held for it (with objects a release build used ~0.5-0.8 GB more).
+ * Use useTileData only where the code needs the features (declutter, the ATC ring, details). Keeps the last value while
+ * the next loads; an empty collection until there is any.
+ */
+export function useMapData(
+  key: TileKey, scope: 'active' | 'safety' = 'active',
+  /** Countries left out (drawn another way, e.g. from their display tiles). */
+  exclude: readonly string[] = NONE,
+): string | GeoJSON.FeatureCollection {
+  const tick = useTileDataTick()
+  const [retry, setRetry] = useState(0)
+  const [uri, setUri] = useState<string | null>(null)
+  const excludeKey = exclude.join(',')
+  useEffect(() => {
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const safety = getSafetyCountries()
+    const countries = (scope === 'safety' && safety.length > 0 ? safety : getActiveCountries()).filter(cc => !exclude.includes(cc))
+    if (countries.length === 0) { setUri(null); return () => { alive = false } }
+    mapDataUri(key, countries)
+      // null (none of this set has the file) clears the source too: the previous set's file must not stay drawn
+      .then((u) => { if (alive) setUri(prev => (prev === u ? prev : u)) })
+      .catch(() => { if (alive) timer = setTimeout(() => setRetry(r => r + 1), RETRY_MS) })
+    return () => { alive = false; if (timer) clearTimeout(timer) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, tick, retry, scope, excludeKey])
+  return uri ?? EMPTY_TILE_DATA
+}
+
+const NONE: readonly string[] = []
+
+/** Stable empty collection (memoized consumers). */
+export const EMPTY_TILE_DATA: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+/**
+ * `scope`: 'active' (default) = also the countries in view; 'safety' = route + position + home only. The heavy point
+ * datasets (obstacles, landmarks, taxiways) use 'safety': a view touching a large country pulled its whole files in
+ * (Germany: 24 MB of them), which froze the JS thread for minutes at 1.8 GB on a device (Salzburg, AT/DE border).
+ */
+export function useTileData(key: TileKey, enabled = true, scope: 'active' | 'safety' = 'active'): GeoJSON.FeatureCollection {
+  const tick = useTileDataTick()
+  const [retry, setRetry] = useState(0)
+  const [data, setData] = useState<GeoJSON.FeatureCollection>(EMPTY_TILE_DATA)
+  useEffect(() => {
+    if (!enabled) return
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    ;(scope === 'safety' ? loadSafetyGeoJson(key) : loadTileGeoJson(key))
+      .then((d) => { if (alive) setData(prev => (prev === d ? prev : d)) })
+      .catch(() => { if (alive) timer = setTimeout(() => setRetry(r => r + 1), RETRY_MS) })
+    return () => { alive = false; if (timer) clearTimeout(timer) }
+  }, [key, tick, retry, enabled, scope])
+  return data
+}

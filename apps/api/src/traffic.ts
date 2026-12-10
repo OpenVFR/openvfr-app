@@ -70,7 +70,7 @@
  *  16  position_source int
  */
 
-import { ALL_BOXES, EUROPE_BOX, filterBatch, inAnyBox, makeScope, type RegionScope } from './trafficRegions'
+import { ALL_BOXES, EUROPE_BOX, filterScope, inAnyBox, scopeForRequest, type RegionScope, type ScopeRequest } from './trafficRegions'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -291,7 +291,7 @@ const _scoped = new Map<string, { batch: TrafficBatch; json?: string }>()
 
 function scopedFor(batch: TrafficBatch, scope: RegionScope): { batch: TrafficBatch; json?: string } {
   let e = _scoped.get(scope.key)
-  if (!e) { e = { batch: filterBatch(batch, scope.boxes) }; _scoped.set(scope.key, e) }
+  if (!e) { e = { batch: filterScope(batch, scope) }; _scoped.set(scope.key, e) }
   return e
 }
 
@@ -300,8 +300,8 @@ function scopedJson(batch: TrafficBatch, scope: RegionScope): string {
   return (e.json ??= JSON.stringify(e.batch))
 }
 
-export function registerClient(write: SseWriter, regions?: readonly string[] | null): () => void {
-  _clients.set(write, makeScope(regions))
+export function registerClient(write: SseWriter, req?: ScopeRequest | null): () => void {
+  _clients.set(write, scopeForRequest(req))
   _activeDirty = true
   touchActivity()
   // Immediately send the latest batch if we have one
@@ -334,10 +334,10 @@ let _lastActivityAt = 0
 
 const _activityListeners: (() => void)[] = []
 
-export function touchActivity(regions?: readonly string[] | null): void {
+export function touchActivity(req?: ScopeRequest | null): void {
   _lastActivityAt = Date.now()
-  if (regions !== undefined) {
-    const scope = makeScope(regions)
+  if (req !== undefined) {
+    const scope = scopeForRequest(req)
     if (!_latestScopes.has(scope.key)) _activeDirty = true
     _latestScopes.set(scope.key, { scope, at: _lastActivityAt })
     // Bounded even with OGN off (nothing else calls activeRegionCodes then).
@@ -422,8 +422,8 @@ function settleWaiters(): void {
  * OpenSky failing / backing off, and OGN disabled). Woken by the batch
  * updates, no polling loop.
  */
-export function getFreshBatch(maxWaitMs: number, regions?: readonly string[] | null): Promise<{ batch: TrafficBatch | null; fresh: boolean }> {
-  const scope = makeScope(regions)
+export function getFreshBatch(maxWaitMs: number, req?: ScopeRequest | null): Promise<{ batch: TrafficBatch | null; fresh: boolean }> {
+  const scope = scopeForRequest(req)
   const answer = () => ({ batch: _lastBatch ? scopedFor(_lastBatch, scope).batch : null, fresh: batchIsFresh(_lastBatch) })
   if (batchIsFresh(_lastBatch) || !anyFeedCanProduce()) return Promise.resolve(answer())
   return new Promise((resolve) => {

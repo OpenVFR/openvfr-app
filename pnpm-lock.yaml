@@ -575,6 +575,9 @@ importers:
 
   packages/shared:
     dependencies:
+      '@protomaps/basemaps':
+        specifier: '*'
+        version: 5.7.2
       '@turf/along':
         specifier: '*'
         version: 7.4.0

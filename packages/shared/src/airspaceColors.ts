@@ -47,7 +47,9 @@ export const AIRSPACE_COLORS = {
 
   /** Class G — RMZ / ATZ zones */
   gFill:       'rgba(120, 120, 120, 0.12)',
-  gBorder:     'rgba(120, 120, 120, 0.65)',
+  gBorder:     'rgba(60, 70, 95, 0.9)',
+  /** RMZ / ATZ / TMZ label text: darker than the line so it reads over terrain and fills. */
+  gLabel:      '#2b3245',
 
   /** Restricted (R), danger (D) and prohibited (P) areas: red. */
   rFill:       'rgba(215, 30, 40, 0.14)',

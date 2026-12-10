@@ -10,7 +10,12 @@ import { namingData } from '../hooks/useFlightLog'
 import { formatElapsed, type FlownEvent } from '@open-vfr/shared/flightLogProfile'
 import type { AircraftProfileDocType, FlightLogDocType } from '../types/db'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { getServedCountries } from '@open-vfr/shared/countryData'
+import { trackCountries as trackCountriesOf } from '@open-vfr/shared/countryScope'
 import { theme } from '../styles/theme'
+
+/** Served countries the logged track crosses: only their airspace is loaded, not every served country's. */
+const trackCountries = (trackJson: string) => trackCountriesOf(trackJson, getServedCountries())
 
 const ICON: Record<FlownEvent['kind'], string> = {
   takeoff: '\u2197', landing: '\u2198', 'touch-and-go': '\u21c4', gap: '\u26a0', airspace: '\u25a3',
@@ -24,7 +29,7 @@ export function LogEventsList({ log, aircraft, onPick }: {
   const [events, setEvents] = useState<FlownEvent[] | null>(null)
   useEffect(() => {
     let cancelled = false
-    void flightLogEventsForLog(log, aircraft, () => loadTileGeoJson('airspace'), () => namingData(5_000))
+    void flightLogEventsForLog(log, aircraft, () => loadTileGeoJson('airspace', trackCountries(log.trackJson)), () => namingData(5_000))
       .then((ev) => { if (!cancelled) setEvents(ev) })
     return () => { cancelled = true }
   // eslint-disable-next-line react-hooks/exhaustive-deps

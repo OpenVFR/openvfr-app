@@ -6,10 +6,10 @@
  * useNotamAirspaceMatch.ts; the matching itself is shared
  * (@open-vfr/shared/notamMapLayers).
  *
- * The airspace GeoJSON is the active country's file (versioned URL, so a
- * country or data update loads fresh) -- the same file AviationMap draws and
- * the popup queries, cached per URL here. Offline-safe: a failed load just
- * means no matches, i.e. the circles stay.
+ * The airspace GeoJSON is that of the active countries (geoJsonCache: the
+ * same merged data AviationMap draws and the popup queries), cached per data
+ * key here, so a country or data update loads fresh. Offline-safe: a failed
+ * load just means no matches, i.e. the circles stay.
  */
 import { useTileDataTick } from '../utils/tileDerived'
 import { useEffect, useMemo, useState } from 'react'
@@ -18,19 +18,20 @@ import {
   buildAirspaceIndex, matchNotamsToAirspace,
   type AirspaceIndexEntry, type MatchedAirspaceNotam,
 } from '@open-vfr/shared/notamMapLayers'
-import { tileUrlReady } from '../config'
+import type { DatasetSource } from '@open-vfr/shared/countryData'
+import { tileDataSourceReady } from '../utils/geoJsonCache'
 
 export type { MatchedAirspaceNotam }
 
-const _indexCache = new Map<string, Promise<AirspaceIndexEntry[]>>()
-function loadIndex(url: string): Promise<AirspaceIndexEntry[]> {
-  let p = _indexCache.get(url)
-  if (!p) {
-    p = fetch(url).then(r => r.json()).then(buildAirspaceIndex)
-    p.catch(() => { _indexCache.delete(url) }) // retry on next mount
-    _indexCache.set(url, p)
+// One entry: the index of the current data key only (an older set's index is of no use and holds memory).
+let _index: { key: string; p: Promise<AirspaceIndexEntry[]> } | null = null
+function loadIndex(src: DatasetSource): Promise<AirspaceIndexEntry[]> {
+  if (!_index || _index.key !== src.key) {
+    const mine = { key: src.key, p: src.load().then(buildAirspaceIndex) }
+    mine.p.catch(() => { if (_index === mine) _index = null }) // retry on next mount
+    _index = mine
   }
-  return p
+  return _index.p
 }
 
 export function useNotamAirspaceMatch(regionalNotams: NotamItem[], enabled = true): {
@@ -45,7 +46,7 @@ export function useNotamAirspaceMatch(regionalNotams: NotamItem[], enabled = tru
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
-    tileUrlReady('airspace').then(loadIndex).then(i => { if (!cancelled) setIndex(i) }).catch(() => { /* offline: circles stay */ })
+    tileDataSourceReady('airspace').then(loadIndex).then(i => { if (!cancelled) setIndex(i) }).catch(() => { /* offline: circles stay */ })
     return () => { cancelled = true }
   }, [dataTick, enabled])
 

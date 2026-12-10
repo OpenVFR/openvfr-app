@@ -11,7 +11,9 @@ import {
 } from '@open-vfr/shared/aerodromeDetails'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { Section } from './AerodromeBriefShared'
-import { loadAssetJson } from '../utils/offlineCache'
+import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { regionFromIcao } from '@open-vfr/shared/preflightPrompts'
+import { getActiveCountries, getServedCountries } from '@open-vfr/shared/countryData'
 
 function Sources({ p, styles }: { p?: DetailProvenance; styles: ReturnType<typeof makeStyles> }) {
   if (!p) return null
@@ -79,7 +81,9 @@ export default function LocalInfoSection({ info, icao }: { info: LocalInfo | und
     setNotes([])
     if (!icao) return
     let cancelled = false
-    loadAssetJson('aerodromeDetails')
+    // The aerodrome's own country's details (ICAO prefix), else the active countries'. Stored copy first when current.
+    const cc = regionFromIcao(icao)
+    loadTileGeoJson('aerodromeDetails', cc && getServedCountries().includes(cc) ? [cc] : getActiveCountries())
       .then(j => { if (!cancelled) setNotes(circuitNotes(parseAerodromeDetails(j)?.features ?? [], icao)) })
       .catch(() => {})
     return () => { cancelled = true }

@@ -35,6 +35,21 @@ longest runway's surface and size; both are listed in full below.
   to call (on web also those in the local rules).
 - A button to make it your **home airfield**.
 
+**Parachuting and model flying.** Where the data says parachutists jump or model aircraft fly at or next to an
+aerodrome, a parachute canopy and/or a ring with a model aeroplane are drawn near it when zoomed in (from about
+1:70,000): at the drop zone or model field when its position is known, otherwise on a free spot of the field away from
+the runways. The card shows a **Parachuting** / **Model flying** badge. They come from the aerodrome's remarks,
+OpenAIP and the model flying areas within 1.5 km. A missing symbol does not mean there is no such activity: listen
+out on the frequency.
+
+**Unverified strips.** Small strips and microlight fields that no aviation
+source lists, but OpenStreetMap does, are on the map with a small **dashed
+circle**. Their card says **Unverified (OSM)**: the strip may be private,
+need permission, be closed or no longer exist, and there are no frequencies,
+runways or hours. You can still plan to one; the pre-flight check then
+reminds you (see [Planning a route](./planning-a-route.md#pre-flight-checks)).
+Contact the owner before you go.
+
 **Weather (Wx)**
 - Choose a source: **METAR** (the aerodrome's own report, falling back to
   the nearest station that has one) or **Weather station** (a model-based
@@ -200,6 +215,6 @@ without hunting on the map.
 
 ## Home airfield
 
-Set a home airfield from its card. It is used first in Direct to, as a
+Set a home airfield from its card, or in Settings (**Home airfield**: search by ICAO code or name). Setting it also makes its country your home country. It is used first in Direct to, as a
 fallback for briefings, and has a quick button in the map tools. It syncs
 with your account. See [Account and sync](./account-and-sync.md).

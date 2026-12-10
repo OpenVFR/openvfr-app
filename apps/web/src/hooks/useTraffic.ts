@@ -19,7 +19,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { API_BASE_URL } from '../utils/env'
-import { regionsQueryString } from '@open-vfr/shared/notamRegionScope'
+import { trafficQueryString } from '@open-vfr/shared/trafficCells'
 import { trafficOnGround, trafficAltitudeM } from '@open-vfr/shared/trafficState'
 
 // ── Types exported to consumers ───────────────────────────────────────────────
@@ -176,13 +176,27 @@ interface UseTrafficOptions {
   ownAltFt?: number | null
   /** Whether traffic should be active (e.g. layer toggle). Disconnects SSE when false. */
   enabled?: boolean
-  /** Region codes to stream traffic for (selected + route + position, as for NOTAMs). Reconnects when the set changes. */
+  /** Region codes to stream traffic for (released-app style); ignored when `cells` is given. */
   regions?: string[]
+  /**
+   * 1-degree cells to stream traffic for (own position, route, view: @open-vfr/shared/trafficCells). The stream is
+   * swapped only when the set changes; an empty list streams nothing.
+   */
+  cells?: string[]
+  /** Close the stream while the tab has been hidden for HIDDEN_PAUSE_MS, reopen when it is shown again (not in flight). */
+  pauseWhenHidden?: boolean
 }
 
+/** Hidden this long (tab in the background) before the stream is closed, see pauseWhenHidden. */
+const HIDDEN_PAUSE_MS = 60_000
+
 export function useTraffic(opts: UseTrafficOptions = {}): TrafficTarget[] {
-  const { ownAltFt = null, enabled = true, regions } = opts
-  const regionsQuery = regionsQueryString(regions)
+  const { ownAltFt = null, enabled: enabledOpt = true, regions, cells, pauseWhenHidden = false } = opts
+  // Both: a current API uses the cells, an older one the regions (trafficQueryString).
+  const regionsQuery = trafficQueryString(cells, regions)
+  const enabled = enabledOpt && (cells === undefined || cells.length > 0)
+  const pauseWhenHiddenRef = useRef(pauseWhenHidden)
+  pauseWhenHiddenRef.current = pauseWhenHidden
   // The stream URL query is read at (re)connect time; the effect below must not restart on a region change
   // (that cleared all targets and blinked the layer), see swapStreamRef.
   const regionsQueryRef = useRef(regionsQuery)
@@ -314,7 +328,8 @@ export function useTraffic(opts: UseTrafficOptions = {}): TrafficTarget[] {
 
           openStream(regionsQueryRef.current)
           swapStreamRef.current = (query) => {
-            if (query !== openQuery) openStream(query)
+            // paused (hidden tab): the current set is opened when the tab is shown again
+            if (!paused && query !== openQuery) openStream(query)
           }
 
           // 1 s dead-reckoning render loop (not while the tab is hidden: nobody sees it, and the next tick
@@ -343,8 +358,32 @@ export function useTraffic(opts: UseTrafficOptions = {}): TrafficTarget[] {
     }
     loadConfig()
 
+    // Tab in the background for a while (and not flying): close the stream -- nobody sees the targets and the server
+    // keeps filtering and sending for nothing; reopen with the current set when the tab is shown again.
+    let hiddenTimer: ReturnType<typeof setTimeout> | null = null
+    let paused = false
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (!pauseWhenHiddenRef.current || hiddenTimer || paused) return
+        hiddenTimer = setTimeout(() => {
+          hiddenTimer = null
+          if (destroyed || !document.hidden || !evtSource) return
+          paused = true
+          if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
+          if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null }
+          evtSource.close(); evtSource = null; openQuery = null
+        }, HIDDEN_PAUSE_MS)
+      } else {
+        if (hiddenTimer) { clearTimeout(hiddenTimer); hiddenTimer = null }
+        if (paused && started) { paused = false; openStream(regionsQueryRef.current) }
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
     return () => {
       destroyed = true
+      document.removeEventListener('visibilitychange', onVisibility)
+      if (hiddenTimer) { clearTimeout(hiddenTimer); hiddenTimer = null }
       swapStreamRef.current = null
       if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
       if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null }

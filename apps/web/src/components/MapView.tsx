@@ -41,20 +41,22 @@ maplibregl.setWorkerUrl(maplibreWorkerUrl)
 import 'maplibre-gl/dist/maplibre-gl.css'
 import {
   getMapStyle,
-  getBasemapSource,
   COUNTRY_GEOJSON_SOURCES,
-  countryGeojsonUrl,
-  getLanduseSource,
-  getHillshadeSource,
-  getContoursSource,
   DEFAULT_REGION,
   LAYER_GROUPS,
   AIRSPACE_BASE_FILTERS,
   buildAltitudeFilter,
-  PROTOMAPS_LAYER_IDS,
   AVIATION_LABEL_LAYERS,
   AIRSPACE_BORDER_WIDTHS,
+  getBasemapSource,
+  getLanduseSource,
+  getHillshadeSource,
+  getContoursSource,
 } from '../styles/map-style'
+import { addCountryToMap, layersWithBaseId, PYLON_IMAGE, pylonImage } from '../styles/basemapStack'
+import { AERODROME_ACTIVITY_SOURCE, aerodromeActivityPoints } from '@open-vfr/shared/aerodromeSymbol'
+import { K_COUNTRIES_AVAILABLE } from '../utils/countryData'
+
 import { buildRunwayWindHighlight, effectiveMagBrg, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import { withTimeout } from '@open-vfr/shared/promiseTimeout'
@@ -80,7 +82,13 @@ import { windOverlayAltitude } from '@open-vfr/shared/windGrid'
 import { type AirspaceFeature, type AirspaceSubject, type RegionalNotamHit, airspaceRowKey, notamRowKey } from './AirspacePopup'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
-import { countryDatasetSource, loadCountryGeojson } from '@open-vfr/shared/countryData'
+import {
+  countryDatasetSource, loadCountryGeojson, prefetchCountryFiles, onActiveCountriesChange, onCountryDataRetry, setActiveCountries, getServedCountries,
+  onServedCountriesChange, setSafetyCountries, getSafetyCountries, getActiveCountries, onSafetyCountriesChange,
+} from '@open-vfr/shared/countryData'
+import { baseLayerId, idsWithClones, syncPointTiles, withTileClones, POINT_TILE_SOURCES } from '../utils/pointTiles'
+import { scopeSets, countriesNearView } from '@open-vfr/shared/countryScope'
+import { holdCells, trafficCells } from '@open-vfr/shared/trafficCells'
 import { useActiveCountries } from '../utils/countryData'
 import { snapIconName, formatObstacleName, formatLandmarkName, obstacleWaypointName } from '@open-vfr/shared/snapLabels'
 import { type PointFeature, pointAirspaceSubject } from './FeaturePopup'
@@ -111,7 +119,6 @@ import LivePlogPanel from './LivePlogPanel'
 import WpActionMenu from './WpActionMenu'
 import LegActionMenu from './LegActionMenu'
 import SideDrawer from './SideDrawer'
-import CountryPrompt from './CountryPrompt'
 import ProfilePanel from './ProfilePanel'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import { magneticBearingDeg, bearingDeg, advancePosition } from '../utils/routeCalc'
@@ -169,13 +176,32 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import type { AuthState } from '../hooks/useAuth'
 import type { FlyingMode, MapOrientation, GpsPosition } from '../utils/gpsTypes'
 import { TILES_BASE_URL } from '../utils/env'
-import { waitForTileManifest } from '@open-vfr/shared/tileManifest'
+import { waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/deepLink'
 import css from './MapView.module.css'
 import MapInfoBar from './MapInfoBar'
 import MapCompass from './MapCompass'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { truePosition } from '@open-vfr/shared/symbolDeclutter'
+
+/**
+ * Countries whose basemap + landuse archives the style draws: every served
+ * country (the /api/countries list cached by useCountries) + the active one.
+ * Each archive is cut at its country's border and a PMTiles source only fetches
+ * tiles inside its bounds, so drawing all of them costs a header each.
+ * VITE_BASEMAP_COUNTRIES (comma list) overrides, for local tests.
+ * Read once at map creation: a changed list applies at the next reload.
+ */
+function mapCountries(active: string): string[] {
+  const override = (import.meta.env.VITE_BASEMAP_COUNTRIES as string | undefined)?.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean)
+  if (override?.length) return [...new Set([active, ...override])]
+  try {
+    const list = JSON.parse(localStorage.getItem(K_COUNTRIES_AVAILABLE) ?? '[]') as { code?: string }[]
+    return [...new Set([active, ...list.map((c) => (c.code ?? '').toLowerCase()).filter(Boolean)])]
+  } catch {
+    return [active]
+  }
+}
 
 // MapLibre layer IDs we listen to for aerodrome clicks.
 // All layers that reference the ofm-aerodromes source.
@@ -397,6 +423,8 @@ const SNAP_LAYERS = [
 
 
 const noop = () => {}
+/** Retry of an aviation dataset load that failed for every country (as native useTileData does). */
+const COUNTRY_DATA_RETRY_MS = 20_000
 /** How often the bulk NOTAM texts (the map's ATC hint badges) are fetched: the server refreshes them every ~3 min. */
 const NOTAM_HINT_POLL_MS = 5 * 60_000
 
@@ -458,7 +486,7 @@ function applyAltitudeCeiling(map: maplibregl.Map, ceilingFt: number) {
  *  extractSnapDisplayName below for the picker-only verbose form. */
 function extractSnapName(feat: maplibregl.MapGeoJSONFeature): string {
   const p = feat.properties as Record<string, unknown>
-  const id = feat.layer.id
+  const id = baseLayerId(feat.layer.id)   // a tile clone (`obstacles-circle@de`) is the same layer
   if (id.startsWith('aerodromes'))        return String(p.icao ?? p.name ?? 'AD')
   if (id.startsWith('navaids'))           return String(p.id   ?? p.name ?? 'NAV')
   if (id === 'obstacles-circle')          return obstacleWaypointName(p as { name?: string; kind?: string })
@@ -474,7 +502,7 @@ function extractSnapName(feat: maplibregl.MapGeoJSONFeature): string {
  *  persisted short name deliberately drops). Every other feature type's
  *  display name is identical to its stored name, so this just delegates. */
 function extractSnapDisplayName(feat: maplibregl.MapGeoJSONFeature): string {
-  const id = feat.layer.id
+  const id = baseLayerId(feat.layer.id)
   if (id === 'obstacles-circle') {
     const p = feat.properties as Record<string, unknown>
     return formatObstacleName(p as { name?: string; kind?: string; height_m?: number; elevation_ft?: number })
@@ -488,7 +516,7 @@ const NO_LEG_OVERRIDES: LegOverride[] = []
 /** Short kind badge for disambiguation picker. */
 function extractSnapKind(feat: maplibregl.MapGeoJSONFeature): string {
   const p = feat.properties as Record<string, unknown>
-  const id = feat.layer.id
+  const id = baseLayerId(feat.layer.id)
   if (id.startsWith('aerodromes'))        return 'AD'
   if (id === 'navaids-vor-icon')          return 'VOR'
   if (id === 'navaids-ndb-icon')          return 'NDB'
@@ -631,6 +659,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // (useCountries). Region-scoped data (regional NOTAMs) takes the whole
   // list. One active country for now (MAX_SELECTED_COUNTRIES); the
   // landuse/hillshade/contour sources below follow it.
+  // selectedRegions = the home country (Settings), not a filter: every served country is active (useCountries)
   const { available: availableCountries, selected: selectedRegions, setSelected: setSelectedRegions, chosen: countryChosen } = useCountries()
   const region = selectedRegions[0] ?? DEFAULT_REGION
   // Country the map's per-country sources currently point at (null until
@@ -770,7 +799,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady || !map.getLayer('obstacles-label')) return
-    map.setLayoutProperty('obstacles-label', 'text-field', obstacleLabelExpression(units.distance === 'km' ? 'm' : 'ft') as ExpressionSpecification)
+    for (const id of idsWithClones(map, 'obstacles-label')) {
+      map.setLayoutProperty(id, 'text-field', obstacleLabelExpression(units.distance === 'km' ? 'm' : 'ft') as ExpressionSpecification)
+    }
   }, [units.distance, mapReady])
   // Map opened with a route already restored from storage: fit it into view once.
   const initialRouteFitRef = useRef(false)
@@ -1405,16 +1436,22 @@ export default function MapView({ auth }: { auth: AuthState }) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
+    // one terrain-color@cc per country (its hillshade DEM), see the styledata handler. By the served list and getLayer,
+    // not getStyle(): that serialises the whole style (every country's basemap stack), and this runs per GPS altitude.
+    const ids = ['terrain-color', ...getServedCountries().map(cc => `terrain-color@${cc}`)].filter(id => map.getLayer(id))
     if (!terrainColoring.enabled || basemapMode === 'satellite') {
-      map.setLayoutProperty('terrain-color', 'visibility', 'none')
+      for (const id of ids) map.setLayoutProperty(id, 'visibility', 'none')
       return
     }
     const flying = flyingMode !== 'off'
     const refAltFt = flying && gpsPosition && gpsPosition.altFt > 0
       ? gpsPosition.altFt
       : terrainColoring.refAltFt
-    map.setPaintProperty('terrain-color', 'color-relief-color', buildTerrainColorExpr(refAltFt))
-    map.setLayoutProperty('terrain-color', 'visibility', 'visible')
+    const expr = buildTerrainColorExpr(refAltFt)
+    for (const id of ids) {
+      map.setPaintProperty(id, 'color-relief-color', expr)
+      map.setLayoutProperty(id, 'visibility', 'visible')
+    }
   }, [terrainColoring, mapReady, flyingMode, gpsPosition?.altFt, basemapMode])
 
   // The route being flown, kept with a new flight log (a closed route is gone, so any route counts).
@@ -1476,22 +1513,127 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // rounded to 0.1 deg so a GPS tick doesn't recompute this every second.
   const notamPosLat = flyingMode !== 'off' && gpsPosition ? Math.round(gpsPosition.lat * 10) / 10 : null
   const notamPosLng = flyingMode !== 'off' && gpsPosition ? Math.round(gpsPosition.lng * 10) / 10 : null
+  // + the active countries (those the map shows from z6, see below): NOTAM
+  // markers where the pilot is looking too. The set only changes when a
+  // country enters/leaves the view, and the hook refetches only on a change.
   const notamRegions = useMemo(
     () => notamRegionsFor({
-      selected: selectedRegions,
+      selected: [...selectedRegions, ...(countriesKey ? countriesKey.split(',') : [])],
       route: routeWaypoints,
       position: notamPosLat !== null && notamPosLng !== null ? { lat: notamPosLat, lng: notamPosLng } : null,
     }),
-    [selectedRegions, routeWaypoints, notamPosLat, notamPosLng],
+    [selectedRegions, countriesKey, routeWaypoints, notamPosLat, notamPosLng],
   )
+
+  // ── Active countries (multi-country model, no picker) ─────────────────────
+  // The served countries the map shows (from MIN_VIEW_ZOOM), the route touches,
+  // the own position lies in, + the home country (countryScope.ts). Their
+  // aviation data is loaded and merged; everything else is not fetched at all.
+  // The view part runs in a debounced moveend handler reading refs -- no React
+  // state, so panning never re-renders this component; setActiveCountries only
+  // notifies (reloads data) when the SET changes. Position rounded to 0.1 deg.
+  const scopePosLat = gpsPosition ? Math.round(gpsPosition.lat * 10) / 10 : null
+  const scopePosLng = gpsPosition ? Math.round(gpsPosition.lng * 10) / 10 : null
+  const scopeInputRef = useRef({ route: routeWaypoints as readonly { lat: number; lng: number }[], position: null as { lat: number; lng: number } | null, home: region })
+  scopeInputRef.current = {
+    route: routeWaypoints,
+    position: scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null,
+    home: region,
+  }
+  const applyScopeRef = useRef<() => void>(() => {})
+  applyScopeRef.current = () => {
+    const map = mapRef.current
+    const b = map?.getBounds()
+    const view = b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] as const : null
+    const served = getServedCountries()
+    const { active, safety } = scopeSets({ served, view, zoom: map?.getZoom(), ...scopeInputRef.current })
+    // Safety set (route, position, home; no view): their obstacles/landmarks/taxiways come from the GeoJSON files, the
+    // other active countries' from display tiles (utils/pointTiles). Set before the active set (the sync reads both).
+    setSafetyCountries(safety)
+    setActiveCountries(active)
+    // Served countries just outside the scope: fetch their aviation files now (cached, not shown), so panning across the
+    // border shows the neighbour's airspace/aerodromes at once instead of after its download. Not on a data-saver link.
+    const near = countriesNearView(served, view, map?.getZoom()).filter((c) => !active.includes(c))
+    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+    if (near.length > 0 && navigator.onLine !== false && !saveData) {
+      // Not the datasets drawn from display tiles outside the safety set (obstacles, landmarks, taxiways): their GeoJSON
+      // is never used for these countries, and it is the heavy part the tiles are there to avoid.
+      const tiled = new Set(Object.values(POINT_TILE_SOURCES))
+      const kinds = [...new Set(Object.entries(COUNTRY_GEOJSON_SOURCES).filter(([src]) => !tiled.has(src)).map(([, k]) => k))]
+      void prefetchCountryFiles(near, kinds)
+    }
+  }
+  useEffect(() => { applyScopeRef.current() }, [routeWaypoints, scopePosLat, scopePosLng, region, mapReady])
+  useEffect(() => onServedCountriesChange(() => applyScopeRef.current()), [])
+  // A country served after the map was created (enabled while the app is open):
+  // add its basemap/landuse/relief/contour sources + layers in place, no reload.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    const sourceFor = (id: string) => {
+      const [kind, cc] = id.split('@') as [string, string]
+      return kind === 'protomaps' ? getBasemapSource(cc)
+        : kind === 'osm-landuse' ? getLanduseSource(cc)
+          : kind === 'osm-hillshade' ? getHillshadeSource(cc)
+            : getContoursSource(cc)
+    }
+    const addAll = (codes: string[]) => {
+      for (const cc of codes) {
+        try { addCountryToMap(map as never, cc, sourceFor) } catch (err) { console.warn(`[MapView] adding ${cc} to the map failed:`, err) }
+      }
+    }
+    addAll(getServedCountries())
+    return onServedCountriesChange(addAll)
+  }, [mapReady])
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    let t: ReturnType<typeof setTimeout> | undefined
+    const onMoveEnd = () => { clearTimeout(t); t = setTimeout(() => applyScopeRef.current(), 400) }
+    map.on('moveend', onMoveEnd)
+    return () => { clearTimeout(t); map.off('moveend', onMoveEnd) }
+  }, [mapReady])
+
   // ── ADS-B traffic (OpenSky Network via server SSE) ──────────────────────
-  // The server streams only targets inside the regions asked for: the same
-  // set as the regional NOTAMs (selected + route + own position).
+  // Subscribed by AREA, not country (@open-vfr/shared/trafficCells): the 1-degree
+  // cells around the own position (50 NM) and the route (20 NM), plus the view
+  // from z8. A cell that leaves the view stays for 60 s (holdCells), so panning
+  // around does not reconnect the stream; React state changes only when the
+  // cell SET changes. Closed while the tab is hidden (not in flight).
   const trafficEnabled = (visibility['traffic'] ?? false) && !!auth.user
+  const [trafficCellList, setTrafficCellList] = useState<string[]>([])
+  const trafficHeldRef = useRef(new Map<string, number>())
+  const trafficCellsKeyRef = useRef('')
+  const applyTrafficCellsRef = useRef<() => void>(() => {})
+  applyTrafficCellsRef.current = () => {
+    const map = mapRef.current
+    const b = map?.getBounds()
+    const wanted = trafficCells({
+      position: scopeInputRef.current.position,
+      route: scopeInputRef.current.route,
+      view: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null,
+      zoom: map?.getZoom(),
+    })
+    const list = holdCells(wanted, trafficHeldRef.current, Date.now())
+    const key = list.join(',')
+    if (key !== trafficCellsKeyRef.current) { trafficCellsKeyRef.current = key; setTrafficCellList(list) }
+  }
+  useEffect(() => { if (trafficEnabled) applyTrafficCellsRef.current() }, [trafficEnabled, routeWaypoints, scopePosLat, scopePosLng, mapReady])
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !trafficEnabled) return
+    let t: ReturnType<typeof setTimeout> | undefined
+    const onMoveEnd = () => { clearTimeout(t); t = setTimeout(() => applyTrafficCellsRef.current(), 600) }
+    map.on('moveend', onMoveEnd)
+    const expiry = setInterval(() => applyTrafficCellsRef.current(), 30_000)  // held cells run out
+    return () => { clearTimeout(t); clearInterval(expiry); map.off('moveend', onMoveEnd) }
+  }, [mapReady, trafficEnabled])
   const trafficTargets = useTraffic({
     ownAltFt: gpsPosition?.altFt ?? null,
     enabled:  trafficEnabled && mapReady,
-    regions:  notamRegions,
+    cells:    trafficCellList,
+    regions:  notamRegions,   // for an API older than cells (it ignores them and would serve its default region)
+    pauseWhenHidden: flyingMode === 'off',
   })
   // Ref so the map click handler (registered once) always sees latest targets.
   const trafficTargetsRef = useRef(trafficTargets)
@@ -1824,7 +1966,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     appliedRegionRef.current = region
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: getMapStyle(region),
+      style: getMapStyle(region, mapCountries(region)),
       // Last known own position (Passive location mode) when there is one;
       // the home-airfield fly-to below still takes over when set.
       // Without one, the middle of the active country.
@@ -1890,6 +2032,11 @@ export default function MapView({ auth }: { auth: AuthState }) {
       registerAircraftImageFromSvg(map, url).catch(console.warn)
     }
     const handleStyleImageMissing = (ev: { id: string }) => {
+      if (ev.id === PYLON_IMAGE && !map.hasImage(PYLON_IMAGE)) {
+        const img = pylonImage()
+        if (img) map.addImage(PYLON_IMAGE, img, { pixelRatio: 2 })
+        return
+      }
       registerAllImages()
       registerWindBarbIcon(map, ev.id)
     }
@@ -2394,7 +2541,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           [e.point.x - SNAP_PX, e.point.y - SNAP_PX],
           [e.point.x + SNAP_PX, e.point.y + SNAP_PX],
         ]
-        const layers = neighboursOf == null ? SNAP_LAYERS : [...SNAP_LAYERS, 'route-waypoints-circle']
+        const layers = withTileClones(map, neighboursOf == null ? SNAP_LAYERS : [...SNAP_LAYERS, 'route-waypoints-circle'])
         const hits = map.queryRenderedFeatures(box, { layers })
         const out = buildCandidates(hits.filter((f) => f.layer.id !== 'route-waypoints-circle'))
         if (neighboursOf != null) {
@@ -3206,15 +3353,18 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // region-swap effect below finds and reinserts every layer that
       // references this source generically, not just the 'hillshade' layer,
       // so 'terrain-color' survives a region change too.
+      const terrainBefore = layersWithBaseId(map.getStyle()?.layers ?? [], 'landuse-fill')[0]
+      for (const src of Object.keys(map.getStyle()?.sources ?? {}).filter((k) => k.startsWith('osm-hillshade@'))) {
       map.addLayer({
-        id: 'terrain-color',
+        id: `terrain-color@${src.slice('osm-hillshade@'.length)}`,
         type: 'color-relief',
-        source: 'osm-hillshade',
+        source: src,
         layout: { visibility: 'none' },  // toggled on/off via setLayoutProperty
         paint: {
           'color-relief-color': buildTerrainColorExpr(2000),
         },
-      } as maplibregl.LayerSpecification, 'landuse-fill')
+      } as maplibregl.LayerSpecification, terrainBefore)
+      }
 
       // ── Extended runway centrelines ───────────────────────────────────────
       // Two-layer setup: faint lines for all nearby ends, bright line for the
@@ -3393,7 +3543,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           !rulerModeRef.current &&
           !extendingRef.current &&
           !placingUserWpRef.current) {
-        const hits = map.queryRenderedFeatures(e.point, { layers: [...POINT_LAYERS, 'user-waypoints-circle'] })
+        const hits = map.queryRenderedFeatures(e.point, { layers: withTileClones(map, [...POINT_LAYERS, 'user-waypoints-circle']) })
         if (hits.length === 0) {
           setSimTargetRef.current(e.lngLat.lat, e.lngLat.lng)
           return
@@ -3448,7 +3598,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           [e.point.x - SNAP_PX, e.point.y - SNAP_PX],
           [e.point.x + SNAP_PX, e.point.y + SNAP_PX],
         ]
-        const hits = map.queryRenderedFeatures(snapBox, { layers: SNAP_LAYERS })
+        const hits = map.queryRenderedFeatures(snapBox, { layers: withTileClones(map, SNAP_LAYERS) })
         const last = routeWaypointsRef.current[routeWaypointsRef.current.length - 1]
         const seen = new Set<string>()
         const real: SnapCandidate[] = []
@@ -3608,7 +3758,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // reporting points draw above aerodromes: zoomed out, a click on an
       // aerodrome used to open its reporting point instead.
       const pointHits = rankTapCandidates(
-        map.queryRenderedFeatures(hitBox, { layers: POINT_LAYERS })
+        map.queryRenderedFeatures(hitBox, { layers: withTileClones(map, POINT_LAYERS) })
           .filter(f => f.geometry.type === 'Point')
           .map(f => {
             const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates
@@ -3620,7 +3770,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       if (pointHits.length > 0) {
         const feat    = pointHits[0]!
         const p       = feat.properties as Record<string, unknown>
-        const layerId = feat.layer.id
+        const layerId = baseLayerId(feat.layer.id)
 
         if (AERODROME_LAYERS.includes(layerId)) {
           openAerodromeCard(feat, e.point)
@@ -3844,14 +3994,14 @@ export default function MapView({ auth }: { auth: AuthState }) {
         [e.point.x + pad, e.point.y + pad],
       ]
 
-      const allPointLayers = [...POINT_LAYERS, 'user-waypoints-circle']
+      const allPointLayers = withTileClones(map, [...POINT_LAYERS, 'user-waypoints-circle'])
       const phits = map.queryRenderedFeatures(qBox, { layers: allPointLayers })
       const whItems: WhatsHereItem[] = []
       const seen = new Set<string>()
 
       for (const feat of phits) {
         const fp = feat.properties as Record<string, unknown>
-        const lid = feat.layer.id
+        const lid = baseLayerId(feat.layer.id)
         const [fLng, fLat] = truePosition(feat)
 
         if (AERODROME_LAYERS.includes(lid)) {
@@ -4071,7 +4221,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
         const on =
           (visibility[group.id] ?? group.defaultOn) &&
           !(basemapMode === 'satellite' && group.section === 'Terrain')
-        group.layerIds.forEach((layerId) => {
+        // a base id also covers its per-country copies (`landuse-fill@se`, see basemapStack.ts)
+        const styleLayers = map.getStyle()?.layers ?? []
+        group.layerIds.flatMap((id) => layersWithBaseId(styleLayers, id)).forEach((layerId) => {
           if (map.getLayer(layerId)) {
             map.setLayoutProperty(layerId, 'visibility', on ? 'visible' : 'none')
           }
@@ -4131,16 +4283,18 @@ export default function MapView({ auth }: { auth: AuthState }) {
       }
 
       // Toggle all Protomaps vector layers
-      PROTOMAPS_LAYER_IDS.forEach((id) => {
-        if (map.getLayer(id)) {
-          map.setLayoutProperty(id, 'visibility', isSat ? 'none' : 'visible')
+      // every layer on a basemap source (overview + each country's `protomaps@cc`)
+      for (const l of map.getStyle()?.layers ?? []) {
+        const src = (l as { source?: string }).source ?? ''
+        if (src.startsWith('protomaps') && !layersWithBaseId([l], 'hillshade-water-cover').length) {
+          map.setLayoutProperty(l.id, 'visibility', isSat ? 'none' : 'visible')
         }
-      })
+      }
 
       // OSM landuse-fill comes from its own PMTiles source, not Protomaps —
       // must be hidden separately in satellite mode.
-      if (map.getLayer('landuse-fill')) {
-        map.setLayoutProperty('landuse-fill', 'visibility', isSat ? 'none' : 'visible')
+      for (const id of layersWithBaseId(map.getStyle()?.layers ?? [], 'landuse-fill')) {
+        map.setLayoutProperty(id, 'visibility', isSat ? 'none' : 'visible')
       }
 
 
@@ -4399,133 +4553,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
     }
   }, [ceilingFt, mapReady])
 
-  // Sync region selector → osm-landuse PMTiles source.
-  // PMTiles vector sources are url-based, not tiles[]-based, so there's no
-  // setTiles() equivalent (unlike the old Martin-backed vector source) --
-  // swap the whole source instead. 'landuse-fill' is the only layer that
-  // references 'osm-landuse' (map-style.ts); removeSource() throws if any
-  // layer still references it, so remove+re-add that layer around the swap,
-  // reinserting at its original position (captured via the following layer's
-  // id as the addLayer 'before' argument) so it doesn't jump to the top of
-  // the draw order.
-  useEffect(() => {
-    const map = mapRef.current
-    // mapReady, not isStyleLoaded(): the latter is false while any source is
-    // still loading tiles -- including right after one of these swaps --
-    // which made the following swaps silently skip.
-    if (!map || !mapReady) return
-    if (!map.getSource('osm-landuse')) return
-    if (region === appliedRegionRef.current) return  // style was built for it
-    const styleLayers = map.getStyle()?.layers ?? []
-    const idx = styleLayers.findIndex((l) => l.id === 'landuse-fill')
-    if (idx === -1) return
-    const landuseLayer = styleLayers[idx]
-    const beforeId = idx + 1 < styleLayers.length ? styleLayers[idx + 1].id : undefined
-
-    map.removeLayer('landuse-fill')
-    map.removeSource('osm-landuse')
-    map.addSource('osm-landuse', getLanduseSource(region))
-    map.addLayer(landuseLayer, beforeId)
-  }, [region, mapReady])
-
-  // Sync region selector → osm-hillshade PMTiles source. Same removeLayer/
-  // removeSource/re-add pattern as osm-landuse above — raster-dem PMTiles
-  // sources are also url-based with no setTiles() equivalent.
-  //
-  // Generic (not hardcoded to the 'hillshade' layer id): 'terrain-color'
-  // (added once at init, see the styledata handler above) also reads from
-  // this same source — reused instead of its own separate live AWS/Mapzen
-  // DEM source. Any current or future layer referencing 'osm-hillshade' is
-  // found, captured with its OWN still-existing neighbour as the re-add
-  // anchor (safe here since these layers are not adjacent to each other,
-  // unlike the osm-contours pair below), then reinserted after the swap.
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map || !mapReady) return
-    if (!map.getSource('osm-hillshade')) return
-    if (region === appliedRegionRef.current) return
-    const styleLayers = map.getStyle()?.layers ?? []
-    const affected = styleLayers
-      .map((l, idx) => ({ l, idx }))
-      .filter(({ l }) => (l as unknown as { source?: string }).source === 'osm-hillshade')
-      .map(({ l, idx }) => ({
-        layer: l,
-        beforeId: idx + 1 < styleLayers.length ? styleLayers[idx + 1].id : undefined,
-      }))
-    if (affected.length === 0) return
-
-    affected.forEach(({ layer }) => { if (map.getLayer(layer.id)) map.removeLayer(layer.id) })
-    map.removeSource('osm-hillshade')
-    map.addSource('osm-hillshade', getHillshadeSource(region))
-    affected.forEach(({ layer, beforeId }) => map.addLayer(layer, beforeId))
-  }, [region, mapReady])
-
-  // Sync region selector → osm-contours PMTiles source. Two adjacent layers
-  // ('contour-line', 'contour-label') both reference this source — remove
-  // both around the swap (removeSource throws if any layer still references
-  // it), then reinsert both, in order, before whatever originally followed
-  // 'contour-label' (a single shared anchor — addLayer's `before` must
-  // already exist, so re-adding each with its own stale neighbour id would
-  // fail for the first one re-added).
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map || !mapReady) return
-    if (!map.getSource('osm-contours')) return
-    if (region === appliedRegionRef.current) return
-    const styleLayers = map.getStyle()?.layers ?? []
-    const lineIdx = styleLayers.findIndex((l) => l.id === 'contour-line')
-    const labelIdx = styleLayers.findIndex((l) => l.id === 'contour-label')
-    if (lineIdx === -1 || labelIdx === -1) return
-    const lineLayer = styleLayers[lineIdx]
-    const labelLayer = styleLayers[labelIdx]
-    const anchorIdx = labelIdx + 1
-    const anchorId = anchorIdx < styleLayers.length ? styleLayers[anchorIdx].id : undefined
-
-    map.removeLayer('contour-line')
-    map.removeLayer('contour-label')
-    map.removeSource('osm-contours')
-    map.addSource('osm-contours', getContoursSource(region))
-    map.addLayer(lineLayer, anchorId)
-    map.addLayer(labelLayer, anchorId)
-  }, [region, mapReady])
-
-  // Active country -> basemap + aviation GeoJSON sources. Runs after the
-  // landuse/hillshade/contours swaps above (same deps, declared later), and
-  // only then records the region as applied.
-  //
-  // 'protomaps' layers are interleaved with our own (landuse-fill,
-  // taxiways, runways) and 'hillshade-water-cover' also reads it, so every
-  // layer on the source is removed and re-added, each before the next
-  // layer that was NOT removed -- re-adding in original order before a
-  // common surviving anchor keeps the paint order. getStyle() returns each
-  // layer's current layout/filter, so satellite-mode visibility and
-  // toggles survive the swap. GeoJSON sources just get a new URL.
+  // Home country changed in Settings: show it. (Basemap, landuse, relief and
+  // contours are per-country sources of every served country -- nothing to swap;
+  // aviation data follows the active set, see the scope + GeoJSON effects.)
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
     if (region === appliedRegionRef.current) return
-
-    if (map.getSource('protomaps')) {
-      const styleLayers = map.getStyle()?.layers ?? []
-      const onSource = new Set(styleLayers
-        .filter((l) => (l as unknown as { source?: string }).source === 'protomaps')
-        .map((l) => l.id))
-      const readd = styleLayers
-        .map((l, idx) => ({ l, idx }))
-        .filter(({ l }) => onSource.has(l.id))
-        .map(({ l, idx }) => ({
-          layer: l,
-          beforeId: styleLayers.slice(idx + 1).find((n) => !onSource.has(n.id))?.id,
-        }))
-      readd.forEach(({ layer }) => map.removeLayer(layer.id))
-      map.removeSource('protomaps')
-      map.addSource('protomaps', getBasemapSource(region))
-      readd.forEach(({ layer, beforeId }) => map.addLayer(layer, beforeId))
-    }
-
-    for (const [sourceId, kind] of Object.entries(COUNTRY_GEOJSON_SOURCES)) {
-      (map.getSource(sourceId) as GeoJSONSource | undefined)?.setData(countryGeojsonUrl(region, kind))
-    }
 
     // A newly picked country: show it (user action -- never in flight,
     // the picker is locked then).
@@ -4536,6 +4570,65 @@ export default function MapView({ auth }: { auth: AuthState }) {
     }
     appliedRegionRef.current = region
   }, [region, mapReady])
+
+  // Aviation GeoJSON sources (airspace, aerodromes, navaids, ...) = the files of
+  // every active country merged (all served countries, useCountries): no country
+  // has to be picked to see its airspace. The style starts on the home country's
+  // file; this replaces it as soon as the map is ready and whenever the list changes.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    let cancelled = false
+    // Obstacles, landmarks, taxiways: the safety countries' files only; the other active countries draw them from tiles.
+    const heavy = new Set(Object.values(POINT_TILE_SOURCES))
+    // Per source: the latest request (an older set's load finishing later must not overwrite the newer one), the
+    // collection last handed to the worker (an unchanged one is not sent again), and whether its failure was logged.
+    const seq: Record<string, number> = {}
+    const sent: Record<string, unknown> = {}
+    const warned = new Set<string>()
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    const apply = () => {
+      const safety = getSafetyCountries()
+      for (const [sourceId, kind] of Object.entries(COUNTRY_GEOJSON_SOURCES)) {
+        const countries = heavy.has(sourceId) && safety.length > 0 ? safety : getActiveCountries()
+        const n = (seq[sourceId] = (seq[sourceId] ?? 0) + 1)
+        loadCountryGeojson(kind, countries)
+          .then((fc) => {
+            if (cancelled || seq[sourceId] !== n) return
+            warned.delete(sourceId)
+            if (sent[sourceId] === fc) return
+            sent[sourceId] = fc
+            ;(map.getSource(sourceId) as GeoJSONSource | undefined)?.setData(fc)
+            // the parachuting / model flying symbols stand at their own points, derived from the aerodromes
+            if (sourceId === 'ofm-aerodromes') {
+              ;(map.getSource(AERODROME_ACTIVITY_SOURCE) as GeoJSONSource | undefined)?.setData(aerodromeActivityPoints(fc as never) as never)
+            }
+          })
+          .catch((err) => {
+            // once per source until it loads again (panning while offline re-runs this for every set change)
+            if (warned.has(sourceId)) return
+            warned.add(sourceId)
+            console.warn(`[MapView] ${kind} for ${countries.join(', ')} failed:`, err)
+            // every country failed (a short network drop): try again, like native does, not at the next pan
+            if (!retryTimer) retryTimer = setTimeout(() => { retryTimer = null; if (!cancelled) schedule() }, COUNTRY_DATA_RETRY_MS)
+          })
+      }
+      try { syncPointTiles(map, getActiveCountries(), safety) } catch (err) { console.warn('[MapView] display tiles not synced:', err) }
+    }
+    // The scope sets safety, then active: one pan across a border notified twice. Coalesced into one run.
+    let queued = false
+    const schedule = () => {
+      if (queued) return
+      queued = true
+      queueMicrotask(() => { queued = false; if (!cancelled) apply() })
+    }
+    apply()
+    const offActive = onActiveCountriesChange(schedule)
+    const offSafety = onSafetyCountriesChange(schedule)
+    const offManifest = onTileManifestChanged(schedule)   // a newly published tiles file
+    const offRetry = onCountryDataRetry(schedule)          // a load that missed a country: again
+    return () => { cancelled = true; if (retryTimer) clearTimeout(retryTimer); offActive(); offSafety(); offManifest(); offRetry() }
+  }, [mapReady])
 
   // Sync ruler points → MapLibre ruler sources.
   useEffect(() => {
@@ -5083,6 +5176,14 @@ export default function MapView({ auth }: { auth: AuthState }) {
     onUnitsChange: setUnits,
     countries: availableCountries,
     selectedCountries: selectedRegions,
+    countryChosen,
+    homeIcao: homeAirfield?.icao ?? null,
+    // the airfield's country is where the pilot flies: the home country follows (changed on its own afterwards if wanted)
+    onHomeAirfieldChoose: (e: { id: string; name: string; lng: number; lat: number; cc: string }) => {
+      setHomeAirfield({ icao: e.id, name: e.name, lng: e.lng, lat: e.lat })
+      if (availableCountries?.some(c => c.code === e.cc) && !selectedRegions.includes(e.cc)) setSelectedRegions([e.cc])
+    },
+    onHomeAirfieldClear: () => setHomeAirfield(null),
     onSelectedCountriesChange: setSelectedRegions,
     theme,
     onThemeChange: setTheme,
@@ -5259,13 +5360,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
   return (
     <div className={css.wrapper}>
       <SideDrawer {...drawerProps} />
-      <CountryPrompt
-        available={availableCountries}
-        selected={selectedRegions}
-        chosen={countryChosen}
-        onChoose={setSelectedRegions}
-        suppressed={flyingMode !== 'off' || !auth.user?.name}
-      />
       <div className={css.mapArea}>
         {routeUndo.editSessionActive && (
           <RouteEditBanner
@@ -5365,20 +5459,10 @@ export default function MapView({ auth }: { auth: AuthState }) {
           <span className={css.updateBannerText}>Aviation data updated — reload to apply</span>
           <button
             className={css.updateBannerReload}
-            onClick={async () => {
+            onClick={() => {
               markSeen()
-              // GeoJSON tiles use a StaleWhileRevalidate service-worker cache
-              // (vite.config.ts 'aviation-data') — a plain reload would serve
-              // the stale cached copy instantly and only refresh it in the
-              // background for the *next* reload. Purge it first so this
-              // reload actually fetches the updated data from network.
-              if ('caches' in window) {
-                try {
-                  await caches.delete('aviation-data')
-                } catch {
-                  // ignore — worst case the SWR cache serves stale data once more
-                }
-              }
+              // The data files are fetched by versioned URL (?v=<content hash>) and not kept by the service worker, so a
+              // plain reload fetches the new versions.
               window.location.reload()
             }}
           >

@@ -103,6 +103,10 @@ export type AppSettings = {
    *  once airborne, same as web. Only used while MapDisplaySheet's
    *  'Terrain Color (EXPERIMENTAL)' toggle is on. */
   terrainColorRefAltFt: number
+  /** In flight, also load map detail (basemap, land use, relief, contours) online for countries not stored on the device.
+   *  Off (default): in flight the map shows only what is on the device, so a dropped connection changes nothing on
+   *  screen (@open-vfr/shared/offlineReadiness). Airspace and obstacles are not affected (kept on the device). */
+  onlineMapInFlight: boolean
 }
 
 const DEFAULTS: AppSettings = {
@@ -143,6 +147,7 @@ const DEFAULTS: AppSettings = {
   uiScale:                  1.0,
   theme:                    'dark',
   terrainColorRefAltFt:     2000,
+  onlineMapInFlight:        false,
 }
 
 export function useSettings() {

@@ -4,7 +4,7 @@ import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
 import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, RUNWAY_COLORS } from '@open-vfr/shared/featureColors'
-import { aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import {
   RUNWAY_LABEL_DEFAULT_SIZE,
   RUNWAY_LABEL_DEFAULT_OPACITY,
@@ -16,6 +16,7 @@ import { CIRCUIT_LAYER_IDS, HOLDING_ORBIT_LAYER, REPORTING_POINT_LAYER_IDS, LABE
 import { versionedTileUrl } from '@open-vfr/shared/tileManifest'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
 import { countryDatasetFile, countryArchiveFile, type CountryDataset } from '@open-vfr/shared/countryData'
+import { BASEMAP_TOGGLE_LAYERS, basemapStack, basemapSourceId, hillshadeWaterCover, interleaveStacks, landuseSourceId } from './basemapStack'
 
 // Airspace on-map label text — class/type short code + altitude range, placed
 // along the boundary line (symbol-placement: 'line') so it repeats around the
@@ -127,7 +128,7 @@ export function countryGeojsonUrl(country: string, kind: CountryDataset): string
 export function getLanduseSource(country: string) {
   return {
     type: 'vector' as const,
-    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, `${country}-landuse.pmtiles`)}`,
+    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, countryArchiveFile(country, 'landuse'))}`,
     // Tiled at -Z0 -z12 (scripts/prepare-tiles.sh). MapLibre overzooms
     // vector data automatically so the layer renders at any zoom level.
     maxzoom: 12,
@@ -176,7 +177,7 @@ export function getContoursSource(country: string) {
 export function getHillshadeSource(country: string) {
   return {
     type: 'raster-dem' as const,
-    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, `${country}-hillshade.pmtiles`)}`,
+    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, countryArchiveFile(country, 'hillshade'))}`,
     encoding: 'terrarium' as const,
     // Must match the archive's REAL base zoom, not a desired one. GDAL's
     // MBTiles driver (scripts/hillshade_to_pmtiles.sh) auto-picks the base
@@ -211,24 +212,9 @@ export const SATELLITE_TILES = [
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 ]
 
-// Layer IDs from the @protomaps/basemaps LIGHT theme — used by MapView to
-// hide the vector basemap when switching to satellite mode without a style reload.
 /** Runtime overlays (official chart, curated aerodrome details) are drawn under the first of these that exists: aviation data stays on top. */
 export const OVERLAY_BELOW_LAYERS: readonly string[] = ['airspace-fill-g', 'navaids-vor-icon', 'aerodromes-atc-ring']
 
-export const PROTOMAPS_LAYER_IDS: readonly string[] = [
-  ...(layers('protomaps', LIGHT, { lang: 'sv' }) as StyleSpecification['layers'])
-    .map((l) => l.id)
-    .filter((id): id is string => typeof id === 'string'),
-  // 'protomaps-overview' (shared Europe-wide low-zoom layer, see the
-  // 'protomaps-overview' source/layers in the main style below) uses an
-  // 'ov-' id prefix on the identical layer list -- must also be hidden in
-  // satellite mode or it shows through past the country-detail source's
-  // bbox/zoom range.
-  ...(layers('protomaps-overview', LIGHT, { lang: 'sv' }) as StyleSpecification['layers'])
-    .map((l) => (typeof l.id === 'string' ? `ov-${l.id}` : undefined))
-    .filter((id): id is string => typeof id === 'string'),
-]
 
 // The data's class 'D' mixes ICAO Class D with danger areas (type 'D'); danger
 // areas are drawn with the red restricted layers instead.
@@ -492,7 +478,8 @@ export const LAYER_GROUPS: LayerGroup[] = [
     // MODEL = model aircraft / UAS flying areas
     label: 'Model flying areas',
     cssClass: 'groupModel',
-    layerIds: ['airspace-fill-model', 'airspace-inset-model', 'airspace-border-model', 'airspace-label-model'],
+    // + model-field-osm: OSM model flying fields (aeroways source) where the aviation data has no model areas
+    layerIds: ['airspace-fill-model', 'airspace-inset-model', 'airspace-border-model', 'airspace-label-model', 'model-field-osm'],
     defaultOn: false,
     section: 'Airspace',
   },
@@ -534,14 +521,16 @@ export const LAYER_GROUPS: LayerGroup[] = [
     id: 'aerodromes',
     label: 'Aerodromes',
     cssClass: 'groupAerodromes',
-    layerIds: ['aerodromes-icon', 'aerodromes-label', 'aerodromes-atc-ring', 'aerodromes-notam-hint'],
+    // helipad-osm: OSM helipads (aeroways source), not official heliports
+    layerIds: ['aerodromes-icon', 'aerodromes-label', 'aerodromes-atc-ring', 'aerodromes-notam-hint', 'helipad-osm',
+      'aerodromes-parachuting', 'aerodromes-model-flying'],
     defaultOn: true,
     section: 'Aerodromes',
   },
   {
     id: 'runways',
     // OFM runway centre-lines with width-accurate rendering + threshold labels.
-    // Also includes OSM taxiways/aprons (static per-country GeoJSON).
+    // Also includes OSM taxiways/aprons and windsocks (static per-country GeoJSON / display tiles).
     label: 'Runways & taxiways',
     cssClass: 'groupRunways',
     layerIds: [
@@ -550,6 +539,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
       'runways-line',
       'runway-threshold-label',
       'taxiway-label',
+      'windsock',
     ],
     defaultOn: true,
     section: 'Aerodromes',
@@ -660,6 +650,27 @@ export const LAYER_GROUPS: LayerGroup[] = [
     section: 'Terrain',
   },
   {
+    id: 'power',
+    // Overhead power lines from the basemap (source-layer 'power'): a VFR
+    // landmark and a wire hazard. Chart style: one thin dark-grey line with
+    // upright pylon marks (basemapStack.ts).
+    label: 'Power lines',
+    cssClass: 'groupTerrain',
+    layerIds: [...BASEMAP_TOGGLE_LAYERS.power],
+    defaultOn: true,
+    section: 'Terrain',
+  },
+  {
+    id: 'aerialways',
+    // Aerial cableways and lifts from the basemap (source-layer 'aerialway'): cable cars, gondolas, chair lifts, goods
+    // ropeways, zip lines from z10-11, drag lifts z13. A wire hazard across valleys. Near-black line with dots.
+    label: 'Cableways & lifts',
+    cssClass: 'groupTerrain',
+    layerIds: [...BASEMAP_TOGGLE_LAYERS.aerialways],
+    defaultOn: true,
+    section: 'Terrain',
+  },
+  {
     id: 'hillshade',
     // Relief shading from Copernicus GLO-30 DEM, raster-dem (Terrarium encoding).
     // Off by default: cosmetic/context layer, not flight-safety-critical, and
@@ -728,8 +739,22 @@ function supNotStarted(nowMs: number = Date.now()): ExpressionSpecification {
   ] as unknown as ExpressionSpecification
 }
 
-export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecification {
+/** The shared Europe-wide overview layers (ids 'ov-*'; all but background/earth/water stop at z7). */
+function overviewLayers(): StyleSpecification['layers'] {
+  return (layers('protomaps-overview', LIGHT, { lang: 'en' }) as StyleSpecification['layers']).map(
+    (l) => ((['background', 'earth', 'water'] as string[]).includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
+  )
+}
+
+/**
+ * @param country      the active country (aviation data, hillshade, contours)
+ * @param mapCountries every country whose basemap + landuse archives are drawn
+ *                     (all served countries; see basemapStack.ts). Each archive
+ *                     is cut at its country's border, so they meet without overlap.
+ */
+export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: readonly string[] = [country]): StyleSpecification {
   const notStarted = supNotStarted()
+  const basemapCountries = [...new Set([country, ...mapCountries].map((c) => c.toLowerCase()))]
   return ({
     version: 8,
     // Hosted glyphs/sprites -- via jsDelivr's GitHub CDN mirror rather than
@@ -748,21 +773,11 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
     sprite:
       'https://cdn.jsdelivr.net/gh/protomaps/basemaps-assets@main/sprites/v4/light',
     sources: {
-      // Layer 1 — Protomaps OSM basemap (terrain, roads, water, cities)
-      protomaps: {
-        type: 'vector',
-        url: getBasemapSource(country).url,
-        // Tiles extracted at minzoom=7/maxzoom=12 (country-bbox detail only
-        // — see docs/self-hosting.md). z0-6 is deliberately NOT in
-        // this archive; that range is covered by 'protomaps-overview' below
-        // so every per-country detail file doesn't re-embed an identical
-        // copy of the whole-continent low-zoom data (wasteful for native
-        // offline multi-country sync). MapLibre overzooms vector data
-        // automatically so roads/labels stay visible past z12.
-        maxzoom: 12,
-        attribution:
-          '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors (ODbL)',
-      },
+      // Layer 1 — per-country basemap archives (terrain, roads, water, towns,
+      // power lines), z7-12, each cut at its country's border: drawn together
+      // they meet without gap or overlap (basemapStack.ts). MapLibre overzooms
+      // past z12.
+      ...Object.fromEntries(basemapCountries.map((cc) => [basemapSourceId(cc), getBasemapSource(cc)])),
 
       // Shared low-zoom (z0-6) Europe-wide overview — single file, built
       // once, NOT country-specific. Fills the gap outside 'protomaps'
@@ -808,6 +823,9 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
         attribution:
           '© <a href="https://openflightmaps.org">OpenFlightMaps</a> (ODbL)',
       },
+
+      // Parachuting / model flying symbol points, derived from the aerodromes (MapView sets them with the aerodromes)
+      [AERODROME_ACTIVITY_SOURCE]: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
 
       // Layer 4 — OFM navaids (VOR + NDB)
       // Properties: kind, id, name, navaid_type, freq, freq_str, has_dme, elevation_ft
@@ -873,7 +891,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       // Generated by: scripts/osm_landmarks_to_geojson.py
       //
       // Properties: kind, name, height_m
-      //   kind = church | mast | windmill | water_tower | chimney
+      //   kind = church | mast | windmill | water_tower | chimney | lighthouse
       // Note: masts/chimneys and windmills within dedup radii of OpenAIP obstacles
       // are suppressed at data-prep time to avoid double-rendering.
       'osm-landmarks': {
@@ -901,9 +919,10 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       //
       // Source-layer name: 'landuse'  (matches tippecanoe's -l landuse flag)
       // Properties: kind (farmland|residential|commercial|industrial), country
-      'osm-landuse': getLanduseSource(country),
-      'osm-hillshade': getHillshadeSource(country),
-      'osm-contours': getContoursSource(country),
+      ...Object.fromEntries(basemapCountries.map((cc) => [landuseSourceId(cc), getLanduseSource(cc)])),
+      // relief + contours per country, like the basemap (each archive is masked to its country)
+      ...Object.fromEntries(basemapCountries.map((cc) => [`osm-hillshade@${cc}`, getHillshadeSource(cc)])),
+      ...Object.fromEntries(basemapCountries.map((cc) => [`osm-contours@${cc}`, getContoursSource(cc)])),
 
       // Layer 10 — OSM aeroway lines (taxiways, aprons, OSM runways)
       // Retired from Postgres/Martin -- static per-country GeoJSON from
@@ -973,9 +992,13 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       // two vector sources can't share layer ids in one MapLibre style.
       // maxzoom:7 on every layer here stops MapLibre painting this set once
       // the detail source's z7+ tiles take over (avoids double-paint/blur).
-      ...(layers('protomaps-overview', LIGHT, { lang: 'sv' }) as StyleSpecification['layers']).map(
-        (l) => ({ ...l, id: `ov-${l.id}`, maxzoom: 7 }),
-      ),
+      // background/earth/water stay on at EVERY zoom: they are what shows
+      // where no country archive has tiles (open sea beyond the 12 nm
+      // territorial sea, a country we do not serve past the 50 km border strip).
+      // Its LABELS (symbol layers) are not here: below the country stacks' fills
+      // (landcover/landuse at 0.85) they were washed out at z5-7. They are
+      // inserted above the country fills instead, see overviewLabels below.
+      ...overviewLayers().filter((l) => l.type !== 'symbol'),
 
       // ── Layer 1: Protomaps basemap ───────────────────────────────────────
       // Pass lang:'sv' so the label layers (places_locality, roads_labels_major,
@@ -1021,105 +1044,20 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
         // indistinguishable from the void and from one another to the eye.
         // Bumped saturation/hue-separation on all three below while keeping them
         // pastel/subtle (aviation-chart-appropriate, not garish).
-        const FARMLAND_CREAM = 'rgba(242,237,200,1)'
-
-        const pm = (layers('protomaps', LIGHT, { lang: 'sv' }) as StyleSpecification['layers']).map(
-          (layer) => {
-            if (layer.id === 'background') {
-              // BUG FIX: this layer has type:'background' with NO zoom
-              // restriction by default -- background-type layers paint a
-              // flat opaque colour across the ENTIRE viewport unconditionally
-              // at every zoom, regardless of whether the source actually has
-              // tile data there. Confirmed live: it was silently painting
-              // solid grey over all 71 correctly-rendering 'ov-'-prefixed
-              // overview layers underneath it (which sit earlier/below in
-              // paint order) -- queryRenderedFeatures showed real overview
-              // features present, but totally invisible under this one
-              // layer. minzoom:7 matches the detail source's own real data
-              // floor (see 'protomaps' source's own minzoom=7 comment above)
-              // -- 'ov-background' (maxzoom:7) already covers the base
-              // background role below that.
-              return { ...layer, minzoom: 7 }
-            }
-            if (layer.id === 'landcover') {
-              // Override opacity so landcover stays visible at VFR planning zooms,
-              // AND override the farmland fill-color to ICAO cream so the z10→z11
-              // handoff to our OSM layer is seamless (no green→cream jump).
-              const origPaint = (layer as { paint?: Record<string, unknown> }).paint ?? {}
-              const origColor = origPaint['fill-color'] as unknown[]
-              // origColor is a 'match' expression: ['match', ['get','kind'], 'grassland', c, ...]
-              // Swap the farmland stop (index 8) to ICAO cream.
-              const patchedColor = Array.isArray(origColor)
-                ? origColor.map((v, i) => {
-                    // The element immediately after the 'farmland' string literal is its color value
-                    const prev = origColor[i - 1]
-                    return typeof prev === 'string' && prev === 'farmland' ? FARMLAND_CREAM : v
-                  })
-                : origColor
-              return {
-                ...layer,
-                paint: {
-                  ...origPaint,
-                  'fill-color': patchedColor,
-                  'fill-opacity': [
-                    'interpolate', ['linear'], ['zoom'],
-                    5, 0,
-                    7, 0.85,
-                    // No upper stop — MapLibre clamps to 0.85 at all higher zooms.
-                  ],
-                },
-              }
-            }
-            return layer
-          },
-        )
-
-        // Insert landuse-fill just before the Protomaps 'buildings' fill layer.
-        // Protomaps interleaves several fill layers among the road lines:
-        //   landuse_runway, water, landuse_pedestrian, landuse_pier, buildings
-        // By inserting before 'buildings' (not before the first line):
-        //   - Protomaps water (lakes/rivers) renders BELOW our fills →
-        //     wetland polygons are visible above lake polygons, not hidden by them
-        //   - Buildings render ABOVE our fills → correct urban rendering
-        //   - All road lines and labels are also above us ✓
-        const buildingsIdx = pm.findIndex((l: { id?: string }) => l.id === 'buildings')
-        const insertAt = buildingsIdx !== -1 ? buildingsIdx : pm.length
-
-        // ── OSM landuse fill — farmland / residential / commercial / industrial
-        // Farmland uses ICAO cream (same as the patched Protomaps landcover above)
-        // for a seamless z10→z11 transition. Forest is never loaded into PostGIS —
-        // it is handled entirely by Protomaps landuse_park.
-        const landuseFill = {
-          id: 'landuse-fill',
-          type: 'fill',
-          source: 'osm-landuse',
-          'source-layer': 'landuse',
-          paint: {
-            'fill-color': [
-              'match', ['get', 'kind'],
-              'farmland',    FARMLAND_CREAM,
-              'residential', 'rgba(221,214,204,1)',
-              'commercial',  'rgba(205,197,222,1)',
-              'industrial',  'rgba(184,206,213,1)',
-              'wetland',     'rgba(188,220,235,1)',  // pale blue — aviation chart convention
-                             'rgba(220,220,220,0)',
-            ],
-            'fill-opacity': 0.85,
-          },
-        } as StyleSpecification['layers'][number]
+        // Every map country's basemap stack (theme + towns + landuse fill +
+        // railway/power/village chart layers), interleaved layer by layer so
+        // the theme's paint order holds across countries (basemapStack.ts).
+        const withLanduse = interleaveStacks(basemapCountries.map((cc) => basemapStack(cc))) as StyleSpecification['layers']
 
         // ── Runway/taxiway lines: interleave BEFORE basemap symbol layers ──────
-        // Protomaps puts all text/symbol layers (road names, place labels) at the
-        // end of its 71-layer stack.  If our line layers follow the full Protomaps
-        // spread they overdraw those labels.  Insert them just before the first
-        // Protomaps symbol layer so basemap text stays on top.
-        const firstSymbolIdx = pm.findIndex((l: { type?: string }) => l.type === 'symbol')
-        // +1 accounts for landuseFill already being inserted at insertAt (<= firstSymbolIdx)
-        const runwayInsertAt = (firstSymbolIdx !== -1 ? firstSymbolIdx : pm.length) + 1
-
-        const withLanduse = [...pm.slice(0, insertAt), landuseFill, ...pm.slice(insertAt)]
+        // so basemap text stays on top of them.
+        const firstSymbolIdx = withLanduse.findIndex((l: { type?: string }) => l.type === 'symbol')
+        const runwayInsertAt = firstSymbolIdx !== -1 ? firstSymbolIdx : withLanduse.length
+        const overviewLabels = overviewLayers().filter((l) => l.type === 'symbol')
         return [
           ...withLanduse.slice(0, runwayInsertAt),
+          // Overview labels (z<7): above every country fill, below the country labels
+          ...overviewLabels,
           // ── Taxiways / aprons (OSM, static GeoJSON from R2) ──
           {
             id: 'taxiway-line',
@@ -1230,10 +1168,10 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       // layer at all beyond that zoom (distinct from the source `maxzoom`
       // above, which only bounds which tile is fetched/overzoomed) -- low-
       // res 90m/px relief isn't meaningfully useful this close in anyway.
-      {
-        id: 'hillshade',
+      ...basemapCountries.map((cc) => ({
+        id: `hillshade@${cc}`,
         type: 'hillshade',
-        source: 'osm-hillshade',
+        source: `osm-hillshade@${cc}`,
         maxzoom: 11,
         layout: { visibility: 'none' },
         // BUG FIX (confirmed live + against the raw Copernicus source, not
@@ -1277,7 +1215,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
           'hillshade-highlight-color': 'rgba(255,255,255,0.85)',
           'hillshade-accent-color': 'rgba(60,45,30,0.4)',
         },
-      },
+      } as StyleSpecification['layers'][number])),
       // Water cover for hillshade. The DEM shipped to the client has NO
       // alpha and NO NoData: both maplibre-gl and maplibre-native discard
       // DEM alpha in the hillshade shader (`data.a = -1.0`) and decode any
@@ -1289,16 +1227,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       // basemap water back on top so that continuation is never visible on
       // the water itself. Same source-layer/filter/colour as the Protomaps
       // 'water' layer; toggled together with 'hillshade' (LAYER_GROUPS).
-      {
-        id: 'hillshade-water-cover',
-        type: 'fill',
-        source: 'protomaps',
-        'source-layer': 'water',
-        filter: ['==', '$type', 'Polygon'],
-        maxzoom: 11,
-        layout: { visibility: 'none' },
-        paint: { 'fill-color': LIGHT.water },
-      },
+      ...basemapCountries.map((cc) => hillshadeWaterCover(cc) as StyleSpecification['layers'][number]),
 
       // ── Elevation contour lines (Copernicus GLO-30 DEM, vector) ────────
       // Rendered above basemap fills/labels (so isolines aren't buried under
@@ -1312,10 +1241,10 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       // real elev_m-tagged features) showed no visible lines at any zoom
       // from 0.1 NM to 5 NM. Widened + darkened + upped opacity so lines
       // read clearly against the app's pale/pastel basemap palette.
-      {
-        id: 'contour-line',
+      ...basemapCountries.map((cc) => ({
+        id: `contour-line@${cc}`,
         type: 'line',
-        source: 'osm-contours',
+        source: `osm-contours@${cc}`,
         'source-layer': 'contours',
         minzoom: 8,
         layout: { visibility: 'none', 'line-join': 'round' },
@@ -1324,11 +1253,11 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
           // Index contours (multiples of 250m) drawn wider than intermediate ones.
           'line-width': ['case', ['==', ['%', ['round', ['get', 'elev_m']], 250], 0], 2.2, 1.1],
         },
-      },
-      {
-        id: 'contour-label',
+      } as StyleSpecification['layers'][number])),
+      ...basemapCountries.map((cc) => ({
+        id: `contour-label@${cc}`,
         type: 'symbol',
-        source: 'osm-contours',
+        source: `osm-contours@${cc}`,
         'source-layer': 'contours',
         minzoom: 10,
         // Only label index contours (every 250m) to avoid clutter.
@@ -1345,8 +1274,8 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
           'text-halo-color': 'rgba(255,255,255,0.8)',
           'text-halo-width': 1,
         },
-      },
-
+      } as StyleSpecification['layers'][number])),
+      
       // ── Layers 2-5: controlled airspace (CTR, TMA/CTA) and RMZ/ATZ/TMZ zones ──
       // Separate layer sets per kind so each has its own toggle
       // (LAYER_GROUPS classCtr / classCtma) and per-class colour.
@@ -1360,15 +1289,15 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       },
       {
         id: 'airspace-border-g', type: 'line', source: 'ofm', filter: ZONE_FILTER,
-        paint: { 'line-color': AC.gBorder, 'line-width': 1.0, 'line-dasharray': [2, 2] },
+        paint: { 'line-color': AC.gBorder, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.2, 10, 1.8, 13, 2.4], 'line-dasharray': [3, 2] },
       },
       {
         id: 'airspace-label-g', type: 'symbol', source: 'ofm', filter: ZONE_FILTER,
         layout: {
           'symbol-placement': 'line', 'text-offset': [0, 1], 'text-field': AIRSPACE_ZONE_LABEL_TEXT_FIELD,
-          'text-size': 9, 'text-justify': 'center', 'symbol-spacing': 200, 'text-font': ['Noto Sans Regular'],
+          'text-size': 10.5, 'text-justify': 'center', 'symbol-spacing': 250, 'text-font': ['Noto Sans Medium'],
         },
-        paint: { 'text-color': AC.gBorder, 'text-halo-color': '#ffffff', 'text-halo-width': 1.2 },
+        paint: { 'text-color': AC.gLabel, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 2 },
       },
 
       // ── Layer 6: Restricted (R / TRA) ──────────────────────────────────
@@ -1450,7 +1379,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
       // in MapView's styledata handler. Off by default — toggled via LayerPanel.
       //
       // Image IDs (defined in src/utils/landmarkIcons.ts):
-      //   lmk-church  lmk-mast  lmk-windmill  lmk-water-tower  lmk-chimney
+      //   lmk-church  lmk-mast  lmk-windmill  lmk-water-tower  lmk-chimney  lmk-lighthouse
       {
         id: 'landmarks-icon',
         type: 'symbol',
@@ -1465,6 +1394,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
             'windmill',    'lmk-windmill',
             'water_tower', 'lmk-water-tower',
             'chimney',     'lmk-chimney',
+            'lighthouse',  'lmk-lighthouse',
                            'lmk-church',  // fallback (should not occur)
           ],
           // Scale icons from small dots at z10 to full-size at z16.
@@ -1514,6 +1444,7 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
             'windmill',    '#5d4037',
             'water_tower', '#00695c',
             'chimney',     '#bf360c',
+            'lighthouse',  '#283593',
                            '#455a64',
           ],
           'text-halo-color': '#ffffff',
@@ -1793,6 +1724,13 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
         },
       },
 
+      // ── OSM windsocks at the aerodromes (shared spec, same switch as the taxiways) ──
+      { ...WINDSOCK_LAYER, source: 'osm-aeroways' } as unknown as StyleSpecification['layers'][number],
+      // ── OSM helipads (shared spec, under the Aerodromes switch) ──
+      { ...OSM_HELIPAD_LAYER, source: 'osm-aeroways' } as unknown as StyleSpecification['layers'][number],
+      // ── OSM model flying fields (shared spec, under the Model flying areas switch, off by default) ──
+      { ...OSM_MODEL_FIELD_LAYER, source: 'osm-aeroways', layout: { ...OSM_MODEL_FIELD_LAYER.layout, visibility: 'none' } } as unknown as StyleSpecification['layers'][number],
+
       // ── Layer 11b: Towered-airport ATC status ring ────────────────────────
       // Drawn UNDER the icon symbol layer (declared before it) so the icon
       // paints on top and the ring reads as a halo around it. Only towered
@@ -1847,6 +1785,9 @@ export function getMapStyle(country: string = DEFAULT_REGION): StyleSpecificatio
           'icon-ignore-placement': false,
         },
       },
+
+      // ── Layer 12a: parachuting / model flying symbols near the aerodrome (shared spec, own positions) ──
+      ...AERODROME_ACTIVITY_LAYERS.map((l) => ({ ...l, source: AERODROME_ACTIVITY_SOURCE }) as unknown as StyleSpecification['layers'][number]),
 
       // ── Layer 12b: Aerodrome ICAO labels ──────────────────────────────────
       {

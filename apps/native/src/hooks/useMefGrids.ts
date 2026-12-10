@@ -1,15 +1,21 @@
 /**
- * useMefGrids (native) — the active country's grid-maximum-elevation file
- * (`<cc>-mef.mef`, a few MB, see @open-vfr/shared/mefGrid) for the offline
- * corridor-maximum MSA. Read from the offline cache when downloaded, else
- * fetched (versioned remote URL). Small enough for fetch(); unlike the large
- * pmtiles archives it is never read in ranges. A missing file yields no grid,
- * so MSA falls back to the centreline samples only.
+ * useMefGrids (native) — the grid-maximum-elevation files (`<cc>-mef.mef`, a
+ * few MB each, see @open-vfr/shared/mefGrid) of the ACTIVE countries, for the
+ * offline corridor-maximum MSA: a route across a border has the grid of both
+ * sides. Each file is read from the device when its stored copy is current
+ * (downloaded, or saved automatically with the safety set's aviation data),
+ * else fetched by its versioned URL; a failed fetch falls back to an older
+ * stored copy. Small enough for fetch(); unlike the large pmtiles archives
+ * it is never read in ranges. A missing file yields no grid for that country,
+ * so MSA there falls back to the centreline samples only.
  */
 import { useTileDataTick } from '../utils/tileDerived'
 import { useEffect, useState } from 'react'
 import { loadMefGrids, type MefGrid } from '@open-vfr/shared/mefGrid'
-import { OFFLINE_ASSETS, resolveUriReady } from '../utils/offlineCache'
+import { countryMefFile, getActiveCountries } from '@open-vfr/shared/countryData'
+import { waitForTileManifest } from '@open-vfr/shared/tileManifest'
+import { TILE_BASE, tileFileUrl } from '../config'
+import { currentLocalUri, localUriIfCached } from '../utils/offlineCache'
 
 async function fetchBytes(uri: string): Promise<Uint8Array> {
   const res = await fetch(uri)
@@ -17,17 +23,35 @@ async function fetchBytes(uri: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer())
 }
 
+/** One country's grid source: the current stored copy, else the network with an older stored copy as the fallback. */
+function mefSource(cc: string): { key: string; load: () => Promise<Uint8Array> } {
+  const fileName = countryMefFile(cc)
+  const local = currentLocalUri(fileName)
+  if (local) return { key: local, load: () => fetchBytes(local) }
+  const url = tileFileUrl(fileName)
+  return {
+    key: url,
+    load: () => fetchBytes(url).catch((err: unknown) => {
+      const stored = localUriIfCached(fileName)
+      if (stored) {
+        console.warn(`[useMefGrids] ${fileName}: network failed, using the OLDER stored grid:`, err)
+        return fetchBytes(stored)
+      }
+      throw err
+    }),
+  }
+}
+
 export function useMefGrids(): MefGrid[] {
   const [grids, setGrids] = useState<MefGrid[]>([])
   const tick = useTileDataTick()
   useEffect(() => {
     let alive = true
-    const asset = OFFLINE_ASSETS.find((a) => a.key === 'mef')
-    if (!asset) return
-    // Local copy at once; the remote file only by its versioned URL (waits for the manifest, bounded).
-    void resolveUriReady(asset).then((uri) => {
+    // Remote files only by their versioned URL (waits for the manifest, bounded); stored copies need no wait but the
+    // same wait keeps the order simple.
+    void waitForTileManifest(TILE_BASE).then(() => {
       if (!alive) return
-      return loadMefGrids([{ key: uri, load: () => fetchBytes(uri) }]).then((g) => { if (alive) setGrids(g) })
+      return loadMefGrids(getActiveCountries().map(mefSource)).then((g) => { if (alive) setGrids(g) })
     })
     return () => { alive = false }
   }, [tick])
