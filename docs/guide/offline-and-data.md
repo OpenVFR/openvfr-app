@@ -33,7 +33,9 @@ needed. A route across a border shows and checks both sides. (On the
 native app in flight, the map itself shows only the countries you
 downloaded: see [Offline data on native](#offline-data-on-native).)
 
-In Settings you can choose a **home country**: where the map opens, and
+In Settings you can choose a **home airfield** and a **home country**.
+Choosing a home airfield also sets the home country to its country, so
+usually one choice is enough. The home country is where the map opens, and
 the country whose aviation data the app always keeps loaded. Nothing asks
 you on first start: until you choose, it is the country of your device's
 region if OpenVFR covers it, else Sweden (Settings says so). Change it if
@@ -98,7 +100,7 @@ there is a connection, and their detail is gone when it drops.
 - **When the connection is gone**, the map says so (*No connection: using
   the data on this device*, or what is missing now). The app checks every
   30 seconds whether the map server is reachable.
-- A country downloaded at Overview or Standard is not reported: that level was
+- A country downloaded at Coarse or Standard is not reported: that level was
   your choice, and the map enlarges it past that level.
 
 ### Aviation data is kept automatically
@@ -129,8 +131,9 @@ map, for use without any connection.
   *Kept automatically*, *Download countries* and *Optional layers*. Each
   country shows whether it is on the device, at what level, its size and
   whether a newer version exists.
-- Pick the countries and a detail level per country: **Overview** (for
-  overview flying), **Standard** or **Everything** (all roads and paths). Each
+- Pick the countries and a detail level per country: **Coarse** (roads and
+  towns for overview flying), **Standard** or **Detailed** (all roads and
+  paths). Each
   shows its download size. On the ground online, the map still shows full
   detail above the downloaded level (loaded as usual); in flight and
   offline it enlarges what it has past that level.

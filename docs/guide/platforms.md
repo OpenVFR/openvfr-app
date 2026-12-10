@@ -32,6 +32,7 @@ Legend: **Yes** = available, **Partial** = available with differences
 | Satellite basemap | Yes | Yes | Not available while flying. |
 | Themes: dark, light, high contrast | Yes | Yes | |
 | UI scale | No | Yes | Native setting. |
+| Home airfield in Settings | Yes | Yes | Search by ICAO code or name; also sets the home country. |
 | Home country | Yes | Yes | Settings. Where the map opens; the map shows every country with data, so there is nothing to switch. Not asked on first use. |
 | Offline use | App only | Yes | Web: the app starts offline once installed, but map and aviation data need a connection. Native: aviation data of home, position and route kept automatically, countries downloadable under Settings → Offline data. See below. |
 | Open a link to an aerodrome or position | Yes | Yes | `?ad=` / `?c=` links open the app on that place. |
