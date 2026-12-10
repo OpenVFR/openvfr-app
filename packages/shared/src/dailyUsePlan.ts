@@ -32,7 +32,7 @@ export interface DailyUsePlan {
   /** YYYY-MM-DD, the day the plan is for (UTC). */
   date: string
   version: number
-  /** When the plan was created, as the publisher prints it ("2026-12-10 18:57"). */
+  /** When the plan was created, ISO UTC ("2026-12-10T17:57:15Z"); the publisher's printed stamp is local time without a zone, so the pipeline sends the PDF's own time. */
   created: string | null
   areas: Record<string, DailyUsePlanRow[]>
 }
@@ -112,6 +112,12 @@ function window(r: DailyUsePlanRow): string {
   return `${a}–${b}`
 }
 
+/** "2026-12-10T17:57:15Z" -> "2026-12-10 17:57Z". */
+function createdText(iso: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)
+  return m ? `${m[1]} ${m[2]}Z` : iso
+}
+
 function rowText(r: DailyUsePlanRow): string {
   // The "information" column repeats the activity's own explanation ("UAV 120m- GND"): not shown twice.
   const info = r.activity.startsWith('UAV') && r.info.startsWith('UAV') ? '' : r.info
@@ -133,7 +139,7 @@ export function dailyUsePlanLines(name: string, plans: readonly DailyUsePlan[], 
   const mine = plans.filter((p) => p.date >= today).sort((a, b) => a.date.localeCompare(b.date))
   if (mine.length === 0) return null
   const lines = mine.map((p) => {
-    const head = `Daily use plan ${p.date}, version ${p.version}${p.created ? ` (created ${p.created})` : ''}`
+    const head = `Daily use plan ${p.date}, version ${p.version}${p.created ? ` (created ${createdText(p.created)})` : ''}`
     const rows = p.areas[desig]
     return rows?.length ? `${head}: ${[...rows].sort((x, y) => startKey(x).localeCompare(startKey(y))).map(rowText).join(', ')}` : `${head}: not listed`
   })

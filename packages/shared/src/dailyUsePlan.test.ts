@@ -5,9 +5,9 @@ const row = (desig: string, start_raw: string, end_raw: string, extra = {}) => (
 const FILE = {
   schema: 'openvfr.activation/1', country: 'se', source: { name: 'LFV Daily Use Plan', attribution: 'LFV' },
   plans: [
-    { date: '2026-12-09', version: 2, created: '2026-12-08 18:00', areas: { ESR16: [row('ESR16', '09:00', '15:00')] } },
-    { date: '2026-12-10', version: 5, created: '2026-12-10 18:57', areas: { ESR16: [row('ESR16', '09:00', '15:00'), row('ESR16', '18:00', '21:00', { activity: 'ACFT' })], ESR45: [row('ESR45', '08:00', '13 dec')] } },
-    { date: '2026-12-11', version: 1, created: '2026-12-10 15:44', areas: {} },
+    { date: '2026-12-09', version: 2, created: '2026-12-08T17:00:00Z', areas: { ESR16: [row('ESR16', '09:00', '15:00')] } },
+    { date: '2026-12-10', version: 5, created: '2026-12-10T17:57:15Z', areas: { ESR16: [row('ESR16', '09:00', '15:00'), row('ESR16', '18:00', '21:00', { activity: 'ACFT' })], ESR45: [row('ESR45', '08:00', '13 dec')] } },
+    { date: '2026-12-11', version: 1, created: '2026-12-10T14:44:41Z', areas: {} },
   ],
 }
 const NOW = Date.parse('2026-12-10T10:00:00Z')
@@ -54,8 +54,8 @@ describe('dailyUsePlan', () => {
 
   it("leads with the plan's entry for today and tomorrow, with version and source, skipping past plans", () => {
     const t = dailyUsePlanLines('ESR16 KUNGSÄNGEN', parseDailyUsePlans(FILE), NOW)!
-    expect(t).toContain('Daily use plan 2026-12-10, version 5 (created 2026-12-10 18:57): 09:00Z–15:00Z, 18:00Z–21:00Z (ACFT)')
-    expect(t).toContain('Daily use plan 2026-12-11, version 1 (created 2026-12-10 15:44): not listed')
+    expect(t).toContain('Daily use plan 2026-12-10, version 5 (created 2026-12-10 17:57Z): 09:00Z–15:00Z, 18:00Z–21:00Z (ACFT)')
+    expect(t).toContain('Daily use plan 2026-12-11, version 1 (created 2026-12-10 14:44Z): not listed')
     expect(t).not.toContain('2026-12-09')
     expect(t).toContain('not a clearance')
     expect(t).toContain('Source: LFV.')
