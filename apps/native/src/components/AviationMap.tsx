@@ -42,7 +42,7 @@ import { regionsForIcaos } from '@open-vfr/shared/notamRegionScope'
 import { API_BASE, TILE_BASE } from '../config'
 import { LIGHT } from '@protomaps/basemaps'
 import { NativeSheet } from './NativeSheet'
-import { waitForTileManifest, getCachedTileManifest, isTileManifestFromStorage } from '@open-vfr/shared/tileManifest'
+import { waitForTileManifest, getCachedTileManifest, manifestFetchedThisSession } from '@open-vfr/shared/tileManifest'
 import { authHeaders } from '../utils/authClient'
 import {
   buildRunwayWindHighlight,
@@ -77,18 +77,6 @@ import { countryArchiveFile, countryDisplayTilesFile, getServedCountries, type C
 import { airspaceDedupeFilters } from '@open-vfr/shared/airspaceTileDedupe'
 import { useSafetyCountries } from '../hooks/useCountries'
 
-const DISPLAY_TILE_KINDS: readonly CountryDisplayTiles[] = ['obstacles', 'landmarks', 'aeroways', 'airspace']
-
-/**
- * A country's display tiles of a dataset can be drawn now: stored on the device, or published and the tile host reached
- * this session. Offline with tiles published but not stored, the country's GeoJSON is drawn instead (else its airspace
- * was missing from the map although its files were on the device).
- */
-function hasDisplayTiles(cc: string, kind: CountryDisplayTiles): boolean {
-  const f = countryDisplayTilesFile(cc, kind)
-  if (isStored(f)) return true
-  return !!getCachedTileManifest()?.files?.[f] && !isTileManifestFromStorage()
-}
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
 import { useTileData, useMapData } from '../hooks/useTileData'
@@ -108,6 +96,19 @@ import { LogManager } from '@maplibre/maplibre-react-native'
 import { createValueStore, useStoreValue, type ValueStore } from '../utils/valueStore'
 import { getNotamCoordinateFocus, subscribeNotamCoordinateFocus, clearNotamCoordinateFocus, type NotamCoordinateFocus } from '@open-vfr/shared/notamCoordinateFocus'
 import { FLOWN_COLOR, FLOWN_GAP_COLOR } from '@open-vfr/shared/radarStyle'
+
+const DISPLAY_TILE_KINDS: readonly CountryDisplayTiles[] = ['obstacles', 'landmarks', 'aeroways', 'airspace']
+
+/**
+ * A country's display tiles of a dataset can be drawn now: stored on the device, or published and the tile host reached
+ * this session. Offline with tiles published but not stored, the country's GeoJSON is drawn instead (else its airspace
+ * was missing from the map although its files were on the device).
+ */
+function hasDisplayTiles(cc: string, kind: CountryDisplayTiles): boolean {
+  const f = countryDisplayTilesFile(cc, kind)
+  if (isStored(f)) return true
+  return !!getCachedTileManifest()?.files?.[f] && manifestFetchedThisSession()
+}
 
 // Suppress the PMTiles header-race transient error at cold start -- same
 // benign race web's MapView.tsx suppresses in its map.on('error', ...)
@@ -793,11 +794,10 @@ const AVIATION_SOURCE_MAXZOOM = 12
 /** Props of one map layer (id required), for layer sets drawn from more than one source. */
 type LayerProps = React.ComponentProps<typeof Layer> & { id: string }
 
-/** Ids of the obstacle/landmark symbol layers of the tile sources now mounted: the snap and tap queries add them to their
- *  fixed lists (MapLibre ignores an id that is not in the style). */
-let _tileSymbolLayers: string[] = []
-const snapLayers = () => (_tileSymbolLayers.length ? [...SNAP_LAYERS, ..._tileSymbolLayers] : SNAP_LAYERS)
-const smallSymbolLayers = () => (_tileSymbolLayers.length ? [...SMALL_SYMBOL_LAYERS, ..._tileSymbolLayers] : SMALL_SYMBOL_LAYERS)
+/** The snap and tap queries' layer lists plus the obstacle/landmark symbol layers of the tile sources now mounted
+ *  (MapLibre ignores an id that is not in the style). */
+const snapLayers = (tileLayers: readonly string[]) => (tileLayers.length ? [...SNAP_LAYERS, ...tileLayers] : SNAP_LAYERS)
+const smallSymbolLayers = (tileLayers: readonly string[]) => (tileLayers.length ? [...SMALL_SYMBOL_LAYERS, ...tileLayers] : SMALL_SYMBOL_LAYERS)
 
 /**
  * One dataset (airspace / obstacles / landmarks / taxiways) of the mounted countries from their display tiles
@@ -2391,11 +2391,23 @@ export const AviationMap = React.memo(function AviationMap({
   // stored GeoJSON the alerts read). As GeoJSON sources the safety countries' points alone cost ~300 MB natively on a
   // device, four countries' airspace ~80-110 MB; tiles load only the view. The GeoJSON sources carry only the countries
   // WITHOUT tiles (not published yet).
+  // One entry per map country; the downloaded copy of a file when cached (offline), else its versioned remote URL.
+  const mapCountriesKey = (mapCountries && mapCountries.length > 0 ? mapCountries : [homeCountry()]).join(',')
+  const mapCountryList = useMemo(() => mapCountriesKey.split(','), [mapCountriesKey])
+  // Every mounted country (the safety countries too: their GeoJSON is for the alerts, not drawn when tiles exist).
+  const safetyCountries = useSafetyCountries()
+  const pointTileCountries = useMemo(
+    () => [...new Set([...(mountedCountries ?? mapCountryList), ...safetyCountries])].sort(),
+    [mountedCountries, mapCountryList, safetyCountries],
+  )
+  const pointTileKey = pointTileCountries.join(',')
   const tiledCountries = useMemo(() => {
-    const served = getServedCountries()
+    // only the countries whose tiles are really drawn (DisplayTileLayers: mounted + safety, and in the map's list): one cut
+    // by the mount limit gets its GeoJSON instead of neither
+    const served = getServedCountries().filter(cc => pointTileCountries.includes(cc) && mapCountryList.includes(cc))
     return Object.fromEntries(DISPLAY_TILE_KINDS.map(k => [k, served.filter(cc => hasDisplayTiles(cc, k))])) as Record<CountryDisplayTiles, string[]>
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [manifestReady, dataTick])
+  }, [manifestReady, dataTick, pointTileKey, mapCountryList])
   const airspaceData         = useMapData('airspace', 'active', tiledCountries.airspace)
   const aerodromesData       = useTileData('aerodromes')
   const aerodromesSource     = useMapData('aerodromes')
@@ -2521,24 +2533,12 @@ export const AviationMap = React.memo(function AviationMap({
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void applyNotamHints() })
     return () => { cancelled = true; clearInterval(interval); sub.remove() }
   }, [aerodromesData])
-  // Computed once per mount, same as tileUrls above -- avoids a fresh string
-  // (and thus a changed prop) on every render, which risked tripping the
-  // 'id cannot be changed' MapLibre Native restriction seen elsewhere in
-  // this file if it ever raced with a Fast Refresh reconciliation.
-  // One entry per map country; the downloaded copy of a file when cached (offline), else its versioned remote URL.
-  const mapCountriesKey = (mapCountries && mapCountries.length > 0 ? mapCountries : [homeCountry()]).join(',')
-  const mapCountryList = useMemo(() => mapCountriesKey.split(','), [mapCountriesKey])
-  // Every mounted country (the safety countries too: their GeoJSON is for the alerts, not drawn when tiles exist).
-  const safetyCountries = useSafetyCountries()
-  const pointTileCountries = useMemo(
-    () => [...new Set([...(mountedCountries ?? mapCountryList), ...safetyCountries])].sort(),
-    [mountedCountries, mapCountryList, safetyCountries],
-  )
   // The archive URLs of the mounted countries only, computed when the set, the manifest or the stored files change
   // (dataTick) -- not per render: AviationMap renders about once a second in flight, and each URL is a few file stats.
   // A download or delete gives the sources their new URL (local file <-> remote): found on device, after downloading DK,
   // osm-landuse@dk kept fetching the remote file (offline: blank landuse) until an app restart.
-  const pointTileKey = pointTileCountries.join(',')
+  // ids of the mounted tile sources' obstacle/landmark symbol layers (snap and tap queries; set by the effect below)
+  const tileSymbolLayers = useRef<string[]>([])
   const countryArchives = useMemo<CountryArchiveUrls[]>(() => pointTileCountries.filter(cc => mapCountryList.includes(cc)).map(cc => {
     const isLocal = (k: CountryArchive) => isStored(countryArchiveFile(cc, k))
     return {
@@ -2559,7 +2559,7 @@ export const AviationMap = React.memo(function AviationMap({
       // As in the style: online, a stored Low/Medium copy gets the remote archive above its level (not with storedMapOnly).
       basemapAboveFrom: (() => {
         const mz = localMaxzoom(countryArchiveFile(cc, 'basemap'))
-        const online = !!getCachedTileManifest() && !isTileManifestFromStorage()
+        const online = manifestFetchedThisSession()
         return !storedMapOnly && online && mz != null && mz < 12 && isLocal('basemap') ? mz + 1 : null
       })(),
       show: {
@@ -2573,7 +2573,7 @@ export const AviationMap = React.memo(function AviationMap({
   // Bornholm's), flagged also_<cc>. Drawn from ONE of the archives shown: stored before remote (a remote one counts only
   // online), then alphabetical; the others hide it by the flags.
   const airspaceDedupe = useMemo(() => {
-    const online = !!getCachedTileManifest() && !isTileManifestFromStorage()
+    const online = manifestFetchedThisSession()
     const shown = countryArchives
       .filter(a => pointTileCountries.includes(a.cc) && a.pointTiles.airspace)
       .map(a => ({ cc: a.cc, local: a.pointTiles.airspace!.startsWith('pmtiles://file://') }))
@@ -2581,13 +2581,13 @@ export const AviationMap = React.memo(function AviationMap({
     return airspaceDedupeFilters(shown)
   }, [countryArchives, pointTileCountries])
   useEffect(() => {
-    _tileSymbolLayers = countryArchives
+    tileSymbolLayers.current = countryArchives
       .filter(a => pointTileCountries.includes(a.cc))
       .flatMap(a => [
         ...(a.pointTiles.obstacles ? [`obstacles-circle@${a.cc}`] : []),
         ...(a.pointTiles.landmarks ? [`landmarks-circle@${a.cc}`] : []),
       ])
-    return () => { _tileSymbolLayers = [] }
+    return () => { tileSymbolLayers.current = [] }
   }, [countryArchives, pointTileCountries])
   const onViewportChangeRef = useRef(onViewportChange)
   onViewportChangeRef.current = onViewportChange
@@ -2921,7 +2921,7 @@ export const AviationMap = React.memo(function AviationMap({
     if (!cb || !wp) return
     const map = mapRef.current
     const box: [[number, number], [number, number]] = [[point[0] - SNAP_PX, point[1] - SNAP_PX], [point[0] + SNAP_PX, point[1] + SNAP_PX]]
-    const under = map ? map.queryRenderedFeatures(box, { layers: snapLayers() }).catch(() => [] as Feature[]) : Promise.resolve([] as Feature[])
+    const under = map ? map.queryRenderedFeatures(box, { layers: snapLayers(tileSymbolLayers.current) }).catch(() => [] as Feature[]) : Promise.resolve([] as Feature[])
     void under.then(fs => cb(wpIndex, fs as Feature[], [wp.lng, wp.lat], [point[0], point[1]]))
   }, [])
   const onRouteDragStartRef = useRef(onRouteDragStart)
@@ -2982,7 +2982,7 @@ export const AviationMap = React.memo(function AviationMap({
     try {
       const hits = await map.queryRenderedFeatures(
         [[lifted[0] - SNAP_PX, lifted[1] - SNAP_PX], [lifted[0] + SNAP_PX, lifted[1] + SNAP_PX]],
-        { layers: neighboursOf == null ? snapLayers() : [...snapLayers(), 'route-pts-circle'] },
+        { layers: neighboursOf == null ? snapLayers(tileSymbolLayers.current) : [...snapLayers(tileSymbolLayers.current), 'route-pts-circle'] },
       )
       const out = buildSnapCandidates(hits.filter((f) => f.properties?.featureType !== 'wp'))
       if (neighboursOf != null) {
@@ -3592,7 +3592,7 @@ export const AviationMap = React.memo(function AviationMap({
           ),
           mapRef.current.queryRenderedFeatures(
             [[point[0] - SNAP_PX_LOCAL, point[1] - SNAP_PX_LOCAL], [point[0] + SNAP_PX_LOCAL, point[1] + SNAP_PX_LOCAL]],
-            { layers: snapLayers() },
+            { layers: snapLayers(tileSymbolLayers.current) },
           ),
           mapRef.current.queryRenderedFeatures(
             [[point[0] - SNAP_PX_LOCAL, point[1] - SNAP_PX_LOCAL], [point[0] + SNAP_PX_LOCAL, point[1] + SNAP_PX_LOCAL]],
@@ -3713,7 +3713,7 @@ export const AviationMap = React.memo(function AviationMap({
         routeTaps ? map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: ['route-pts-circle'] }) : none,
         routeTaps && onLegPress && waypoints.length >= 2 ? map.queryRenderedFeatures(boxOf(SNAP_PX), { layers: ['route-legs-hit'] }) : none,
         map.queryRenderedFeatures(boxOf(slop), { layers: TAP_POINT_LAYERS }),
-        map.queryRenderedFeatures(boxOf(SMALL_SYMBOL_TAP_PX), { layers: smallSymbolLayers() }),
+        map.queryRenderedFeatures(boxOf(SMALL_SYMBOL_TAP_PX), { layers: smallSymbolLayers(tileSymbolLayers.current) }),
         // a runway number on the map: tapping it chooses that runway end (see below)
         planningMode ? none : map.queryRenderedFeatures(boxOf(RUNWAY_END_TAP_PX), { layers: ['runway-threshold-label'] }).catch(() => [] as Feature[]),      // fail soft: a missing layer must not break the other taps
       ]).then(([trafficHits, ptHits, legHits, bigPointHits, smallPointHits, endHits]) => {

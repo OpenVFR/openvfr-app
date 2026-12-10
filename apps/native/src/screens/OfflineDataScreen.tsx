@@ -145,19 +145,27 @@ function OfflineDataBody() {
     setDownloading(true)
     setError(null)
     let current: string | null = null
+    const incomplete: string[] = []       // stored, but some optional layers missing: the other countries still go on
     try {
       for (const c of [...chosen].sort()) {
         current = c
-        await downloadCountry(c, selectedOptional, levels[c] ?? 'medium', (p) => setProgress({ country: c, p }))
+        try {
+          await downloadCountry(c, selectedOptional, levels[c] ?? 'medium', (p) => setProgress({ country: c, p }))
+        } catch (err) {
+          if (!(err instanceof IncompleteDownloadError)) throw err
+          console.warn(`[offlineData] ${c}: optional layers missing:`, err.files)
+          incomplete.push(c)
+        }
       }
       clearProtomapsStyleCache()  // the map picks up the downloaded files
+      if (incomplete.length > 0) {
+        setError(`${incomplete.map(nameOf).join(', ')} ${incomplete.length > 1 ? 'are' : 'is'} on the device, but some optional layers could not be downloaded. Check the connection and tap Update to try them again.`)
+      }
     } catch (err) {
       // the detail goes to the log; the pilot gets what happened and what to do
       console.warn(`[offlineData] download of ${current ?? '?'} failed:`, err)
       const name = current ? nameOf(current) : 'a country'
-      setError(err instanceof IncompleteDownloadError
-        ? `${name} is on the device, but some optional layers could not be downloaded (${err.files.length}). Check the connection and tap Update to try them again.`
-        : `Download of ${name} failed. Check the connection and try again; countries already finished are kept.`)
+      setError(`Download of ${name} failed. Check the connection and try again; countries already finished are kept.`)
       clearProtomapsStyleCache()
     } finally {
       setDownloading(false)

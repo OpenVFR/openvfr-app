@@ -21,7 +21,7 @@ import {
 } from '@open-vfr/shared/countryData'
 import { planAutoSave, pruneAutoSaved } from '@open-vfr/shared/deviceAviationData'
 import {
-  getCachedTileManifest, isTileManifestFromStorage, loadTileManifest, onTileManifestChanged,
+  getCachedTileManifest, manifestFetchedThisSession, loadTileManifest, onTileManifestChanged,
 } from '@open-vfr/shared/tileManifest'
 import { TILE_BASE } from '../config'
 import { isFlightActive, onFlightActiveChange } from '../utils/flightActive'
@@ -52,7 +52,7 @@ export function useAviationAutoSave(): void {
         do {
           again = false
           const manifest = getCachedTileManifest()
-          if (!manifest || isTileManifestFromStorage()) break
+          if (!manifest || !manifestFetchedThisSession()) break
           const safety = getSafetyCountries()
           const plan = planAutoSave({ safety, device: deviceAviation(), served: getServedCountries(), flightActive: isFlightActive() })
           let failed = false

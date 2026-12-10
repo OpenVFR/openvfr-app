@@ -17,10 +17,10 @@ import {
 } from '@open-vfr/shared/countryData'
 import { retainRecentCountries } from '@open-vfr/shared/countryScope'
 import { TILE_BASE, tileFileUrl, type TileKey as ConfigTileKey } from '../config'
+import { currentLocalUri, discardStored, downloadWithStallGuard, localUriIfCached, onDeviceDataChange, readLocalJson } from './offlineCache'
 
 /** A per-country GeoJSON dataset: the tile datasets plus the optional aerodrome details (circuits, areas, holdings). */
 export type TileKey = ConfigTileKey | 'aerodromeDetails'
-import { currentLocalUri, discardStored, localUriIfCached, onDeviceDataChange, readLocalJson } from './offlineCache'
 
 // ---------------------------------------------------------------------------
 // Module-level GeoJSON cache — fetch + JSON.parse each file exactly once per
@@ -261,22 +261,7 @@ const _onDisk = new Map<string, Promise<OnDisk>>()
 /** A map-cache download with no progress for this long is cancelled (a stalled link must not hang the source). */
 const MAP_FILE_STALL_MS = 30_000
 
-async function downloadWithStallGuard(url: string, dest: File): Promise<void> {
-  let last = Date.now()
-  let stalled = false
-  const task = File.createDownloadTask(url, dest, { onProgress: () => { last = Date.now() } })
-  const watchdog = setInterval(() => {
-    if (Date.now() - last > MAP_FILE_STALL_MS) { stalled = true; try { task.cancel() } catch { /* already over */ } }
-  }, 5_000)
-  try {
-    await task.downloadAsync()
-  } catch (err) {
-    throw stalled ? new Error(`stalled (no progress for ${MAP_FILE_STALL_MS / 1000} s)`, { cause: err }) : err
-  } finally {
-    clearInterval(watchdog)
-  }
-  if (stalled) throw new Error(`stalled (no progress for ${MAP_FILE_STALL_MS / 1000} s)`)
-}
+const downloadMapFile = (url: string, dest: File): Promise<void> => downloadWithStallGuard(url, dest, { stallMs: MAP_FILE_STALL_MS, label: 'map file download' })
 
 /** Deletes this file's other versions in the map cache, never the ones named in `keep`. */
 function dropOtherVersions(dir: Directory, fileName: string, keep: readonly string[]): void {
@@ -330,7 +315,7 @@ function countryFileOnDisk(cc: string, key: TileKey): Promise<OnDisk> {
     if (dest.exists && (dest.size ?? 0) > 0) return { uri: dest.uri, failed: false }
     const part = partFile(dir, name)
     try {
-      await downloadWithStallGuard(tileFileUrl(fileName), part)
+      await downloadMapFile(tileFileUrl(fileName), part)
       if (!part.exists || (part.size ?? 0) === 0) throw new Error('empty download')
       settle(part, dest)
       // older versions go -- not the one the manifest names NOW (it may have moved on during this download)
@@ -393,7 +378,9 @@ export async function mapDataUri(key: TileKey, countries: readonly string[]): Pr
         const old = dir.list()
           .filter((e): e is File => e instanceof File && e.name.startsWith(`merged-${key}-`) && e.name !== name)
           .sort((a, b) => (b.modificationTime ?? 0) - (a.modificationTime ?? 0))
-        for (const e of old.slice(2)) { try { e.delete() } catch { /* in use: next time */ } }
+        for (const e of old.slice(2)) {
+          try { e.delete(); _mergedFiles.delete(e.name) } catch { /* in use: next time */ }     // its entry goes with it: a cached request must not name a deleted file
+        }
       }
       return out.uri
     })()

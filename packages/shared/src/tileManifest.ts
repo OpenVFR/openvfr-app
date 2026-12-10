@@ -193,6 +193,11 @@ export function isTileManifestFromStorage(): boolean {
   return state.fromStorage
 }
 
+/** The tile host was reached this session: a manifest is cached and it is not the stored copy. */
+export function manifestFetchedThisSession(): boolean {
+  return state.manifest !== null && !isTileManifestFromStorage()
+}
+
 function readStoredManifest(tilesBaseUrl: string): Promise<TileManifest | null> {
   const store = state.store
   if (!store) return Promise.resolve(null)

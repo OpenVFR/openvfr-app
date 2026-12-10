@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import {
-  getCachedTileManifest, isTileManifestFromStorage, loadTileManifest, onTileManifestChanged, refreshTileManifest,
+  getCachedTileManifest, manifestFetchedThisSession, loadTileManifest, onTileManifestChanged, refreshTileManifest,
 } from '@open-vfr/shared/tileManifest'
 import { currentAiracCycle, findOutdatedAirac } from '@open-vfr/shared/airac'
 import { expiredOnDevice as findExpiredOnDevice } from '@open-vfr/shared/deviceAviationData'
@@ -51,7 +51,7 @@ export function useDataFreshness(): DataFreshness {
 
   const apply = useCallback(() => {
     // A manifest fetched now (not the stored copy of an earlier session) counts as a check.
-    if (getCachedTileManifest() && !isTileManifestFromStorage()) {
+    if (manifestFetchedThisSession()) {
       try { recordManifestCheck() } catch { /* bookkeeping only */ }
     }
     const outdated = findOutdatedAirac(getCachedTileManifest())
