@@ -42,6 +42,7 @@ interface Props {
   onUnitsChange: (u: Units) => void
   countries: AvailableCountry[] | null
   selectedCountries: string[]
+  countryChosen?: boolean
   onSelectedCountriesChange: (codes: string[]) => void
   theme: Theme
   onThemeChange: (t: Theme) => void
@@ -168,7 +169,7 @@ function SideDrawer({
   ceilingFt, onCeilingChange,
   basemapMode, onBasemapModeChange, satelliteLocked,
   units, onUnitsChange,
-  countries, selectedCountries, onSelectedCountriesChange,
+  countries, selectedCountries, countryChosen, onSelectedCountriesChange,
   theme, onThemeChange,
   trajectoryMode, onTrajectoryModeChange,
   airspaceWarnLookahead, onAirspaceWarnLookaheadChange,
@@ -563,7 +564,7 @@ function SideDrawer({
             </button>
             {expanded.settings && (
               <div className={css.sectionBody}>
-                <SettingsPanel units={units} onUnitsChange={onUnitsChange} countries={countries} selectedCountries={selectedCountries} onSelectedCountriesChange={onSelectedCountriesChange} theme={theme} onThemeChange={onThemeChange} trajectoryMode={trajectoryMode} onTrajectoryModeChange={onTrajectoryModeChange} airspaceWarnLookahead={airspaceWarnLookahead} onAirspaceWarnLookaheadChange={onAirspaceWarnLookaheadChange} airspaceWarnVerticalFt={airspaceWarnVerticalFt} onAirspaceWarnVerticalFtChange={onAirspaceWarnVerticalFtChange} parkTimeout={parkTimeout} onParkTimeoutChange={onParkTimeoutChange} recordSimulatedFlights={recordSimulatedFlights} onRecordSimulatedFlightsChange={onRecordSimulatedFlightsChange} autoFlyMode={autoFlyMode} onAutoFlyModeChange={onAutoFlyModeChange} inFlight={inFlight} manifest={manifest} isOnline={isOnline} checking={checking} onRefresh={onRefresh} />
+                <SettingsPanel units={units} onUnitsChange={onUnitsChange} countries={countries} selectedCountries={selectedCountries} countryChosen={countryChosen} onSelectedCountriesChange={onSelectedCountriesChange} theme={theme} onThemeChange={onThemeChange} trajectoryMode={trajectoryMode} onTrajectoryModeChange={onTrajectoryModeChange} airspaceWarnLookahead={airspaceWarnLookahead} onAirspaceWarnLookaheadChange={onAirspaceWarnLookaheadChange} airspaceWarnVerticalFt={airspaceWarnVerticalFt} onAirspaceWarnVerticalFtChange={onAirspaceWarnVerticalFtChange} parkTimeout={parkTimeout} onParkTimeoutChange={onParkTimeoutChange} recordSimulatedFlights={recordSimulatedFlights} onRecordSimulatedFlightsChange={onRecordSimulatedFlightsChange} autoFlyMode={autoFlyMode} onAutoFlyModeChange={onAutoFlyModeChange} inFlight={inFlight} manifest={manifest} isOnline={isOnline} checking={checking} onRefresh={onRefresh} />
               </div>
             )}
           </div>

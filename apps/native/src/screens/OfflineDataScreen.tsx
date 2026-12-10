@@ -60,6 +60,13 @@ export function OfflineDataScreen() {
   )
 }
 
+const LEVEL_NAME: Record<OfflineDetailLevel, string> = { low: 'Overview', medium: 'Standard', high: 'Everything' }
+const LEVEL_HELP: Record<OfflineDetailLevel, string> = {
+  low: 'Overview: the map for overview flying; the smallest download.',
+  medium: 'Standard: the usual detail for VFR navigation.',
+  high: 'Everything: all roads and paths; the largest download.',
+}
+
 /** What happens to a country on "Download / Update": state-specific, so unticking a stored one does not read like removal. */
 function countryChoiceLabel(onDevice: boolean, chosen: boolean): string {
   if (onDevice) return chosen ? 'On device, will update' : 'On device, not updated'
@@ -125,7 +132,18 @@ function OfflineDataBody() {
   }, [countriesKey, tick, deviceTick])
   const { statuses, autoSaved, expired, lastCheck, aviationOn } = device
   const hasAviationOnDevice = (c: string) => aviationOn.has(c)
+  // One line per country: what is on the device (the state), apart from the tick on the right (what the next download does).
+  const statusLine = (c: string): string => {
+    const st = statuses[c]
+    if (!st?.downloaded) return hasAviationOnDevice(c) ? 'Aviation data on device, no map' : 'Not on this device'
+    return ['On device', LEVEL_NAME[st.level ?? 'high'], `${st.sizeMb} MB`, st.stale ? 'newer version available' : null].filter(Boolean).join(' · ')
+  }
   const totalMb = Math.round(countries.reduce((s, c) => s + (statuses[c]?.sizeMb ?? 0), 0) * 10) / 10
+  // What the pilot has in flight, in one sentence: the downloaded countries at their level, the overview elsewhere.
+  const onDevice = countries.filter(c => statuses[c]?.downloaded)
+  const inFlightSummary = onDevice.length > 0
+    ? `Only what is on this device is shown: ${onDevice.map(c => `${nameOf(c)} (${LEVEL_NAME[statuses[c]?.level ?? 'high']})`).join(', ')}, and the coarse overview everywhere else.`
+    : 'Only what is on this device is shown, and nothing is downloaded yet: just the coarse overview. Download the countries you fly in below.'
   const anyStale = countries.some(c => statuses[c]?.downloaded && statuses[c]?.stale)
   // Countries the planned route crosses that will not be on the device: offline, the airspace, obstacle and MSA
   // checks of those legs would have no data.
@@ -192,15 +210,12 @@ function OfflineDataBody() {
 
   return (
     <>
-      <View style={styles.row}>
-        <Text style={styles.rowLabel}>Downloaded for offline use</Text>
-        <Text style={styles.infoValue}>{totalMb > 0 ? `${totalMb} MB` : 'None'}</Text>
-      </View>
+      <Text style={styles.blockTitle}>In flight and without a connection</Text>
       <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>
-        On the ground with a connection the map shows every country in full detail, loaded as needed. In flight (unless
-        allowed below) and without a connection, only what is on this device is shown: a country&apos;s map at the level
-        downloaded here, else just the coarse overview. Airspace, obstacles and alerts of your route, position and home
-        country are kept on the device automatically.
+        {inFlightSummary}
+      </Text>
+      <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>
+        On the ground with a connection the map always shows every country in full detail.
       </Text>
 
       <View style={styles.row}>
@@ -238,16 +253,20 @@ function OfflineDataBody() {
         </View>
       )}
 
+      <Text style={styles.blockTitle}>Kept automatically</Text>
+      <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>
+        Airspace, aerodromes, obstacles and alerts (a few MB per country, no map) of your home country, your position and
+        your route are saved by themselves while you are online
+        {autoSaved.length > 0 ? `: now ${autoSaved.map(nameOf).join(', ')}` : ''}. Removed again after two months without use.
+      </Text>
       <View style={styles.row}>
         <Text style={styles.rowLabel}>Last checked for new data</Text>
         <Text style={styles.infoValue}>{lastCheck != null ? agoText(lastCheck) : 'Never'}</Text>
       </View>
-      {autoSaved.length > 0 && (
-        <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>
-          Aviation data kept automatically (own position, route, home country; no map): {autoSaved.map(nameOf).join(', ')}.
-          Removed again after two months without use.
-        </Text>
-      )}
+      <View style={styles.row}>
+        <Text style={styles.rowLabel}>Stored on this device</Text>
+        <Text style={styles.infoValue}>{totalMb > 0 ? `${totalMb} MB` : 'None'}</Text>
+      </View>
 
       {routeMissing.length > 0 && (
         <TouchableOpacity
@@ -279,9 +298,9 @@ function OfflineDataBody() {
         </View>
       )}
 
-      <Text style={[styles.rowLabel, { color: theme.textMuted, marginTop: 8, paddingHorizontal: 12 }]}>
-        Countries (Low: overview flying, Medium: standard, High: all roads and paths; the level is what you have in
-        flight and without a connection; on the ground online the map always shows full detail):
+      <Text style={styles.blockTitle}>Download countries</Text>
+      <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>
+        Tick the countries you want on this device and how much map detail. The size shows before you download.
       </Text>
       {countries.map(c => {
         const st = statuses[c]
@@ -296,10 +315,12 @@ function OfflineDataBody() {
               accessibilityState={{ checked: on }}
               accessibilityLabel={`${nameOf(c)}${c === homeCountry() ? ' (home)' : ''}${st?.downloaded ? ', on device' : ''}: ${countryChoiceLabel(!!st?.downloaded, on)}`}
             >
-              <Text style={styles.rowLabel}>
-                {nameOf(c)}{c === homeCountry() ? ' (home)' : ''}
-                {st?.downloaded ? ` — on device, ${st.level ?? 'high'}, ${st.sizeMb} MB` : ''}
-              </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowLabel}>{nameOf(c)}{c === homeCountry() ? ' (home)' : ''}</Text>
+                <Text style={[styles.optionalWithout, st?.downloaded && st.stale ? { color: theme.statusWarn } : null]}>
+                  {statusLine(c)}
+                </Text>
+              </View>
               <Text style={styles.infoValue}>
                 {/* the box is drawn, not read: the checkbox state is announced */}
                 <Text accessibilityElementsHidden importantForAccessibility="no">{on ? '☑ ' : '☐ '}</Text>
@@ -319,11 +340,14 @@ function OfflineDataBody() {
                     accessibilityState={{ checked: levelOf(c) === l }}
                     accessibilityLabel={`${nameOf(c)} detail ${l}`}
                   >
-                    <Text style={styles.levelChipText}>{l[0]!.toUpperCase() + l.slice(1)}</Text>
+                    <Text style={styles.levelChipText}>{LEVEL_NAME[l]}</Text>
                   </TouchableOpacity>
                 ))}
                 <Text style={styles.optionalWithout}>{mb(sizeAt(c))}</Text>
               </View>
+            )}
+            {on && (
+              <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>{LEVEL_HELP[levelOf(c)]}</Text>
             )}
             {st?.downloaded && !downloading && confirmRemove !== c && (
               <TouchableOpacity style={styles.pressable} onPress={() => setConfirmRemove(c)} accessibilityRole="button">
@@ -353,9 +377,8 @@ function OfflineDataBody() {
         )
       })}
 
-      <Text style={[styles.rowLabel, { color: theme.textMuted, marginTop: 8, paddingHorizontal: 12 }]}>
-        Optional layers (for every country above):
-      </Text>
+      <Text style={styles.blockTitle}>Optional layers</Text>
+      <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>Included for every country you download.</Text>
       {OPTIONAL_ASSETS.map(a => {
         const checked = selectedOptional.has(a.key)
         return (
@@ -504,6 +527,13 @@ function makeStyles(theme: ScaledTheme) {
   levelChipText: {
     color:    theme.textSecondary,
     fontSize: theme.textXs,
+  },
+  blockTitle: {
+    color:      theme.textPrimary,
+    fontSize:   theme.textSm,
+    fontWeight: '700',
+    marginTop:  theme.space3,
+    paddingHorizontal: 12,
   },
   optionalWithout: {
     color:      theme.textMuted,

@@ -13,6 +13,7 @@ import {
   getSafetyCountries, onSafetyCountriesChange,
 } from '@open-vfr/shared/countryData'
 import { resolveSelectedCountries, type AvailableCountry } from '@open-vfr/shared/countries'
+import { deviceRegionCode } from '@open-vfr/shared/countryList'
 import { versionedTileUrl, waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { TILES_BASE_URL } from './env'
 
@@ -39,6 +40,7 @@ onTileManifestChanged(invalidateCountryData)
 const _home = resolveSelectedCountries(
   readJson<string[]>(K_COUNTRIES_SELECTED) ?? [],
   readJson<AvailableCountry[]>(K_COUNTRIES_AVAILABLE),
+  deviceRegionCode(),
 )
 setActiveCountries(_home)
 // Served countries from the last known list (search covers all of them from the first second); useCountries refreshes it.

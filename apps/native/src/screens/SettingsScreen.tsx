@@ -37,6 +37,7 @@ import { useNearestAerodrome } from '../hooks/useNearestAerodrome'
 import { useCountries } from '../hooks/useCountries'
 import { CountryCard } from '../components/CountryCard'
 import { deviceLocaleTag, suggestedCountry } from '@open-vfr/shared/countryList'
+import { HOME_COUNTRY_AUTO_NOTE, HOME_COUNTRY_HELP_NATIVE, HOME_COUNTRY_TITLE } from '@open-vfr/shared/homeCountryText'
 import { useFlightActive } from '../utils/flightActive'
 import { useFlightLogSync } from '../hooks/useFlightLogSync'
 import { qnhFromStationPressure } from '@open-vfr/shared/baroAltitude'
@@ -884,7 +885,7 @@ function formatVarioDeviceStatus(state: VarioState): string {
 function CountriesSection() {
   const styles = useThemedStyles(makeStyles)
   const scaledTheme = useScaledTheme()
-  const { available, selected, setSelected } = useCountries()
+  const { available, selected, setSelected, chosen } = useCountries()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<string[]>([])
   // Changing country reloads the map screen and its data: never in flight.
@@ -909,12 +910,13 @@ function CountriesSection() {
         disabled={inFlight}
         onPress={() => { setDraft(selected); setOpen(true) }}
         accessibilityRole="button"
-        accessibilityLabel={`Home country: ${names || 'none'}`}
+        accessibilityLabel={`${HOME_COUNTRY_TITLE}: ${names || 'none'}`}
         accessibilityHint={inFlight ? 'Not available during flight' : 'Opens the country list'}
       >
-        <Text style={styles.rowLabel}>Home country</Text>
+        <Text style={styles.rowLabel}>{HOME_COUNTRY_TITLE}</Text>
         <Text style={styles.dropdownValue}>{names || 'Select'}{'  \u25BE'}</Text>
       </TouchableOpacity>
+      <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>{HOME_COUNTRY_HELP_NATIVE}{chosen ? '' : ` ${HOME_COUNTRY_AUTO_NOTE}`}</Text>
       {inFlight && <Text style={styles.infoValue}>Not available during flight</Text>}
       <TouchableOpacity
         style={styles.row}
@@ -931,8 +933,8 @@ function CountriesSection() {
           <Pressable style={styles.countryCardWrap} onPress={() => {}} accessible={false}>
             <CountryCard
               testID="country-settings"
-              title="Home country"
-              body="Where the map starts and which country the offline download covers. The map and aviation data of every country we cover are shown anyway."
+              title={HOME_COUNTRY_TITLE}
+              body={HOME_COUNTRY_HELP_NATIVE}
               countries={available}
               selected={draft}
               suggested={suggestedCountry(available, deviceLocaleTag())}

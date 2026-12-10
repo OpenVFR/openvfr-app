@@ -1,6 +1,5 @@
 /**
- * CountryCard -- the card both country dialogs show (first-run question and
- * Settings -> Country), so they look and behave the same: globe, title,
+ * CountryCard -- the card of the Settings home-country dialog: globe, title,
  * one line of explanation, the CountryList, a primary button, optional
  * secondary button, and the "become a tester" link.
  */

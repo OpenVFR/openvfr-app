@@ -33,8 +33,11 @@ needed. A route across a border shows and checks both sides. (On the
 native app in flight, the map itself shows only the countries you
 downloaded: see [Offline data on native](#offline-data-on-native).)
 
-In Settings you choose a **home country**: where the map starts, and the
-country the app always keeps loaded.
+In Settings you can choose a **home country**: where the map opens, and
+the country whose aviation data the app always keeps loaded. Nothing asks
+you on first start: until you choose, it is the country of your device's
+region if OpenVFR covers it, else Sweden (Settings says so). Change it if
+you fly elsewhere.
 
 On the native app, obstacles, landmarks and taxiways of a country you are
 only looking at are loaded piece by piece for the part of the map on
@@ -95,7 +98,7 @@ there is a connection, and their detail is gone when it drops.
 - **When the connection is gone**, the map says so (*No connection: using
   the data on this device*, or what is missing now). The app checks every
   30 seconds whether the map server is reachable.
-- A country downloaded at Low or Medium is not reported: that level was
+- A country downloaded at Overview or Standard is not reported: that level was
   your choice, and the map enlarges it past that level.
 
 ### Aviation data is kept automatically
@@ -121,8 +124,13 @@ map, for use without any connection.
 
 ![Native app: the Offline data screen listing each dataset and whether it is downloaded](./images/native-offline-data.png)
 
-- Pick the countries and a detail level per country: **Low** (overview
-  flying), **Medium** (standard) or **High** (all roads and paths). Each
+- The screen has four parts: *In flight and without a connection* (what
+  you will have, in one sentence, and the online-map-in-flight switch),
+  *Kept automatically*, *Download countries* and *Optional layers*. Each
+  country shows whether it is on the device, at what level, its size and
+  whether a newer version exists.
+- Pick the countries and a detail level per country: **Overview** (for
+  overview flying), **Standard** or **Everything** (all roads and paths). Each
   shows its download size. On the ground online, the map still shows full
   detail above the downloaded level (loaded as usual); in flight and
   offline it enlarges what it has past that level.
