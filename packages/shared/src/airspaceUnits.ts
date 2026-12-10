@@ -9,15 +9,18 @@
  * Input: the airspaces containing the aerodrome (airspaceQuery's
  * queryAirspaceAtPoint). Only areas whose floor is low enough to matter for
  * a flight to or from the aerodrome are used, lowest first; a frequency the
- * aerodrome already lists is not repeated.
+ * aerodrome already lists is not repeated. The rows are in reading order (tower, approach, radar, area control ...).
  */
 
 import type { AirspaceQueryFeature } from './airspaceQuery'
+import { sortFrequencies } from './radioFrequencies'
 
 export interface AirspaceUnitFrequency {
   service: string
   freq_mhz: number
   callsign: string
+  /** A condition from the AIP ("When Såtenäs APP open"); absent when the channel always applies. */
+  note?: string
   /** The airspace the unit serves, e.g. "GÖTEBORG TMA" (class "C"). */
   airspace: string
   airspaceClass: string
@@ -45,8 +48,8 @@ export function airspaceUnitFrequencies(
       const k = Math.round(f.freq_mhz * 1000)
       if (own.has(k) || seen.has(k)) continue
       seen.add(k)
-      out.push({ service: f.service, freq_mhz: f.freq_mhz, callsign: f.callsign, airspace: a.name, airspaceClass: a.class, lower: a.lower })
+      out.push({ service: f.service, freq_mhz: f.freq_mhz, callsign: f.callsign, ...(f.note ? { note: f.note } : {}), airspace: a.name, airspaceClass: a.class, lower: a.lower })
     }
   }
-  return out.slice(0, MAX_UNIT_ROWS)
+  return sortFrequencies(out).slice(0, MAX_UNIT_ROWS)
 }

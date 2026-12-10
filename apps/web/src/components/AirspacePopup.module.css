@@ -360,3 +360,8 @@
 .subTitle { font-size: 12px; color: var(--text-secondary); line-height: 1.2; }
 .header:has(.titleBlock) { align-items: center; }
 .subjectSymbol { width: 28px; height: 28px; margin-right: 12px; }
+
+.freqNote {
+  color: var(--text-muted, #888);
+  font-size: 0.9em;
+}

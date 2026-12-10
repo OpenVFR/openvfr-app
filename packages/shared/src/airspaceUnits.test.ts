@@ -7,6 +7,13 @@ const area = (name: string, lower_ft: number, freqs: { freq_mhz: number; callsig
 })
 
 describe('airspaceUnitFrequencies', () => {
+  it('keeps the AIP condition and puts the tower before the approach', () => {
+    const got = airspaceUnitFrequencies([
+      area('SECTOR', 1500, [{ freq_mhz: 134.555, callsign: 'SÅTENÄS APPROACH', service: 'APP', note: 'When Såtenäs APP open' }, { freq_mhz: 122.73, callsign: 'STALLBACKA TOWER', service: 'TWR' }]),
+    ], 100)
+    expect(got.map((g) => [g.service, g.note])).toEqual([['TWR', undefined], ['APP', 'When Såtenäs APP open']])
+  })
+
   it('lists the units of the areas over the aerodrome, lowest first, without its own channels or repeats', () => {
     const got = airspaceUnitFrequencies([
       area('GÖTEBORG TMA B', 2500, [{ freq_mhz: 124.68, callsign: 'GÖTEBORG APPROACH', service: 'APP' }]),

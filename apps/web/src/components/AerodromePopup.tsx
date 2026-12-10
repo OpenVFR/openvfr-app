@@ -44,6 +44,7 @@ import { setCircuitFocus, setMountedCard, setRelevantAerodrome, takePendingCircu
 import { loadStations as loadStationsShared, type StationRecord } from '@open-vfr/shared/wxStations'
 import { countryDatasetSource } from '@open-vfr/shared/countryData'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
+import { serviceLabel, sortFrequencies } from '@open-vfr/shared/radioFrequencies'
 import { airspaceUnitFrequencies, type AirspaceUnitFrequency } from '@open-vfr/shared/airspaceUnits'
 import { IconChevronDown, IconChevronUp, IconHome, IconHomeFilled, IconMessageReport, IconX } from '@tabler/icons-react'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
@@ -207,26 +208,6 @@ const WX_FALLBACK_MAX_NM = 100
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const SERVICE_LABEL: Record<string, string> = {
-  TWR: 'TWR',
-  APP: 'APP',
-  ATIS: 'ATIS',
-  ATIS_ARR: 'ATIS ARR',
-  ATIS_DEP: 'ATIS DEP',
-  SMC: 'GROUND',
-  AFIS: 'AFIS',
-  FIS: 'FIS',
-  ACS: 'ACC',
-  RDO: 'RADIO',
-  RADIO: 'RADIO',
-  CONTROL: 'CONTROL',
-  INFO: 'INFO',
-  MET: 'MET',
-  COM: 'COM',
-  SFC: 'SFC',
-  OTHER: 'OTHER',
-}
-
 const SURFACE_LABEL: Record<string, string> = {
   ASPH: 'Asphalt',
   CONC: 'Concrete',
@@ -295,10 +276,6 @@ function surfaceLabel(code: string): string {
   return SURFACE_LABEL[code] ?? code
 }
 
-function serviceLabel(code: string): string {
-  return SERVICE_LABEL[code] ?? code
-}
-
 function fmtHoursEntry(h: HoursEntry): string {
   const day = h.day ? DAY_LABEL[h.day] ?? h.day : 'Daily'
   let time: string
@@ -352,7 +329,7 @@ export default function AerodromePopup({
   const pprMode = pprModeOf(p)
   const pprText = pprBadge(pprMode)
   const contacts = uniqueContacts(p.contacts ?? [])
-  const freqs = p.frequencies ?? []
+  const freqs = sortFrequencies(p.frequencies ?? [])
   const runways = p.runways ?? []
   const remarks = p.ppr_remarks ?? []
   const hours = p.hours_of_operation ?? []
@@ -820,7 +797,10 @@ export default function AerodromePopup({
                       <tr key={i} title={`${f.airspace} (class ${f.airspaceClass}, from ${f.lower})`}>
                         <td className={css.freqType}>{serviceLabel(f.service)}</td>
                         <td className={css.freqMhz}>{f.freq_mhz.toFixed(3)}</td>
-                        <td className={css.freqCallsign}>{formatCallsign(f.callsign)} <span className={css.freqArea}>{f.airspace}</span></td>
+                        <td className={css.freqCallsign}>
+                          {formatCallsign(f.callsign)} <span className={css.freqArea}>{f.airspace}</span>
+                          {f.note && <div className={css.freqNote}>{f.note}</div>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

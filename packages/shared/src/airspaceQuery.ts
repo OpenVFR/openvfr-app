@@ -22,6 +22,7 @@ import { airspaceDisplayClass } from './airspaceColors'
 import { airspaceEnded } from './airspaceInForce'
 import { supScheduleLine, supValidityLine } from './supSchedule'
 import type { DatasetSource } from './countryData'
+import type { AirspaceFrequency } from './radioFrequencies'
 
 export interface AirspaceQueryFeature {
   class: string
@@ -32,7 +33,7 @@ export interface AirspaceQueryFeature {
   upper_ft: number
   lower_ft: number
   remarks?: string
-  frequencies?: { freq_mhz: number; callsign: string; service: string }[]
+  frequencies?: AirspaceFrequency[]
   coords?: number[][]   // full exterior ring — no tile-clipping involved
 }
 
@@ -54,9 +55,9 @@ async function load(source: string | DatasetSource): Promise<void> {
   }
 }
 
-function parseFrequencies(v: unknown): { freq_mhz: number; callsign: string; service: string }[] | undefined {
+function parseFrequencies(v: unknown): AirspaceFrequency[] | undefined {
   if (!v) return undefined
-  return typeof v === 'string' ? JSON.parse(v) : v as { freq_mhz: number; callsign: string; service: string }[]
+  return typeof v === 'string' ? JSON.parse(v) : v as AirspaceFrequency[]
 }
 
 /** The area's remarks; for an AIP supplement area led by its validity ("Not yet in force: ...") and, with a regular schedule, "Now: in / outside its scheduled hours". */

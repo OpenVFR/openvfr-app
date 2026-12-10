@@ -5,6 +5,7 @@
  * Tap any row to expand for detail.
  */
 
+import { sortFrequencies, type AirspaceFrequency } from '@open-vfr/shared/radioFrequencies'
 import React, { useEffect, useState } from 'react'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
 import {
@@ -38,7 +39,7 @@ export interface AirspaceFeatureProps {
   lower_ft?:  number
   upper_ft?:  number
   remarks?:   string
-  frequencies?: { freq_mhz: number; callsign: string; service: string }[]
+  frequencies?: AirspaceFrequency[]
   /** Exterior ring of the polygon [[lng,lat]…] */
   coords?:    number[][]
 }
@@ -604,12 +605,13 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, r
                     {f.frequencies && f.frequencies.length > 0 && (
                       <View style={styles.section}>
                         <Text style={styles.sectionLabel}>Frequencies</Text>
-                        {f.frequencies.map((fr, fi) => (
+                        {sortFrequencies(f.frequencies).map((fr, fi) => (
                           <View key={fi} style={styles.freqRow}>
                             <Text style={styles.freqVal}>{fr.freq_mhz.toFixed(3)}</Text>
                             {fr.callsign ? (
                               <Text style={styles.freqCs}>{formatCallsign(fr.callsign)}</Text>
                             ) : null}
+                            {fr.note ? <Text style={styles.freqCs}> ({fr.note})</Text> : null}
                           </View>
                         ))}
                       </View>

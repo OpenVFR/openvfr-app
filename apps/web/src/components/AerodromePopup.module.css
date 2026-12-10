@@ -941,3 +941,9 @@
   font-size: 0.85em;
   margin-left: 4px;
 }
+
+/* A condition under a unit frequency ("When Såtenäs APP open") */
+.freqNote {
+  color: var(--text-muted, #888);
+  font-size: 0.85em;
+}

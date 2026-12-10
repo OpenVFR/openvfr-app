@@ -1,3 +1,4 @@
+import { sortFrequencies, type AirspaceFrequency } from '@open-vfr/shared/radioFrequencies'
 import { subjectVsLayer } from '@open-vfr/shared/subjectVsLayer'
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
@@ -29,7 +30,7 @@ export interface AirspaceFeature {
   upper_ft: number
   lower_ft: number
   remarks?:     string
-  frequencies?: { freq_mhz: number; callsign: string; service: string }[]
+  frequencies?: AirspaceFrequency[]
   /** Exterior ring of the polygon [[lng,lat]…] — full, untruncated shape
    *  (resolved via @open-vfr/shared/airspaceGeometryCache), used for the
    *  per-row shape thumbnail. */
@@ -696,10 +697,11 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                 {/* Frequencies */}
                 {f.frequencies && f.frequencies.length > 0 && (
                   <div className={css.freqList}>
-                    {f.frequencies.map((fr, fi) => (
+                    {sortFrequencies(f.frequencies).map((fr, fi) => (
                       <span key={fi} className={css.freqItem}>
                         <b>{fr.freq_mhz.toFixed(3)}</b>
                         {fr.callsign ? ` ${formatCallsign(fr.callsign)}` : ''}
+                        {fr.note ? <span className={css.freqNote}> ({fr.note})</span> : null}
                       </span>
                     ))}
                   </div>

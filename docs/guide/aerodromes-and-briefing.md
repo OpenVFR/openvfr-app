@@ -17,11 +17,15 @@ longest runway's surface and size; both are listed in full below.
 
 **Info**
 - Sunrise and sunset (UTC). Check them against your landing time.
-- Frequencies.
+- Frequencies, in the order you call them: ATIS, ground, radio or AFIS,
+  tower, approach, then the rest.
 - **Airspace frequencies**: the units of the airspace the aerodrome lies
   in (the approach or information unit you call before you reach it, such
   as the approach unit of a TMA over an uncontrolled field), each with the
-  airspace it belongs to. They are not the aerodrome's own frequencies.
+  airspace it belongs to. They are not the aerodrome's own frequencies. A
+  small line under a row gives the condition the AIP attaches to it
+  (for example "When Såtenäs APP open"). The same frequencies, with the
+  same conditions, are listed when you tap the airspace on the map.
 - Runways: designators, length, width and surface.
 - Hours of operation, and whether the tower is open now, worked out from
   the published schedule. A hint appears if an active NOTAM might affect

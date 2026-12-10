@@ -19,6 +19,7 @@ import React, { useEffect, useState } from 'react'
 import { aerodromeFuelLabel } from '@open-vfr/shared/fuelTypes'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
+import { serviceLabel, sortFrequencies } from '@open-vfr/shared/radioFrequencies'
 import { airspaceUnitFrequencies, type AirspaceUnitFrequency } from '@open-vfr/shared/airspaceUnits'
 import { loadTileGeoJson } from '../utils/geoJsonCache'
 import { tileUrlReady } from '../config'
@@ -57,12 +58,6 @@ interface Frequency {
   service:  string
   freq_mhz: number
   callsign: string
-}
-
-const SERVICE_LABEL: Record<string, string> = {
-  TWR: 'TWR', APP: 'APP', ATIS: 'ATIS', ATIS_ARR: 'ATIS ARR',
-  ATIS_DEP: 'ATIS DEP', SMC: 'GROUND', AFIS: 'AFIS', FIS: 'FIS',
-  ACS: 'ACC', RDO: 'RADIO', RADIO: 'RADIO', CONTROL: 'CONTROL', INFO: 'INFO', MET: 'MET',
 }
 
 interface Threshold {
@@ -278,7 +273,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
 
   if (!feature) return null
 
-  const freqs   = feature.frequencies ?? []
+  const freqs   = sortFrequencies(feature.frequencies ?? [])
   const fuel    = feature.fuel ?? []
   const hours     = feature.hours_of_operation ?? []
   const handling  = feature.handling_facilities ?? []
@@ -410,7 +405,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
                   {freqs.map((f, i) => (
                     <Row
                       key={i}
-                      label={`${SERVICE_LABEL[f.service] ?? f.service}${f.callsign ? ` — ${formatCallsign(f.callsign)}` : ''}`}
+                      label={`${serviceLabel(f.service)}${f.callsign ? ` — ${formatCallsign(f.callsign)}` : ''}`}
                       value={f.freq_mhz.toFixed(3)}
                     />
                   ))}
@@ -422,7 +417,8 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
                   {unitFreqs.map((f, i) => (
                     <Row
                       key={i}
-                      label={`${SERVICE_LABEL[f.service] ?? f.service} — ${formatCallsign(f.callsign)} (${f.airspace})`}
+                      label={`${serviceLabel(f.service)} — ${formatCallsign(f.callsign)} (${f.airspace})`}
+                      sub={f.note}
                       value={f.freq_mhz.toFixed(3)}
                     />
                   ))}
@@ -592,11 +588,11 @@ function TabBtn({ label, active, onPress, dotColor, count }: {
   )
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value, sub }: { label: string; value: string; sub?: string }) {
   const rowStyles = useThemedStyles(makeRowStyles)
   return (
     <View style={rowStyles.row}>
-      <Text style={rowStyles.label}>{label}</Text>
+      <Text style={rowStyles.label}>{label}{sub ? `\n${sub}` : ''}</Text>
       <Text style={rowStyles.value}>{value}</Text>
     </View>
   )
