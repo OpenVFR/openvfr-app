@@ -855,10 +855,10 @@ function MapScreenForCountry() {
   const scopePosLat = activePosition ? Math.round(activePosition.lat * 10) / 10 : null
   const scopePosLng = activePosition ? Math.round(activePosition.lng * 10) / 10 : null
   // Countries whose map sources are mounted (basemap, landuse, relief, contours, display tiles): those in scope or within
-  // the prefetch ring of the view (mounted a little before they come into view), kept for OVERLAY_KEEP_MS after leaving -- each source holds its tile cache for good once used
+  // the prefetch ring of the view (mounted a little before they come into view), kept for a while after leaving (retainRecentCountries) -- each source holds its tile cache for good once used
   // (release build: ~100-200 MB per visited country, device test 2026-12-05).
   const [mountedCountries, setMountedCountries] = React.useState<string[]>(() => [homeCountry()])
-  const landuseSeenRef = React.useRef<Record<string, number>>({})
+  const mountedSeenRef = React.useRef<Record<string, number>>({})
   const applyScope = React.useCallback(() => {
     const served = getServedCountries()
     const view = viewportRef.current?.bounds ?? null
@@ -869,8 +869,8 @@ function MapScreenForCountry() {
     // flight cannot take airspace and obstacles away. Set before the active set: the cache pruning reads both.
     setSafetyCountries(safety)
     setActiveCountries(scope)
-    const r = retainRecentCountries(landuseSeenRef.current, [...new Set([...scope, ...countriesNearView(served, view, zoom)])], Date.now())
-    landuseSeenRef.current = r.lastSeen
+    const r = retainRecentCountries(mountedSeenRef.current, [...new Set([...scope, ...countriesNearView(served, view, zoom)])], Date.now())
+    mountedSeenRef.current = r.lastSeen
     // This list also decides the basemap, relief and contour sources (mounted by view): capped by device memory, the
     // safety countries always in, the others nearest to the view first.
     const mounted = capMapCountries(r.countries, safety, view, isLowMemoryDevice() ? 3 : 6)
@@ -890,25 +890,21 @@ function MapScreenForCountry() {
   }, [applyScope])
   React.useEffect(() => () => { if (scopeTimerRef.current) clearTimeout(scopeTimerRef.current) }, [])
   // The position rounded to 0.1 deg (a GPS tick does not change these sets): the same as the country scope's.
-  const notamPosLat = scopePosLat
-  const notamPosLng = scopePosLng
   const notamRegions = React.useMemo(
     () => notamRegionsFor({
       selected: selectedCountries,
       route: waypoints,
-      position: notamPosLat !== null && notamPosLng !== null ? { lat: notamPosLat, lng: notamPosLng } : null,
+      position: scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null,
     }),
-    [selectedCountries, waypoints, notamPosLat, notamPosLng],
+    [selectedCountries, waypoints, scopePosLat, scopePosLng],
   )
   // Traffic by area: cells around the own position (rounded, so a GPS tick does not change the set) and the route.
-  const trafficCellPosLat = scopePosLat
-  const trafficCellPosLng = scopePosLng
   const trafficCellList = React.useMemo(
     () => trafficCells({
-      position: trafficCellPosLat !== null && trafficCellPosLng !== null ? { lat: trafficCellPosLat, lng: trafficCellPosLng } : null,
+      position: scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null,
       route: waypoints,
     }),
-    [trafficCellPosLat, trafficCellPosLng, waypoints],
+    [scopePosLat, scopePosLng, waypoints],
   )
   const trafficStore = useTraffic({
     enabled:  layers.traffic && mapReady && appActive,

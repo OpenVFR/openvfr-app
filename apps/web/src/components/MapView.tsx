@@ -57,24 +57,6 @@ import { addCountryToMap, layersWithBaseId, PYLON_IMAGE, pylonImage } from '../s
 import { AERODROME_ACTIVITY_SOURCE, aerodromeActivityPoints } from '@open-vfr/shared/aerodromeSymbol'
 import { K_COUNTRIES_AVAILABLE } from '../utils/countryData'
 
-/**
- * Countries whose basemap + landuse archives the style draws: every served
- * country (the /api/countries list cached by useCountries) + the active one.
- * Each archive is cut at its country's border and a PMTiles source only fetches
- * tiles inside its bounds, so drawing all of them costs a header each.
- * VITE_BASEMAP_COUNTRIES (comma list) overrides, for local tests.
- * Read once at map creation: a changed list applies at the next reload.
- */
-function mapCountries(active: string): string[] {
-  const override = (import.meta.env.VITE_BASEMAP_COUNTRIES as string | undefined)?.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean)
-  if (override?.length) return [...new Set([active, ...override])]
-  try {
-    const list = JSON.parse(localStorage.getItem(K_COUNTRIES_AVAILABLE) ?? '[]') as { code?: string }[]
-    return [...new Set([active, ...list.map((c) => (c.code ?? '').toLowerCase()).filter(Boolean)])]
-  } catch {
-    return [active]
-  }
-}
 import { buildRunwayWindHighlight, effectiveMagBrg, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import { withTimeout } from '@open-vfr/shared/promiseTimeout'
@@ -202,6 +184,25 @@ import MapInfoBar from './MapInfoBar'
 import MapCompass from './MapCompass'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { truePosition } from '@open-vfr/shared/symbolDeclutter'
+
+/**
+ * Countries whose basemap + landuse archives the style draws: every served
+ * country (the /api/countries list cached by useCountries) + the active one.
+ * Each archive is cut at its country's border and a PMTiles source only fetches
+ * tiles inside its bounds, so drawing all of them costs a header each.
+ * VITE_BASEMAP_COUNTRIES (comma list) overrides, for local tests.
+ * Read once at map creation: a changed list applies at the next reload.
+ */
+function mapCountries(active: string): string[] {
+  const override = (import.meta.env.VITE_BASEMAP_COUNTRIES as string | undefined)?.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean)
+  if (override?.length) return [...new Set([active, ...override])]
+  try {
+    const list = JSON.parse(localStorage.getItem(K_COUNTRIES_AVAILABLE) ?? '[]') as { code?: string }[]
+    return [...new Set([active, ...list.map((c) => (c.code ?? '').toLowerCase()).filter(Boolean)])]
+  } catch {
+    return [active]
+  }
+}
 
 // MapLibre layer IDs we listen to for aerodrome clicks.
 // All layers that reference the ofm-aerodromes source.
@@ -423,6 +424,8 @@ const SNAP_LAYERS = [
 
 
 const noop = () => {}
+/** Retry of an aviation dataset load that failed for every country (as native useTileData does). */
+const COUNTRY_DATA_RETRY_MS = 20_000
 /** How often the bulk NOTAM texts (the map's ATC hint badges) are fetched: the server refreshes them every ~3 min. */
 const NOTAM_HINT_POLL_MS = 5 * 60_000
 
@@ -4613,6 +4616,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     const seq: Record<string, number> = {}
     const sent: Record<string, unknown> = {}
     const warned = new Set<string>()
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
     const apply = () => {
       const safety = getSafetyCountries()
       for (const [sourceId, kind] of Object.entries(COUNTRY_GEOJSON_SOURCES)) {
@@ -4635,6 +4639,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
             if (warned.has(sourceId)) return
             warned.add(sourceId)
             console.warn(`[MapView] ${kind} for ${countries.join(', ')} failed:`, err)
+            // every country failed (a short network drop): try again, like native does, not at the next pan
+            if (!retryTimer) retryTimer = setTimeout(() => { retryTimer = null; if (!cancelled) schedule() }, COUNTRY_DATA_RETRY_MS)
           })
       }
       try { syncPointTiles(map, getActiveCountries(), safety) } catch (err) { console.warn('[MapView] display tiles not synced:', err) }
@@ -4651,7 +4657,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     const offSafety = onSafetyCountriesChange(schedule)
     const offManifest = onTileManifestChanged(schedule)   // a newly published tiles file
     const offRetry = onCountryDataRetry(schedule)          // a load that missed a country: again
-    return () => { cancelled = true; offActive(); offSafety(); offManifest(); offRetry() }
+    return () => { cancelled = true; if (retryTimer) clearTimeout(retryTimer); offActive(); offSafety(); offManifest(); offRetry() }
   }, [mapReady])
 
   // Sync ruler points → MapLibre ruler sources.

@@ -135,8 +135,6 @@ function buildAssets(c: () => string): OfflineAsset[] {
   dataset(c, 'runwayThresholds', 'runwayThresholds', 'Runway thresholds',     true),
   dataset(c, 'obstacles',        'obstacles',        'Obstacles',             true),
   dataset(c, 'landmarks',        'landmarks',        'Landmarks',             true),
-  // Circuits, noise-sensitive areas, holdings and club-map features: drawn by the aerodrome details layer. Always downloaded
-  // with the aerodromes (their curated fields are in that file), but may be absent: see `bundledWith`.
   // Display tiles (<cc>-<kind>.pmtiles from the tile pipeline): the map draws airspace, obstacles, landmarks and taxiways
   // from these, the GeoJSON is for the alerts/MSA/taps. Travel with their dataset; may be absent (not published yet):
   // skipped.
@@ -148,6 +146,8 @@ function buildAssets(c: () => string): OfflineAsset[] {
     get fileName() { return countryDisplayTilesFile(c(), 'landmarks') } },
   { key: 'aerowaysTiles', label: 'Taxiways (map tiles)', required: false, bundledWith: 'aeroways',
     get fileName() { return countryDisplayTilesFile(c(), 'aeroways') } },
+  // Circuits, noise-sensitive areas, holdings and club-map features: drawn by the aerodrome details layer. Always downloaded
+  // with the aerodromes (their curated fields are in that file), but may be absent: see `bundledWith`.
   { key: 'aerodromeDetails', label: 'Aerodrome details (circuits, areas)', required: false, bundledWith: 'aerodromes',
     get fileName() { return countryDatasetFile(c(), 'aerodromeDetails') } },
   dataset(c, 'aeroways',         'aeroways',         'Taxiways & aprons',     false,
@@ -401,33 +401,19 @@ async function downloadAssetsNow(
     const url = await remoteUrlForReady(asset.fileName)
     const entry = getCachedTileManifest()?.files?.[asset.fileName]
     const prefix = LEVELED_KEYS.has(asset.key) ? levelPrefix(entry, level) : null
-    let lastProgress = Date.now()
-    let stalled = false
-    const task = File.createDownloadTask(url, dest, {
-      ...(prefix ? { headers: { Range: `bytes=0-${prefix.bytes - 1}` } } : {}),
-      onProgress: ({ bytesWritten, totalBytes }) => {
-        lastProgress = Date.now()
-        if (totalBytes > 0) announcedBytes = totalBytes
-        onProgress?.({
-          assetKey: asset.key, assetLabel: asset.label,
-          assetIndex: i + 1, assetCount: assets.length,
-          bytesWritten, totalBytes,
-        })
-      },
-    })
-    // Stall watchdog: no progress for DOWNLOAD_STALL_MS -> cancel (downloadAsync then rejects; the catch below cleans up).
-    lastProgress = Date.now()
-    const watchdog = setInterval(() => {
-      if (Date.now() - lastProgress > DOWNLOAD_STALL_MS) { stalled = true; try { task.cancel() } catch { /* already over */ } }
-    }, 5_000)
     try {
-      try {
-        await task.downloadAsync()
-      } catch (err) {
-        // the watchdog's cancel makes downloadAsync reject: say so, not just "cancelled"
-        throw stalled ? new Error(`offlineCache: download of "${asset.fileName}" stalled (no progress for ${DOWNLOAD_STALL_MS / 1000} s)`, { cause: err }) : err
-      } finally { clearInterval(watchdog) }
-      if (stalled) throw new Error(`offlineCache: download of "${asset.fileName}" stalled (no progress for ${DOWNLOAD_STALL_MS / 1000} s)`)
+      await downloadWithStallGuard(url, dest, {
+        stallMs: DOWNLOAD_STALL_MS, label: `offlineCache: download of "${asset.fileName}"`,
+        ...(prefix ? { headers: { Range: `bytes=0-${prefix.bytes - 1}` } } : {}),
+        onProgress: ({ bytesWritten, totalBytes }) => {
+          if (totalBytes > 0) announcedBytes = totalBytes
+          onProgress?.({
+            assetKey: asset.key, assetLabel: asset.label,
+            assetIndex: i + 1, assetCount: assets.length,
+            bytesWritten, totalBytes,
+          })
+        },
+      })
       // Interrupted/failed downloads (network drop, app backgrounded, disk
       // full) can still leave a 0-byte or truncated file on disk even though
       // downloadAsync() didn't throw. Never leave that behind as a fake
@@ -496,45 +482,42 @@ async function downloadAssetsNow(
   if (optionalFailed.length > 0) throw new IncompleteDownloadError(optionalFailed)
 }
 
+/**
+ * Downloads `url` to `dest` and cancels it when no progress comes for `stallMs` (a stalled link must not hang the caller):
+ * rejects with "<label> stalled (no progress for N s)". The caller checks and moves the finished file.
+ */
+export async function downloadWithStallGuard(url: string, dest: File, opts: {
+  stallMs: number
+  label: string
+  headers?: Record<string, string>
+  onProgress?: (p: { bytesWritten: number; totalBytes: number }) => void
+}): Promise<void> {
+  let last = Date.now()
+  let stalled = false
+  const task = File.createDownloadTask(url, dest, {
+    ...(opts.headers ? { headers: opts.headers } : {}),
+    onProgress: (p) => { last = Date.now(); opts.onProgress?.(p) },
+  })
+  const watchdog = setInterval(() => {
+    if (Date.now() - last > opts.stallMs) { stalled = true; try { task.cancel() } catch { /* already over */ } }
+  }, 5_000)
+  const stalledError = (cause?: unknown) => new Error(`${opts.label} stalled (no progress for ${opts.stallMs / 1000} s)`, cause ? { cause } : undefined)
+  try {
+    await task.downloadAsync()
+  } catch (err) {
+    // the watchdog's cancel makes downloadAsync reject: say so, not just "cancelled"
+    throw stalled ? stalledError(err) : err
+  } finally {
+    clearInterval(watchdog)
+  }
+  if (stalled) throw stalledError()
+}
+
 /** Every required file was stored, but these optional ones (listed by the server) were not: retry later. */
 export class IncompleteDownloadError extends Error {
   constructor(readonly files: string[]) {
     super(`offlineCache: not downloaded: ${files.join(', ')}`)
     this.name = 'IncompleteDownloadError'
-  }
-}
-
-/**
- * A cached JSON asset's content (local file first, so it works offline), else fetched from the server; null when neither is
- * available. For files the map needs parsed in JS (the aerodrome details), not handed to the renderer as a URI.
- */
-export async function loadAssetJson(key: string): Promise<unknown | null> {
-  const asset = OFFLINE_ASSETS.find(a => a.key === key)
-  if (!asset) return null
-  const local = readCachedAssetJson(key)
-  if (local != null) return local
-  try {
-    const r = await fetch(await remoteUrlForReady(asset.fileName))
-    return r.ok ? await r.json() : null
-  } catch { return null }
-}
-
-/** The downloaded copy of a JSON asset (offline download), parsed; null when there is none. Local only, no network. */
-export function readCachedAssetJson(key: string): unknown | null {
-  const asset = OFFLINE_ASSETS.find(a => a.key === key)
-  if (!asset) return null
-  const f = storedFile(asset.fileName)
-  if (!f) return null
-  let text: string
-  try { text = f.textSync() } catch (err) {
-    console.warn(`[offlineCache] stored ${asset.fileName} not readable (kept):`, err)
-    return null
-  }
-  try { return JSON.parse(text) } catch (err) {
-    // A damaged copy must not stay: isCached() would keep calling it complete and it would never be downloaded again.
-    console.warn(`[offlineCache] stored ${asset.fileName} does not parse, deleted:`, err)
-    deleteStored(asset.fileName)
-    return null
   }
 }
 
@@ -849,10 +832,10 @@ function readDeviceState(): DeviceState {
   const raw = readSmallJson(DEVICE_STATE_NAME)
   const s = raw && typeof raw === 'object' ? raw as Partial<DeviceState> : null
   _deviceState = {
-    // First run of this version (no file at all): every country whose files were complete was a download by the pilot
-    // (nothing was saved automatically before). An unreadable file is NOT a first run: making every auto-saved country
-    // a pilot download would keep it forever; start with none (logged by readSmallJson).
-    user: Array.isArray(s?.user) ? s!.user : raw === undefined ? legacyDownloadedCountries() : [],
+    // No list (first run of this version, or an unreadable file, logged by readSmallJson): every country whose files are
+    // complete counts as a download by the pilot. The cost of a wrong guess is an auto-saved country kept longer; the other
+    // way the pilot's own downloads would show as not downloaded and be removed as auto-saved.
+    user: Array.isArray(s?.user) ? s!.user : legacyDownloadedCountries(),
     autoSeen: s?.autoSeen && typeof s.autoSeen === 'object' ? s.autoSeen : {},
     airac: s?.airac && typeof s.airac === 'object' ? s.airac : {},
     lastCheck: typeof s?.lastCheck === 'number' ? s.lastCheck : null,
@@ -926,10 +909,17 @@ export function cachedCountryFiles(kind: 'hillshade' | 'mef'): string[] {
  */
 export function hasAviationOnDevice(country: string): boolean {
   const files = getCachedTileManifest()?.files
-  return assetsFor(country).every(a =>
+  const assets = assetsFor(country)
+  // a display tile archive comes with its dataset: only expected when that dataset is required or stored (a download
+  // without the optional taxiways has no taxiway tiles)
+  const parentWanted = (a: OfflineAsset) => {
+    const parent = assets.find(x => x.key === a.bundledWith)
+    return !parent || parent.required || isCached(parent)
+  }
+  return assets.every(a =>
     a.key === 'basemapOverview' ? true
       : a.required ? isCached(a)
-      : DISPLAY_TILE_KEYS.has(a.key) && files?.[a.fileName] ? isCached(a)
+      : DISPLAY_TILE_KEYS.has(a.key) && files?.[a.fileName] && parentWanted(a) ? isCached(a)
       : true)
 }
 
@@ -954,28 +944,28 @@ export function deviceAviation(): DeviceCountryAviation[] {
     const m = AIRSPACE_FILE_RE.exec(e.name)
     if (!m) continue
     const cc = m[1]!
-    if (!s.airac[cc]) backfillAirac(cc)
     out.push({
       country: cc,
       onDevice: hasAviationOnDevice(cc),
       updateAvailable: aviationAssets(cc).some(isStale),
-      cycle: s.airac[cc] ?? null,
+      cycle: s.airac[cc] ?? derivedAirac(cc),
     })
   }
   return out.sort((a, b) => a.country.localeCompare(b.country))
 }
 
 /**
- * A stored airspace file from before the AIRAC cycle was recorded (a device upgraded with downloads): when its recorded
- * hash is the manifest's, it is that manifest's cycle -- recorded now, so an expired copy is told by the date offline.
+ * The AIRAC cycle of a stored airspace file from before the cycle was recorded (a device upgraded with downloads): when its
+ * recorded hash is the manifest's, it is that manifest's cycle, so an expired copy is told by the date offline. Pure;
+ * recordManifestCheck persists it.
  */
-function backfillAirac(cc: string): void {
+function derivedAirac(cc: string): string | null {
   const fileName = countryDatasetFile(cc, 'airspace')
   const manifest = getCachedTileManifest()
   const hash = manifest?.files?.[fileName]?.sha256
   const cycle = manifest?.countries?.[cc]?.['airspace']?.airac_cycle
-  if (!hash || !cycle || readSidecar()[fileName] !== hash) return
-  updateDeviceState(st => { st.airac[cc] = cycle })
+  if (!hash || !cycle || readSidecar()[fileName] !== hash) return null
+  return cycle
 }
 
 /** Countries whose aviation files were saved automatically (not downloaded by the pilot). */
@@ -1017,7 +1007,14 @@ export function userDownloadedCountries(): string[] {
 
 /** Records that a manifest was just fetched from the network ("last checked" in the freshness notice). */
 export function recordManifestCheck(at: number = Date.now()): void {
-  updateDeviceState(s => { s.lastCheck = at })
+  // with the manifest just fetched: the cycles of stored airspace files that have none recorded yet (derivedAirac)
+  const found: Record<string, string> = {}
+  for (const e of getCacheDir().list()) {
+    const m = AIRSPACE_FILE_RE.exec(e.name)
+    const cycle = m && !readDeviceState().airac[m[1]!] ? derivedAirac(m[1]!) : null
+    if (m && cycle) found[m[1]!] = cycle
+  }
+  updateDeviceState(s => { s.lastCheck = at; Object.assign(s.airac, found) })
 }
 
 /** When a manifest was last fetched from the network (ms), null if never. */
