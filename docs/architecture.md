@@ -231,6 +231,14 @@ countries to load (`packages/shared/src/countryScope.ts`):
   541 / 684 / 1065 / 1329 / 1331 MB (measured with one archive of all countries; now per country). Basemap mounted by view (below): 947-964 / 1065-1080 / 1357-1386 / 1671-1674 / 1583-1624
   MB with four countries (the cap of 6 mounts them all: ~+100 MB at start, lower at the end); the gain grows with the
   number of served countries and on devices up to 4 GB (cap 3).
+- **Zoomed out, no per-country ground sources.** Below zoom 6 (a route overview over several countries) the countries'
+  basemap, landuse, relief and contour sources are not mounted (`groundSourcesWanted` in `@open-vfr/shared/countryScope`,
+  hysteresis 5.7 / 6.2; the shared overview archive draws the map there): each held its whole country's tiles at that zoom.
+  Cold start with a 561 NM route over SE, DK, DE and AT (1:6.5M), Galaxy Tab A11, release build, total PSS: 1,030-1,044 MB ->
+  853-868 MB. **The display tiles must be published**: without the point-tile and airspace archives
+  (`<cc>-obstacles|landmarks|aeroways|airspace.pmtiles`) the app draws the safety countries' GeoJSON as map sources, and the
+  same start was 1,750 MB (the landmarks file alone about 600 MB). Simulated flight over that route at 1,200 kt with the map
+  loading online in flight: peak 3,371 MB without the tiles, 2,311 MB with them, 2,254 MB with the zoom gate too.
 - A camera move by code (map link, search result, locate) feeds the scope an approximate view at once
   (`approxViewBounds`): native did not report the viewport for it, so the countries stayed those of the old view.
 - **Map files are versioned:** a stored copy keeps its URI when an update replaces it, so the map gets a copy named by its

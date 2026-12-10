@@ -76,6 +76,7 @@ import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom, isStored } fr
 import { countryArchiveFile, countryDisplayTilesFile, getServedCountries, type CountryDisplayTiles, type CountryArchive } from '@open-vfr/shared/countryData'
 import { airspaceDedupeFilters } from '@open-vfr/shared/airspaceTileDedupe'
 import { useSafetyCountries } from '../hooks/useCountries'
+import { groundSourcesWanted } from '@open-vfr/shared/countryScope'
 
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
@@ -408,6 +409,8 @@ export type AviationMapProps = {
    *  only the countries in or near the scope (+ a few minutes, shared retainRecentCountries), capped by device memory.
    *  They can come and go mid-session safely: their layers are placed by beforeId / slot. */
   mountedCountries?: string[]
+  /** False while zoomed out to an overview: the countries' ground sources (basemap, landuse, relief, contours) are not mounted. */
+  groundZoomOn?: boolean
   /** In flight without the "online map detail during flight" setting: mount only the map archives on the device (basemap,
    *  land use, relief, contours), so a dropped connection changes nothing. Aviation layers are not affected. */
   storedMapOnly?: boolean
@@ -1326,6 +1329,7 @@ const AerodromeDetailsLayers = React.memo(function AerodromeDetailsLayers({ data
 const StaticMapLayers = React.memo(function StaticMapLayers({
   distanceUnit,
   mountedCountries,
+  groundZoomOn = true,
   pointTileCountries,
   airspaceDedupe,
   aerodromesSource,
@@ -1402,7 +1406,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   type AsParams = { inset: { w: number; off: number; op: number }; bdr: { w: number; dash?: number[] }; label: { size: number; field: unknown } }
   // Basemap, relief, contours and the water cover are mounted only for the countries near the view / route / position
   // (mountedCountries, capped by device memory in MapScreen).
-  const mountedByView = (cc: string) => !mountedCountries || mountedCountries.includes(cc)
+  // Not at all while zoomed out to an overview (groundSourcesWanted): the overview archive draws the map there.
+  const mountedByView = (cc: string) => groundZoomOn && (!mountedCountries || mountedCountries.includes(cc))
   // parachuting / model flying symbol points of the aerodromes (aerodromeActivityPoints)
   const activityPoints = React.useMemo(() => aerodromeActivityPoints(aerodromesData as never), [aerodromesData])
   const archives = countryArchives as readonly CountryArchiveUrls[]
@@ -2820,8 +2825,10 @@ export const AviationMap = React.memo(function AviationMap({
   const mapSizeRef = useRef<{ w: number; h: number } | null>(null)
   /** Camera events this soon after a layout resize are the resize's, not the pilot's. */
   const RESIZE_USER_FLAG_GRACE_MS = 800
+  const [groundZoomOn, setGroundZoomOn] = useState(true)
   const handleRegionChange = useCallback((e: NativeSyntheticEvent<ViewStateChangeEvent>) => {
     const { center, zoom, bearing, bounds } = e.nativeEvent
+    if (zoom != null) setGroundZoomOn(on => { const w = groundSourcesWanted(zoom, on); return w === on ? on : w })
     // Ignore "user" flags right after a layout resize (see onLayout).
     const userInteraction = e.nativeEvent.userInteraction && Date.now() - lastResizeAtRef.current > RESIZE_USER_FLAG_GRACE_MS
     if (bounds && zoom != null) onViewportChangeRef.current?.(bounds as unknown as readonly [number, number, number, number], zoom)
@@ -4004,6 +4011,7 @@ export const AviationMap = React.memo(function AviationMap({
           contoursMounted={contoursMounted}
           countryArchives={countryArchives}
           mountedCountries={mountedCountries}
+          groundZoomOn={groundZoomOn}
           pointTileCountries={pointTileCountries}
           airspaceDedupe={airspaceDedupe}
           hillshadeMounted={hillshadeMounted}

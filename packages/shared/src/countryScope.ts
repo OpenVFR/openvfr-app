@@ -146,6 +146,20 @@ export function routeOfflineGaps(
   }
 }
 
+/**
+ * Below this zoom (a route overview over several countries, a whole-country view) the per-country ground sources (basemap,
+ * landuse, relief, contours) are not mounted: the shared overview archive draws the map there, and each of those sources
+ * holds the tiles of its whole country in memory at that zoom (device test 2026-12-10, a 561 NM route over four countries
+ * at 1:6.5M: about 220 MB more at cold start).
+ */
+export const GROUND_SOURCES_MIN_ZOOM = 6
+
+/** Whether the ground sources should be mounted at this zoom; hysteresis so a zoom hovering at the limit does not
+ *  mount and unmount them repeatedly. `wasOn`: whether they are mounted now. */
+export function groundSourcesWanted(zoom: number, wasOn: boolean): boolean {
+  return wasOn ? zoom >= GROUND_SOURCES_MIN_ZOOM - 0.3 : zoom >= GROUND_SOURCES_MIN_ZOOM + 0.2
+}
+
 /** How long a country's optional map sources stay mounted after it left the scope (native: landuse/relief/contours). */
 export const OVERLAY_KEEP_MS = 3 * 60_000
 
