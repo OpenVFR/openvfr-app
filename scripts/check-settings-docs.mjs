@@ -202,6 +202,7 @@ const covered = new Set([
   'voiceAlerts', 'voiceAdvisories', 'voiceLevel', 'voiceId',
   // Documented in prose / not a user-facing default:
   'homeAirfield', 'selectedAircraftId', 'alertAirspaceLevels', 'trajectoryNm', 'baroPromptSeen', 'mapOrientation', 'cruiseMapScale',
+  'onlineMapInFlight',   // Offline Data screen; documented in offline-and-data.md
 ]);
 for (const k of Object.keys(native)) {
   if (!covered.has(k)) fail(`native setting "${k}" is not checked against docs/guide/settings.md: document it and add it to scripts/check-settings-docs.mjs`);
