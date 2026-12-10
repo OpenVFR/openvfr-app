@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { geoidHeightM, ellipsoidToMslM, gpsAltitudeIsEllipsoidal } from './geoid'
+import { geoidHeightM, gpsAltitudeIsEllipsoidal } from './geoid'
 
 describe('geoidHeightM', () => {
   // Reference: EGM96 15' model (GeographicLib egm96-15.pgm), bilinear.
@@ -25,16 +25,6 @@ describe('geoidHeightM', () => {
   it('covers the grid edges', () => {
     expect(geoidHeightM(72, -25)).not.toBeNull()
     expect(geoidHeightM(34, 45)).not.toBeNull()
-  })
-})
-
-describe('ellipsoidToMslM', () => {
-  it('subtracts the geoid height', () => {
-    // A GPS ellipsoidal height of 350 m at Arlanda is ~327 m AMSL.
-    expect(ellipsoidToMslM(350, 59.652, 17.919)).toBeCloseTo(326.8, 0)
-  })
-  it('leaves the value alone outside the grid', () => {
-    expect(ellipsoidToMslM(350, 80, 15)).toBe(350)
   })
 })
 

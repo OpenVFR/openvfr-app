@@ -92,6 +92,9 @@ function parseDMM(raw: string, dir: string): number {
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
+/** Parser state: altitude is valid only after a GGA sentence with a readable field 9 (an RMC-only stream has none: not 0 ft). */
+const newNmeaState = () => ({ lat: 0, lng: 0, altFt: 0, hasAlt: false, speedKts: 0, trackDeg: 0, hasPos: false })
+
 export function useSimInput(): UseSimInputResult {
   const [simStatus,   setSimStatus]   = useState<SimStatus>({ mode: 'off' })
   const [simPosition, setSimPosition] = useState<GpsPosition | null>(null)
@@ -174,7 +177,7 @@ export function useSimInput(): UseSimInputResult {
   }, [])
 
   // ── NMEA sentence parser ($GPRMC / $GPGGA) ─────────────────────────────────
-  const nmeaPartialRef = useRef({ lat: 0, lng: 0, altFt: 0, speedKts: 0, trackDeg: 0, hasPos: false })
+  const nmeaPartialRef = useRef(newNmeaState())
 
   const parseNmea = useCallback((line: string): GpsPosition | null => {
     const raw  = line.includes('*') ? line.slice(0, line.lastIndexOf('*')) : line
@@ -191,7 +194,11 @@ export function useSimInput(): UseSimInputResult {
       p.hasPos   = true
     } else if (type === '$GPGGA' || type === '$GNGGA') {
       if (f[6] === '0') return null
-      p.altFt = (parseFloat(f[9]) || 0) * 3.28084
+      // GGA field 9 is height above mean sea level (the receiver already applies its geoid model): no correction. A blank
+      // or unreadable field is "no altitude", not 0 ft.
+      const altM = parseFloat(f[9] ?? '')
+      p.hasAlt = Number.isFinite(altM)
+      p.altFt = p.hasAlt ? altM * 3.28084 : 0
       if (!p.hasPos && f[2]) {
         p.lat    = parseDMM(f[2], f[3])
         p.lng    = parseDMM(f[4], f[5])
@@ -200,7 +207,7 @@ export function useSimInput(): UseSimInputResult {
     }
 
     if (!p.hasPos) return null
-    return { lat: p.lat, lng: p.lng, altFt: p.altFt, speedKts: p.speedKts, trackDeg: p.trackDeg, accuracy: 5 }
+    return { lat: p.lat, lng: p.lng, altFt: p.altFt, ...(p.hasAlt ? {} : { noAlt: true as const }), speedKts: p.speedKts, trackDeg: p.trackDeg, accuracy: 5 }
   }, [])
 
   // ── Mode A: UDP broadcast ─────────────────────────────────────────────────
@@ -277,7 +284,7 @@ export function useSimInput(): UseSimInputResult {
   const startWs = useCallback((url: string) => {
     stopSim()
     modeRef.current = 'ws'
-    nmeaPartialRef.current = { lat: 0, lng: 0, altFt: 0, speedKts: 0, trackDeg: 0, hasPos: false }
+    nmeaPartialRef.current = newNmeaState()
 
     let ws: WebSocket
     try {

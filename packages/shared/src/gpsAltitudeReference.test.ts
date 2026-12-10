@@ -7,6 +7,8 @@ import {
 // Arlanda: EGM96 geoid ~23.2 m.
 const ARLANDA = { lat: 59.652, lng: 17.919 }
 const GROUND_M = 41
+// A second site > 500 m away (Malmö, geoid ~35 m).
+const MALMO = { lat: 55.536, lng: 13.376 }
 
 function memStore() {
   const m = new Map<string, string>()
@@ -53,7 +55,10 @@ describe('ground check', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const store = memStore()
     await initGpsAltitudeReference({ platformDefault: 'ellipsoid', environment: 'android 36 app 2.0', store })
-    feed(25, 0)   // the device already reports sea level
+    feed(25, 0)   // the device already reports sea level: one site is not enough to override the default
+    expect(gpsAltitudeReference()).toBe('ellipsoid')
+    expect(warn).not.toHaveBeenCalled()
+    feed(25, 0, MALMO, 5_000_000)   // a second site agrees
     expect(gpsAltitudeReference()).toBe('msl')
     expect(warn).toHaveBeenCalledOnce()
     // Persisted for this environment...
@@ -83,6 +88,8 @@ describe('ground check', () => {
     expect(d.value).toBe('Geoid-corrected \u00b7 not verified yet')
     expect(d.mismatch).toBe(false)
     feed(25, 0)
+    expect(describeGpsAltitudeReference(gpsAltitudeReferenceStatus()).detail).toMatch(/second check at another site/)
+    feed(25, 0, MALMO, 5_000_000)
     d = describeGpsAltitudeReference(gpsAltitudeReferenceStatus(), () => '19 Oct')
     expect(d.value).toBe('Sea level \u00b7 verified 19 Oct')
     expect(d.mismatch).toBe(true)
@@ -98,6 +105,43 @@ describe('ground check', () => {
     expect(d.mismatch).toBe(false)
     noteGpsAltitudeSource('geoid')
     expect(describeGpsAltitudeReference(gpsAltitudeReferenceStatus()).value).toBe('Geoid-corrected \u00b7 not verified yet')
+  })
+
+  it('does not let a single site (e.g. a phone upstairs) override the platform default, nor the same site twice', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await initGpsAltitudeReference({ platformDefault: 'msl', environment: 'x' })
+    feed(25, 22)   // looks ellipsoidal (e.g. 22 m above the terrain model), default says sea level
+    feed(25, 22, {}, 5_000_000)   // same place again
+    expect(gpsAltitudeReference()).toBe('msl')
+    expect(gpsAltitudeReferenceStatus().candidate?.ref).toBe('ellipsoid')
+    feed(25, 0, MALMO, 9_000_000)   // another site agrees with the default: the doubt is cleared
+    expect(gpsAltitudeReferenceStatus().candidate).toBeNull()
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('a store that throws synchronously does not apply an unconfirmed verdict or break the fix', async () => {
+    const throwing = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError') } }
+    await initGpsAltitudeReference({ platformDefault: 'msl', environment: 'x', store: throwing })
+    expect(() => feed(25, 22)).not.toThrow()
+    expect(gpsAltitudeReference()).toBe('msl')
+    expect(gpsAltitudeReferenceStatus().candidate?.ref).toBe('ellipsoid')
+  })
+
+  it('a slow storage read does not overwrite a sample result that arrived meanwhile', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const slow = { getItem: () => gate.then(() => null), setItem: () => {} }
+    const init = initGpsAltitudeReference({ platformDefault: 'ellipsoid', environment: 'x', store: slow })
+    feed(25, 23)   // confirms the default (ellipsoid) while the read is pending
+    release()
+    await init
+    expect(gpsAltitudeReferenceStatus().source).toBe('verified')
+  })
+
+  it('ignores a drifting vertical fix', () => {
+    const wide = Array.from({ length: 30 }, (_, i) => 23 + (i % 2 ? 14 : -14))
+    expect(classifyOffsets(wide, 23).ref).toBeNull()
   })
 
   it('does not decide where the geoid height is unknown or small', async () => {

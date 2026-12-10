@@ -40,7 +40,7 @@ export type GpsState = 'lost' | 'noAlt'
 
 export const GPS_STATE_TEXT: Record<GpsState, { title: string; detail: string }> = {
   lost:  { title: 'GPS signal lost', detail: 'last known position, alerts not current' },
-  noAlt: { title: 'No GPS altitude', detail: 'alerts judged on position only' },
+  noAlt: { title: 'No GPS altitude', detail: 'alerts judged on position only; no flight log' },
 }
 
 export type StackLayout<T> = { cards: T[]; chips: T[]; overflow: number }

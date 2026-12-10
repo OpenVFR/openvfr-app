@@ -19,7 +19,13 @@
  *
  * The verdict is stored per environment (OS / browser / app version) and
  * re-checked when that changes; until then the platform default applies.
- * A verdict that contradicts the default is logged loudly: it means the
+ * A check needs a consistent vertical fix (middle half of the offsets within
+ * MAX_SPREAD_M) and one place per batch (SAME_SITE_M). A verdict that
+ * contradicts the default is NOT applied on one site's evidence (a phone
+ * upstairs or a local terrain-model error would flip a correct default):
+ * it is kept as a candidate and applied when a second check at a site at
+ * least CONFIRM_DISTANCE_M away agrees; a second site that agrees with the
+ * default clears it. An applied contradiction is logged loudly: the
  * platform changed and ./geoid.ts's platform rule needs updating.
  *
  * Platform-free: the app calls initGpsAltitudeReference() once at startup
@@ -29,6 +35,7 @@
 import type { KeyValueStore } from './persistedCache'
 import type { GpsAltitudeSource } from './gpsAltitude'
 import { geoidHeightM } from './geoid'
+import { distM } from './gpsPolicy'
 
 export type GpsAltitudeRef = 'ellipsoid' | 'msl'
 
@@ -71,10 +78,29 @@ const MIN_SAMPLES = 20
 const MIN_GEOID_M = 12
 /** How close the median must be to N (ellipsoid) or 0 (msl). */
 const TOLERANCE_M = 8
+/** The middle half of the offsets must lie within this: a consistent vertical fix, not a drifting one. */
+const MAX_SPREAD_M = 10
+/**
+ * A verdict that CONTRADICTS the platform default (the platform changed) must be seen twice, at sites this far apart. One
+ * site can be wrong for a reason that stays: a phone upstairs in a building (+10-20 m above the terrain model) or a local
+ * terrain-model error would otherwise flip a correct default and put every altitude 80-125 ft off.
+ */
+const CONFIRM_DISTANCE_M = 500
+/** One batch of samples = one place: a sample farther than this from the batch's first one starts a new batch (flight or drive in between). Smaller than CONFIRM_DISTANCE_M, so a batch never spans two "sites". */
+const SAME_SITE_M = 300
 /** Samples farther than this from the running median are dropped as outliers. */
 const OUTLIER_M = 40
 
 const STORAGE_KEY = 'openvfr.gpsAltitudeReference'
+const CANDIDATE_KEY = 'openvfr.gpsAltitudeReference.candidate'
+
+/** A contradicting result waiting for confirmation at a second site (not applied). */
+export interface GpsAltitudeRefCandidate {
+  ref: GpsAltitudeRef
+  environment: string
+  lat: number
+  lng: number
+}
 
 /**
  * The decision for a set of offsets (raw - ground, m) at geoid height N.
@@ -86,6 +112,8 @@ export function classifyOffsets(offsetsM: readonly number[], geoidM: number): { 
   const mid = sorted.length >> 1
   const medianM = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
   if (offsetsM.length < MIN_SAMPLES || Math.abs(geoidM) < MIN_GEOID_M) return { ref: null, medianM }
+  const q = (f: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * f))]!
+  if (q(0.75) - q(0.25) > MAX_SPREAD_M) return { ref: null, medianM }
   const nearEllipsoid = Math.abs(medianM - geoidM) <= TOLERANCE_M
   const nearMsl = Math.abs(medianM) <= TOLERANCE_M
   if (nearEllipsoid && !nearMsl) return { ref: 'ellipsoid', medianM }
@@ -98,11 +126,16 @@ let platformDefault: GpsAltitudeRef = 'msl'
 let environment = ''
 let kv: KeyValueStore | null = null
 let verdict: GpsAltitudeRefVerdict | null = null
+let candidate: GpsAltitudeRefCandidate | null = null
 /** How the latest real fix's altitude was obtained (native only, see ./gpsAltitude.ts). */
 let lastSource: GpsAltitudeSource | null = null
 let offsets: number[] = []
 let geoidSum = 0
 let lastSampleAt = -Infinity
+/** Where the current batch of samples started. */
+let batchSite: { lat: number; lng: number } | null = null
+/** Bumped on every change of `verdict` / `candidate`, so a slow storage read in init never overwrites newer state. */
+let stateEpoch = 0
 const listeners = new Set<() => void>()
 
 /**
@@ -119,11 +152,22 @@ export async function initGpsAltitudeReference(opts: {
   environment = opts.environment
   kv = opts.store ?? null
   verdict = null
+  candidate = null
+  const epoch = ++stateEpoch
+  let storedVerdict: GpsAltitudeRefVerdict | null = null
+  let storedCandidate: GpsAltitudeRefCandidate | null = null
   try {
     const raw = await kv?.getItem(STORAGE_KEY)
     const v = raw ? (JSON.parse(raw) as GpsAltitudeRefVerdict) : null
-    if (v && v.environment === environment && (v.ref === 'ellipsoid' || v.ref === 'msl')) verdict = v
+    if (v && v.environment === environment && (v.ref === 'ellipsoid' || v.ref === 'msl')) storedVerdict = v
   } catch { /* unreadable: check again */ }
+  try {
+    const raw = storedVerdict ? null : await kv?.getItem(CANDIDATE_KEY)
+    const c = raw ? (JSON.parse(raw) as GpsAltitudeRefCandidate) : null
+    if (c && c.environment === environment && (c.ref === 'ellipsoid' || c.ref === 'msl') && Number.isFinite(c.lat) && Number.isFinite(c.lng)) storedCandidate = c
+  } catch { /* unreadable: no candidate */ }
+  // Assigned only if nothing changed meanwhile (a ground sample handled during the reads wins over the older stored state).
+  if (epoch === stateEpoch) { verdict = storedVerdict; candidate = storedCandidate }
   notify()
 }
 
@@ -150,6 +194,8 @@ export function gpsAltitudeReferenceStatus(): {
   source: 'verified' | 'platform-default'
   platformDefault: GpsAltitudeRef
   verdict: GpsAltitudeRefVerdict | null
+  /** A contradicting check awaiting confirmation at a second site; not applied. */
+  candidate: GpsAltitudeRefCandidate | null
   /** Native: how the latest fix's altitude was obtained, null before the first fix / on the web. */
   lastSource: GpsAltitudeSource | null
   pendingSamples: number
@@ -160,7 +206,7 @@ export function gpsAltitudeReferenceStatus(): {
 } {
   const n = offsets.length
   return {
-    ref: gpsAltitudeReference(), source: verdict ? 'verified' : 'platform-default', platformDefault, verdict, lastSource,
+    ref: gpsAltitudeReference(), source: verdict ? 'verified' : 'platform-default', platformDefault, verdict, candidate, lastSource,
     pendingSamples: n,
     pendingMedianM: n ? Math.round(classifyOffsets(offsets, geoidSum / n).medianM * 10) / 10 : null,
     pendingGeoidM: n ? Math.round((geoidSum / n) * 10) / 10 : null,
@@ -202,7 +248,10 @@ export function describeGpsAltitudeReference(
     ? ` Checked against the terrain while stationary on the ground: raw GPS was ${v.medianOffsetM} m above the terrain where the geoid is ${v.geoidM} m (${v.samples} samples).`
     : ` Assumed for this platform; it is checked automatically against the terrain the next time the ${device} is stationary on the ground with GPS on${st.pendingSamples ? ` (${st.pendingSamples} samples so far${st.pendingMedianM != null ? `: raw GPS ${st.pendingMedianM} m above the terrain, geoid ${st.pendingGeoidM} m; it decides when that is within ${TOLERANCE_M} m of 0 or of the geoid height, with at least ${MIN_SAMPLES} samples. Indoors, upstairs or with a weak vertical fix it stays undecided` : ''})` : ''}.`
   const warn = mismatch ? ' This differs from what the platform is known to report: the measured reference is used.' : ''
-  return { value, detail: how + check + warn, mismatch }
+  const pending = !v && st.candidate
+    ? ` One ground check differed from what the platform is known to report; it is applied only when a second check at another site agrees (until then the platform default is used).`
+    : ''
+  return { value, detail: how + check + warn + pending, mismatch }
 }
 
 export function subscribeGpsAltitudeReference(fn: () => void): () => void {
@@ -227,6 +276,9 @@ export function observeGroundSample(s: GroundSample): void {
   if (s.t - lastSampleAt < MIN_SAMPLE_SPACING_MS) return
   const n = geoidHeightM(s.lat, s.lng)
   if (n == null || Math.abs(n) < MIN_GEOID_M) return
+  // One batch = one place (anchored at the batch's first sample, so slow drift across a site is not mixed in either).
+  if (batchSite && distM(batchSite, s) > SAME_SITE_M) { offsets = []; geoidSum = 0 }
+  if (offsets.length === 0) batchSite = { lat: s.lat, lng: s.lng }
   const offset = s.rawAltM - s.groundElevM
   if (offsets.length >= 5) {
     const median = classifyOffsets(offsets, n).medianM
@@ -243,23 +295,47 @@ export function observeGroundSample(s: GroundSample): void {
     notify()
     return
   }
-  verdict = {
+  const result: GpsAltitudeRefVerdict = {
     ref, environment, checkedAt: new Date(s.t).toISOString(),
     medianOffsetM: Math.round(medianM * 10) / 10, geoidM: Math.round(geoidM * 10) / 10, samples: offsets.length,
   }
+  const site = batchSite ?? { lat: s.lat, lng: s.lng }
   offsets = []
   geoidSum = 0
   if (ref !== platformDefault) {
+    if (!(candidate?.ref === ref && distM(candidate, site) >= CONFIRM_DISTANCE_M)) {
+      // First contradicting result (or the same place again / a different answer): keep the default, wait for a second site.
+      if (candidate?.ref !== ref) setCandidate({ ref, environment, ...site })
+      notify()
+      return
+    }
     console.warn(`[gps-altitude] this device's GPS altitude is ${ref === 'msl' ? 'already above mean sea level' : 'above the WGS-84 ellipsoid'}, ` +
-      `not ${platformDefault === 'msl' ? 'sea level' : 'ellipsoidal'} as assumed for the platform (median offset ${verdict.medianOffsetM} m, geoid ${verdict.geoidM} m, ` +
-      `${verdict.samples} samples, ${environment}). Using the measured reference; update the default (native: apps/native/index.js, web: gpsAltitudeIsEllipsoidal in @open-vfr/shared/geoid).`)
+      `not ${platformDefault === 'msl' ? 'sea level' : 'ellipsoidal'} as assumed for the platform (median offset ${result.medianOffsetM} m, geoid ${result.geoidM} m, ` +
+      `${result.samples} samples, confirmed at two sites, ${environment}). Using the measured reference; update the default (native: apps/native/index.js, web: gpsAltitudeIsEllipsoidal in @open-vfr/shared/geoid).`)
   }
-  void Promise.resolve(kv?.setItem(STORAGE_KEY, JSON.stringify(verdict))).catch(() => {})
+  setCandidate(null)   // agrees with the default, or was just confirmed
+  verdict = result
+  stateEpoch++
+  persist(STORAGE_KEY, JSON.stringify(result))
   notify()
+}
+
+function setCandidate(c: GpsAltitudeRefCandidate | null): void {
+  if (!c && !candidate) return
+  candidate = c
+  stateEpoch++
+  persist(CANDIDATE_KEY, c ? JSON.stringify(c) : '')
+}
+
+/** Best-effort write: a store that throws (localStorage quota / blocked, sync) or rejects (async) must never break a fix or leave state half-updated, so callers set module state first. */
+function persist(key: string, value: string): void {
+  try {
+    void Promise.resolve(kv?.setItem(key, value)).catch(() => {})
+  } catch { /* unavailable: the state still holds for this session */ }
 }
 
 /** Test-only reset. */
 export function __resetGpsAltitudeReferenceForTests(): void {
-  platformDefault = 'msl'; environment = ''; kv = null; verdict = null; lastSource = null
-  offsets = []; geoidSum = 0; lastSampleAt = -Infinity; listeners.clear()
+  platformDefault = 'msl'; environment = ''; kv = null; verdict = null; candidate = null; lastSource = null; stateEpoch = 0
+  offsets = []; geoidSum = 0; lastSampleAt = -Infinity; batchSite = null; listeners.clear()
 }

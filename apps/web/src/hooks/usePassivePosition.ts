@@ -9,7 +9,7 @@
  * permission was already granted and startup auto-enables Passive).
  */
 import { useEffect, useState } from 'react'
-import { ellipsoidToMslM } from '@open-vfr/shared/geoid'
+import { gpsAltitudeToMslM } from '@open-vfr/shared/gpsAltitude'
 import { gpsAltitudeReference } from '@open-vfr/shared/gpsAltitudeReference'
 
 export interface PassivePosition {
@@ -44,6 +44,9 @@ export function usePassivePosition(active: boolean): { position: PassivePosition
     const id = navigator.geolocation.watchPosition(
       (p) => {
         setDenied(false)
+        // null = no altitude (none reported, or ellipsoidal where the geoid is unknown): never an uncorrected value.
+        const mslM = p.coords.altitude == null ? null
+          : gpsAltitudeToMslM(p.coords.altitude, p.coords.latitude, p.coords.longitude, gpsAltitudeReference())
         const pos = {
           lat: p.coords.latitude,
           lng: p.coords.longitude,
@@ -51,10 +54,7 @@ export function usePassivePosition(active: boolean): { position: PassivePosition
           headingDeg: p.coords.heading !== null && !Number.isNaN(p.coords.heading) ? p.coords.heading : null,
           speedKts: p.coords.speed !== null && Number.isFinite(p.coords.speed) ? p.coords.speed * 1.943844 : null,
           // Takeoff detection needs it (see @open-vfr/shared/autoFlyDetect).
-          altFt: p.coords.altitude == null || !Number.isFinite(p.coords.altitude) ? null
-            : (gpsAltitudeReference() === 'ellipsoid'
-              ? ellipsoidToMslM(p.coords.altitude, p.coords.latitude, p.coords.longitude)
-              : p.coords.altitude) * 3.28084,
+          altFt: mslM == null ? null : mslM * 3.28084,
         }
         setPosition(pos)
         // Throttled: a watch can fire every second.

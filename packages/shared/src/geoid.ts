@@ -74,18 +74,11 @@ export function geoidHeightM(lat: number, lng: number): number | null {
 }
 
 /**
- * Altitude above mean sea level (m) from a GPS height above the ellipsoid.
- * Outside the covered area the input is returned unchanged.
- */
-export function ellipsoidToMslM(heightM: number, lat: number, lng: number): number {
-  const n = geoidHeightM(lat, lng)
-  return n == null ? heightM : heightM - n
-}
-
-/**
  * Web only: whether this browser's Geolocation altitude is above the
- * ellipsoid (and so needs ellipsoidToMslM): browsers on Android pass Android's
- * value through; others report sea level. Native apps use ./gpsAltitude.ts.
+ * ellipsoid (and so needs the geoid correction, gpsAltitudeToMslM in
+ * ./gpsAltitude.ts, which gives null -- no altitude -- outside the grid):
+ * browsers on Android pass Android's value through; others report sea level.
+ * Native apps use mslAltitudeFromFix in ./gpsAltitude.ts.
  */
 export function gpsAltitudeIsEllipsoidal(platform: { userAgent?: string }): boolean {
   return /android/i.test(platform.userAgent ?? '')

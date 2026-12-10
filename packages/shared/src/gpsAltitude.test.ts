@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mslAltitudeFromFix } from './gpsAltitude'
+import { mslAltitudeFromFix, gpsAltitudeToMslM } from './gpsAltitude'
 
 describe('mslAltitudeFromFix', () => {
   const malmo = { lat: 55.536, lng: 13.376 }
@@ -14,8 +14,16 @@ describe('mslAltitudeFromFix', () => {
   it('uses altitude as sea level when the ground check says so', () => {
     expect(mslAltitudeFromFix({ ...malmo, altitude: 15, mslAltitude: null }, 'msl')).toEqual({ mslM: 15, source: 'raw' })
   })
-  it('keeps the ellipsoidal value outside the geoid grid', () => {
-    expect(mslAltitudeFromFix({ lat: 80, lng: 15, altitude: 20, mslAltitude: null })).toEqual({ mslM: 20, source: 'geoid' })
+  it('gives no altitude (not an uncorrected one) outside the geoid grid', () => {
+    expect(mslAltitudeFromFix({ lat: 80, lng: 15, altitude: 20, mslAltitude: null })).toBeNull()
+    expect(mslAltitudeFromFix({ lat: 80, lng: 15, altitude: 20, mslAltitude: 5 })).toEqual({ mslM: 5, source: 'os-msl' })
+    expect(mslAltitudeFromFix({ lat: 80, lng: 15, altitude: 20, mslAltitude: null }, 'msl')).toEqual({ mslM: 20, source: 'raw' })
+  })
+  it('gpsAltitudeToMslM: corrects only an ellipsoidal reference, never guesses', () => {
+    expect(gpsAltitudeToMslM(350, 59.652, 17.919, 'ellipsoid')!).toBeCloseTo(326.8, 0)
+    expect(gpsAltitudeToMslM(350, 59.652, 17.919, 'msl')).toBe(350)
+    expect(gpsAltitudeToMslM(350, 80, 15, 'ellipsoid')).toBeNull()
+    expect(gpsAltitudeToMslM(NaN, 59, 17, 'msl')).toBeNull()
   })
   it('returns null without any altitude', () => {
     expect(mslAltitudeFromFix({ ...malmo, altitude: null, mslAltitude: null })).toBeNull()

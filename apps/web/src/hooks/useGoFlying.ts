@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import type { GpsPosition, FlyingMode } from '../utils/gpsTypes'
-import { ellipsoidToMslM } from '@open-vfr/shared/geoid'
+import { gpsAltitudeToMslM } from '@open-vfr/shared/gpsAltitude'
 import { GPS_LOST_AFTER_MS } from '@open-vfr/shared/gpsPolicy'
 import { gpsAltitudeReference } from '@open-vfr/shared/gpsAltitudeReference'
 
@@ -149,12 +149,14 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
       (pos) => {
         lastFixAtRef.current = Date.now()
         setGpsLost(false)
+        // null = no altitude (none reported, or ellipsoidal where the geoid is unknown): never an uncorrected value.
+        const mslM = pos.coords.altitude == null ? null
+          : gpsAltitudeToMslM(pos.coords.altitude, pos.coords.latitude, pos.coords.longitude, gpsAltitudeReference())
         setPosition({
           lat:      pos.coords.latitude,
           lng:      pos.coords.longitude,
-          altFt:    pos.coords.altitude == null ? 0
-            : (gpsAltitudeReference() === 'ellipsoid' ? ellipsoidToMslM(pos.coords.altitude, pos.coords.latitude, pos.coords.longitude) : pos.coords.altitude) * 3.28084,
-          ...(pos.coords.altitude == null ? { noAlt: true as const } : {}),
+          altFt:    mslM == null ? 0 : mslM * 3.28084,
+          ...(mslM == null ? { noAlt: true as const } : {}),
           ...(pos.coords.altitude != null ? { rawAltM: pos.coords.altitude } : {}),
           ...(pos.coords.altitudeAccuracy != null ? { altAccuracyM: pos.coords.altitudeAccuracy } : {}),
           speedKts: (pos.coords.speed     ?? 0) * 1.94384,

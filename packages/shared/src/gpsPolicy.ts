@@ -64,7 +64,7 @@ export interface GpsFixLike { lat: number; lng: number; speedKts: number; accura
 
 const M_PER_DEG = 111_320
 
-function distM(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+export function distM(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const dLat = (b.lat - a.lat) * M_PER_DEG
   const dLng = (b.lng - a.lng) * M_PER_DEG * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180)
   return Math.hypot(dLat, dLng)
