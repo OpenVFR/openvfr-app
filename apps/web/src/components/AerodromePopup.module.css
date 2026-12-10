@@ -934,3 +934,10 @@
   border-radius: 4px;
   padding: 6px 8px;
 }
+
+/* The airspace a unit frequency belongs to, after its call sign */
+.freqArea {
+  color: var(--text-muted, #888);
+  font-size: 0.85em;
+  margin-left: 4px;
+}

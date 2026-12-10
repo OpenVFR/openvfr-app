@@ -18,6 +18,10 @@ import { splitPhoneNumbers } from '@open-vfr/shared/phoneTextSegments'
 import React, { useEffect, useState } from 'react'
 import { aerodromeFuelLabel } from '@open-vfr/shared/fuelTypes'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
+import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
+import { airspaceUnitFrequencies, type AirspaceUnitFrequency } from '@open-vfr/shared/airspaceUnits'
+import { loadTileGeoJson } from '../utils/geoJsonCache'
+import { tileUrlReady } from '../config'
 import * as Application from 'expo-application'
 import { buildReportProblemMailto, REPORT_PROBLEM_EMAIL } from '@open-vfr/shared/reportProblem'
 import { openExternal } from '../utils/openExternal'
@@ -257,6 +261,21 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feature?.icao, JSON.stringify(allRunwayWindEnds)])
 
+  // Units of the airspace the aerodrome lies in (approach / information), shown apart from its own frequencies
+  const [unitFreqs, setUnitFreqs] = useState<AirspaceUnitFrequency[]>([])
+  useEffect(() => {
+    let live = true
+    setUnitFreqs([])
+    if (feature?.lat == null || feature?.lng == null) return
+    const { lat, lng } = feature
+    tileUrlReady('airspace')
+      .then((key) => queryAirspaceAtPoint(lng, lat, { key, load: () => loadTileGeoJson('airspace') }))
+      .then((asp) => { if (live) setUnitFreqs(airspaceUnitFrequencies(asp, feature.elevation_ft, feature.frequencies ?? [])) })
+      .catch(() => {})
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feature?.icao, feature?.lat, feature?.lng])
+
   if (!feature) return null
 
   const freqs   = feature.frequencies ?? []
@@ -392,6 +411,18 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
                     <Row
                       key={i}
                       label={`${SERVICE_LABEL[f.service] ?? f.service}${f.callsign ? ` — ${formatCallsign(f.callsign)}` : ''}`}
+                      value={f.freq_mhz.toFixed(3)}
+                    />
+                  ))}
+                </Section>
+              )}
+
+              {unitFreqs.length > 0 && (
+                <Section title="Airspace frequencies">
+                  {unitFreqs.map((f, i) => (
+                    <Row
+                      key={i}
+                      label={`${SERVICE_LABEL[f.service] ?? f.service} — ${formatCallsign(f.callsign)} (${f.airspace})`}
                       value={f.freq_mhz.toFixed(3)}
                     />
                   ))}

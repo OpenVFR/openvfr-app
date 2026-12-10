@@ -43,6 +43,8 @@ import { aerodromeId } from '@open-vfr/shared/aerodromeId'
 import { setCircuitFocus, setMountedCard, setRelevantAerodrome, takePendingCircuitFocus, useCircuitFocus } from '../utils/aerodromeDetails'
 import { loadStations as loadStationsShared, type StationRecord } from '@open-vfr/shared/wxStations'
 import { countryDatasetSource } from '@open-vfr/shared/countryData'
+import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
+import { airspaceUnitFrequencies, type AirspaceUnitFrequency } from '@open-vfr/shared/airspaceUnits'
 import { IconChevronDown, IconChevronUp, IconHome, IconHomeFilled, IconMessageReport, IconX } from '@tabler/icons-react'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 
@@ -400,6 +402,17 @@ export default function AerodromePopup({
   // The club reporting points of this aerodrome are drawn from now on (and stay after the card closes).
   useEffect(() => { if (adId) setRelevantAerodrome(adId) }, [adId])
   useEffect(() => { setSelectedRunwayDesig(null) }, [p.icao])
+
+  // ── Units of the airspace the aerodrome lies in (approach / information), shown apart from its own frequencies ──
+  const [unitFreqs, setUnitFreqs] = useState<AirspaceUnitFrequency[]>([])
+  useEffect(() => {
+    let live = true
+    setUnitFreqs([])
+    queryAirspaceAtPoint(lng, lat, countryDatasetSource('airspace'))
+      .then((asp) => { if (live) setUnitFreqs(airspaceUnitFrequencies(asp, p.elevation_ft, p.frequencies ?? [])) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [lng, lat, p.elevation_ft, p.frequencies])
 
   // ── Sunrise / Sunset ─────────────────────────────────────────────────────
   const sunTimes = sunriseSunset(lat, lng)
@@ -790,6 +803,24 @@ export default function AerodromePopup({
                         <td className={css.freqType}>{serviceLabel(f.service)}</td>
                         <td className={css.freqMhz}>{f.freq_mhz.toFixed(3)}</td>
                         <td className={css.freqCallsign}>{formatCallsign(f.callsign)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Units of the surrounding airspace: called before the aerodrome, not the aerodrome's own */}
+            {unitFreqs.length > 0 && (
+              <div className={css.section}>
+                <div className={css.sectionTitle}>Airspace frequencies</div>
+                <table className={css.freqTable}>
+                  <tbody>
+                    {unitFreqs.map((f, i) => (
+                      <tr key={i} title={`${f.airspace} (class ${f.airspaceClass}, from ${f.lower})`}>
+                        <td className={css.freqType}>{serviceLabel(f.service)}</td>
+                        <td className={css.freqMhz}>{f.freq_mhz.toFixed(3)}</td>
+                        <td className={css.freqCallsign}>{formatCallsign(f.callsign)} <span className={css.freqArea}>{f.airspace}</span></td>
                       </tr>
                     ))}
                   </tbody>

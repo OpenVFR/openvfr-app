@@ -16,6 +16,7 @@
     "./airspaceGeometryCache": "./src/airspaceGeometryCache.ts",
     "./airspaceInForce": "./src/airspaceInForce.ts",
     "./airspaceQuery": "./src/airspaceQuery.ts",
+    "./airspaceUnits": "./src/airspaceUnits.ts",
     "./aerodromeId":     "./src/aerodromeId.ts",
     "./pprMode":         "./src/pprMode.ts",
     "./airspaceColors":  "./src/airspaceColors.ts",

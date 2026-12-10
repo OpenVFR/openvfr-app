@@ -18,6 +18,10 @@ longest runway's surface and size; both are listed in full below.
 **Info**
 - Sunrise and sunset (UTC). Check them against your landing time.
 - Frequencies.
+- **Airspace frequencies**: the units of the airspace the aerodrome lies
+  in (the approach or information unit you call before you reach it, such
+  as the approach unit of a TMA over an uncontrolled field), each with the
+  airspace it belongs to. They are not the aerodrome's own frequencies.
 - Runways: designators, length, width and surface.
 - Hours of operation, and whether the tower is open now, worked out from
   the published schedule. A hint appears if an active NOTAM might affect
