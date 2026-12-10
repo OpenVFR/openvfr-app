@@ -1,6 +1,5 @@
 /**
- * CountryList -- the list inside every country picker (first-run card and the
- * Settings dialog): alphabetical, a search field once there are more than
+ * CountryList -- the list inside the Settings home-country dialog: alphabetical, a search field once there are more than
  * COUNTRY_SEARCH_MIN countries, the chosen row scrolled into view, and a
  * "Suggested" tag on the country that matches the device's region.
  *

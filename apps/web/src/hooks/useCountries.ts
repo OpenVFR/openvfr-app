@@ -13,6 +13,7 @@ import {
   fetchAvailableCountries, resolveSelectedCountries, type AvailableCountry,
 } from '@open-vfr/shared/countries'
 import { setServedCountries } from '@open-vfr/shared/countryData'
+import { deviceRegionCode } from '@open-vfr/shared/countryList'
 import { API_BASE_URL } from '../utils/env'
 import { K_COUNTRIES_AVAILABLE as K_AVAILABLE, K_COUNTRIES_SELECTED as K_SELECTED } from '../utils/countryData'
 const REFRESH_MS  = 30 * 60 * 1000
@@ -61,7 +62,7 @@ export function useCountries(): CountriesState {
   }, [])
 
   // Joined key keeps the array identity stable across unrelated renders.
-  const selectedKey = resolveSelectedCountries(saved, available).join(',')
+  const selectedKey = resolveSelectedCountries(saved, available, deviceRegionCode()).join(',')
   const selected = useMemo(() => (selectedKey ? selectedKey.split(',') : []), [selectedKey])
 
   // No country picker online (multi-country model): this hook only publishes the

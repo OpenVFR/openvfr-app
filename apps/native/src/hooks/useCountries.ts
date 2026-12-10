@@ -21,6 +21,7 @@ import {
   getSafetyCountries, onSafetyCountriesChange,
 } from '@open-vfr/shared/countryData'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
+import { deviceRegionCode } from '@open-vfr/shared/countryList'
 import { settings as db } from '../db'
 import { API_BASE, homeCountry, setHomeCountry } from '../config'
 
@@ -44,7 +45,7 @@ function set(patch: Partial<State>) {
     // search covers them), and MapScreen derives the active set from the view,
     // route and position (@open-vfr/shared/countryScope) -- here only made to
     // contain the home country.
-    const home = resolveSelectedCountries(state.saved, state.available)[0] ?? DEFAULT_REGION_CODE
+    const home = resolveSelectedCountries(state.saved, state.available, deviceRegionCode())[0] ?? DEFAULT_REGION_CODE
     setHomeCountry(home)
     setServedCountries([home, ...(state.available ?? []).map(c => c.code)])
     if (!getActiveCountries().includes(home)) setActiveCountries([home])
@@ -102,7 +103,7 @@ export function useCountries(): {
     return () => { listeners.delete(setS) }
   }, [])
   // Joined key keeps the array identity stable across unrelated renders.
-  const selectedKey = resolveSelectedCountries(s.saved, s.available).join(',')
+  const selectedKey = resolveSelectedCountries(s.saved, s.available, deviceRegionCode()).join(',')
   const selected = useMemo(() => (selectedKey ? selectedKey.split(',') : []), [selectedKey])
   return {
     available: s.available, selected, setSelected: setSelectedCountries,

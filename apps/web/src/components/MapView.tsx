@@ -661,7 +661,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // list. One active country for now (MAX_SELECTED_COUNTRIES); the
   // landuse/hillshade/contour sources below follow it.
   // selectedRegions = the home country (Settings), not a filter: every served country is active (useCountries)
-  const { available: availableCountries, selected: selectedRegions, setSelected: setSelectedRegions } = useCountries()
+  const { available: availableCountries, selected: selectedRegions, setSelected: setSelectedRegions, chosen: countryChosen } = useCountries()
   const region = selectedRegions[0] ?? DEFAULT_REGION
   // Country the map's per-country sources currently point at (null until
   // the map exists). See the source-swap effects further down.
@@ -5206,6 +5206,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     onUnitsChange: setUnits,
     countries: availableCountries,
     selectedCountries: selectedRegions,
+    countryChosen,
     onSelectedCountriesChange: setSelectedRegions,
     theme,
     onThemeChange: setTheme,

@@ -190,7 +190,7 @@
     "./trafficCells": "./src/trafficCells.ts",
     "./basemapStack": "./src/basemapStack.ts",
     "./countryList": "./src/countryList.ts",
-    "./countryOnboarding": "./src/countryOnboarding.ts",
+    "./homeCountryText": "./src/homeCountryText.ts",
     "./modalGate": "./src/modalGate.ts",
     "./chartsIndex": "./src/chartsIndex.ts",
     "./chartDocument": "./src/chartDocument.ts",

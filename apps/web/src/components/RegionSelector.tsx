@@ -1,8 +1,8 @@
 /**
  * src/components/RegionSelector.tsx
  *
- * Country picker for Settings: a button showing the active country(ies) that
- * opens the same card as the first-run question (CountryCard). Picks are
+ * Home-country picker for Settings: a button showing the home country that
+ * opens the CountryCard dialog. Picks are
  * collected in a draft and applied on Done, so the map reloads once.
  */
 
@@ -12,6 +12,7 @@ import { IconChevronDown } from '@tabler/icons-react'
 import type { AvailableCountry } from '@open-vfr/shared/countries'
 import { COUNTRY_TESTER } from '@open-vfr/shared/countryTester'
 import { deviceLocaleTag, suggestedCountry } from '@open-vfr/shared/countryList'
+import { HOME_COUNTRY_HELP, HOME_COUNTRY_TITLE } from '@open-vfr/shared/homeCountryText'
 import CountryCard from './CountryCard'
 import cardCss from './CountryCard.module.css'
 import { useDialogFocus } from '../hooks/useDialogFocus'
@@ -51,8 +52,8 @@ export default function RegionSelector({ countries, selected, onChange, disabled
         id="country-select"
         className={css.select}
         aria-haspopup="dialog"
-        aria-label={`Country: ${names.join(', ') || 'none'}`}
-        title={disabled ? 'Not available during flight' : 'Choose country'}
+        aria-label={`${HOME_COUNTRY_TITLE}: ${names.join(', ') || 'none'}`}
+        title={disabled ? 'Not available during flight' : 'Choose home country'}
         disabled={disabled}
         onClick={() => { setDraft(selected); setOpen(true) }}
       >
@@ -65,8 +66,8 @@ export default function RegionSelector({ countries, selected, onChange, disabled
         <RegionDialog onClose={() => setOpen(false)}>
             <CountryCard
               titleId="country-dialog-title"
-              title="Country"
-              body="OpenVFR shows the map, airspace and aerodrome data of one country at a time."
+              title={HOME_COUNTRY_TITLE}
+              body={HOME_COUNTRY_HELP}
               countries={countries}
               selected={draft}
               suggested={suggestedCountry(countries, deviceLocaleTag())}
