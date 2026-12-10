@@ -9,8 +9,9 @@
  */
 import { useEffect, useState } from 'react'
 import {
-  configureCountryData, setActiveCountries, getActiveCountries, onActiveCountriesChange, invalidateCountryData,
+  configureCountryData, countryFileUrlReady, setActiveCountries, getActiveCountries, onActiveCountriesChange, invalidateCountryData,
 } from '@open-vfr/shared/countryData'
+import { configureDailyUsePlans } from '@open-vfr/shared/dailyUsePlan'
 import { resolveSelectedCountries, type AvailableCountry } from '@open-vfr/shared/countries'
 import { versionedTileUrl, waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { TILES_BASE_URL } from './env'
@@ -34,6 +35,17 @@ configureCountryData({
   whenReady: () => waitForTileManifest(TILES_BASE_URL),
 })
 onTileManifestChanged(invalidateCountryData)
+
+// Daily Use Plan of each active country (optional file `<cc>-activation.json`; a country without a plan has none: a 404 is normal).
+configureDailyUsePlans(async () => {
+  const files = await Promise.all(getActiveCountries().map(async (cc) => {
+    try {
+      const res = await fetch(await countryFileUrlReady(`${cc}-activation.json`))
+      return res.ok ? await res.json() as unknown : null
+    } catch { return null }
+  }))
+  return files.filter((f): f is NonNullable<typeof f> => f != null)
+})
 setActiveCountries(resolveSelectedCountries(
   readJson<string[]>(K_COUNTRIES_SELECTED) ?? [],
   readJson<AvailableCountry[]>(K_COUNTRIES_AVAILABLE),

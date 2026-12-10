@@ -23,6 +23,7 @@ import { airspaceEnded } from './airspaceInForce'
 import { supScheduleLine, supValidityLine } from './supSchedule'
 import type { DatasetSource } from './countryData'
 import type { AirspaceFrequency } from './radioFrequencies'
+import { dailyUsePlanLines, loadDailyUsePlans, type DailyUsePlan } from './dailyUsePlan'
 
 export interface AirspaceQueryFeature {
   class: string
@@ -61,9 +62,9 @@ function parseFrequencies(v: unknown): AirspaceFrequency[] | undefined {
 }
 
 /** The area's remarks; for an AIP supplement area led by its validity ("Not yet in force: ...") and, with a regular schedule, "Now: in / outside its scheduled hours". */
-function withSupLine(p: Record<string, unknown>): string | undefined {
+function withSupLine(p: Record<string, unknown>, plans: readonly DailyUsePlan[] = []): string | undefined {
   const remarks = p.remarks ? String(p.remarks) : ''
-  const out = [supValidityLine(p), supScheduleLine(p), remarks].filter(Boolean).join('\n')
+  const out = [supValidityLine(p), supScheduleLine(p), dailyUsePlanLines(String(p.name ?? ''), plans), remarks].filter(Boolean).join('\n')
   return out || undefined
 }
 
@@ -76,6 +77,7 @@ export async function queryAirspaceAtPoint(
   const key = typeof source === 'string' ? source : source.key
   if (!_fetchPromise || _promiseKey !== key) { _promiseKey = key; _fetchPromise = load(source) }
   await _fetchPromise
+  const plans = await loadDailyUsePlans()
 
   const out: AirspaceQueryFeature[] = []
   for (const f of _cache ?? []) {
@@ -94,7 +96,7 @@ export async function queryAirspaceAtPoint(
       lower:       String(p.lower    ?? ''),
       upper_ft:    Number(p.upper_ft ?? 0),
       lower_ft:    Number(p.lower_ft ?? 0),
-      remarks:     withSupLine(p),
+      remarks:     withSupLine(p, plans),
       frequencies: parseFrequencies(p.frequencies),
       coords:      ring,
     })

@@ -20,6 +20,7 @@ information dialog shows the same list.
 | Terrain along the route (profile, MSA) | EU-DEM via OpenTopoData |
 | METAR and TAF | NOAA Aviation Weather Center |
 | NOTAMs | FAA NOTAM Management Service |
+| Planned activity in Swedish restricted and danger areas | Daily Use Plan, LFV |
 | Model wind and winds aloft | Open-Meteo |
 | Live traffic | OpenSky Network (ADS-B), Open Glider Network (gliders) |
 

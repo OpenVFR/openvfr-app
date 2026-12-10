@@ -4,7 +4,8 @@
  */
 
 import { onTileManifestChanged } from '@open-vfr/shared/tileManifest'
-import { TILE_BASE, tileFileUrl, tileUrlReady, type TileKey } from '../config'
+import { configureDailyUsePlans } from '@open-vfr/shared/dailyUsePlan'
+import { TILE_BASE, activeCountry, tileFileUrl, tileFileUrlReady, tileUrlReady, type TileKey } from '../config'
 import { readCachedAssetJson } from './offlineCache'
 
 // ---------------------------------------------------------------------------
@@ -97,3 +98,12 @@ export function loadGeoJsonOnce(url: string): Promise<GeoJSON.FeatureCollection>
   }
   return p
 }
+
+// Daily Use Plan of the active country (optional file `<cc>-activation.json`: a country without a plan has none, a 404 is normal).
+// Network only: the plan changes several times a day, an old offline copy would be wrong.
+configureDailyUsePlans(async () => {
+  try {
+    const res = await fetch(await tileFileUrlReady(`${activeCountry()}-activation.json`), { credentials: 'include' })
+    return res.ok ? [await res.json() as unknown] : []
+  } catch { return [] }
+})

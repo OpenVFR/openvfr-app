@@ -77,7 +77,11 @@ On native the same switches are in the **Map display** sheet:
   airspace you are about to enter is not hidden.
 - The info bar at the bottom right shows the airspace band that is
   currently shown, the scale bar, and the (i) button for map data credits.
-- Tap an airspace for its name, class, type and limits.
+- Tap an airspace for its name, class, type and limits. For a Swedish
+  restricted or danger area the text starts with its entry in LFV's Daily
+  Use Plan: the planned times today and tomorrow, with the plan's version and
+  creation time, or "not listed". It is planned activity only, not a
+  clearance, and the plan changes several times a day: check the NOTAMs.
 
 ## Terrain colour
 
