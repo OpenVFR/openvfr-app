@@ -143,7 +143,10 @@ and links to the website's full credits page,
   commercial use of the combined app; see § License note below.
 * **[Länsstyrelserna – Vindbrukskollen](https://vbk.lansstyrelsen.se/)** — wind turbine heights and positions in Sweden (CC0 1.0; named as the source).
 * **[Energistyrelsen – Stamdataregister for vindkraftanlæg](https://ens.dk/analyser-og-statistik/data-oversigt-over-energisektoren)** — wind turbine heights and positions in Denmark (public register of the Danish Energy Agency; no explicit licence is published, credited as the source).
-* **[LFV](https://daim.lfv.se/echarts/dronechart/API/)** — en-route obstacle data in Sweden (masts, towers, chimneys) and the temporary restricted/danger areas set up by AIP supplements (CC BY 4.0 as published for LFV's open geodata services).
+* **[LFV](https://daim.lfv.se/echarts/dronechart/API/)** — en-route obstacle data in Sweden (masts, towers, chimneys) and the temporary restricted/danger areas set up by AIP supplements (CC BY 4.0 as published for LFV's open geodata services), the Daily Use Plan of planned activity in restricted and danger areas, and the aerodrome and airspace information of eAIP Sweden (© LFV).
+* **[Austro Control](https://www.austrocontrol.at/)** — the AIP Austria (aerodrome information, frequencies, circuits, routes) and the obstacle data set (© Austro Control GmbH, CC BY 4.0).
+* **[Naviair](https://aim.naviair.dk/)** and **[DFS](https://aip.dfs.de/basicVFR/)** — aerodrome information, frequencies, circuits and routes of Denmark (VFR Flight Guide) and Germany (AIP VFR and its visual charts); © Naviair / Trafikstyrelsen and © DFS, the source is shown with each value.
+* **[Bundesnetzagentur – Marktstammdatenregister](https://www.marktstammdatenregister.de/)**, **[DFS obstacle data set](https://aip.dfs.de/datasets/)**, **Land Niederösterreich**, **Land Steiermark**, **Land Vorarlberg** — wind turbine and obstacle data of Germany and Austria (dl-de/by-2-0, CC BY 4.0).
 * **[OpenFlightMaps](https://www.openflightmaps.org/)** — airspace, aerodromes,
   navaids, waypoints and runways. Licensed ODbL.
 * **[Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/)**

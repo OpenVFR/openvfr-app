@@ -126,9 +126,11 @@ them (from zoom 9, with more detail as you zoom in):
   in the card ("1000 ft (reference not stated)"); none is guessed. Notes
   the source gives a drawn circuit, such as "at least 150 m AGL on
   downwind", are listed under it.
-- **Fly-in routes**: an arrival route a club draws on its own map (for
-  example the way to join from the north) is drawn and switched like a
-  circuit and labelled with its name.
+- **Fly-in and fly-out routes**: an arrival or departure route a club draws
+  on its own map, or the aerodrome's published VFR routes (for example the
+  way to join from the north, or the way out to the west), is drawn and
+  switched like a circuit and labelled with its name. In Germany these
+  are read from the aerodrome's visual chart and still being checked (beta).
 - **Noise-sensitive areas** and other areas to avoid. Tap an area for its
   name, the height it applies below ("Avoid overflight below 700 ft AMSL")
   when the source gives one, and the source; the map itself shows no heights. Glider,

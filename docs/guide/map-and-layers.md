@@ -75,7 +75,7 @@ ropeways and zip lines from regional zoom, drag lifts only close in, with their 
 span a whole valley with no pylon in between, and the map has no height for them: check the official obstacle charts
 in mountain areas. Both are on by default.
 
-**Traffic circuits** shows the circuits (and fly-in routes) drawn on the map and **Holding points** the orbit at each holding point; both are described under
+**Traffic circuits** shows the circuits (and the fly-in and fly-out routes) drawn on the map and **Holding points** the orbit at each holding point; both are described under
 [Local information](./aerodromes-and-briefing.md#local-information). The reporting points of an airfield's own chart or club map
 (shown as the VFR reporting point triangle) follow the **VFR reporting points** switch.
 
