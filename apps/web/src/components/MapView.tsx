@@ -206,7 +206,7 @@ function mapCountries(active: string): string[] {
 
 // MapLibre layer IDs we listen to for aerodrome clicks.
 // All layers that reference the ofm-aerodromes source.
-const AERODROME_LAYERS = ['aerodromes-icon', 'aerodromes-label']
+const AERODROME_LAYERS = ['aerodromes-icon', 'aerodromes-letter', 'aerodromes-label']
 
 // ── Glide range circle helper ─────────────────────────────────────────────
 // Returns a GeoJSON Polygon approximating a circle of `radiusNm` NM centered

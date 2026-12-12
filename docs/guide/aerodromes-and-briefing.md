@@ -50,6 +50,8 @@ the runways. The card shows a **Parachuting** / **Model flying** badge. They com
 OpenAIP and the model flying areas within 1.5 km. A missing symbol does not mean there is no such activity: listen
 out on the frequency.
 
+**Glider and ultralight sites.** Their symbol is a ring with the runway through it and an upright **G** (glider site) or **M** (ultralight / microlight site) in the middle; other private fields keep the small plain ring. Parachute drop zones (areas) carry a parachute symbol at their middle, from about 1:1,000,000.
+
 **Unverified strips.** Small strips and microlight fields that no aviation
 source lists, but OpenStreetMap does, are on the map with a small **dashed
 circle**. Their card says **Unverified (OSM)**: the strip may be private,

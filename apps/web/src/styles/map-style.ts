@@ -4,7 +4,7 @@ import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
 import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, RUNWAY_COLORS } from '@open-vfr/shared/featureColors'
-import { AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import {
   RUNWAY_LABEL_DEFAULT_SIZE,
   RUNWAY_LABEL_DEFAULT_OPACITY,
@@ -396,6 +396,7 @@ export const AIRSPACE_BASE_FILTERS: Readonly<Record<string, FilterSpecification>
   'airspace-border-glider': GLIDER_FILTER,
   'airspace-label-glider': GLIDER_FILTER,
   'airspace-fill-para': PARA_FILTER,
+  'airspace-symbol-para': PARA_FILTER,
   'airspace-inset-para': PARA_FILTER,
   'airspace-border-para': PARA_FILTER,
   'airspace-label-para': PARA_FILTER,
@@ -486,7 +487,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
     label: 'Parachute drop zones',
     hint: 'Parachute drop zones: areas where parachutists jump and descend under canopy. Check the activity (NOTAM, the club) before entering.',
     cssClass: 'groupPara',
-    layerIds: ['airspace-fill-para', 'airspace-inset-para', 'airspace-border-para', 'airspace-label-para'],
+    layerIds: ['airspace-fill-para', 'airspace-inset-para', 'airspace-border-para', 'airspace-label-para', 'airspace-symbol-para'],
     defaultOn: true,
     section: 'Airspace',
   },
@@ -539,7 +540,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
     label: 'Aerodromes',
     cssClass: 'groupAerodromes',
     // helipad-osm: OSM helipads (aeroways source), not official heliports
-    layerIds: ['aerodromes-icon', 'aerodromes-label', 'aerodromes-atc-ring', 'aerodromes-notam-hint', 'helipad-osm',
+    layerIds: ['aerodromes-icon', 'aerodromes-letter', 'aerodromes-label', 'aerodromes-atc-ring', 'aerodromes-notam-hint', 'helipad-osm',
       'aerodromes-parachuting', 'aerodromes-model-flying'],
     defaultOn: true,
     section: 'Aerodromes',
@@ -1386,6 +1387,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
       // ── Layer 7: Glider areas (GLDR) and model flying areas (MODEL), one switch each — default off ──────────
       ...activityLayers('glider', GLIDER_FILTER, AC.gldrFill, AC.gldrBorder),
       ...activityLayers('para', PARA_FILTER, AC.paraFill, AC.paraBorder),
+      { ...PARA_ZONE_SYMBOL_LAYER, source: 'ofm', layout: { ...PARA_ZONE_SYMBOL_LAYER.layout, visibility: 'none' } } as unknown as StyleSpecification['layers'][number],
       ...activityLayers('model', MODEL_FILTER, AC.modelFill, AC.modelBorder),
       ...activityLayers('nra', NRA_FILTER, AC.nraFill, AC.nraBorder),
       ...activityLayers('lfa', LFA_FILTER, AC.lfaFill, AC.lfaBorder),
@@ -1803,6 +1805,9 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           'icon-ignore-placement': false,
         },
       },
+
+      // upright G / M over the glider and ultralight symbols
+      { ...AERODROME_LETTER_LAYER, source: 'ofm-aerodromes' } as unknown as StyleSpecification['layers'][number],
 
       // ── Layer 12a: parachuting / model flying symbols near the aerodrome (shared spec, own positions) ──
       ...AERODROME_ACTIVITY_LAYERS.map((l) => ({ ...l, source: AERODROME_ACTIVITY_SOURCE }) as unknown as StyleSpecification['layers'][number]),

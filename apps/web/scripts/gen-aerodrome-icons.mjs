@@ -11,7 +11,9 @@
 //           civ-open  open circle    -- civil, uncontrolled
 //           mil       filled red     -- military
 //           joint     filled circle in a red ring -- joint civil/military
-//           minor     small faint ring -- private / ultralight / glider
+//           minor     small faint ring -- private
+//           glider    ring, runway behind it -- glider site (the G is the upright ad-letter-g)
+//           ulm       ring, runway behind it -- ultralight / microlight site (ad-letter-m)
 //     bar   hard      solid runway (paved)
 //           soft      outlined runway (grass, gravel, ...)
 //           none      no runway data
@@ -32,6 +34,9 @@ const KINDS = {
   mil: { r: 7, fill: MILITARY, stroke: EDGE, sw: 1.6, color: MILITARY },
   joint: { r: 7, fill: CIVIL, stroke: EDGE, sw: 1.6, color: CIVIL, ring: MILITARY },
   minor: { r: 5, fill: EDGE, stroke: MINOR, sw: 1.8, color: MINOR, opacity: 0.85, small: true },
+  // lettered sites: a bigger ring so the letter reads, the runway drawn BEHIND the ring so it sticks out on both sides
+  glider: { r: 7, fill: EDGE, stroke: MINOR, sw: 1.8, color: MINOR, opacity: 0.95, behind: true },
+  ulm: { r: 7, fill: EDGE, stroke: MINOR, sw: 1.8, color: MINOR, opacity: 0.95, behind: true },
 }
 
 function bar(kind, style) {
@@ -48,6 +53,12 @@ function bar(kind, style) {
     : `<rect x="${x}" y="${y}" width="${w}" height="${len}" rx="0.6" fill="${EDGE}" stroke="${k.color}" stroke-width="1.4"/>`
 }
 
+// Letters as strokes (no font needed: the native PNGs are rasterised without one), centred on (14, 14), 8 high.
+const LETTERS = {
+  G: 'M17.4,11.4C16.6,10.2 15.4,9.6 14,9.6C11.6,9.6 10.2,11.4 10.2,14C10.2,16.6 11.6,18.4 14,18.4C15.8,18.4 17.4,17.4 17.4,15.2V14.4H14.2',
+  M: 'M10.6,18.2V9.8L14,15L17.4,9.8V18.2',
+}
+
 function svg(body, opacity) {
   const g = opacity ? `<g opacity="${opacity}">${body}</g>` : body
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">${g}</svg>\n`
@@ -59,9 +70,16 @@ for (const [kind, k] of Object.entries(KINDS)) {
     const ring = k.ring ? `<circle cx="14" cy="14" r="${k.r + 2.6}" fill="none" stroke="${k.ring}" stroke-width="2"/>` : ''
     const circle = `<circle cx="14" cy="14" r="${k.r}" fill="${k.fill}" stroke="${k.stroke}" stroke-width="${k.sw}"/>`
     const id = `ad-${kind}-${style}`
-    writeFileSync(join(OUT_DIR, `${id}.svg`), svg(ring + circle + bar(kind, style), k.opacity))
+    // lettered kinds: runway first, ring on top (the letter is drawn by its own upright layer)
+    const body = k.behind ? ring + bar(kind, style) + circle : ring + circle + bar(kind, style)
+    writeFileSync(join(OUT_DIR, `${id}.svg`), svg(body, k.opacity))
     written.push(id)
   }
+}
+for (const L of ['G', 'M']) {
+  const path = `<path d="${LETTERS[L]}" fill="none" stroke="${MINOR}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`
+  writeFileSync(join(OUT_DIR, `ad-letter-${L.toLowerCase()}.svg`), svg(path, 0.95))
+  written.push(`ad-letter-${L.toLowerCase()}`)
 }
 {
   const d = 3.2

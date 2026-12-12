@@ -12,7 +12,7 @@
  *
  * Images (public/poi_icons/<id>.svg, native assets/poi_icons/<id>.png):
  *   ad-<kind>-<bar>  kind: civ (controlled), civ-open (uncontrolled), mil,
- *                    joint, minor (private / ultralight / glider)
+ *                    joint, minor (private), glider, ulm (ultralight / microlight); the G / M letter over them is the separate, upright layer AERODROME_LETTER_LAYER
  *                    bar:  hard (paved), soft (unpaved), none (no runway data)
  *   ad-closed, ad-heliport, ad-heliport-mil
  *   ad-osm           unverified strip from OpenStreetMap only (`source: "osm"`):
@@ -20,13 +20,14 @@
  *   ad-airport       the older plain symbol, for data without these properties
  */
 
-export const AERODROME_SYMBOL_KINDS = ['civ', 'civ-open', 'mil', 'joint', 'minor'] as const
+export const AERODROME_SYMBOL_KINDS = ['civ', 'civ-open', 'mil', 'joint', 'minor', 'glider', 'ulm'] as const
 export const AERODROME_SYMBOL_BARS = ['hard', 'soft', 'none'] as const
 
 /** Every runway-symbol image id (generated SVGs/PNGs). */
 export const AERODROME_SYMBOL_IDS: string[] = [
   ...AERODROME_SYMBOL_KINDS.flatMap((k) => AERODROME_SYMBOL_BARS.map((b) => `ad-${k}-${b}`)),
   'ad-closed',
+  'ad-letter-g', 'ad-letter-m',
 ]
 
 /** Symbol colours: the single source for the generated images
@@ -79,7 +80,9 @@ export const aerodromeIconImage: unknown[] = [
       'match', ['get', 'ad_use'],
       'military', 'mil',
       'joint', 'joint',
-      ['private', 'ultralight', 'glider'], 'minor',
+      'glider', 'glider',
+      'ultralight', 'ulm',
+      'private', 'minor',
       ['case', ['==', ['get', 'towered'], true], 'civ', 'civ-open'],
     ],
     '-',
@@ -93,6 +96,21 @@ export const aerodromeIconImage: unknown[] = [
  *  `icon-rotation-alignment: 'map'` so it keeps the true runway direction
  *  when the map is turned (track up). */
 export const aerodromeIconRotate: unknown[] = ['coalesce', ['get', 'rwy_brg'], 0]
+
+/** Upright letters over the glider (G) and ultralight (M) aerodrome symbols: the symbol turns with its runway, the letter must not. */
+export const AERODROME_LETTER_IMAGES = ['ad-letter-g', 'ad-letter-m'] as const
+export const AERODROME_LETTER_LAYER = {
+  id: 'aerodromes-letter',
+  type: 'symbol',
+  minzoom: 9,
+  filter: ['in', ['get', 'ad_use'], ['literal', ['glider', 'ultralight']]],
+  layout: {
+    'icon-image': ['case', ['==', ['get', 'ad_use'], 'glider'], 'ad-letter-g', 'ad-letter-m'],
+    // the size of the symbol under it (web values; native scales them down like its symbol layer)
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.7, 10, 0.8, 13, 1],
+    'icon-allow-overlap': true, 'icon-ignore-placement': true,
+  },
+} as const
 
 /** Windsock glyph (public/poi_icons/ad-windsock.svg; native PNG by scripts/gen-poi-icons.mjs). */
 export const WINDSOCK_IMAGE = 'ad-windsock'
@@ -176,6 +194,25 @@ export const OSM_MODEL_FIELD_LAYER = {
 /** Activity symbols beside an aerodrome (public/poi_icons/ad-act-*.svg; native PNGs by scripts/gen-poi-icons.mjs). */
 export const PARACHUTING_IMAGE = 'ad-act-para'
 export const MODEL_FLYING_IMAGE = 'ad-act-model'
+
+/**
+ * The parachute symbol at the middle of a parachute drop zone (airspace class PARA, a polygon: a symbol layer puts its icon
+ * at the polygon's label point): the zone is a hazard, so it is marked, not only outlined. From z7 (a zone is some km wide),
+ * under the "Parachute drop zones" switch. Never hides a label or another symbol, and nothing hides it.
+ */
+export const PARA_ZONE_SYMBOL_LAYER = {
+  id: 'airspace-symbol-para',
+  type: 'symbol',
+  minzoom: 7,
+  filter: ['==', ['get', 'class'], 'PARA'],
+  layout: {
+    'icon-image': PARACHUTING_IMAGE,
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 7, 0.55, 12, 0.9, 15, 1.1],
+    // always drawn: with collision on, other symbols hid it (checked at 1:264k over Denmark). A zone cut at a tile edge may
+    // show one symbol per piece.
+    'icon-allow-overlap': true, 'icon-ignore-placement': true,
+  },
+} as const
 
 /**
  * Activity symbols near an aerodrome, as VFR charts draw them: a parachute canopy where the data says parachute jumping

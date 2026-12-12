@@ -9,7 +9,7 @@ import {
 import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
 import { NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
-import { AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, aerodromeActivityPoints, MODEL_FLYING_IMAGE, PARACHUTING_IMAGE, OSM_HELIPAD_IMAGE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_IMAGE, OSM_MODEL_FIELD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, aerodromeActivityPoints, MODEL_FLYING_IMAGE, PARACHUTING_IMAGE, OSM_HELIPAD_IMAGE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_IMAGE, OSM_MODEL_FIELD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Linking, useWindowDimensions, AppState } from 'react-native'
 import {
   Map,
@@ -1557,6 +1557,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     L({ id: 'as-fill-r', type: 'fill', filter: filterRed, paint: { 'fill-color': AC.rFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
     L({ id: 'as-fill-tra', type: 'fill', filter: ['all', filterRestricted, ['==', ['get', 'class'], 'TRA']], paint: { 'fill-color': AC.traFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
     L({ id: 'as-fill-gldr', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'GLDR']], paint: { 'fill-color': AC.gldrFill, 'fill-opacity': 1 }, layout: { visibility: showGlider ? 'visible' : 'none' } }),
+    // the parachute symbol at the middle of each drop zone (PARA_ZONE_SYMBOL_LAYER), under the same switch
+    L({ ...PARA_ZONE_SYMBOL_LAYER, layout: { ...PARA_ZONE_SYMBOL_LAYER.layout, visibility: showPara !== false ? 'visible' : 'none' } }),
     L({ id: 'as-fill-para', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'PARA']], paint: { 'fill-color': AC.paraFill, 'fill-opacity': 1 }, layout: { visibility: showPara !== false ? 'visible' : 'none' } }),
     L({ id: 'as-fill-model', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'MODEL']], paint: { 'fill-color': AC.modelFill, 'fill-opacity': 1 }, layout: { visibility: showModel ? 'visible' : 'none' } }),
     L({ id: 'as-fill-nra', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'NRA']], paint: { 'fill-color': AC.nraFill, 'fill-opacity': 1 }, layout: { visibility: showNra ? 'visible' : 'none' } }),
@@ -1976,6 +1978,18 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
               }}
               type="symbol"
               minzoom={6}
+            />
+            {/* upright G / M over the glider and ultralight symbols (the symbol turns with its runway, the letter must not) */}
+            <Layer
+              id={AERODROME_LETTER_LAYER.id}
+              type="symbol"
+              minzoom={AERODROME_LETTER_LAYER.minzoom}
+              filter={AERODROME_LETTER_LAYER.filter as any}
+              layout={{
+                visibility: showAerodromes ? 'visible' : 'none',
+                ...AERODROME_LETTER_LAYER.layout,
+                'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 10, 0.55, 13, 0.7],
+              } as any}
             />
             <Layer
               id="aerodromes-label"
@@ -4562,7 +4576,15 @@ export const AviationMap = React.memo(function AviationMap({
           'ad-minor-hard':    require('../../assets/poi_icons/ad-minor-hard.png'),
           'ad-minor-soft':    require('../../assets/poi_icons/ad-minor-soft.png'),
           'ad-minor-none':    require('../../assets/poi_icons/ad-minor-none.png'),
+          'ad-glider-hard':require('../../assets/poi_icons/ad-glider-hard.png'),
+          'ad-glider-soft':require('../../assets/poi_icons/ad-glider-soft.png'),
+          'ad-glider-none':require('../../assets/poi_icons/ad-glider-none.png'),
+          'ad-ulm-hard': require('../../assets/poi_icons/ad-ulm-hard.png'),
+          'ad-ulm-soft': require('../../assets/poi_icons/ad-ulm-soft.png'),
+          'ad-ulm-none': require('../../assets/poi_icons/ad-ulm-none.png'),
           'ad-closed':        require('../../assets/poi_icons/ad-closed.png'),
+          'ad-letter-g':      require('../../assets/poi_icons/ad-letter-g.png'),
+          'ad-letter-m':      require('../../assets/poi_icons/ad-letter-m.png'),
           [OSM_STRIP_IMAGE]:  require('../../assets/poi_icons/ad-osm.png'),
           'ad-heliport-mil':  require('../../assets/poi_icons/ad-heliport-mil.png'),
           // Traffic silhouettes -- id-for-id parity with web's TRAFFIC_ICON_ENTRIES
