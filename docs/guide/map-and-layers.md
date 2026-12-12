@@ -39,6 +39,8 @@ there. Where a country publishes model flying areas (Sweden, Austria), those are
 
 **Glider areas / sectors** shows the glider sites (the small areas around a field where gliders launch) and, where the national gliding federation publishes them, its soaring sectors (Sweden: Svenska Segelflygförbundet's file, not part of the AIP, so check the current release). **Model flying areas** are a separate layer.
 
+**Parachute drop zones** (Denmark: areas named PARA-<place>, up to 12,000 ft) are drawn and alerted like a temporary reserved area, under **Restricted / danger / TRA**, which is on by default: parachutists fall and descend under canopy there, so they are not hidden with the glider areas.
+
 **Nature reserves** (NRA) are protected areas where you are asked to stay above a published minimum height to
 spare wildlife and breeding birds (Germany: 2000 ft above ground; Denmark's areas with sensitive fauna, birds and
 seals: up to 1000 ft). In Sweden, national parks and bird sanctuaries with flight rules are published as restricted
