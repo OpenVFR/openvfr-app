@@ -34,6 +34,7 @@ export type LayerState = {
   classG:     boolean   // RMZ / ATZ
   restricted: boolean   // R + TRA
   glider:     boolean   // Glider areas and soaring sectors (off by default)
+  para:       boolean   // Parachute drop zones (PARA, on by default: a hazard)
   model:      boolean   // Model flying areas (off by default)
   nra:        boolean   // Nature reserves (NRA, off by default)
   lfa:        boolean   // Military low-flying areas (LFA, off by default)
@@ -85,6 +86,7 @@ export const LAYER_DEFAULTS: LayerState = {
   classG:     true,
   restricted: true,
   glider:     false,
+  para:       true,
   model:      false,
   nra:        false,
   lfa:        false,
@@ -120,6 +122,7 @@ const AIRSPACE_GROUPS: Group[] = [
   { key: 'classG',     label: 'RMZ / ATZ / TMZ',        color: AC.gBorder     },
   { key: 'restricted', label: 'Restricted / danger / TRA', color: AC.rBorder     },
   { key: 'glider',     label: 'Glider areas / sectors', color: AC.gldrBorder  },
+  { key: 'para',       label: 'Parachute drop zones',   color: AC.paraBorder  },
   { key: 'model',      label: 'Model flying areas',     color: AC.modelBorder },
   { key: 'nra',        label: 'Nature reserves',        color: AC.nraBorder },
   { key: 'lfa',        label: 'Low-flying areas',       color: AC.lfaBorder },

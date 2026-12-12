@@ -83,7 +83,7 @@ export function profileLandingsNm(altitudeProfile: readonly ProfilePoint[]): num
 
 /** A "band" of airspace that crosses the route, for rendering as a floating band. */
 export type AirspaceCrossSection = {
-  class:    string   // 'C' | 'D' | 'E' | 'G' | 'R' | 'TRA' | 'GLDR' | 'MODEL' | 'NRA' | 'LFA'
+  class:    string   // 'C' | 'D' | 'E' | 'G' | 'R' | 'TRA' | 'GLDR' | 'MODEL' | 'PARA' | 'NRA' | 'LFA'
   type:     string   // raw OFMX codeType (CTR, TMA, D, R…)
   name:     string
   /** Limits in the published reference. AGL limits are the raw height above
@@ -196,6 +196,7 @@ const AIRSPACE_COLOURS: Record<string, ClassColours> = {
   TRA:   { fill: AIRSPACE_COLORS.traFill,  border: AIRSPACE_COLORS.traBorder },
   GLDR:  { fill: AIRSPACE_COLORS.gldrFill, border: AIRSPACE_COLORS.gldrBorder },
   MODEL: { fill: AIRSPACE_COLORS.modelFill, border: AIRSPACE_COLORS.modelBorder },
+  PARA:  { fill: AIRSPACE_COLORS.paraFill,  border: AIRSPACE_COLORS.paraBorder },
   NRA:   { fill: AIRSPACE_COLORS.nraFill,   border: AIRSPACE_COLORS.nraBorder },
   LFA:   { fill: AIRSPACE_COLORS.lfaFill,   border: AIRSPACE_COLORS.lfaBorder },
 }

@@ -72,6 +72,9 @@ export const AIRSPACE_COLORS = {
   nraBorder:   'rgba(0, 135, 135, 0.70)',
 
   /** Military low-flying area (LFA) */
+  // parachute drop zones: more present than the other activity areas (a hazard, shown by default)
+  paraFill:    'rgba(225, 100, 20, 0.12)',
+  paraBorder:  'rgba(225, 100, 20, 0.85)',
   lfaFill:     'rgba(110, 90, 160, 0.07)',
   lfaBorder:   'rgba(110, 90, 160, 0.70)',
 

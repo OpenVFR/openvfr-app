@@ -6,8 +6,10 @@ const m = (classes?: Record<string, string[]>) => ({ generated_at: 'x', countrie
 describe('optional airspace layers by country', () => {
   it('hides a layer no selected country has, shows it when one has', () => {
     const man = m({ se: ['CTR', 'GLDR'], de: ['CTR', 'NRA', 'LFA'] })
-    expect([...unavailableAirspaceLayers(man, ['se'])].sort()).toEqual(['lfa', 'model', 'nra'])
-    expect([...unavailableAirspaceLayers(man, ['se', 'de'])]).toEqual(['model'])
+    expect([...unavailableAirspaceLayers(man, ['se'])].sort()).toEqual(['lfa', 'model', 'nra', 'para'])
+    expect([...unavailableAirspaceLayers(man, ['se', 'de'])].sort()).toEqual(['model', 'para'])
+    // Denmark publishes parachute drop zones (class PARA): the switch is offered there
+    expect([...unavailableAirspaceLayers(m({ dk: ['C', 'PARA'] }), ['dk'])].sort()).toEqual(['glider', 'lfa', 'model', 'nra'])
   })
   it('errs on showing: no manifest, no class list, or no entry for the selected countries', () => {
     expect(unavailableAirspaceLayers(null, ['se']).size).toBe(0)

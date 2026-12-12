@@ -92,7 +92,7 @@ const SEVERITY_ACCENT: Record<Severity, string> = {
 const CLS_LABEL: Record<string, string> = {
   A: 'Class A', B: 'Class B', C: 'Class C', D: 'Class D',
   E: 'Class E', G: 'Class G', R: 'Restricted', TRA: 'TRA',
-  CTR: 'CTR', GLDR: 'Glider', MODEL: 'Model', NRA: 'Nature reserve', LFA: 'Low-flying area', RMZ: 'RMZ', ATZ: 'ATZ',
+  CTR: 'CTR', GLDR: 'Glider', MODEL: 'Model', PARA: 'Parachuting', NRA: 'Nature reserve', LFA: 'Low-flying area', RMZ: 'RMZ', ATZ: 'ATZ',
 }
 function clsLabel(cls: string, type: string): string {
   return CLS_LABEL[cls] ?? CLS_LABEL[type] ?? (cls || type)
@@ -107,6 +107,7 @@ function airspaceSeverityLabel(a: AirspaceAlert): string {
   if (a.type === 'CTR') return `CTR ${a.cls}`
   if (a.cls === 'GLDR') return 'GLIDER AREA'
   if (a.cls === 'MODEL') return 'MODEL FLYING'
+  if (a.cls === 'PARA') return 'PARACHUTING'
   if (a.cls === 'NRA') return 'NATURE RESERVE'
   if (a.cls === 'LFA') return 'LOW-FLYING AREA'
   return a.cls || a.type

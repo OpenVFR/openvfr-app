@@ -58,6 +58,7 @@ export function airspaceKindPhrase(cls: string, type: string): string {
     case 'TRA':   return 'Reserved area'
     case 'GLDR':  return 'Glider area'
     case 'MODEL': return 'Model flying area'
+    case 'PARA':  return 'Parachute drop zone'
     case 'NRA':   return 'Nature reserve'
     case 'LFA':   return 'Low flying area'
   }

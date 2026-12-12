@@ -18,7 +18,7 @@ The map combines a basemap with aviation layers. Open the layer panel (the
 
 | Group | Layers |
 |---|---|
-| Airspace | CTR, TMA / CTA, RMZ / ATZ / TMZ, Restricted / danger / TRA, Glider areas / sectors, Model flying areas, Nature reserves, Low-flying areas, Regional NOTAMs |
+| Airspace | CTR, TMA / CTA, RMZ / ATZ / TMZ, Restricted / danger / TRA, Parachute drop zones, Glider areas / sectors, Model flying areas, Nature reserves, Low-flying areas, Regional NOTAMs |
 | Aerodromes | Aerodromes, Runways & taxiways, Traffic circuits |
 | Navigation | VOR, NDB, Mandatory reporting points, VFR reporting points, Holding points, Obstacles, Landmarks, Places (web) |
 | Terrain | Land use, Power lines, Cableways & lifts, Hillshade, Contour lines, Terrain colour |
@@ -39,7 +39,7 @@ there. Where a country publishes model flying areas (Sweden, Austria), those are
 
 **Glider areas / sectors** shows the glider sites (the small areas around a field where gliders launch) and, where the national gliding federation publishes them, its soaring sectors (Sweden: Svenska Segelflygförbundet's file, not part of the AIP, so check the current release). **Model flying areas** are a separate layer.
 
-**Parachute drop zones** (Denmark: areas named PARA-<place>, up to 12,000 ft) are drawn and alerted like a temporary reserved area, under **Restricted / danger / TRA**, which is on by default: parachutists fall and descend under canopy there, so they are not hidden with the glider areas.
+**Parachute drop zones** (Denmark: areas named PARA-<place>, up to 12,000 ft) have their own switch, on by default, and their own alert category (a yellow alert by default, never fully off): parachutists fall and descend under canopy there, so they are not hidden with the glider areas. The data gives no activity times, so check the activity (NOTAM, the club) before entering.
 
 **Nature reserves** (NRA) are protected areas where you are asked to stay above a published minimum height to
 spare wildlife and breeding birds (Germany: 2000 ft above ground; Denmark's areas with sensitive fauna, birds and
@@ -50,7 +50,7 @@ military aircraft can be flying fast and low (Germany: 250 to 500 ft above groun
 keep a good lookout. On the web, hover a layer row for the same short explanation; tap an area on the map to see its
 name and height limits.
 
-Glider areas / sectors, Model flying areas, Nature reserves and Low-flying areas are only listed when at least one of your
+Parachute drop zones, Glider areas / sectors, Model flying areas, Nature reserves and Low-flying areas are only listed when at least one of your
 selected countries publishes that kind of area (today Nature reserves: Germany, Austria and Denmark; Low-flying areas: Germany). In a country
 without them the switch is hidden, not empty. Your on/off choice is kept for when you select a country that has them.
 

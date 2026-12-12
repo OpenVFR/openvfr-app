@@ -22,7 +22,7 @@ import { useUnits } from '../db/useSettings'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface AirspaceFeature {
-  class: string      // C | D | E | G | R | TRA | GLDR | MODEL
+  class: string      // C | D | E | G | R | TRA | GLDR | MODEL | PARA
   type: string       // CTR | TMA | CTA | D | P | R | …  (OFMX codeType)
   name: string
   upper: string      // human-readable ceiling, e.g. "FL095", "UNL", "3000ft MSL"
@@ -157,6 +157,7 @@ const TYPE_LABEL: Record<string, string> = {
   GLDR:  'Glider',
   [GLIDING_SECTOR_TYPE]: 'Gliding sector',
   MODEL: 'Model',
+  PARA:  'Parachute drop zone',
   NRA:   'Nature reserve',
   LFA:   'Low-flying area',
   RMZ:   'RMZ',
@@ -176,6 +177,7 @@ const CLASS_LABEL: Record<string, string> = {
   TRA:   'TRA',
   GLDR:  'Activity',
   MODEL: 'Activity',
+  PARA:  'Parachuting',
   NRA:   'Advisory',
   LFA:   'Military',
 }
@@ -207,6 +209,7 @@ function bandColor(cls: string, type?: string): string {
     case 'TRA':   return AC.traBorder
     case 'GLDR':  return AC.gldrBorder
     case 'MODEL': return AC.modelBorder
+    case 'PARA':  return AC.paraBorder
     case 'NRA':   return AC.nraBorder
     case 'LFA':   return AC.lfaBorder
     default:      return AC.gBorder

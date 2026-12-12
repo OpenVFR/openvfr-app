@@ -323,6 +323,7 @@ const AIRSPACE_FILL_LAYERS = [
   'airspace-fill-g',
   'airspace-fill-restricted',
   'airspace-fill-glider',
+  'airspace-fill-para',
   'airspace-fill-model',
   'airspace-fill-nra',
   'airspace-fill-lfa',

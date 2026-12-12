@@ -10,6 +10,7 @@ import { getServedCountries, onServedCountriesChange } from './countryData'
 const OPTIONAL_AIRSPACE_LAYERS: Readonly<Record<string, readonly string[]>> = {
   glider: ['GLDR'],
   model: ['MODEL'],
+  para: ['PARA'],
   nra: ['NRA'],
   lfa: ['LFA'],
 }

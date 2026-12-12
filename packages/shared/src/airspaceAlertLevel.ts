@@ -10,7 +10,7 @@
  * `info` but never ignored.
  */
 
-export type AirspaceCategory = 'restricted' | 'classA' | 'controlled' | 'classEF' | 'zones' | 'glider' | 'gliding' | 'model' | 'activity'
+export type AirspaceCategory = 'restricted' | 'classA' | 'controlled' | 'classEF' | 'zones' | 'glider' | 'gliding' | 'model' | 'parachute' | 'activity'
 import { GLIDING_SECTOR_TYPE } from './airspaceColors'
 
 export type AlertLevel = 'alert' | 'info' | 'ignore'
@@ -25,6 +25,7 @@ export const AIRSPACE_CATEGORIES: ReadonlyArray<{ key: AirspaceCategory; label: 
   { key: 'glider',     label: 'Glider areas',              canIgnore: true },
   { key: 'gliding',    label: 'Gliding sectors',           canIgnore: true },
   { key: 'model',      label: 'Model flying areas',        canIgnore: true },
+  { key: 'parachute',  label: 'Parachute drop zones',      canIgnore: false },
   { key: 'activity',   label: 'Nature reserves / low-flying / other', canIgnore: true },
 ]
 
@@ -40,6 +41,8 @@ export const DEFAULT_AIRSPACE_LEVELS: AirspaceAlertLevels = {
   // buildVirtualRadarProfile), whatever this level is.
   gliding:    'ignore',
   model:      'info',
+  // A drop zone is a hazard to everyone and the data has no activity times: a (yellow) alert by default, never fully off.
+  parachute:  'alert',
   activity:   'info',
 }
 
@@ -56,6 +59,7 @@ export function airspaceCategory(cls: string, type: string): AirspaceCategory {
   if (type === GLIDING_SECTOR_TYPE) return 'gliding'          // a federation's soaring sector (class GLDR)
   if (cls === 'GLDR') return 'glider'
   if (cls === 'MODEL') return 'model'
+  if (cls === 'PARA') return 'parachute'
   return 'activity'
 }
 
@@ -79,7 +83,7 @@ export function resolveAirspaceLevels(raw?: Partial<Record<string, unknown>> | n
 
 const ALERT_SEVERITY: Record<AirspaceCategory, 'red' | 'yellow'> = {
   restricted: 'red', classA: 'red', controlled: 'yellow', classEF: 'yellow', zones: 'yellow', glider: 'yellow', gliding: 'yellow', model: 'yellow',
-  activity: 'yellow',
+  parachute: 'yellow', activity: 'yellow',
 }
 
 /** The alert with its severity set by the category's level, or null to drop it. */

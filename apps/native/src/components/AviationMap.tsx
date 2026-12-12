@@ -151,6 +151,7 @@ export type AviationMapProps = {
   showRestricted?: boolean
   showGlider?:     boolean
   showModel?:      boolean
+  showPara?:       boolean
   /** Nature reserves (class NRA) */
   showNra?:        boolean
   /** Military low-flying areas (class LFA) */
@@ -1359,6 +1360,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   aeroWaysData,
   showGlider,
   showModel,
+  showPara,
   showNra,
   showLfa,
   showAerodromes,
@@ -1399,7 +1401,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   const filterZones      = mkFilter(['in', ['get', 'type'], ['literal', [...ZONE_TYPES]]])
   const filterRestricted = mkFilter(['any', ['in', ['get', 'class'], ['literal', ['R', 'TRA']]], isDanger])
   const filterRed        = mkFilter(['any', ['==', ['get', 'class'], 'R'], isDanger])
-  const filterActivity   = mkFilter(['in', ['get', 'class'], ['literal', ['GLDR', 'MODEL', 'NRA', 'LFA']]])
+  const filterActivity   = mkFilter(['in', ['get', 'class'], ['literal', ['GLDR', 'MODEL', 'PARA', 'NRA', 'LFA']]])
 
   // One static-colour layer set per airspace sub-class. iOS aborts at style
   // load when a colour property carries a data-driven expression on a GeoJSON
@@ -1539,6 +1541,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     { k: 'dng',   f: mkFilter(isDanger),                                col: AC.rBorder,     show: showRestricted, p: AS_PARAMS.dng },
     { k: 'tra',   f: subClass(filterRestricted, 'TRA'),                 col: AC.traBorder,   show: showRestricted, p: AS_PARAMS.r },
     { k: 'gldr',  f: subClass(filterActivity, 'GLDR'),                  col: AC.gldrBorder,  show: showGlider,     p: AS_PARAMS.act },
+    { k: 'para',  f: subClass(filterActivity, 'PARA'),                  col: AC.paraBorder,  show: showPara !== false, p: AS_PARAMS.act },
     { k: 'model', f: subClass(filterActivity, 'MODEL'),                 col: AC.modelBorder, show: showModel,      p: AS_PARAMS.act },
     { k: 'nra',   f: subClass(filterActivity, 'NRA'),                   col: AC.nraBorder,   show: !!showNra,      p: AS_PARAMS.act },
     { k: 'lfa',   f: subClass(filterActivity, 'LFA'),                   col: AC.lfaBorder,   show: !!showLfa,      p: AS_PARAMS.act },
@@ -1554,6 +1557,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     L({ id: 'as-fill-r', type: 'fill', filter: filterRed, paint: { 'fill-color': AC.rFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
     L({ id: 'as-fill-tra', type: 'fill', filter: ['all', filterRestricted, ['==', ['get', 'class'], 'TRA']], paint: { 'fill-color': AC.traFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
     L({ id: 'as-fill-gldr', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'GLDR']], paint: { 'fill-color': AC.gldrFill, 'fill-opacity': 1 }, layout: { visibility: showGlider ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-para', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'PARA']], paint: { 'fill-color': AC.paraFill, 'fill-opacity': 1 }, layout: { visibility: showPara !== false ? 'visible' : 'none' } }),
     L({ id: 'as-fill-model', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'MODEL']], paint: { 'fill-color': AC.modelFill, 'fill-opacity': 1 }, layout: { visibility: showModel ? 'visible' : 'none' } }),
     L({ id: 'as-fill-nra', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'NRA']], paint: { 'fill-color': AC.nraFill, 'fill-opacity': 1 }, layout: { visibility: showNra ? 'visible' : 'none' } }),
     L({ id: 'as-fill-lfa', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'LFA']], paint: { 'fill-color': AC.lfaFill, 'fill-opacity': 1 }, layout: { visibility: showLfa ? 'visible' : 'none' } }),
@@ -2246,6 +2250,7 @@ export const AviationMap = React.memo(function AviationMap({
   showRestricted = true,
   showGlider     = false,
   showModel      = false,
+  showPara       = true,
   showNra        = false,
   showLfa        = false,
   showAerodromes = true,
@@ -4031,6 +4036,7 @@ export const AviationMap = React.memo(function AviationMap({
           aeroWaysData={aeroWaysData}
           showGlider={showGlider}
           showModel={showModel}
+          showPara={showPara}
           showNra={showNra}
           showLfa={showLfa}
           showAerodromes={showAerodromes}
