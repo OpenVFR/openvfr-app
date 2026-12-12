@@ -277,7 +277,7 @@ function OfflineDataBody() {
         >
           <Text style={styles.warningTitle}>Route leaves the downloaded countries</Text>
           <Text style={styles.warningText}>
-            The planned route crosses {routeMissing.map(c => `${nameOf(c)} (${levelOf(c)}: ${mb(sizeAt(c)) || '?'})`).join(', ')}.
+            The planned route crosses {routeMissing.map(c => `${nameOf(c)} (${LEVEL_NAME[levelOf(c)]}: ${mb(sizeAt(c)) || '?'})`).join(', ')}.
             {routeMissing.every(hasAviationOnDevice)
               ? ' Its aviation data is on the device, but in flight and offline the map shows only the overview there (no roads, towns or terrain).'
               : ' Offline, airspace, obstacle and terrain checks there need that country\'s data.'} Tap to add.
@@ -289,7 +289,7 @@ function OfflineDataBody() {
         <View style={styles.warningBox}>
           <Text style={styles.warningTitle}>Route countries not downloaded yet</Text>
           <Text style={styles.warningText}>
-            The planned route crosses {routeNotYet.map(c => `${nameOf(c)} (${levelOf(c)}: ${mb(sizeAt(c)) || '?'})`).join(', ')}, selected
+            The planned route crosses {routeNotYet.map(c => `${nameOf(c)} (${LEVEL_NAME[levelOf(c)]}: ${mb(sizeAt(c)) || '?'})`).join(', ')}, selected
             below but not on this device. Tap &quot;Download for offline use&quot; before flying:
             {routeNotYet.every(hasAviationOnDevice)
               ? ' their aviation data is on the device, but in flight and offline the map shows only the overview there (no roads, towns or terrain).'
