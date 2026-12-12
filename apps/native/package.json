@@ -40,7 +40,8 @@
         "expo-file-system",
         "expo-secure-store",
         "expo-status-bar",
-        "@expo/ui"
+        "@expo/ui",
+        "expo-dev-client"
       ]
     },
     "autolinking": {
