@@ -35,6 +35,8 @@ export const PIPELINE_JOBS = {
   aeroways:     { label: 'Aeroways',                  when: 'ready' },
   landuse:      { label: 'Landuse',                   when: 'ready' },
   basemap:      { label: 'Basemap',                   when: 'ready' },
+  // Terrain relief archive; not scheduled (terrain does not change), a manual refresh after the served countries changed.
+  hillshade:    { label: 'Hillshade',                 when: 'ready' },
   build:        { label: 'Full build',                when: 'pending' },
 } as const satisfies Record<string, { label: string; when: 'ready' | 'pending'; countries?: readonly string[] }>
 
@@ -70,7 +72,7 @@ const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | n
   { id: 'aeroways',          file: cc => countryDatasetFile(cc, 'aeroways'),         job: 'aeroways' },
   { id: 'landuse',           file: cc => countryArchiveFile(cc, 'landuse'),          job: 'landuse' },
   { id: 'basemap',           file: cc => countryArchiveFile(cc, 'basemap'),          job: 'basemap' },
-  { id: 'hillshade',         file: cc => countryArchiveFile(cc, 'hillshade'),        job: null },
+  { id: 'hillshade',         file: cc => countryArchiveFile(cc, 'hillshade'),        job: 'hillshade' },
   { id: 'contours',          file: cc => countryArchiveFile(cc, 'contours'),         job: null },
 ]
 
