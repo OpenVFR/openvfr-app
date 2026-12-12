@@ -81,9 +81,11 @@ interface Props {
   onSourceChange: (source: 'metar' | 'station') => void
   wxLoading:    boolean
   wxSourceName: string | null
+  /** The weather requests failed outright (offline / server unreachable). */
+  wxFetchFailed?: boolean
 }
 
-export default function AerodromeWxSection({ icao, maxCrosswindKts, lat, lng, elevationFt, runways, wx, ambientWx, wxSource, onSourceChange, wxLoading, wxSourceName }: Props) {
+export default function AerodromeWxSection({ icao, maxCrosswindKts, lat, lng, elevationFt, runways, wx, ambientWx, wxSource, onSourceChange, wxLoading, wxSourceName, wxFetchFailed }: Props) {
   const styles = useThemedStyles(makeStyles)
   const daStyles = useThemedStyles(makeDaStyles)
   const wxStyles = useThemedStyles(makeWxStyles)
@@ -209,7 +211,10 @@ export default function AerodromeWxSection({ icao, maxCrosswindKts, lat, lng, el
 
         {wxSource === 'metar' && (
           <>
-            {!wxLoading && !wx?.metar && !wx?.taf && (
+            {!wxLoading && !wx?.metar && !wx?.taf && wxFetchFailed && (
+              <Text style={styles.muted}>Couldn't load weather — no internet connection. METAR/TAF and Weather station need a connection.</Text>
+            )}
+            {!wxLoading && !wx?.metar && !wx?.taf && !wxFetchFailed && (
               <Text style={styles.muted}>No METAR/TAF at {icao} or any nearby station — try Weather station above</Text>
             )}
 
@@ -304,7 +309,7 @@ export default function AerodromeWxSection({ icao, maxCrosswindKts, lat, lng, el
         {wxSource === 'station' && (
           <>
             {!ambientWx && (
-              <Text style={styles.muted}>Weather station data unavailable (offline, or Open-Meteo outage)</Text>
+              <Text style={styles.muted}>Weather station data unavailable — no internet connection (or the weather service is down)</Text>
             )}
 
             {ambientWx && (

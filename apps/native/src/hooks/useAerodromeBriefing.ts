@@ -41,6 +41,9 @@ export interface AerodromeBriefing {
   ambientWx:    AmbientWx | null
   notams:       NotamItem[]
   notamLoading: boolean
+  /** The weather / NOTAM request itself failed (no connection, server down) -- distinct from "nothing to report". */
+  wxFetchFailed:    boolean
+  notamFetchFailed: boolean
 }
 
 export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: number): AerodromeBriefing {
@@ -50,12 +53,15 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
   const [ambientWx, setAmbientWx] = useState<AmbientWx | null>(null)
   const [notams, setNotams] = useState<NotamItem[]>([])
   const [notamLoading, setNotamLoading] = useState(true)
+  const [wxFetchFailed, setWxFetchFailed] = useState(false)
+  const [notamFetchFailed, setNotamFetchFailed] = useState(false)
 
   useEffect(() => {
     if (!icao) return
     const ac = new AbortController()
     setWx(null); setWxLoading(true); setWxSourceName(null); setAmbientWx(null)
     setNotams([]); setNotamLoading(true)
+    setWxFetchFailed(false); setNotamFetchFailed(false)
 
     // Weather station (Open-Meteo) tier -- proxied directly at the nginx
     // level (see AGENTS.md's Server API Security Baseline note), no auth
@@ -64,7 +70,7 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
     if (lat != null && lng != null) {
       fetchAmbientWx(lat, lng, API_BASE, ac.signal)
         .then((data) => { if (!ac.signal.aborted) setAmbientWx(data) })
-        .catch((err) => { if ((err as Error).name !== 'AbortError') { /* leave ambientWx null -- "no data" state */ } })
+        .catch((err) => { if ((err as Error).name !== 'AbortError') { setWxFetchFailed(true) /* ambientWx stays null */ } })
     }
 
     authHeaders().then((headers) => {
@@ -95,11 +101,11 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
 
       fetchNotams(icao, API_BASE, ac.signal, headers)
         .then((d) => { setNotams(d.notams); setNotamLoading(false) })
-        .catch(() => setNotamLoading(false))
+        .catch((err) => { if ((err as Error).name !== 'AbortError') setNotamFetchFailed(true); setNotamLoading(false) })
     })
 
     return () => ac.abort()
   }, [icao, lat, lng])
 
-  return { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading }
+  return { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed }
 }

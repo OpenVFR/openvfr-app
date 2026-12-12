@@ -220,7 +220,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
   // reused across selections, not remounted).
   const [wxSource, setWxSource] = useState<'metar' | 'station'>('metar')
 
-  const { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading } =
+  const { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed } =
     useAerodromeBriefing(feature?.icao ?? null, feature?.lat, feature?.lng)
   // Badge counts what the NOTAMs tab lists (after the VFR-only filter).
   const ownNotamCount = useNotamLists({ notams }).notams.length
@@ -563,6 +563,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
               onSourceChange={setWxSource}
               wxLoading={wxLoading}
               wxSourceName={wxSourceName}
+              wxFetchFailed={wxFetchFailed}
             />
           )}
 
@@ -571,6 +572,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
             <AerodromeNotamSection
               notams={notams}
               notamLoading={notamLoading}
+              notamFetchFailed={notamFetchFailed}
               regionalNotams={regionalNotams}
               routeWaypoints={routeWaypoints}
               centre={feature.lat !== undefined && feature.lng !== undefined ? { lat: feature.lat, lng: feature.lng } : undefined}

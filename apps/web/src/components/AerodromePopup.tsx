@@ -412,6 +412,8 @@ export default function AerodromePopup({
   const [wx, setWx] = useState<WxResolved | null>(null)
   const [wxLoading, setWxLoading] = useState(true)
   const [wxError, setWxError] = useState<string | null>(null)
+  // The ambient-weather request failed outright (offline / server unreachable) -- own-ICAO METAR failures are swallowed in fetchWxNearest.
+  const [wxFetchFailed, setWxFetchFailed] = useState(false)
   const [tafExpanded, setTafExpanded] = useState(true)
   // Name of the fallback station (wx.sourceIcao), when different from p.icao.
   const [wxSourceName, setWxSourceName] = useState<string | null>(null)
@@ -455,7 +457,7 @@ export default function AerodromePopup({
 
   useEffect(() => {
     const ac = new AbortController()
-    setWx(null); setWxLoading(true); setWxError(null); setWxSourceName(null)
+    setWx(null); setWxLoading(true); setWxError(null); setWxFetchFailed(false); setWxSourceName(null)
     setAmbientWx(null); setWxSource('metar')
     setNotams([]); setNotamLoading(true); setNotamError(null)
     setTafExpanded(true); setExpandedNotams(new Set())
@@ -465,7 +467,7 @@ export default function AerodromePopup({
     // toggles to it even when a real METAR/TAF also exists.
     fetchAmbientWx(lat, lng, API_BASE_URL, ac.signal)
       .then((data) => { if (!ac.signal.aborted) setAmbientWx(data) })
-      .catch((err) => { if ((err as Error).name !== 'AbortError') { /* leave ambientWx null -- "no data" state */ } })
+      .catch((err) => { if ((err as Error).name !== 'AbortError') { setWxFetchFailed(true) /* ambientWx stays null */ } })
 
     if (!authed) {
       // Not signed in — server requires auth for METAR/NOTAM, skip the
@@ -499,7 +501,7 @@ export default function AerodromePopup({
         })
         .catch((err) => {
           if ((err as Error).name !== 'AbortError') {
-            setWxError('Weather unavailable')
+            setWxError("Couldn't load weather — no internet connection (or the weather service is down)")
             setWxLoading(false)
           }
         })
@@ -511,7 +513,7 @@ export default function AerodromePopup({
         if ((err as Error).name !== 'AbortError') {
           setNotamError(err instanceof NotamNoIcaoError
             ? 'NOTAMs are not available for this aerodrome (no ICAO code)'
-            : 'NOTAM service unavailable')
+            : "Couldn't load NOTAMs — no internet connection (or the NOTAM service is down). Any list shown may be incomplete or out of date.")
           setNotamLoading(false)
         }
       })
@@ -1038,7 +1040,10 @@ export default function AerodromePopup({
 
               {wxSource === 'metar' && (
                 <>
-                  {!wxLoading && !wxError && !wx?.metar && !wx?.taf && (
+                  {!wxLoading && !wxError && !wx?.metar && !wx?.taf && wxFetchFailed && (
+                    <div className={css.wxState}>Couldn't load weather — no internet connection. METAR/TAF and Weather station need a connection.</div>
+                  )}
+                  {!wxLoading && !wxError && !wx?.metar && !wx?.taf && !wxFetchFailed && (
                     <div className={css.wxState}>No METAR/TAF at {p.icao} or any nearby station — try Weather station above</div>
                   )}
 
@@ -1223,7 +1228,7 @@ export default function AerodromePopup({
               {wxSource === 'station' && (
                 <>
                   {!ambientWx && (
-                    <div className={css.wxState}>Weather station data unavailable (offline, or Open-Meteo outage)</div>
+                    <div className={css.wxState}>Weather station data unavailable — no internet connection (or the weather service is down)</div>
                   )}
 
                   {ambientWx && (

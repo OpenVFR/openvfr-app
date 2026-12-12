@@ -43,6 +43,8 @@ import NotamBody from './NotamBody'
 interface Props {
   notams:       NotamItem[]
   notamLoading: boolean
+  /** The NOTAM request failed (offline / server unreachable) -- show that instead of "No NOTAMs". */
+  notamFetchFailed?: boolean
   /** FIR-wide NOTAMs (unfiltered) + the route to filter/sort them against --
    *  see this file's own doc comment. Omit both to skip the section. */
   regionalNotams?:  NotamItem[]
@@ -99,7 +101,7 @@ function HiddenNotamsNote({ list }: { list: Pick<ReturnType<typeof useTriagedLis
   )
 }
 
-export default function AerodromeNotamSection({ notams: allNotams, notamLoading, regionalNotams, routeWaypoints, centre, icao }: Props) {
+export default function AerodromeNotamSection({ notams: allNotams, notamLoading, notamFetchFailed, regionalNotams, routeWaypoints, centre, icao }: Props) {
   const styles = useThemedStyles(makeStyles)
   const [expandedNotams, setExpandedNotams] = useState<Set<string>>(new Set())
 
@@ -133,7 +135,10 @@ export default function AerodromeNotamSection({ notams: allNotams, notamLoading,
       <Section title={`NOTAMs${notams.length > 0 ? ` (${notams.length})` : ''}`}>
         <NotamViewControls />
         {notamLoading && <ActivityIndicator size="small" color={theme.accentBlue} />}
-        {!notamLoading && notams.length === 0 && (
+        {!notamLoading && notamFetchFailed && (
+          <Text style={styles.muted}>Couldn't load NOTAMs — no internet connection. Any list shown may be incomplete or out of date.</Text>
+        )}
+        {!notamLoading && !notamFetchFailed && notams.length === 0 && (
           <Text style={styles.muted}>No NOTAMs</Text>
         )}
         {ownList.rows.map((r) => {
@@ -178,7 +183,7 @@ export default function AerodromeNotamSection({ notams: allNotams, notamLoading,
               Within {DEFAULT_VICINITY_NOTAM_NM} NM{icao ? ` of ${icao}` : ''} (no route loaded)
             </Text>
           )}
-          {otherNotams.length === 0 && (
+          {otherNotams.length === 0 && !notamFetchFailed && (
             <Text style={styles.muted}>No other active regional NOTAMs</Text>
           )}
           {otherList.rows.map((r) => {

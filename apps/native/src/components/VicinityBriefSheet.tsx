@@ -85,7 +85,7 @@ export function VicinityBriefSheet({ nearby, regionalNotams, waypoints, position
   // Falls back to the closest aerodrome while the pick is absent or out of range.
   const effectiveIcao = vicinity.some((a) => a.icao === selectedIcao) ? selectedIcao : (vicinity[0]?.icao ?? null)
   const selected = vicinity.find((a) => a.icao === effectiveIcao) ?? null
-  const { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading } =
+  const { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed } =
     useAerodromeBriefing(selected?.icao ?? null, selected?.lat, selected?.lng)
 
   // Which wx tab is displayed -- see AerodromeWxSection.tsx's doc comment.
@@ -226,6 +226,7 @@ export function VicinityBriefSheet({ nearby, regionalNotams, waypoints, position
                 onSourceChange={setWxSource}
                 wxLoading={wxLoading}
                 wxSourceName={wxSourceName}
+              wxFetchFailed={wxFetchFailed}
               />
             )}
 
@@ -233,6 +234,7 @@ export function VicinityBriefSheet({ nearby, regionalNotams, waypoints, position
               <AerodromeNotamSection
                 notams={notams}
                 notamLoading={notamLoading}
+              notamFetchFailed={notamFetchFailed}
                 regionalNotams={regionalNotams}
                 routeWaypoints={waypoints}
                 centre={selected ? { lat: selected.lat, lng: selected.lng } : undefined}
