@@ -37,7 +37,7 @@ everything else listed above is on.
 OpenStreetMap: a small amber circle with an aeroplane, named when zoomed in. Model aircraft fly up to about 400 ft
 there. Where a country publishes model flying areas (Sweden, Austria), those are shown instead.
 
-**Glider areas / sectors** shows the glider sites (the small areas around a field where gliders launch) and, where the national gliding federation publishes them, its soaring sectors (Sweden: Svenska Segelflygförbundet's file, not part of the AIP, so check the current release). **Model flying areas** are a separate layer.
+**Glider areas / sectors** shows the glider sites (the small areas around a field where gliders launch) and, where the national gliding federation publishes them, its soaring sectors: Sweden from Svenska Segelflygförbundet's file, Denmark from a volunteer-maintained file, Germany the wave windows and sectors in control zones that the AIP data lacks, from the German gliding federation's (DAeC) airspace file. These are not part of the AIP, so check the current release. In Austria the gliding areas are published TRAs and show as such. **Model flying areas** are a separate layer.
 
 **Parachute drop zones** (Denmark: areas named PARA-<place>, up to 12,000 ft) have their own switch, on by default, and their own alert category (a yellow alert by default, never fully off): parachutists fall and descend under canopy there, so they are not hidden with the glider areas. The data gives no activity times, so check the activity (NOTAM, the club) before entering.
 
