@@ -13,7 +13,7 @@ allowBuilds:
 overrides:
   "@expo/router-server>react-dom": "19.3.0"
   # Optional peer of react-native's CLI plugin: keep it on the same line as
-  # react-native (0.88.x) instead of floating to the newest release.
+  # react-native (0.89.x) instead of floating to the newest release.
   "@react-native/metro-config": "0.89.0"
   # sp-react-native-in-app-updates pins underscore 1.12 (DoS in _.flatten/_.isEqual).
   underscore: "^1.13.8"
