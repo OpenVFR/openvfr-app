@@ -502,15 +502,26 @@ export async function downloadWithStallGuard(url: string, dest: File, opts: {
     if (Date.now() - last > opts.stallMs) { stalled = true; try { task.cancel() } catch { /* already over */ } }
   }, 5_000)
   const stalledError = (cause?: unknown) => new Error(`${opts.label} stalled (no progress for ${opts.stallMs / 1000} s)`, cause ? { cause } : undefined)
+  // HTTP status of the latest response (expo-file-system 59 DownloadTask.response): null before one arrived or when the
+  // platform reports none. A 4xx/5xx body may be written to `dest` without downloadAsync() rejecting, which used to
+  // surface only as a size mismatch ("incomplete") further down.
+  const httpStatus = (): number | null => {
+    try { return task.response?.status ?? null } catch { return null }
+  }
   try {
     await task.downloadAsync()
   } catch (err) {
     // the watchdog's cancel makes downloadAsync reject: say so, not just "cancelled"
-    throw stalled ? stalledError(err) : err
+    if (stalled) throw stalledError(err)
+    const status = httpStatus()
+    if (status != null && (status < 200 || status >= 300)) throw new Error(`${opts.label} failed: HTTP ${status}`, { cause: err })
+    throw err
   } finally {
     clearInterval(watchdog)
   }
   if (stalled) throw stalledError()
+  const status = httpStatus()
+  if (status != null && (status < 200 || status >= 300)) throw new Error(`${opts.label} failed: HTTP ${status}`)
 }
 
 /** Every required file was stored, but these optional ones (listed by the server) were not: retry later. */

@@ -24,24 +24,13 @@
   "expo": {
     "install": {
       "exclude": [
-        "react",
         "typescript",
+        "@react-native-async-storage/async-storage",
+        "react-native-keyboard-controller",
         "react-native-reanimated",
         "react-native-worklets",
-        "react-native-gesture-handler",
-        "@react-native-async-storage/async-storage",
-        "react-native-screens",
-        "react-native-safe-area-context",
-        "react-native-keyboard-controller",
         "react-native-svg",
-        "@react-native-community/slider",
-        "expo",
-        "react-native",
-        "expo-file-system",
-        "expo-secure-store",
-        "expo-status-bar",
-        "@expo/ui",
-        "expo-dev-client"
+        "@react-native-community/slider"
       ]
     },
     "autolinking": {

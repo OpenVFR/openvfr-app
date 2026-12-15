@@ -101,6 +101,7 @@
           "image": "./assets/splash.png",
           "resizeMode": "contain",
           "backgroundColor": "#0a0e16",
+          "android": { "exitAnimation": "system-on-android-12-13" },
           "imageWidth": 226,
           "ios": { "image": "./assets/splash-ios.png", "imageWidth": 340 }
         }
