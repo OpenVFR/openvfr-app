@@ -191,7 +191,7 @@ jobs:
         run: |
           # No --output: profile decides .apk (preview) vs .aab (production);
           # eas-cli names the file itself -- capture whichever it produced.
-          npx eas-cli build --platform android --profile ${{ inputs.profile }} --local --non-interactive
+          npx --yes eas-cli@28.3.1 build --platform android --profile ${{ inputs.profile }} --local --non-interactive
           ccache --show-stats
           artifact=$(ls build-*.apk build-*.aab 2>/dev/null | head -n1)
           echo "artifact=$artifact" >> "$GITHUB_OUTPUT"

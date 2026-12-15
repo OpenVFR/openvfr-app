@@ -67,7 +67,7 @@ jobs:
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           EAS_OWNER: ${{ vars.EAS_OWNER }}
         run: |
-          npx eas-cli env:pull --environment production --non-interactive --path "$RUNNER_TEMP/eas.env"
+          npx --yes eas-cli@28.3.1 env:pull --environment production --non-interactive --path "$RUNNER_TEMP/eas.env"
           bash .maestro/check-data-hosts.sh "$RUNNER_TEMP/eas.env"
 
   build_android:
@@ -165,7 +165,7 @@ jobs:
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           EAS_OWNER: ${{ vars.EAS_OWNER }}
         run: |
-          npx eas-cli build --platform android --profile screenshots --local --non-interactive
+          npx --yes eas-cli@28.3.1 build --platform android --profile screenshots --local --non-interactive
           apks=(build-*.apk)
           mv "${apks[0]}" openvfr-screenshots.apk
           ccache --show-stats
@@ -393,7 +393,7 @@ jobs:
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           EAS_OWNER: ${{ vars.EAS_OWNER }}
         run: |
-          npx eas-cli env:pull --environment production --non-interactive --path "$RUNNER_TEMP/eas.env"
+          npx --yes eas-cli@28.3.1 env:pull --environment production --non-interactive --path "$RUNNER_TEMP/eas.env"
           bash .maestro/check-data-hosts.sh "$RUNNER_TEMP/eas.env"
       - name: Cache CocoaPods
         uses: actions/cache@v6
@@ -449,7 +449,7 @@ jobs:
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           EAS_OWNER: ${{ vars.EAS_OWNER }}
         run: |
-          npx eas-cli build --platform ios --profile screenshots --local --non-interactive
+          npx --yes eas-cli@28.3.1 build --platform ios --profile screenshots --local --non-interactive
           ccache --show-stats
           # A build that compiles the native modules makes hundreds of
           # cacheable calls; a handful means the launcher fell back to plain
