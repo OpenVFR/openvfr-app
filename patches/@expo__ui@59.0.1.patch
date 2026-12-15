@@ -108,19 +108,19 @@ index d43f4db808c2c61427a3b425241db4e7d5bb33c9..65fa82c94546ceb372096edc77366ab1
    }
  
 diff --git a/ios/BottomSheetView.swift b/ios/BottomSheetView.swift
-index b331018ac492033c951ab5d51add0a98292e0989..ca1aad3e06c0482cd9db1a134b2f7f6846ef703b 100644
+index c8d763a1d1697c52de29b9270173bc9e50bcd873..8ff5aa3216abbea9f3b6bad81e25c35208b04503 100644
 --- a/ios/BottomSheetView.swift
 +++ b/ios/BottomSheetView.swift
-@@ -94,7 +94,7 @@ struct BottomSheetView: ExpoSwiftUI.View {
+@@ -92,7 +92,7 @@ public struct BottomSheetView: View {
    }
  
    @ViewBuilder
 -  private var presentedContent: some View {
 +  private var backgroundedContent: some View {
-     if let background = props.children?.slot("presentationBackground") {
+     if let background = children.slot("presentationBackground") {
        sheetContent.presentationBackground { background }
      } else {
-@@ -102,6 +102,24 @@ struct BottomSheetView: ExpoSwiftUI.View {
+@@ -100,6 +100,24 @@ public struct BottomSheetView: View {
      }
    }
  
@@ -144,4 +144,4 @@ index b331018ac492033c951ab5d51add0a98292e0989..ca1aad3e06c0482cd9db1a134b2f7f68
 +
    @ViewBuilder
    private var anchor: some View {
-     if let anchorView = props.children?.slot("anchor") {
+     if let anchorView = children.slot("anchor") {

@@ -21,7 +21,7 @@ config.resolver.assetExts.push('geojson')
 // package-prefixed subpath import — it now requires an exact file match.
 // Resolving to the exact .ts file here sidesteps that ambiguity entirely.
 //
-// Verified on Expo SDK 58 (Metro 0.84+): both the dev server and the one-shot
+// Verified on Expo SDK 59 (Metro 0.88): both the dev server and the one-shot
 // static bundler (`expo export`, used for release builds) resolve and bundle
 // files under packages/shared/src; the old "Failed to get the SHA-1" failure
 // seen on SDK 57 no longer occurs.

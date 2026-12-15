@@ -14,7 +14,7 @@ overrides:
   "@expo/router-server>react-dom": "19.3.0"
   # Optional peer of react-native's CLI plugin: keep it on the same line as
   # react-native (0.88.x) instead of floating to the newest release.
-  "@react-native/metro-config": "0.88.1"
+  "@react-native/metro-config": "0.89.0"
   # sp-react-native-in-app-updates pins underscore 1.12 (DoS in _.flatten/_.isEqual).
   underscore: "^1.13.8"
   # openai (api) pulls undici <7.30.1: DoS via excessive content-encodings /
@@ -35,6 +35,6 @@ overrides:
   "@expo/fingerprint>minimatch": "^11.0.1"
 
 patchedDependencies:
-  '@expo/ui@58.1.0': patches/@expo__ui@58.1.0.patch
-  '@maplibre/maplibre-react-native@11.5.1': patches/@maplibre__maplibre-react-native@11.5.1.patch
-  react-native-svg@15.16.1: patches/react-native-svg@15.16.1.patch
+  "@expo/ui@59.0.1": patches/@expo__ui@59.0.1.patch
+  '@maplibre/maplibre-react-native@11.5.2': patches/@maplibre__maplibre-react-native@11.5.2.patch
+  react-native-svg@15.16.2: patches/react-native-svg@15.16.2.patch
