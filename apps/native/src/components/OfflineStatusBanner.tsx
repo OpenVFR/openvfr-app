@@ -21,6 +21,10 @@ import type { RouteWaypoint } from '../types/db'
 
 const rowStyle: ViewStyle = { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }
 
+/** Store-screenshot build: a fresh install has nothing downloaded, so the banner would cover the map controls and
+ *  aerodromes in every shot (apps/native/eas.json `screenshots` profile). */
+const SCREENSHOT_MODE = process.env.EXPO_PUBLIC_SCREENSHOT_MODE === '1'
+
 const nameOf = (cc: string) => EUROPEAN_REGIONS.find(r => r.code === cc)?.name ?? cc.toUpperCase()
 
 export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFlight, style, textStyle, onOpenOfflineData, onHeight }: {
@@ -49,7 +53,7 @@ export function OfflineStatusBanner({ waypoints, position, flying, storedMapInFl
   const text = relevant ? offlineStatusText(gaps, !offline, nameOf, { inFlight: storedMapInFlight, flying }) : ''
   const key = `${offline ? 'off' : 'on'}|${text}`
   const [dismissed, setDismissed] = useState<string | null>(null)
-  const shown = !!text && dismissed !== key
+  const shown = !!text && dismissed !== key && !SCREENSHOT_MODE
   useEffect(() => { if (!shown) onHeight?.(0) }, [shown, onHeight])
   if (!shown) return null
   const warn = gaps.length > 0

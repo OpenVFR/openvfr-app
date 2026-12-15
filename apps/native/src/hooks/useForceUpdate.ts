@@ -55,6 +55,10 @@ const FIX_MAX_AGE_MS = 2 * 60_000
 /** Do not re-check more often than this on quick foreground switches. */
 const MIN_CHECK_INTERVAL_MS = 60_000
 
+/** Store-screenshot build (apps/native/eas.json `screenshots` profile): it runs against the production api as build 1,
+ *  which the api's per-platform minimum build blocks as soon as one is set, so the gate (and the store nudge) is off. */
+const SCREENSHOT_MODE = process.env.EXPO_PUBLIC_SCREENSHOT_MODE === '1'
+
 const platform = Platform.OS === 'android' || Platform.OS === 'ios' ? Platform.OS : null
 const curVersion = Application.nativeApplicationVersion ?? '0.0.0'
 /** Own build number; null when unknown (then only minVersion applies). */
@@ -220,6 +224,7 @@ export function useForceUpdate(): { required: boolean; openUpdate: () => Promise
   const playOffered = useRef(false)
 
   const check = useCallback(async () => {
+    if (SCREENSHOT_MODE) return
     if (Date.now() - lastCheck.current < MIN_CHECK_INTERVAL_MS) return
     lastCheck.current = Date.now()
     void installDownloadedUpdate()
