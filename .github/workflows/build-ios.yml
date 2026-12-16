@@ -185,6 +185,33 @@ jobs:
         if: always()
         run: ccache -s
 
+      # eas-cli prints xcodebuild through xcpretty, which can swallow the real error ("ARCHIVE FAILED" with
+      # no cause). The workdir is kept (EAS_LOCAL_BUILD_SKIP_CLEANUP), so read Xcode's own activity log and
+      # fastlane's gym log: print the error lines here and upload both files for the full picture.
+      - name: Build failure details (Xcode activity log, fastlane gym log)
+        if: ${{ failure() && steps.build.conclusion == 'failure' }}
+        run: |
+          mkdir -p build-failure-logs
+          cp ~/Library/Logs/gym/*.log build-failure-logs/ 2>/dev/null || true
+          for f in $(find "$RUNNER_TEMP/eas-build" -name '*.xcactivitylog' 2>/dev/null | head -n 5); do
+            cp "$f" "build-failure-logs/$(basename "$f")"
+            echo "::group::errors in $(basename "$f")"
+            gunzip -c "$f" 2>/dev/null | tr '\r' '\n' | grep -aE ' error: |error:|\*\* ARCHIVE FAILED|codesign|Command .* failed|PhaseScriptExecution failed|Undefined symbols|ld: ' | sort -u | head -n 60 || true
+            echo "::endgroup::"
+          done
+          echo "::group::gym log: errors"
+          grep -haE 'error|failed|Failed' ~/Library/Logs/gym/*.log 2>/dev/null | sort -u | tail -n 60 || true
+          echo "::endgroup::"
+
+      - name: Upload build failure logs
+        if: ${{ failure() && steps.build.conclusion == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-${{ inputs.profile }}-build-failure-logs
+          path: build-failure-logs/
+          if-no-files-found: warn
+          retention-days: 14
+
       # Which store build is this? Version numbers are owned by EAS (remote
       # versioning), so read them from the finished .ipa and put them, with the
       # commit, in the run summary and the diagnostics artifact name. A crash in
