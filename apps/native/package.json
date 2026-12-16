@@ -114,7 +114,7 @@
     "sp-react-native-in-app-updates": "^2.0.0"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.16",
+    "@babel/core": "^7.29.19",
     "@resvg/resvg-js": "^2.6.2",
     "@types/geojson": "^7946.0.16",
     "@types/node": "26.6.12",
