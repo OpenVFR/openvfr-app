@@ -9,7 +9,7 @@ export function registerNsaHatch(map: Pick<maplibregl.Map, 'addImage' | 'hasImag
   canvas.width = canvas.height = px
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  ctx.strokeStyle = 'rgba(245,158,11,0.59)'
+  ctx.strokeStyle = 'rgba(245,158,11,0.35)'
   ctx.lineWidth = 3
   ctx.beginPath()
   // the diagonal and its two wrapped copies, so the tile repeats without a gap
