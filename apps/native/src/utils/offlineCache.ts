@@ -789,6 +789,19 @@ export interface CountryOfflineStatus {
   sizeMb: number
   /** Required data has a newer version on the server. */
   stale: boolean
+  /** A layer the pilot asked for (the map, terrain ...) is not on the device: the download was interrupted. Update finishes it. */
+  incomplete: boolean
+}
+
+/** Optional files of a downloaded country that should be on the device but are not. Without a record of what was asked for
+ *  (a download by an older version) the map archive is expected: a download that stopped after the required files looked
+ *  complete ("300 MB") but had no map. */
+function missingWanted(country: string): OfflineAsset[] {
+  const wanted = readDeviceState().wanted[country]
+  return assetsFor(country).filter(a => {
+    if (a.required || a.key === 'basemapOverview' || isCached(a) || isAbsentOptional(a)) return false
+    return wanted ? wanted.includes(a.key) || (!!a.bundledWith && wanted.includes(a.bundledWith)) : a.key === 'basemap'
+  })
 }
 
 export function countryStatus(country: string): CountryOfflineStatus {
@@ -802,6 +815,7 @@ export function countryStatus(country: string): CountryOfflineStatus {
     level: countryLevel(country),
     sizeMb: Math.round(bytes / (1024 * 1024) * 10) / 10,
     stale: assets.filter(a => a.required).some(isStale),
+    incomplete: readDeviceState().user.includes(country) && missingWanted(country).length > 0,
   }
 }
 
@@ -832,6 +846,9 @@ export async function downloadCountry(
     if (!s.user.includes(country)) s.user.push(country)
     delete s.autoSeen[country]
   })
+  // What was asked for, written BEFORE the transfer: if the app is stopped half way, the country shows as incomplete (and
+  // Update finishes it) instead of as a finished download of whatever was there.
+  updateDeviceState(s => { s.wanted[country] = assets.filter(a => !a.required).map(a => a.key); if (!s.user.includes(country)) s.user.push(country) })
   try {
     await downloadAssets(assets, onProgress, level)
   } catch (err) {
@@ -854,6 +871,7 @@ export function clearCountry(country: string): void {
     s.user = s.user.filter(c => c !== country)
     delete s.autoSeen[country]
     delete s.airac[country]
+    delete s.wanted[country]
   })
   notifyDeviceData()
 }
@@ -877,6 +895,8 @@ interface DeviceState {
   airac: Record<string, string>
   /** Last time a manifest was fetched from the network (ms), null if never. */
   lastCheck: number | null
+  /** Country -> the optional layers (asset keys) the pilot asked for in the last download: what "complete" means for it. */
+  wanted: Record<string, string[]>
 }
 
 const COUNTRY_FILE_RE = /^([a-z]{2})-/
@@ -899,6 +919,7 @@ function readDeviceState(): DeviceState {
     autoSeen: s?.autoSeen && typeof s.autoSeen === 'object' ? s.autoSeen : {},
     airac: s?.airac && typeof s.airac === 'object' ? s.airac : {},
     lastCheck: typeof s?.lastCheck === 'number' ? s.lastCheck : null,
+    wanted: s?.wanted && typeof s.wanted === 'object' ? s.wanted : {},
   }
   if (!s) writeDeviceState(_deviceState)
   return _deviceState

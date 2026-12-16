@@ -41,6 +41,7 @@ export function useOfflineSummary(): { value: string; outdated: boolean } {
   const statuses = getCacheStatus()
   const stored = deviceAviation()
   const outdated = stored.some(d => d.updateAvailable) || expiredOnDevice(stored).length > 0
+    || downloadedCountries().some(c => countryStatus(c).incomplete)
   const any = statuses.some(x => x.cached) || stored.length > 0
   return { value: any ? `${getTotalCacheSizeMb()} MB` : 'None', outdated }
 }
@@ -136,7 +137,7 @@ function OfflineDataBody() {
   const statusLine = (c: string): string => {
     const st = statuses[c]
     if (!st?.downloaded) return hasAviationOnDevice(c) ? 'Aviation data on device, no map' : 'Not on this device'
-    return ['On device', LEVEL_NAME[st.level ?? 'high'], `${st.sizeMb} MB`, st.stale ? 'newer version available' : null].filter(Boolean).join(' · ')
+    return ['On device', LEVEL_NAME[st.level ?? 'high'], `${st.sizeMb} MB`, st.incomplete ? 'incomplete: tap Update to finish the download' : null, st.stale ? 'newer version available' : null].filter(Boolean).join(' · ')
   }
   const totalMb = Math.round(countries.reduce((s, c) => s + (statuses[c]?.sizeMb ?? 0), 0) * 10) / 10
   // What the pilot has in flight, in one sentence: the downloaded countries at their level, the overview elsewhere.
@@ -144,6 +145,7 @@ function OfflineDataBody() {
   const inFlightSummary = onDevice.length > 0
     ? `Only what is on this device is shown: ${onDevice.map(c => `${nameOf(c)} (${LEVEL_NAME[statuses[c]?.level ?? 'high']})`).join(', ')}, and the coarse overview everywhere else.`
     : 'Only what is on this device is shown, and nothing is downloaded yet: just the coarse overview. Download the countries you fly in below.'
+  const anyIncomplete = countries.some(c => statuses[c]?.downloaded && statuses[c]?.incomplete)
   const anyStale = countries.some(c => statuses[c]?.downloaded && statuses[c]?.stale)
   // Countries the planned route crosses that will not be on the device: offline, the airspace, obstacle and MSA
   // checks of those legs would have no data.
@@ -232,6 +234,16 @@ function OfflineDataBody() {
           ? 'On: in flight the map also loads countries that are not downloaded, while there is a connection. If it drops, their detail is gone.'
           : 'Off: in flight the map shows only what is on this device, so losing the connection changes nothing on screen. Countries not downloaded show only the coarse overview.'}
       </Text>
+
+      {anyIncomplete && (
+        <View style={styles.warningBox}>
+          <Text style={styles.warningTitle}>⚠️ Download incomplete</Text>
+          <Text style={styles.warningText}>
+            {countries.filter(c => statuses[c]?.downloaded && statuses[c]?.incomplete).map(nameOf).join(', ')}: the map or other
+            layers you chose are missing (the download was interrupted). Tick the country and tap Update to finish it.
+          </Text>
+        </View>
+      )}
 
       {anyStale && (
         <View style={styles.warningBox}>
