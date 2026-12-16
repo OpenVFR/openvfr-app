@@ -28,6 +28,7 @@ COPY apps/native/package.json apps/native/package.json
 COPY apps/api/package.json apps/api/package.json
 COPY packages/shared/package.json packages/shared/package.json
 COPY patches patches
+COPY patches-build patches-build
 RUN pnpm install --frozen-lockfile || pnpm install
 
 EXPOSE 5173

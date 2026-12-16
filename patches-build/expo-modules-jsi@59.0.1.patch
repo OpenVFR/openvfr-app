@@ -1,0 +1,16 @@
+diff --git a/apple/scripts/build-xcframework.sh b/apple/scripts/build-xcframework.sh
+index b6bfb11ba979a488b0a7a311a5812dfec2f04cec..b5c5286a61af06cff1ff3e0d792c2725ea2368e9 100755
+--- a/apple/scripts/build-xcframework.sh
++++ b/apple/scripts/build-xcframework.sh
+@@ -275,7 +275,10 @@ build_slice() {
+     SWIFT_SERIALIZE_DEBUGGING_OPTIONS=NO \
+     SWIFT_ENABLE_EXPLICIT_MODULES=NO \
+     "OTHER_LDFLAGS=\$(inherited) -Xlinker -unexported_symbols_list -Xlinker \"${UNEXPORTED_SYMBOLS_LIST}\"" \
+-  )
++  ) 2>&1 | sed -E 's/^error: (the following command failed with exit code 0 but produced no further output)/note: (ignored Xcode 27 message) \1/'
++  # OpenVFR patch: Xcode 27.1's nested build prints that line as an `error:` although the build succeeds; the outer
++  # build parses this phase's output, counts it as an error and fails `archive` ("Command PhaseScriptExecution
++  # emitted errors but did not return a nonzero exit code"). pipefail keeps the real exit status of xcodebuild.
+ 
+   local product_path="${BUILD_PRODUCTS_PATH}/${build_dir_name}"
+   local framework_src="${product_path}/PackageFrameworks/${PACKAGE_NAME}.framework"
