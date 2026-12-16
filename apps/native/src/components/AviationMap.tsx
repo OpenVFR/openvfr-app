@@ -90,7 +90,7 @@ import { ChartOverlayLayer } from './ChartOverlay'
 import { overlayGeometry } from '@open-vfr/shared/chartsIndex'
 import { cornersBounds } from '@open-vfr/shared/chartDocument'
 import { getChartUiState, useChartFitToken } from '../utils/charts'
-import { buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
+import { NSA_HATCH_IMAGE, buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { getCircuitFocus, setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { useRelevantAerodromes } from '../utils/relevantAerodrome'
 import { setCameraView, useCameraView } from '../utils/cameraView'
@@ -4541,6 +4541,7 @@ export const AviationMap = React.memo(function AviationMap({
         {/* ── Aircraft position ──────────────────────────── */}
         <Images images={{
           'aircraft-icon':    require('../../assets/aircraft_icons/cessna.png'),
+          [NSA_HATCH_IMAGE]:  require('../../assets/poi_icons/nsa-hatch.png'),
           'wind-barb-0':      require('../../assets/poi_icons/wind-barb-0.png'),
           'wind-barb-5':      require('../../assets/poi_icons/wind-barb-5.png'),
           'wind-barb-10':     require('../../assets/poi_icons/wind-barb-10.png'),

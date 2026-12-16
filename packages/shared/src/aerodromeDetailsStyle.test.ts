@@ -164,19 +164,22 @@ describe('reporting points of a club map', () => {
 })
 
 describe('area labels on the map', () => {
-  const area = (name: string | null, pending: boolean) => ({
+  const area = (name: string | null, pending: boolean, kind: 'noise_sensitive' | 'avoid_area' = 'avoid_area') => ({
     type: 'Feature' as const, geometry: { type: 'Polygon' as const, coordinates: [[[13, 55], [13.01, 55], [13.01, 55.01], [13, 55]]] },
-    properties: { aerodrome: 'ESXX', kind: 'noise_sensitive' as const, name, remarks: null, floor: null, ceiling: null,
+    properties: { aerodrome: 'ESXX', kind, name, remarks: null, floor: null, ceiling: null,
       approximate: true, accuracy_m: 86, pending },
   })
   it('an unnamed area has no label at all, not even "(unreviewed)" on its own', () => {
-    const [f] = buildDetailsMapData([area(null, true)], []).features
+    const [f] = buildDetailsMapData([area(null, true, 'noise_sensitive')], []).features
     expect(f!.properties.label).toBe('')
   })
   it('a named, unreviewed area says its name and that it is unreviewed', () => {
     const [f] = buildDetailsMapData([area('Kastberga', true)], []).features
-    expect(f!.properties.label).toBe('Kastberga\n(unreviewed)')
-    expect(buildDetailsMapData([area('Kastberga', false)], []).features[0]!.properties.label).toBe('Kastberga')
+    expect(f!.properties.label).toBe('Avoid area: Kastberga\n(unreviewed)')
+    expect(buildDetailsMapData([area('Kastberga', false)], []).features[0]!.properties.label).toBe('Avoid area: Kastberga')
+  })
+  it('a noise-sensitive area has no map label (the tap popup has the name)', () => {
+    expect(buildDetailsMapData([area('Kastberga', true, 'noise_sensitive')], []).features[0]!.properties.label).toBe('')
   })
 })
 

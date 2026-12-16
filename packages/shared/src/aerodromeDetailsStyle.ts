@@ -57,6 +57,9 @@ const ROUTE_FAINT: Expr = ['case', ARRIVAL, 0.55, 1]
 const THIN = 0.7
 const CIRCUIT_WIDTH: Expr = ['interpolate', ['linear'], ['zoom'],
   9.5, ['case', SECONDARY, 1 * THIN, 1], 12, ['case', SECONDARY, 2.5 * THIN, 2.5], 15, ['case', SECONDARY, 3.5 * THIN, 3.5]]
+/** Map image of the diagonal stripes drawn over a noise-sensitive area (registered by the web and native maps). */
+export const NSA_HATCH_IMAGE = 'nsa-hatch'
+
 const HALO = 'rgba(255,255,255,0.92)'
 
 const COLOR: Expr = ['match', ['get', 'kind'],
@@ -105,8 +108,11 @@ export const DETAIL_LAYERS: readonly DetailLayerSpec[] = [
       'text-rotate': ['coalesce', ['get', 'brg'], 0], 'text-rotation-alignment': 'map', 'text-pitch-alignment': 'map', 'text-allow-overlap': true, 'text-ignore-placement': true },
     paint: { 'text-color': '#ffffff', 'text-halo-color': '#333840', 'text-halo-width': 1.4, 'text-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0, 13, 1] } },
   // Areas, taxiways, parking, extra reporting points
-  { id: 'ad-details-fill', type: 'fill', group: 'details', minzoom: DETAILS_MIN_ZOOM, filter: ['all', POLY, IS_AREA],
+  { id: 'ad-details-fill', type: 'fill', group: 'details', minzoom: DETAILS_MIN_ZOOM, filter: ['all', POLY, IS_AREA, ['!=', ['get', 'kind'], 'noise_sensitive']],
     paint: { 'fill-color': COLOR, 'fill-opacity': ['case', ['get', 'pending'], 0.025, 0.05] } },       // a warning area, not a path: it must not outshout the circuits drawn over it
+  // A noise-sensitive area has no map label: subtle diagonal stripes (an image both maps register, NSA_HATCH_IMAGE) mark it instead
+  { id: 'ad-details-hatch', type: 'fill', group: 'details', minzoom: DETAILS_MIN_ZOOM, filter: ['all', POLY, ['==', ['get', 'kind'], 'noise_sensitive']],
+    paint: { 'fill-pattern': NSA_HATCH_IMAGE, 'fill-opacity': ['case', ['get', 'pending'], 0.5, 1] } },
   { id: 'ad-details-outline', type: 'line', group: 'details', minzoom: DETAILS_MIN_ZOOM, filter: ['all', POLY, ['!', DASHED]],
     paint: { 'line-color': COLOR, 'line-width': 1.2 } },
   { id: 'ad-details-outline-dashed', type: 'line', group: 'details', minzoom: DETAILS_MIN_ZOOM, filter: ['all', POLY, DASHED],
@@ -234,7 +240,7 @@ export function staticColorLayers(specs: readonly DetailLayerSpec[] = DETAIL_LAY
  *  an airspace under it keeps priority). */
 export const DETAIL_TAP_EDGE_LAYERS = ['ad-details-outline', 'ad-details-outline-dashed', 'ad-details-line', 'ad-details-line-dashed',
   'ad-circuit-line', 'ad-circuit-line-dashed'] as const
-export const DETAIL_TAP_FILL_LAYERS = ['ad-details-fill'] as const
+export const DETAIL_TAP_FILL_LAYERS = ['ad-details-fill', 'ad-details-hatch'] as const
 
 export const CIRCUIT_LAYER_IDS = DETAIL_LAYERS.filter(l => l.group === 'circuits').map(l => l.id)
 export const HOLDING_ORBIT_LAYER = 'ad-holding-orbit'
@@ -370,7 +376,8 @@ export function buildDetailsMapData(
     features: all.map(f => {
       const named = f.properties.kind !== 'circuit_leg' && !ROUTE_KINDS.has(f.properties.kind as DetailKind) && f.properties.kind !== 'holding' && !(f.properties.kind === 'runway' && f.geometry.type === 'Point')      // a runway's end numbers are drawn by their own layer
         && (f.geometry.type === 'Point' || AREA_KINDS.has(f.properties.kind as DetailKind))
-      const area = named ? mapAreaLabel(f.properties, false) : ''
+      // a noise-sensitive area is not labelled on the map: the outline is enough, the name and details are in the tap popup
+      const area = named && f.properties.kind !== 'noise_sensitive' ? mapAreaLabel(f.properties, false) : ''
       return { ...f, properties: {
         ...f.properties,
         ...endFlags(f.properties.rwys),

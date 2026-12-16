@@ -74,6 +74,7 @@ import ChartViewer from './ChartViewer'
 import { type AerodromeFeatureProps } from './AerodromePopup'
 import { registerObstacleImages } from '../utils/obstacleIcons'
 import { registerLandmarkImages } from '../utils/landmarkIcons'
+import { registerNsaHatch } from '../utils/nsaHatch'
 import { registerAerodromeImages } from '../utils/aerodromeIcons'
 import { registerNavaidImages } from '../utils/navaidIcons'
 import { registerWindBarbIcon, registerAllWindBarbIcons } from '../utils/windBarbIcons'
@@ -2036,6 +2037,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // in the initial style try to resolve images before styledata fires.
     const registerAllImages = () => {
       registerAerodromeImages(map)
+      registerNsaHatch(map)
       registerNavaidImages(map)
       registerObstacleImages(map)
       registerLandmarkImages(map)
