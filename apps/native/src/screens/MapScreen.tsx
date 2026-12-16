@@ -1329,14 +1329,16 @@ function MapScreenForCountry() {
       const area = localAreaInfo(p as Record<string, unknown>)
       if (area) {
         await showPointWithAirspace(seq, {
-          kind: null, name: area.name ?? area.kindLabel, subtitle: area.kindLabel, lngLat: [tapLng, tapLat],
+          // the source's own "Noise-sensitive area Djurgården" is just "Djurgården" under the kind
+          kind: null, name: (area.name ?? '').replace(/^(noise[- ]sensitive( area)?|bullerk[aä]nsligt( omr[aå]de| omr)?)\s*[:\-–]?\s*/i, '').trim() || area.kindLabel,
+          subtitle: area.kindLabel, lngLat: [tapLng, tapLat],
           rows: [
-            area.note ? { label: 'Note', value: area.note } : null,
-            area.limits && !area.below ? { label: 'Limits', value: area.limits } : null,
-            area.aerodrome ? { label: 'Aerodrome', value: area.aerodrome } : null,
-            area.approximate ? { label: 'Outline', value: `Approximate${area.accuracyM ? `, about ±${area.accuracyM} m` : ''}: drawn from a map, not surveyed` } : null,
-            area.pending ? { label: 'Status', value: 'Unreviewed' } : null,
-            area.source ? { label: 'Source', value: area.source } : null,
+            area.note ? { label: 'Note', value: area.note, plain: true } : null,
+            area.limits && !area.below ? { label: 'Limits', value: area.limits, plain: true } : null,
+            area.aerodrome ? { label: 'Aerodrome', value: area.aerodrome, plain: true } : null,
+            area.approximate ? { label: 'Outline', value: `Approximate${area.accuracyM ? `, about ±${area.accuracyM} m` : ''}: drawn from a map, not surveyed`, plain: true } : null,
+            area.pending ? { label: 'Status', value: 'Unreviewed', plain: true } : null,
+            area.source ? { label: 'Source', value: area.source, plain: true } : null,
           ].filter(Boolean) as { label: string; value: string }[],
         }, notamHits)
         return

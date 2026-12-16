@@ -26,7 +26,7 @@ export interface FeatureInfo {
   routeName?: string
   subtitle: string
   /** Plain rows (a VOR's frequency, a reporting point's aerodrome ...). */
-  rows:     { label: string; value: string }[]
+  rows:     { label: string; value: string; plain?: boolean }[]
   /** Obstacle / landmark / navaid figures in ft, formatted in the pilot's units where they are drawn (after `rows`). */
   figures?: ObstacleFigures
   /** If set, show an "Add to route" button */
@@ -85,7 +85,7 @@ export function FeaturePopup({ feature, onClose, routeAction }: Props) {
         {[...feature.rows, ...obstacleFigureRows(feature.figures ?? {}, settings.units)].map((r, i) => (
           <View key={i} style={styles.row}>
             <Text style={styles.rowLabel}>{r.label}</Text>
-            <Text style={styles.rowValue}>{r.value}</Text>
+            <Text style={'plain' in r && r.plain ? styles.rowValuePlain : styles.rowValue}>{r.value}</Text>
           </View>
         ))}
       </View>
@@ -124,6 +124,7 @@ function makeStyles(theme: ScaledTheme) {
   // In flight the numbers (height, elevation, frequency) are what matters:
   // big, bold, full-contrast values; labels one step down.
   rowLabel: { color: theme.textSecondary, fontSize: theme.textMd },
+  rowValuePlain: { color: theme.textPrimary, fontSize: theme.textMd, flex: 1, textAlign: 'right' as const, marginLeft: theme.space3 },
   rowValue: { color: theme.textPrimary, fontSize: theme.textXl - 2, fontWeight: '700' as const, fontVariant: ['tabular-nums' as const] },
   addBtn: {
     marginTop: theme.space3, backgroundColor: theme.accentBlue, minHeight: theme.scale(48), justifyContent: 'center' as const,

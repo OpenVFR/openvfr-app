@@ -100,7 +100,7 @@ export interface AirspaceSubject {
   /** Its figures in ft, formatted in the pilot's units here; the top is also what each layer is marked against. */
   figures?: ObstacleFigures
   /** Other plain rows (a VOR's frequency, a reporting point's aerodrome ...), shown before the figures. */
-  rows?:    { label: string; value: string }[]
+  rows?:    { label: string; value: string; plain?: boolean }[]
   /** Where a route point would go: the sheet builds its route action from this when it is drawn, so it always acts on the current route. */
   routeWp?: { lng: number; lat: number; name: string }
 }
@@ -486,7 +486,7 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, r
             {subjectRows.map((r, i) => (
               <View key={i} style={styles.subjectRow}>
                 <Text style={styles.subjectLabel}>{r.label}</Text>
-                <Text style={styles.subjectValue}>{r.value}</Text>
+                <Text style={'plain' in r && r.plain ? styles.subjectValuePlain : styles.subjectValue}>{r.value}</Text>
               </View>
             ))}
           </View>
@@ -688,6 +688,8 @@ function makeStyles(theme: ScaledTheme) {
   subjectLabel: { color: theme.textSecondary, fontSize: theme.textSm },
   // Same type as the airspace rows' altitude range (altTxt), so an obstacle's figures read like the layers' limits.
   subjectValue: { color: theme.textPrimary, fontSize: theme.textLg - 1, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  // Descriptive text (a note, a source): regular weight, wrapping beside its label, not a figure
+  subjectValuePlain: { color: theme.textPrimary, fontSize: theme.textSm, flex: 1, textAlign: 'right' as const, marginLeft: theme.space3 },
   subjectRelWarn: { color: '#f59f00' },
   // alignSelf: flex-start -- the rows column must keep its natural height;
   // stretching to the strip (whose height is measured from this column)
