@@ -29,21 +29,27 @@ import { routeCountriesAlong } from '@open-vfr/shared/preflightPrompts'
 import { clearProtomapsStyleCache } from '../components/AviationMap'
 import { expiredOnDevice, agoText } from '@open-vfr/shared/deviceAviationData'
 
-/** What the Settings row shows: size on disk and whether the stored aviation data of any country (downloaded or saved
- *  automatically) has a newer version or is from an ended AIRAC cycle. */
-export function useOfflineSummary(): { value: string; outdated: boolean } {
+/** What the Settings row shows: whether the map is on the device (what the pilot chose to download), apart from the small
+ *  aviation files kept automatically; `warn` when a download is incomplete or stored data is outdated / expired. */
+export function useOfflineSummary(): { value: string; detail: string; warn: boolean } {
   const [, setTick] = useState(0)
   useFocusEffect(useCallback(() => {
     // Re-read the cache (the screen may have changed it) and the server manifest.
     setTick(t => t + 1)
     refreshTileManifest(TILE_BASE).then(() => setTick(t => t + 1))
   }, []))
-  const statuses = getCacheStatus()
   const stored = deviceAviation()
+  const downloaded = downloadedCountries()
+  const statuses = downloaded.map(c => countryStatus(c))
+  const incomplete = statuses.some(s => s.incomplete)
   const outdated = stored.some(d => d.updateAvailable) || expiredOnDevice(stored).length > 0
-    || downloadedCountries().some(c => countryStatus(c).incomplete)
-  const any = statuses.some(x => x.cached) || stored.length > 0
-  return { value: any ? `${getTotalCacheSizeMb()} MB` : 'None', outdated }
+  const mb = Math.round(statuses.reduce((n, s) => n + s.sizeMb, 0))
+  const auto = stored.length > 0 ? `${getTotalCacheSizeMb()} MB aviation data kept automatically` : 'Nothing stored'
+  if (downloaded.length === 0) return { value: 'Map: online only', detail: auto, warn: outdated }
+  const where = downloaded.map(c => c.toUpperCase()).join(', ')
+  if (incomplete) return { value: 'Incomplete', detail: `${where}: tap to finish the download`, warn: true }
+  if (outdated) return { value: 'Update available', detail: `${where} · ${mb} MB`, warn: true }
+  return { value: where, detail: `${mb} MB`, warn: false }
 }
 
 export function OfflineDataScreen() {

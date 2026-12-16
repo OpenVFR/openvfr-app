@@ -85,12 +85,13 @@ import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
 import { useTileData, useMapData } from '../hooks/useTileData'
 import { useTileDataTick, createTileDerived, useTileDerived } from '../utils/tileDerived'
-import { parseAerodromeDetails, localAreaInfo } from '@open-vfr/shared/aerodromeDetails'
+import { parseAerodromeDetails, localAreaInfo, AREA_KINDS } from '@open-vfr/shared/aerodromeDetails'
 import { ChartOverlayLayer } from './ChartOverlay'
 import { overlayGeometry } from '@open-vfr/shared/chartsIndex'
 import { cornersBounds } from '@open-vfr/shared/chartDocument'
 import { getChartUiState, useChartFitToken } from '../utils/charts'
-import { DETAIL_TAP_EDGE_LAYERS, DETAIL_TAP_FILL_LAYERS, NSA_HATCH_IMAGE, buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
+import { pointInRing } from '../utils/pointInPolygon'
+import { DETAILS_MIN_ZOOM, DETAIL_TAP_EDGE_LAYERS, DETAIL_TAP_FILL_LAYERS, NSA_HATCH_IMAGE, buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { getCircuitFocus, setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { useRelevantAerodromes } from '../utils/relevantAerodrome'
 import { setCameraView, useCameraView } from '../utils/cameraView'
@@ -1270,6 +1271,22 @@ function useAerodromeDetailsData(aerodromesData: GeoJSON.FeatureCollection): Geo
     if (aerodromesData.features.length === 0) return null
     return buildDetailsMapData(details?.features ?? [], aerodromesData.features) as GeoJSON.FeatureCollection
   }, [details, aerodromesData])
+}
+
+/** The local area (noise-sensitive area ...) of the details data that contains a point, the smallest first: a tap inside it. */
+function areaContaining(data: GeoJSON.FeatureCollection | null, lng: number, lat: number): Feature | undefined {
+  if (!data) return undefined
+  let best: { f: Feature; size: number } | undefined
+  for (const f of data.features) {
+    const kind = (f.properties as Record<string, unknown> | null)?.['kind'] as string | undefined
+    if (!kind || !AREA_KINDS.has(kind as never) || f.geometry.type !== 'Polygon') continue
+    const ring = f.geometry.coordinates[0]
+    if (!ring || !pointInRing(lng, lat, ring)) continue
+    const xs = ring.map(p => p[0]!), ys = ring.map(p => p[1]!)
+    const size = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys))
+    if (!best || size < best.size) best = { f: f as Feature, size }
+  }
+  return best?.f
 }
 
 /** Landmark and obstacle symbols the map draws near the camera: the places a reporting point is moved clear of (symbolDeclutter). */
@@ -3782,7 +3799,7 @@ export const AviationMap = React.memo(function AviationMap({
         // a local area of an aerodrome (noise-sensitive area ...): near its edge, or anywhere inside it
         Promise.all([
           map.queryRenderedFeatures(boxOf(LOCAL_AREA_EDGE_PX), { layers: DETAIL_TAP_EDGE_IDS }),
-          map.queryRenderedFeatures([pressPoint, pressPoint], { layers: DETAIL_TAP_FILL_IDS }),
+          map.queryRenderedFeatures(boxOf(2), { layers: DETAIL_TAP_FILL_IDS }),
         ]).then(([a, b]) => [...a, ...b] as Feature[]).catch(() => [] as Feature[]),
       ]).then(([trafficHits, ptHits, legHits, bigPointHits, smallPointHits, endHits, localHits]) => {
         const pointHits = [...bigPointHits, ...smallPointHits]
@@ -3816,7 +3833,9 @@ export const AviationMap = React.memo(function AviationMap({
         // No point under the finger: a local area is the most specific thing there (it opens even under an airspace; the airspace
         // over the point is listed in the same sheet).
         if (points.length === 0) {
+          // From the rendered layers; else from the data itself (a fill drawn as a pattern is not always reported by the renderer).
           const local = (localHits as Feature[]).find(f => localAreaInfo(f.properties as Record<string, unknown> | null))
+            ?? (camStateRef.current.zoom >= DETAILS_MIN_ZOOM ? areaContaining(detailsData, ll[0], ll[1]) : undefined)
           dispatchFeatures(local ? [local, ...pressed] : pressed)
           return
         }
@@ -3826,7 +3845,7 @@ export const AviationMap = React.memo(function AviationMap({
         dispatchFeatures([...cluster, ...points, ...rest])
       }).catch(() => dispatchFeatures(fromPress))
     },
-    [onFeatureTap, onLegTap, planningMode, onPlanTap, onPlanCandidates, onPlanEmptyTap, onWaypointMove, onWaypointRemove, onRouteEndTap, onWaypointPress, onLegPress, onRouteMiss, waypoints, rulerMode, rulerPoints, onRulerTap, abandonStaleDrag],
+    [detailsData, onFeatureTap, onLegTap, planningMode, onPlanTap, onPlanCandidates, onPlanEmptyTap, onWaypointMove, onWaypointRemove, onRouteEndTap, onWaypointPress, onLegPress, onRouteMiss, waypoints, rulerMode, rulerPoints, onRulerTap, abandonStaleDrag],
   )
 
   const handleMapLongPress = useCallback(

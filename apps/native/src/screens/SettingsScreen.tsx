@@ -680,9 +680,12 @@ export function SettingsScreen() {
           testID="settings-offline-data"
         >
           <Text style={styles.rowLabel}>Offline data</Text>
-          <Text style={[styles.infoValue, offline.outdated ? { color: theme.statusDanger } : undefined]}>
-            {offline.outdated ? '⚠️ Outdated · ' : ''}{offline.value}  ›
-          </Text>
+          <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
+            <Text style={[styles.infoValue, offline.warn ? { color: theme.statusDanger } : undefined]}>
+              {offline.warn ? '⚠️ ' : ''}{offline.value}  ›
+            </Text>
+            <Text style={[styles.infoValue, { fontSize: 12, opacity: 0.7 }]}>{offline.detail}</Text>
+          </View>
         </TouchableOpacity>
       </Section>
 
