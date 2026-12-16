@@ -191,13 +191,17 @@ jobs:
       - name: Build failure details (Xcode activity log, fastlane gym log)
         if: ${{ failure() && steps.build.conclusion == 'failure' }}
         run: |
-          mkdir -p build-failure-logs
-          cp ~/Library/Logs/gym/*.log build-failure-logs/ 2>/dev/null || true
+          out="$GITHUB_WORKSPACE/build-failure-logs"; mkdir -p "$out"
+          cp ~/Library/Logs/gym/*.log "$out/" 2>/dev/null || true
           for f in $(find "$RUNNER_TEMP/eas-build" -name '*.xcactivitylog' 2>/dev/null | head -n 5); do
-            cp "$f" "build-failure-logs/$(basename "$f")"
+            cp "$f" "$out/$(basename "$f")"
             echo "::group::errors in $(basename "$f")"
             gunzip -c "$f" 2>/dev/null | tr '\r' '\n' | grep -aE ' error: |error:|\*\* ARCHIVE FAILED|codesign|Command .* failed|PhaseScriptExecution failed|Undefined symbols|ld: ' | sort -u | head -n 60 || true
             echo "::endgroup::"
+          done
+          # build logs of nested builds (e.g. the ExpoModulesJSI xcframework script phase)
+          find "$RUNNER_TEMP/eas-build" -name '*.log' -size -20M 2>/dev/null | head -n 20 | while read -r f; do
+            cp "$f" "$out/$(echo "$f" | tr '/' '_' | tail -c 120)" 2>/dev/null || true
           done
           echo "::group::gym log: errors"
           grep -haE 'error|failed|Failed' ~/Library/Logs/gym/*.log 2>/dev/null | sort -u | tail -n 60 || true
@@ -208,7 +212,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ios-${{ inputs.profile }}-build-failure-logs
-          path: build-failure-logs/
+          path: ${{ github.workspace }}/build-failure-logs/
           if-no-files-found: warn
           retention-days: 14
 
