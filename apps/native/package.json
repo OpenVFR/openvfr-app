@@ -30,7 +30,14 @@
         "react-native-reanimated",
         "react-native-worklets",
         "react-native-svg",
-        "@react-native-community/slider"
+        "@react-native-community/slider",
+        "@expo/ui",
+        "expo-file-system",
+        "expo-secure-store",
+        "expo-sharing",
+        "expo-splash-screen",
+        "expo-task-manager",
+        "react-native"
       ]
     },
     "autolinking": {
