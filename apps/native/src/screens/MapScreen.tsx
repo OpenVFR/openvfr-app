@@ -66,7 +66,7 @@ import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { homeCountry, tileFileUrlReady } from '../config'
 import { tileDataSourceReady, loadCountryGeoJson } from '../utils/geoJsonCache'
 import { SEARCH_INDEX_FILE, aerodromeCountry, loadSearchIndex, searchIndexPublished } from '@open-vfr/shared/searchIndex'
-import { localInfo } from '@open-vfr/shared/aerodromeDetails'
+import { localInfo, localAreaInfo } from '@open-vfr/shared/aerodromeDetails'
 import { setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { parseMapLink, hasMapLink } from '@open-vfr/shared/deepLink'
 import { useDataFreshness } from '../hooks/useDataFreshness'
@@ -1322,6 +1322,23 @@ function MapScreenForCountry() {
       if (isTrafficFeature(p) && feature.geometry.type === 'Point') {
         const [lng, lat] = truePosition(feature)
         setFeatureInfo(trafficFeatureInfo(p, [lng, lat]))
+        return
+      }
+
+      // A local area of an aerodrome (noise-sensitive area, club circuit): its own sheet, the airspace over the point below it.
+      const area = localAreaInfo(p as Record<string, unknown>)
+      if (area) {
+        await showPointWithAirspace(seq, {
+          kind: null, name: area.name ?? area.kindLabel, subtitle: area.kindLabel, lngLat: [tapLng, tapLat],
+          rows: [
+            area.note ? { label: 'Note', value: area.note } : null,
+            area.limits && !area.below ? { label: 'Limits', value: area.limits } : null,
+            area.aerodrome ? { label: 'Aerodrome', value: area.aerodrome } : null,
+            area.approximate ? { label: 'Outline', value: `Approximate${area.accuracyM ? `, about ±${area.accuracyM} m` : ''}: drawn from a map, not surveyed` } : null,
+            area.pending ? { label: 'Status', value: 'Unreviewed' } : null,
+            area.source ? { label: 'Source', value: area.source } : null,
+          ].filter(Boolean) as { label: string; value: string }[],
+        }, notamHits)
         return
       }
 

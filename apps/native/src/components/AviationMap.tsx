@@ -85,12 +85,12 @@ import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { useWindGrid } from '../hooks/useWindGrid'
 import { useTileData, useMapData } from '../hooks/useTileData'
 import { useTileDataTick, createTileDerived, useTileDerived } from '../utils/tileDerived'
-import { parseAerodromeDetails } from '@open-vfr/shared/aerodromeDetails'
+import { parseAerodromeDetails, localAreaInfo } from '@open-vfr/shared/aerodromeDetails'
 import { ChartOverlayLayer } from './ChartOverlay'
 import { overlayGeometry } from '@open-vfr/shared/chartsIndex'
 import { cornersBounds } from '@open-vfr/shared/chartDocument'
 import { getChartUiState, useChartFitToken } from '../utils/charts'
-import { NSA_HATCH_IMAGE, buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
+import { DETAIL_TAP_EDGE_LAYERS, DETAIL_TAP_FILL_LAYERS, NSA_HATCH_IMAGE, buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { getCircuitFocus, setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { useRelevantAerodromes } from '../utils/relevantAerodrome'
 import { setCameraView, useCameraView } from '../utils/cameraView'
@@ -580,6 +580,8 @@ const SNAP_PX = 20
 /** Obstacle and landmark symbols are small and dense (wind farms): a tap only opens one ON its
  *  symbol. With the general SNAP_PX box, a tap anywhere over a wind farm area opened an obstacle,
  *  and the airspace under the finger could not be reached. Same half-size as web's point hit box. */
+/** Tap tolerance (px) at an area edge or circuit line. */
+const LOCAL_AREA_EDGE_PX = 12
 const SMALL_SYMBOL_TAP_PX = 10
 const SMALL_SYMBOL_LAYERS = ['obstacles-circle', 'landmarks-circle']
 const TAP_POINT_LAYERS = SNAP_LAYERS.filter(l => !SMALL_SYMBOL_LAYERS.includes(l))
@@ -1253,6 +1255,11 @@ const NO_POINTS: { lat: number; lng: number }[] = []
 // Same layers, filters, zoom steps and runway focus as web (@open-vfr/shared/aerodromeDetailsStyle); colours are
 // fixed per layer (staticColorLayers) because iOS aborts on data-driven colours on GeoJSON layers (see below).
 const DETAIL_LAYERS_STATIC = staticColorLayers()
+// What a tap on a local area (noise-sensitive area, club circuit) can hit: the area edges / circuit lines (a tap near them) and the
+// fills (inside). The static layers carry a kind suffix ("ad-details-outline-noise_sensitive"), hence the prefix match.
+const DETAIL_TAP_PREFIXES = (ids: readonly string[]) => DETAIL_LAYERS_STATIC.map(l => l.id).filter(id => ids.some(b => id === b || id.startsWith(`${b}-`)))
+const DETAIL_TAP_EDGE_IDS = DETAIL_TAP_PREFIXES(DETAIL_TAP_EDGE_LAYERS)
+const DETAIL_TAP_FILL_IDS = DETAIL_TAP_PREFIXES(DETAIL_TAP_FILL_LAYERS)
 
 /** The details files of the active countries plus turn arrows and holding orbits built from the aerodromes data. The
  *  details file is optional per country (absent = nothing extra drawn there). */
@@ -3772,7 +3779,12 @@ export const AviationMap = React.memo(function AviationMap({
         map.queryRenderedFeatures(boxOf(SMALL_SYMBOL_TAP_PX), { layers: smallSymbolLayers(tileSymbolLayers.current) }),
         // a runway number on the map: tapping it chooses that runway end (see below)
         planningMode ? none : map.queryRenderedFeatures(boxOf(RUNWAY_END_TAP_PX), { layers: ['runway-threshold-label'] }).catch(() => [] as Feature[]),      // fail soft: a missing layer must not break the other taps
-      ]).then(([trafficHits, ptHits, legHits, bigPointHits, smallPointHits, endHits]) => {
+        // a local area of an aerodrome (noise-sensitive area ...): near its edge, or anywhere inside it
+        Promise.all([
+          map.queryRenderedFeatures(boxOf(LOCAL_AREA_EDGE_PX), { layers: DETAIL_TAP_EDGE_IDS }),
+          map.queryRenderedFeatures([pressPoint, pressPoint], { layers: DETAIL_TAP_FILL_IDS }),
+        ]).then(([a, b]) => [...a, ...b] as Feature[]).catch(() => [] as Feature[]),
+      ]).then(([trafficHits, ptHits, legHits, bigPointHits, smallPointHits, endHits, localHits]) => {
         const pointHits = [...bigPointHits, ...smallPointHits]
         if (trafficHits.length > 0 && onFeatureTap) { onFeatureTap([trafficHits[0] as Feature], [ll[0], ll[1]]); return }
         // A runway end tapped on the map: only that end's circuits are drawn (a loop flown both ways then shows its direction for it). Tapping the same end
@@ -3801,7 +3813,13 @@ export const AviationMap = React.memo(function AviationMap({
         // The press payload's own obstacles / landmarks were hit with the renderer's wider tolerance:
         // the small-box query above already holds the ones really under the finger.
         const pressed = fromPress.filter(f => f.geometry?.type !== 'Point' || !isSmallSymbolFeature(f.properties))
-        if (points.length === 0) { dispatchFeatures(pressed); return }
+        // No point under the finger: a local area is the most specific thing there (it opens even under an airspace; the airspace
+        // over the point is listed in the same sheet).
+        if (points.length === 0) {
+          const local = (localHits as Feature[]).find(f => localAreaInfo(f.properties as Record<string, unknown> | null))
+          dispatchFeatures(local ? [local, ...pressed] : pressed)
+          return
+        }
         // Keep a NOTAM cluster tap (dispatchFeatures) when it is what the press hit first.
         const cluster = pressed[0]?.properties?.cluster_id !== undefined ? [pressed[0]!] : []
         const rest = pressed.filter(f => f.geometry?.type !== 'Point' || f.properties?.notamId)
