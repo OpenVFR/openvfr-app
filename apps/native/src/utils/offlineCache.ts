@@ -22,6 +22,7 @@
  *   se-lakes.geojson (optional — large lakes for the glide-to-land check)
  */
 
+import { AppState, Platform } from 'react-native'
 import { File, Directory, Paths, FileMode } from 'expo-file-system'
 import { ARCHIVE_TWIN_PREFIX, getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
 import { tileFileUrl, tileFileUrlReady, homeCountry } from '../config'
@@ -492,14 +493,54 @@ export async function downloadWithStallGuard(url: string, dest: File, opts: {
   headers?: Record<string, string>
   onProgress?: (p: { bytesWritten: number; totalBytes: number }) => void
 }): Promise<void> {
+  // The OS suspends or kills the transfer while the app is in the background (switching apps): wait for the app to be
+  // active again and retry, instead of failing the whole download.
+  const MAX_ATTEMPTS = 4
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await waitForForeground()
+      await downloadOnce(url, dest, opts)
+      return
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : ''
+      const httpFail = /failed: HTTP 4\d\d/.test(msg)
+      if (attempt >= MAX_ATTEMPTS || httpFail) throw err
+      try { if (dest.exists) dest.delete() } catch { /* ignore */ }
+      console.warn(`[offlineCache] ${opts.label} interrupted (attempt ${attempt}), retrying:`, err)
+      await new Promise(r => setTimeout(r, 1_000))
+    }
+  }
+}
+
+function waitForForeground(): Promise<void> {
+  if (AppState.currentState === 'active') return Promise.resolve()
+  return new Promise(resolve => {
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') { sub.remove(); resolve() } })
+  })
+}
+
+async function downloadOnce(url: string, dest: File, opts: {
+  stallMs: number
+  label: string
+  headers?: Record<string, string>
+  onProgress?: (p: { bytesWritten: number; totalBytes: number }) => void
+}): Promise<void> {
   let last = Date.now()
   let stalled = false
+  let paused = false
+  // Timers are frozen in the background: on return the idle time would look like a stall. Start counting afresh.
+  // Android kills the transfer's network in the background: pause it (keeps the bytes so far) and resume on return.
+  // iOS keeps a native background session running, nothing to do there.
+  const appSub = AppState.addEventListener('change', s => {
+    if (s === 'active') last = Date.now()
+    else if (Platform.OS === 'android') { paused = true; try { task.pause() } catch { /* not active */ } }
+  })
   const task = File.createDownloadTask(url, dest, {
     ...(opts.headers ? { headers: opts.headers } : {}),
     onProgress: (p) => { last = Date.now(); opts.onProgress?.(p) },
   })
   const watchdog = setInterval(() => {
-    if (Date.now() - last > opts.stallMs) { stalled = true; try { task.cancel() } catch { /* already over */ } }
+    if (!paused && Date.now() - last > opts.stallMs) { stalled = true; try { task.cancel() } catch { /* already over */ } }
   }, 5_000)
   const stalledError = (cause?: unknown) => new Error(`${opts.label} stalled (no progress for ${opts.stallMs / 1000} s)`, cause ? { cause } : undefined)
   // HTTP status of the latest response (expo-file-system 59 DownloadTask.response): null before one arrived or when the
@@ -509,7 +550,14 @@ export async function downloadWithStallGuard(url: string, dest: File, opts: {
     try { return task.response?.status ?? null } catch { return null }
   }
   try {
-    await task.downloadAsync()
+    let res = await task.downloadAsync()
+    // null: paused (app in the background). Continue from the bytes already received once it is active again.
+    while (res === null) {
+      await waitForForeground()
+      last = Date.now()
+      paused = false
+      res = await task.resumeAsync()
+    }
   } catch (err) {
     // the watchdog's cancel makes downloadAsync reject: say so, not just "cancelled"
     if (stalled) throw stalledError(err)
@@ -518,6 +566,7 @@ export async function downloadWithStallGuard(url: string, dest: File, opts: {
     throw err
   } finally {
     clearInterval(watchdog)
+    appSub.remove()
   }
   if (stalled) throw stalledError()
   const status = httpStatus()
