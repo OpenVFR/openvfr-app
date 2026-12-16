@@ -203,6 +203,17 @@ jobs:
           find "$RUNNER_TEMP/eas-build" -name '*.log' -size -20M 2>/dev/null | head -n 20 | while read -r f; do
             cp "$f" "$out/$(echo "$f" | tr '/' '_' | tail -c 120)" 2>/dev/null || true
           done
+          # xcodebuild's result bundle holds the failing task (the activity log and xcpretty only show a generic
+          # "exit code 0" line that a passing simulator build prints too). Print its errors, keep a zip of it.
+          for b in $(find /var/folders /private/var/folders "$RUNNER_TEMP" -maxdepth 7 -name 'result-bundle-*.xcresult' 2>/dev/null | head -n 3); do
+            echo "::group::xcresult errors: $b"
+            xcrun xcresulttool get build-results --path "$b" --compact > "$RUNNER_TEMP/build-results.json" 2>&1 || true
+            jq -r '.errors[]? | "ERROR: \(.message) [target: \(.targetName // "-")] [\(.issueType // "")]"' "$RUNNER_TEMP/build-results.json" 2>/dev/null | head -n 40 || true
+            head -c 4000 "$RUNNER_TEMP/build-results.json" || true
+            echo
+            echo "::endgroup::"
+            ditto -c -k --keepParent "$b" "$out/$(basename "$b").zip" 2>/dev/null || true
+          done
           echo "::group::gym log: errors"
           grep -haE 'error|failed|Failed' ~/Library/Logs/gym/*.log 2>/dev/null | sort -u | tail -n 60 || true
           echo "::endgroup::"
