@@ -10,7 +10,8 @@ The map combines a basemap with aviation layers. Open the layer panel (the
 
 ## Basemap
 
-- **Vector:** the standard map.
+- **Vector:** the standard map. It is drawn like an aviation chart: towns and villages, railways, power lines with pylons,
+  roads, water and land use, with place names in the local language.
 - **Satellite:** imagery for planning. It is not available while flying
   mode is on (GPS or simulator), and switches back to vector when you start.
 
