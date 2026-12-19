@@ -147,13 +147,14 @@ export function useAuth() {
     }
     if (data?.user) {
       console.log('[auth] signed in as', data.user.email)
-      await claimLocalData(data.user.id)
+      const user = { id: data.user.id, email: data.user.email, name: data.user.name ?? null }
+      await claimLocalData(user.id)
+      // Like the passkey sign-in: without it, the next start without a connection (at the airfield) came up
+      // signed out until a start with a connection had cached the user.
+      await AsyncStorage.setItem(CACHED_USER_KEY, JSON.stringify(user)).catch(() => {})
       markOtpSignIn()
       void clearPendingOtp()
-      setState({
-        status: 'authenticated',
-        user: { id: data.user.id, email: data.user.email, name: data.user.name ?? null },
-      })
+      setState({ status: 'authenticated', user })
     }
     return true
   }, [])
