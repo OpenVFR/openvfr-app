@@ -29,7 +29,8 @@ import {
 } from '../db'
 import type { RouteDocType, AircraftProfileDocType, UserWaypointDocType, FlightLogDocType } from '../types/db'
 import { API_BASE } from '../config'
-import { getSyncJwt, invalidateSyncJwt, jwtSubject } from '../utils/syncJwt'
+import { getSyncJwt, invalidateSyncJwt } from '../utils/syncJwt'
+import { jwtForAccount } from '../utils/accountJwt'
 import { syncLog } from '../utils/syncLog'
 
 const routeAdapter: TableAdapter<RouteDocType> = {
@@ -73,42 +74,29 @@ const storage: SyncStorage = {
   remove: k => AsyncStorage.removeItem(`ovfr:sync:${k}`),
 }
 
-const transport: SyncTransport = {
-  restBase: `${API_BASE}/rest`,
-  getJwt: syncJwtForCurrentUser,
-  invalidateJwt: invalidateSyncJwt,
-  log: syncLog,
+/**
+ * The transport of one account's coordinator. Its JWT is only ever one issued
+ * for that account, and only while that account is the one being synced
+ * (utils/accountJwt): a round still finishing after a sign-out or account
+ * switch gets no token, never the next account's.
+ */
+function transportFor(userId: string): SyncTransport {
+  return {
+    restBase: `${API_BASE}/rest`,
+    getJwt: () => jwtForAccount(userId, {
+      active: () => coordinatorUser === userId,
+      get: getSyncJwt,
+      invalidate: invalidateSyncJwt,
+      log: syncLog,
+    }),
+    invalidateJwt: invalidateSyncJwt,
+    log: syncLog,
+  }
 }
 
 // ─── Coordinator lifecycle ──────────────────────────────────────────────────
 
 let coordinator: SyncCoordinator | null = null
-
-/**
- * The sync JWT, only when it was issued for the account being synced. A token
- * for another account (left over from before a sign-out / account switch) is
- * dropped and fetched again; when the server still answers for someone else,
- * sync waits (treated as offline) instead of touching that account's rows.
- */
-async function syncJwtForCurrentUser(): Promise<string | null> {
-  const want = coordinatorUser
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const jwt = await getSyncJwt()
-    if (!jwt || !want) return jwt
-    const sub = jwtSubject(jwt)
-    if (sub === want) return jwt
-    if (sub === null) {
-      // Not a readable JWT (unexpected token format): no account to compare. Use it -- the
-      // server still enforces the token's own account, and stopCloudSync already drops a
-      // previous account's token -- but say so instead of reporting a mismatch.
-      syncLog('[sync] sync token has no readable account (sub); using it unchecked')
-      return jwt
-    }
-    syncLog('[sync] JWT is for another account; fetching a new one')
-    invalidateSyncJwt()
-  }
-  return null
-}
 let coordinatorUser: string | null = null
 let previousStop: Promise<void> = Promise.resolve()
 let generation = 0
@@ -122,6 +110,7 @@ async function startFor(userId: string): Promise<void> {
   // still write that account's rows into the shared local collections.
   await stopCloudSync()
   if (gen !== generation) return   // stopped or restarted meanwhile
+  const transport = transportFor(userId)
   const tables = [routeAdapter, aircraftAdapter, waypointAdapter, flightLogAdapter]
     .map(a => new TableSync<unknown>(a as TableAdapter<unknown>, transport, storage, userId))
   coordinator = new SyncCoordinator(tables)
