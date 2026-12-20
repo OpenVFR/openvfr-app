@@ -340,6 +340,9 @@ export const AVIATION_LABEL_LAYERS = [
   'airspace-label-restricted',
   'airspace-label-glider',
   'airspace-label-model',
+  'airspace-label-para',
+  'airspace-label-nra',
+  'airspace-label-lfa',
 ] as const
 
 // Runway wind-highlight defaults/builder now live in
