@@ -14,6 +14,7 @@ import css from './RoutePlan.module.css'
 import { formatMinSec } from '../utils/durationLabels'
 import { RouteCloseContext } from './routeCloseContext'
 import { downloadFile } from '../utils/downloadFile'
+import { resolveGpxPoint } from '../utils/gpxLookup'
 import { IconX, IconKeyboard, IconArrowBackUp, IconArrowForwardUp, IconDots, IconSearch, IconArrowsExchange, IconFileExport, IconDownload, IconUpload } from '@tabler/icons-react'
 
 // ---------------------------------------------------------------------------
@@ -54,7 +55,8 @@ function download(filename: string, mime: string, content: string) {
 }
 
 // ---------------------------------------------------------------------------
-// GPX import — parse a .gpx file and resolve named waypoints.
+// GPX import — parse a .gpx file and resolve named waypoints (only where
+// the same-named point lies at the file's position, see resolveGpxPoint).
 // Priority: <rte>/<rtept> first, then <wpt>, then <trk>/<trkseg>/<trkpt>.
 // ---------------------------------------------------------------------------
 async function importGpxFile(file: File): Promise<RouteWaypoint[]> {
@@ -66,11 +68,7 @@ async function importGpxFile(file: File): Promise<RouteWaypoint[]> {
     const { waypoints } = gpxToRoute(text)
     if (waypoints.length > 0) {
       const lookup = await getIdentifierLookup()
-      return waypoints.map(wp => {
-        const key = wp.name?.trim().toUpperCase()
-        const known = key ? lookup.get(key) : undefined
-        return known ? { ...known, note: wp.note } : wp
-      })
+      return waypoints.map(wp => resolveGpxPoint(wp, lookup))
     }
   } catch { /* no <rte> — fall through to <wpt>/<trk> */ }
 
@@ -84,8 +82,7 @@ async function importGpxFile(file: File): Promise<RouteWaypoint[]> {
 
   for (const { lat, lng, name: rawName } of pts) {
     const name = rawName?.trim().toUpperCase() ?? ''
-    const known = name ? lookup.get(name) : undefined
-    result.push(known ?? { lng, lat, name: name || `${lat.toFixed(4)},${lng.toFixed(4)}` })
+    result.push(resolveGpxPoint({ lng, lat, name: name || `${lat.toFixed(4)},${lng.toFixed(4)}` }, lookup))
   }
 
   if (result.length === 0) throw new Error('No valid coordinates in GPX file')
