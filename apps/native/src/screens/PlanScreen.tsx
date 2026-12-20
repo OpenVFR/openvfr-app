@@ -443,6 +443,12 @@ export function PlanScreen() {
   const [wind, setGlobalWind] = useGlobalWind()
   const [windDir, setWindDir] = useState(wind ? String(wind.dirDeg) : '')
   const [windSpd, setWindSpd] = useState(wind ? String(Math.round(ktsToDisplay(wind.speedKts, units.speed))) : '')
+  // The stored wind arrives after the first render (useGlobalWind reads it asynchronously): show it once it is
+  // there. The fields used to stay empty while the stored wind was applied to every leg and hid the forecast.
+  useEffect(() => {
+    setWindDir(wind ? String(wind.dirDeg) : '')
+    setWindSpd(wind ? String(Math.round(ktsToDisplay(wind.speedKts, units.speed))) : '')
+  }, [wind?.dirDeg, wind?.speedKts, units.speed]) // eslint-disable-line react-hooks/exhaustive-deps
   function commitWind() {
     const d = parseFloat(windDir); const s = parseFloat(windSpd)
     if (!isNaN(d) && !isNaN(s) && s >= 0) setGlobalWind({ dirDeg: ((Math.round(d) % 360) + 360) % 360, speedKts: displayToKts(s, units.speed) })
@@ -461,7 +467,10 @@ export function PlanScreen() {
   const takeoffMins = useMemo(() => {
     const m = takeoffStr.match(/^(\d{1,2}):(\d{2})$/)
     if (!m) return null
-    return parseInt(m[1], 10) * 60 + parseInt(m[2], 10)
+    const h = parseInt(m[1], 10), min = parseInt(m[2], 10)
+    // Not a time of day ("25:70"): no takeoff time, rather than one silently rolled over into the next day.
+    if (h > 23 || min > 59) return null
+    return h * 60 + min
   }, [takeoffStr])
   function commitTakeoff() {
     if (takeoffMins == null) { setTakeoffTime(null); return }
