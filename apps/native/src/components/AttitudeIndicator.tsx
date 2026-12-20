@@ -58,8 +58,14 @@ const RED = 'rgb(230, 40, 40)'
 const AMBER = 'rgb(255, 176, 0)'
 
 const SENSOR_INTERVAL_MS = 20
-/** Smallest attitude change that is drawn, degrees (at most half a dp of horizon movement at the largest size). */
-const DRAW_STEP_DEG = 0.1
+/** Smallest attitude change that is drawn, degrees (about one dp of horizon movement at the largest size). */
+const DRAW_STEP_DEG = 0.2
+/**
+ * At most one redraw per this many ms (~15 Hz). Every change of the card redraws the whole window, map included:
+ * measured on a low-end tablet (release build), a 20 Hz simulator attitude cost ~14 % of a core on the render
+ * thread and ~4 % on the UI thread. 15 Hz still reads as smooth motion for an instrument glanced at.
+ */
+const DRAW_MIN_MS = 66
 /** Same stillness threshold as the filter: 3 deg/s. */
 const STILL_RATE = (3 * Math.PI) / 180
 const BANK_TICKS = [10, 20, 30, 45, 60]
@@ -111,12 +117,13 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
   // Simulator picture: written straight into the shared values, no React render per packet.
   useEffect(() => {
     if (!p.simAttitude) return
+    // Same drawing limits as the device source (DRAW_MIN_MS is also the store's rate limit in useSimInput).
     const push = () => {
       const s = p.simAttitude!.get()
       if (!s) return
-      roll.value = s.rollDeg
-      pitch.value = s.pitchDeg
-      ball.value = 0
+      if (Math.abs(s.rollDeg - roll.value) >= DRAW_STEP_DEG) roll.value = s.rollDeg
+      if (Math.abs(s.pitchDeg - pitch.value) >= DRAW_STEP_DEG) pitch.value = s.pitchDeg
+      if (ball.value !== 0) ball.value = 0
     }
     push()
     return p.simAttitude.subscribe(push)
@@ -382,6 +389,7 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
   const state = useSharedValue(newAttitudeState())
   const lastT = useSharedValue(0)
   const lastPush = useSharedValue(0)
+  const lastDraw = useSharedValue(0)
   useAnimatedReaction(
     () => gyro.sensor.value,
     (g) => {
@@ -402,9 +410,13 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
       const s = state.value
       // Only real changes reach the view: a still device (or steady flight) then draws nothing new per sample.
       const r = rollOf(s), pt = pitchOf(s)
-      if (Math.abs(r - roll.value) >= DRAW_STEP_DEG) roll.value = r
-      if (Math.abs(pt - pitch.value) >= DRAW_STEP_DEG) pitch.value = pt
-      if (Math.abs(s.ball - ball.value) >= BALL_FULL / 100) ball.value = s.ball
+      if (now - lastDraw.value >= DRAW_MIN_MS) {
+        let drew = false
+        if (Math.abs(r - roll.value) >= DRAW_STEP_DEG) { roll.value = r; drew = true }
+        if (Math.abs(pt - pitch.value) >= DRAW_STEP_DEG) { pitch.value = pt; drew = true }
+        if (Math.abs(s.ball - ball.value) >= BALL_FULL / 50) { ball.value = s.ball; drew = true }
+        if (drew) lastDraw.value = now
+      }
       if (now - lastPush.value >= SNAPSHOT_MS) {
         lastPush.value = now
         scheduleOnRN(onSnapshot, {

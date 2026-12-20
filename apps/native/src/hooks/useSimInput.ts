@@ -87,8 +87,9 @@ const UDP_PORT = 49002
 const SIM_SILENCE_MS = 5_000
 /** At most one published position per this many ms (bridges can send 10-20 Hz; a real fix is 1 Hz). */
 const SIM_PUBLISH_MIN_MS = 500
-/** Attitude packets are passed on at most this often (simulators send them at frame rate). */
-const SIM_ATTITUDE_MIN_MS = 50
+/** Attitude packets are passed on at most this often (simulators send them at frame rate): ~15 Hz, the attitude
+ *  indicator's own redraw limit (each redraw repaints the window, see AttitudeIndicator DRAW_MIN_MS). */
+const SIM_ATTITUDE_MIN_MS = 66
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
