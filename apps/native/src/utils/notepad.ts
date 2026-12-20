@@ -12,9 +12,13 @@
  * whatever area is there later (rotation, split screen), so nothing written
  * is ever cut off.
  *
- * Everything here except the load/save pair is pure, so it is unit-tested
- * without a device (notepad.test.ts). pushPoint and strokePath are worklets:
- * the pen calls them on the UI thread while a stroke is drawn.
+ * Pruning: empty pages are never stored (saveNotepad drops them on the way to
+ * disk). Memory keeps a blank page while the pad is open (the page being
+ * written on); closing the pad drops them from memory too.
+ *
+ * Everything above the storage section is pure, so it is unit-tested without
+ * a device (notepad.test.ts). isNewPoint, strokePath and liveBox are
+ * worklets: the pen calls them on the UI thread while a stroke is drawn.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { createValueStore } from './valueStore'
@@ -59,17 +63,19 @@ export interface NotepadDoc {
 
 export const NOTEPAD_KEY = 'ovfr:notepad'
 /** Each page under its own key: `ovfr:notepad:p:<page id>`. */
-export const NOTEPAD_PAGE_PREFIX = 'ovfr:notepad:p:'
+const NOTEPAD_PAGE_PREFIX = 'ovfr:notepad:p:'
 /** Points closer than this (page units, ~dp) to the previous one are dropped:
  *  touch screens report many sub-pixel moves that only bloat the path. */
 export const MIN_POINT_GAP = 1.5
-/** Hard caps so a corrupted or runaway document can never exhaust memory. */
+/** Hard caps so a corrupted or runaway document can never exhaust memory or
+ *  make every save large. A handwritten stroke needs a few hundred points; a
+ *  page full of handwriting a few hundred strokes. */
 export const MAX_PAGES = 50
-export const MAX_STROKES_PER_PAGE = 2000
-export const MAX_POINTS_PER_STROKE = 4000
+export const MAX_STROKES_PER_PAGE = 1000
+const MAX_POINTS_PER_STROKE = 1500
 
 let idSeq = 0
-export function newPageId(now = Date.now()): string {
+function newPageId(now = Date.now()): string {
   idSeq = (idSeq + 1) % 1e6
   return `${now.toString(36)}-${idSeq.toString(36)}`
 }
@@ -84,21 +90,18 @@ export function emptyDoc(): NotepadDoc {
 
 export const pageHasInk = (p: NotePage) => p.strokes.length > 0
 
-/** Appends (x, y) to a flat point list unless it is within MIN_POINT_GAP of
- *  the last point. Mutates and returns whether a point was added. */
-export function pushPoint(pts: number[], x: number, y: number): boolean {
+/** Whether (x, y) should become the next point of a stroke that has `n`
+ *  points ending at (lx, ly): not past the point cap, and not within
+ *  MIN_POINT_GAP of the last point. */
+export function isNewPoint(n: number, lx: number, ly: number, x: number, y: number): boolean {
   'worklet'
-  const n = pts.length
-  if (n >= MAX_POINTS_PER_STROKE * 2) return false
-  if (n >= 2) {
-    const dx = x - pts[n - 2], dy = y - pts[n - 1]
-    if (dx * dx + dy * dy < MIN_POINT_GAP * MIN_POINT_GAP) return false
-  }
-  pts.push(x, y)
-  return true
+  if (n >= MAX_POINTS_PER_STROKE) return false
+  if (n === 0) return true
+  const dx = x - lx, dy = y - ly
+  return dx * dx + dy * dy >= MIN_POINT_GAP * MIN_POINT_GAP
 }
 
-function r1(v: number): number {
+export function r1(v: number): number {
   'worklet'
   return Math.round(v * 10) / 10
 }
@@ -109,6 +112,9 @@ function r1(v: number): number {
  * point becomes a zero-length line, which a round line cap draws as a dot.
  * Optional transform: each coordinate becomes v * k - o (the live stroke is
  * drawn in a small box around itself, in screen units).
+ *
+ * The live stroke builds the same path incrementally (Notepad.tsx): the part
+ * before the final `L` only ever grows by one `Q` segment per new point.
  */
 export function strokePath(p: readonly number[], k = 1, ox = 0, oy = 0): string {
   'worklet'
@@ -126,23 +132,71 @@ export function strokePath(p: readonly number[], k = 1, ox = 0, oy = 0): string 
   return d + `L${X(n - 1)} ${Y(n - 1)}`
 }
 
-/** Scale + offset that fits a page of pageW x pageH into a canvas, top-left
- *  aligned (handwriting starts at the top), never enlarged beyond 1:1 so a
- *  page written on a phone does not balloon on a tablet. */
-export function fitPage(pageW: number, pageH: number, canvasW: number, canvasH: number): { scale: number; ox: number; oy: number } {
-  if (!(pageW > 0) || !(pageH > 0) || !(canvasW > 0) || !(canvasH > 0)) return { scale: 1, ox: 0, oy: 0 }
-  const scale = Math.min(1, canvasW / pageW, canvasH / pageH)
-  return { scale, ox: 0, oy: 0 }
+/** The screen box the live stroke is drawn in: its bounds grown outward to a
+ *  grid of `step`, so the box (a layout change) rarely changes. */
+export function liveBox(minX: number, minY: number, maxX: number, maxY: number, step: number, cw: number, ch: number): { l: number; t: number; w: number; h: number } {
+  'worklet'
+  const l = Math.max(0, Math.floor((minX - step / 2) / step) * step)
+  const t = Math.max(0, Math.floor((minY - step / 2) / step) * step)
+  const r = Math.min(cw, Math.ceil((maxX + step / 2) / step) * step)
+  const b = Math.min(ch, Math.ceil((maxY + step / 2) / step) * step)
+  return { l, t, w: Math.max(1, r - l), h: Math.max(1, b - t) }
 }
 
-/** Right and bottom edge a stroke reaches, pen width included (page units). */
-export function strokeExtent(s: NoteStroke): { x: number; y: number } {
-  let x = 0, y = 0
-  for (let i = 0; i + 1 < s.p.length; i += 2) {
-    if (s.p[i] > x) x = s.p[i]
-    if (s.p[i + 1] > y) y = s.p[i + 1]
+// Strokes are immutable, so derived data is cached per stroke object.
+const pathCache = new WeakMap<NoteStroke, string>()
+const boundsCache = new WeakMap<NoteStroke, readonly [number, number, number, number]>()
+
+/** The stroke's path, computed once per stroke. */
+export function strokeD(s: NoteStroke): string {
+  let d = pathCache.get(s)
+  if (d === undefined) { d = strokePath(s.p); pathCache.set(s, d) }
+  return d
+}
+
+/** All strokes as a few paths: one per pen width, the strokes' subpaths
+ *  joined. Few SVG elements, not one per stroke (each costs UI-thread time
+ *  on Android). */
+export function mergedPaths(strokes: readonly NoteStroke[]): { w: number; d: string }[] {
+  const byW = new Map<number, string[]>()
+  for (const s of strokes) {
+    const list = byW.get(s.w)
+    if (list) list.push(strokeD(s)); else byW.set(s.w, [strokeD(s)])
   }
-  return { x: x + s.w / 2, y: y + s.w / 2 }
+  return [...byW].map(([w, ds]) => ({ w, d: ds.join('') }))
+}
+
+function strokeBounds(s: NoteStroke): readonly [number, number, number, number] {
+  let b = boundsCache.get(s)
+  if (!b) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (let i = 0; i + 1 < s.p.length; i += 2) {
+      const x = s.p[i], y = s.p[i + 1]
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+    }
+    b = [minX, minY, maxX, maxY]
+    boundsCache.set(s, b)
+  }
+  return b
+}
+
+/** Fit scale for a page of pageW x pageH in a canvas: top-left aligned
+ *  (handwriting starts at the top), never enlarged beyond 1:1 so a page
+ *  written on a phone does not balloon on a tablet. */
+export function fitScale(pageW: number, pageH: number, canvasW: number, canvasH: number): number {
+  if (!(pageW > 0) || !(pageH > 0) || !(canvasW > 0) || !(canvasH > 0)) return 1
+  return Math.min(1, canvasW / pageW, canvasH / pageH)
+}
+
+/** Furthest point of a stroke to the right and bottom (page units). The pen
+ *  width is left out: strokes are clamped to the writing area, and counting
+ *  half the pen would grow the page a little with every stroke at an edge. */
+export function strokeExtent(s: NoteStroke): { x: number; y: number } {
+  const [, , maxX, maxY] = strokeBounds(s)
+  return { x: Math.max(0, maxX), y: Math.max(0, maxY) }
 }
 
 /** Squared distance from (px, py) to the segment a-b. */
@@ -175,13 +229,16 @@ function segSegDist2(ax: number, ay: number, bx: number, by: number, cx: number,
 /**
  * Indices of the strokes an eraser moving from a to b (radius r, page units)
  * touches: any segment (or the dot) of the stroke within reach of the
- * eraser's path.
+ * eraser's path. A stroke whose bounding box is out of reach is skipped
+ * without looking at its points.
  */
 export function strokesHit(strokes: readonly NoteStroke[], ax: number, ay: number, bx: number, by: number, r: number): number[] {
   const hit: number[] = []
   const minX = Math.min(ax, bx) - r, maxX = Math.max(ax, bx) + r, minY = Math.min(ay, by) - r, maxY = Math.max(ay, by) + r
   strokes.forEach((s, i) => {
     const p = s.p, pad = s.w / 2
+    const [sx0, sy0, sx1, sy1] = strokeBounds(s)
+    if (sx1 < minX - pad || sx0 > maxX + pad || sy1 < minY - pad || sy0 > maxY + pad) return
     const rr = (r + pad) ** 2
     if (p.length === 2) { if (segDist2(p[0], p[1], ax, ay, bx, by) <= rr) hit.push(i); return }
     for (let k = 0; k + 3 < p.length; k += 2) {
@@ -212,6 +269,13 @@ export function startedLabel(ms: number | null): string | null {
   return `${hh}:${mm}Z`
 }
 
+/** Y positions of the writing lines in an area `h` high. */
+export function ruleYs(h: number, gap: number): number[] {
+  const ys: number[] = []
+  for (let y = gap; y < h; y += gap) ys.push(y)
+  return ys
+}
+
 /**
  * Drops empty pages (keeps at least one) and clamps `current` so it still
  * points at the page the pilot was on, or the nearest one left. Run on close
@@ -233,8 +297,13 @@ export function pruneEmptyPages(doc: NotepadDoc): NotepadDoc {
 
 function finite(v: unknown): v is number { return typeof v === 'number' && Number.isFinite(v) }
 
+/** `current` read from storage, clamped to the pages there are. */
+function clampCurrent(cur: unknown, n: number): number {
+  return finite(cur) ? Math.max(0, Math.min(n - 1, Math.floor(cur))) : 0
+}
+
 /** One stored page, read defensively (null when it is not a page at all). */
-export function parsePage(rp: unknown): NotePage | null {
+function parsePage(rp: unknown): NotePage | null {
   if (!rp || typeof rp !== 'object') return null
   const o = rp as Record<string, unknown>
   const strokes: NoteStroke[] = []
@@ -271,27 +340,35 @@ export function parseNotepad(raw: string | null | undefined): NotepadDoc {
     if (pg) pages.push(pg)
   }
   if (!pages.length) return emptyDoc()
-  const cur = (data as { current?: unknown }).current
-  const current = finite(cur) ? Math.max(0, Math.min(pages.length - 1, Math.floor(cur))) : 0
-  return { pages, current }
+  return { pages, current: clampCurrent((data as { current?: unknown }).current, pages.length) }
 }
 
 /** Compact JSON of one page: coordinates rounded to 0.1 page units. */
-export function serializePage(pg: NotePage): string {
+function serializePage(pg: NotePage): string {
   return JSON.stringify({
     id: pg.id, tpl: pg.tpl, w: r1(pg.w), h: r1(pg.h), startedAt: pg.startedAt,
     strokes: pg.strokes.map(s => ({ w: s.w, p: s.p.map(r1) })),
   })
 }
 
-// ── Storage: an index plus one key per page ──────────────────────────────────
-// A stroke rewrites only its own page (a few KB), not every page of the pad.
+// ── Storage format: an index plus one key per page ───────────────────────────
+// A stroke rewrites only its own page, not every page of the pad.
 
 export const pageKey = (id: string) => `${NOTEPAD_PAGE_PREFIX}${id}`
+const isNotepadKey = (k: string) => k === NOTEPAD_KEY || k.startsWith(NOTEPAD_PAGE_PREFIX)
 
 /** The index: page order and the page shown on opening. */
-export function serializeIndex(doc: NotepadDoc): string {
+function serializeIndex(doc: NotepadDoc): string {
   return JSON.stringify({ v: 2, current: doc.current, pages: doc.pages.map(p => p.id) })
+}
+
+/** Reads the index of the per-page format; null for anything else (the first
+ *  single-value format, or garbage). */
+export function parseIndex(raw: string): { ids: string[]; current: unknown } | null {
+  let o: { v?: unknown; current?: unknown; pages?: unknown }
+  try { o = JSON.parse(raw) } catch { return null }
+  if (!o || typeof o !== 'object' || o.v !== 2 || !Array.isArray(o.pages)) return null
+  return { ids: (o.pages as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, MAX_PAGES), current: o.current }
 }
 
 export interface SavedState { index: string | null; pages: Map<string, NotePage> }
@@ -315,14 +392,11 @@ export function planSave(prev: SavedState, doc: NotepadDoc): { set: Record<strin
   return { set, remove, next: { index, pages } }
 }
 
-/** Builds the document from a stored index and its pages; a missing or
- *  corrupt page is skipped. */
-export function docFromStorage(indexRaw: string, pageRaws: Record<string, string | null | undefined>): NotepadDoc {
-  let idx: { current?: unknown; pages?: unknown }
-  try { idx = JSON.parse(indexRaw) } catch { return emptyDoc() }
-  const ids = Array.isArray(idx?.pages) ? (idx.pages as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, MAX_PAGES) : []
+/** Builds the document from a parsed index and its stored pages; a missing
+ *  or corrupt page is skipped. */
+export function docFromIndex(idx: { ids: string[]; current: unknown }, pageRaws: Record<string, string | null | undefined>): NotepadDoc {
   const pages: NotePage[] = []
-  for (const id of ids) {
+  for (const id of idx.ids) {
     const raw = pageRaws[pageKey(id)]
     if (!raw) continue
     let data: unknown
@@ -331,13 +405,13 @@ export function docFromStorage(indexRaw: string, pageRaws: Record<string, string
     if (pg) pages.push({ ...pg, id })
   }
   if (!pages.length) return emptyDoc()
-  const cur = idx.current
-  return { pages, current: finite(cur) ? Math.max(0, Math.min(pages.length - 1, Math.floor(cur))) : 0 }
+  return { pages, current: clampCurrent(idx.current, pages.length) }
 }
 
 // ── In-memory state for this app run ─────────────────────────────────────────
-// The document stays in memory once loaded (reopening is instant) and the undo
-// history survives closing and reopening the pad. Both are dropped on wipe.
+// The document stays in memory once loaded (reopening is instant), and the
+// undo history and the finger setting survive closing and reopening the pad.
+// All of it is dropped on wipe (sign-out, account switch).
 
 export interface UndoEntry {
   /** The page as it was before the change, at its index then. */
@@ -347,101 +421,199 @@ export interface UndoEntry {
   kind: 'page' | 'delete'
 }
 
-export const notepadState: { doc: NotepadDoc | null; undo: UndoEntry[] } = { doc: null, undo: [] }
+export const notepadState: { doc: NotepadDoc | null; undo: UndoEntry[]; fingerOff: boolean } = { doc: null, undo: [], fingerOff: false }
 
 /** Whether any page has ink: drives the dot on the map's notepad button. */
 export const notepadHasNotes = createValueStore(false)
 
-let loading: Promise<NotepadDoc> | null = null
+/** 'readFailed': the stored notes could not be read, so nothing is written
+ *  (writing would orphan them) until a later read succeeds. 'writeFailed':
+ *  the latest change is only in memory; it is retried. */
+export type NotepadStorageStatus = 'ok' | 'readFailed' | 'writeFailed'
+export const notepadStorageStatus = createValueStore<NotepadStorageStatus>('ok')
 
-/** Loads the stored document once per app run (shared by every caller). */
+/** Bumped by a wipe: results of loads and saves started before it are dropped. */
+let generation = 0
+let loading: Promise<NotepadDoc> | null = null
+/** What storage holds, as far as this app run knows (set on load and save). */
+let saved: SavedState = { index: null, pages: new Map() }
+/** Storage may hold page keys this run does not know (after a failed write,
+ *  or pages skipped on load): sweep them out on the next successful save. */
+let sweepNeeded = false
+/** Newest document waiting to be written; one write runs at a time. */
+let pending: NotepadDoc | null = null
+let running: Promise<void> | null = null
+/** Last document whose write failed: retried on close and in the background. */
+let dirty: NotepadDoc | null = null
+
+const RETRY_MS = 1000
+const sleep = (ms: number) => new Promise<void>(res => setTimeout(res, ms))
+
+type ReadResult = { ok: true; doc: NotepadDoc } | { ok: false }
+
+async function readStored(): Promise<ReadResult> {
+  let raw: string | null
+  try { raw = await AsyncStorage.getItem(NOTEPAD_KEY) } catch { return { ok: false } }
+  if (!raw) { saved = { index: null, pages: new Map() }; return { ok: true, doc: emptyDoc() } }
+  const idx = parseIndex(raw)
+  if (!idx) {
+    // First format (the whole pad in one value) or garbage: written back in
+    // the per-page format on the next save, which replaces this value.
+    saved = { index: null, pages: new Map() }
+    sweepNeeded = true
+    return { ok: true, doc: parseNotepad(raw) }
+  }
+  let pageRaws: Record<string, string | null>
+  try { pageRaws = idx.ids.length ? await AsyncStorage.getMany(idx.ids.map(pageKey)) : {} } catch { return { ok: false } }
+  const doc = docFromIndex(idx, pageRaws)
+  saved = { index: raw, pages: new Map(doc.pages.map(p => [p.id, p])) }
+  if (doc.pages.filter(pageHasInk).length < idx.ids.length) sweepNeeded = true
+  return { ok: true, doc }
+}
+
+/**
+ * Loads the stored document once per app run (shared by every caller). A
+ * failed read is not cached: the next call reads again. If notes were
+ * written in memory meanwhile, they are kept after the stored pages.
+ */
 export function loadNotepad(): Promise<NotepadDoc> {
-  if (notepadState.doc) return Promise.resolve(notepadState.doc)
+  if (notepadState.doc && notepadStorageStatus.get() !== 'readFailed') return Promise.resolve(notepadState.doc)
   if (!loading) {
+    const gen = generation
     loading = readStored()
-      .then(d => {
-        if (!notepadState.doc) notepadState.doc = d
-        notepadHasNotes.set(notepadState.doc.pages.some(pageHasInk))
-        return notepadState.doc
+      .then(r => {
+        if (gen !== generation) return notepadState.doc ?? emptyDoc()   // wiped meanwhile: never bring old notes back
+        if (!r.ok) { notepadStorageStatus.set('readFailed'); return notepadState.doc ?? emptyDoc() }
+        let doc = r.doc
+        const unsaved = notepadState.doc?.pages.filter(pageHasInk) ?? []
+        if (unsaved.length) {
+          const stored = doc.pages.filter(pageHasInk)
+          const pages = [...stored, ...unsaved].slice(0, MAX_PAGES)
+          doc = { pages, current: Math.min(stored.length, pages.length - 1) }
+        }
+        notepadState.doc = doc
+        notepadStorageStatus.set('ok')
+        notepadHasNotes.set(doc.pages.some(pageHasInk))
+        if (unsaved.length) void saveNotepad(doc)
+        return doc
       })
       .finally(() => { loading = null })
   }
   return loading
 }
 
-let writeChain: Promise<void> = Promise.resolve()
-/** What storage holds, as far as this app run knows (set on load and save). */
-let saved: SavedState = { index: null, pages: new Map() }
-
-async function readStored(): Promise<NotepadDoc> {
+/** Whether notes are stored, from the index alone (cheap: for the map
+ *  button's dot at start, before anything else is loaded). */
+export async function peekHasNotes(): Promise<void> {
+  const gen = generation
+  let has = false
   try {
     const raw = await AsyncStorage.getItem(NOTEPAD_KEY)
-    if (!raw) return emptyDoc()
-    let v: unknown = null
-    try { v = (JSON.parse(raw) as { v?: unknown })?.v } catch { /* parsed below */ }
-    if (v !== 2) {
-      // First format: the whole pad in one value. Move it to per-page keys.
-      const doc = parseNotepad(raw)
-      saved = { index: null, pages: new Map() }
-      void saveNotepad(doc)
-      return doc
-    }
-    const ids = (JSON.parse(raw) as { pages?: unknown }).pages
-    const keys = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string').map(pageKey) : []
-    const doc = docFromStorage(raw, keys.length ? await AsyncStorage.getMany(keys) : {})
-    saved = { index: raw, pages: new Map(doc.pages.map(p => [p.id, p])) }
-    return doc
-  } catch {
-    return emptyDoc()
-  }
+    // Empty pages are never stored, so any page in the index has ink; the
+    // first format was only ever stored with ink.
+    has = !!raw && (parseIndex(raw)?.ids.length ?? 1) > 0
+  } catch { return }
+  if (gen === generation && !notepadState.doc) notepadHasNotes.set(has)
 }
 
-/**
- * Saves the document; a failed write keeps the notes in memory (the next save
- * retries). Called at the end of every stroke, so an app killed right after
- * writing keeps the note. Writes run one after another, so an older document
- * can never land after a newer one.
- */
-export function saveNotepad(doc: NotepadDoc): Promise<void> {
+async function removeAllStored(): Promise<void> {
+  const keys = (await AsyncStorage.getAllKeys()).filter(isNotepadKey)
+  if (keys.length) await AsyncStorage.removeMany(keys)
+}
+
+/** Writes one document; false when storage refused it. */
+async function writeDoc(doc: NotepadDoc, gen: number): Promise<boolean> {
+  if (gen !== generation) return true                        // wiped: drop
   const pruned = pruneEmptyPages(doc)
-  notepadHasNotes.set(pruned.pages.some(pageHasInk))
-  const empty = pruned.pages.length === 1 && !pageHasInk(pruned.pages[0])
-  writeChain = writeChain.then(async () => {
-    if (empty) {
-      const keys = [NOTEPAD_KEY, ...[...saved.pages.keys()].map(pageKey)]
-      await AsyncStorage.removeMany(keys)
+  try {
+    if (pruned.pages.length === 1 && !pageHasInk(pruned.pages[0])) {
+      // Empty pad: remove every notepad key, also ones this run never knew.
+      await removeAllStored()
       saved = { index: null, pages: new Map() }
-      return
+      sweepNeeded = false
+      return true
     }
     const plan = planSave(saved, pruned)
     // Pages first, index last: a crash in between leaves the old index, which
     // still points at pages that exist.
-    if (Object.keys(plan.set).length) {
-      const { [NOTEPAD_KEY]: index, ...pages } = plan.set
-      if (Object.keys(pages).length) await AsyncStorage.setMany(pages)
-      if (index) await AsyncStorage.setItem(NOTEPAD_KEY, index)
-    }
+    const { [NOTEPAD_KEY]: index, ...pages } = plan.set
+    if (Object.keys(pages).length) await AsyncStorage.setMany(pages)
+    if (index) await AsyncStorage.setItem(NOTEPAD_KEY, index)
     if (plan.remove.length) await AsyncStorage.removeMany(plan.remove)
     saved = plan.next
-  }).catch(() => { saved = { index: null, pages: new Map() } })   // unknown state: next save writes everything
-  return writeChain
-}
-
-/** Removes every stored notepad key (sign-out, account switch). */
-export function wipeNotepadStorage(): Promise<void> {
-  // After any write still in flight, so it cannot put a page back.
-  writeChain = writeChain.then(async () => {
-    const keys = (await AsyncStorage.getAllKeys()).filter(k => k === NOTEPAD_KEY || k.startsWith(NOTEPAD_PAGE_PREFIX))
-    if (keys.length) await AsyncStorage.removeMany(keys)
+    if (sweepNeeded) {
+      const keep = new Set(pruned.pages.map(p => pageKey(p.id)))
+      const orphans = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(NOTEPAD_PAGE_PREFIX) && !keep.has(k))
+      if (orphans.length) await AsyncStorage.removeMany(orphans)
+      sweepNeeded = false
+    }
+    return true
+  } catch {
+    // Unknown what landed: the next save rewrites every page, then sweeps
+    // page keys that are no longer in the pad.
     saved = { index: null, pages: new Map() }
-  })
-  return writeChain
+    sweepNeeded = true
+    return false
+  }
 }
 
-/** Forgets the notes in memory (the stored copy is removed by the caller with
- *  the other private keys). */
+async function drain(): Promise<void> {
+  while (pending) {
+    const doc = pending
+    pending = null
+    const gen = generation
+    let ok = await writeDoc(doc, gen)
+    if (!ok && !pending) { await sleep(RETRY_MS); if (!pending) ok = await writeDoc(doc, gen) }
+    if (gen !== generation) continue
+    if (ok) {
+      if (!pending) { dirty = null; if (notepadStorageStatus.get() === 'writeFailed') notepadStorageStatus.set('ok') }
+    } else if (!pending) {
+      dirty = doc
+      notepadStorageStatus.set('writeFailed')
+    }
+  }
+}
+
+/**
+ * Saves the document: called at the end of every stroke, so an app killed
+ * right after writing keeps the note. One write runs at a time and only the
+ * newest waiting document is written next (quick strokes do not queue up a
+ * write each). A failed write is retried once; if that fails too the status
+ * says so and the document is retried on close and when the app goes to the
+ * background (retryPendingSave). Nothing is written after a failed read.
+ */
+export function saveNotepad(doc: NotepadDoc): Promise<void> {
+  notepadHasNotes.set(doc.pages.some(pageHasInk))
+  if (notepadStorageStatus.get() === 'readFailed') return Promise.resolve()
+  pending = doc
+  if (!running) running = drain().finally(() => { running = null })
+  return running
+}
+
+/** Writes the last document whose save failed, if any. */
+export function retryPendingSave(): Promise<void> {
+  return dirty ? saveNotepad(dirty) : Promise.resolve()
+}
+
+/** Forgets the notes in memory (sign-out, account switch). Loads and saves
+ *  still in flight are dropped (generation). */
 export function wipeNotepadMemory(): void {
+  generation++
   notepadState.doc = null
   notepadState.undo = []
+  notepadState.fingerOff = false
+  pending = null
+  dirty = null
   notepadHasNotes.set(false)
+  notepadStorageStatus.set('ok')
+}
+
+/** Removes every stored notepad key (sign-out, account switch), after a
+ *  write still in flight. If listing the keys fails, removes the known ones. */
+export function wipeNotepadStorage(): Promise<void> {
+  const known = [NOTEPAD_KEY, ...[...saved.pages.keys()].map(pageKey)]
+  return (running ?? Promise.resolve())
+    .then(removeAllStored)
+    .catch(() => AsyncStorage.removeMany(known).catch(() => {}))
+    .finally(() => { saved = { index: null, pages: new Map() }; sweepNeeded = false })
 }

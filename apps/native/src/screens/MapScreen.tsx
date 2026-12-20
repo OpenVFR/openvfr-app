@@ -1892,7 +1892,7 @@ function MapScreenForCountry() {
     ] },
     { id: 'tools', label: 'Map tools', items: [
       { id: 'notepad', label: 'Notepad', description: 'Scribble clearances, ATIS, QNH or frequencies with your finger. Kept on this device until you clear it.',
-        icon: toolIcon(IconNotes), onSelect: () => setShowNotepad(true) },
+        icon: toolIcon(IconNotes), onSelect: openNotepad },
       { id: 'ruler', label: 'Ruler', description: 'Measure distance and bearing: tap two points on the map. Tap again to switch off and clear.',
         icon: toolIcon(IconRulerMeasure), active: rulerMode, onSelect: () => { if (!rulerMode) finishExtending(); setRulerMode(!rulerMode); setRulerPoints([]) } },
       ...(toolFlying ? [{ id: 'drop', label: 'Drop point', description: 'Save your current position as a place in the "Dropped in Flight" folder',

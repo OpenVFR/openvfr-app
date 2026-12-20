@@ -29,7 +29,7 @@
  * or closed.
  */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
+import { Alert, AppState, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
 import Svg, { Line, Path, Text as SvgText } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as KeepAwake from 'expo-keep-awake'
@@ -50,10 +50,11 @@ import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { useStoreValue } from '../utils/valueStore'
 import { usePersistedFlag } from '../utils/usePersistedFlag'
 import {
-  ageLabel, emptyDoc, emptyPage, fitPage, loadNotepad, notepadHasNotes, notepadState, pageHasInk, pruneEmptyPages, pushPoint,
-  saveNotepad, startedLabel, strokeExtent, strokePath, strokesHit,
+  ageLabel, emptyDoc, emptyPage, fitScale, isNewPoint, liveBox, loadNotepad, mergedPaths, notepadHasNotes, notepadState,
+  notepadStorageStatus, pageHasInk, peekHasNotes, pruneEmptyPages, r1, retryPendingSave, ruleYs, saveNotepad, startedLabel,
+  strokeExtent, strokePath, strokesHit,
   MAX_PAGES, MAX_STROKES_PER_PAGE, NOTE_TEMPLATES, TEMPLATE_LABEL, TEMPLATE_ROWS,
-  type NotePage, type NotepadDoc, type NoteStroke, type NoteTemplate,
+  type NotePage, type NotepadDoc, type NoteStroke, type NoteTemplate, type UndoEntry,
 } from '../utils/notepad'
 
 const KEEP_AWAKE_TAG = 'notepad'
@@ -78,9 +79,9 @@ const ICON = 24
 /** Night ink: a dim red that keeps dark adaptation. */
 const NIGHT_INK = '#c8483c'
 const STYLUS = PointerType.STYLUS
-
-/** Finger input off after a stylus was used: for this app run. */
-let fingerOffForStylus = false
+/** What the touch currently on the page is doing (the `drawing` shared value). */
+const IDLE = 0, PEN = 1, ERASER = 2
+const MINUTE_MS = 60_000
 
 interface Props {
   open: boolean
@@ -95,7 +96,14 @@ export const Notepad = memo(function Notepad({ open, onClose }: Props) {
 /** The map's notepad button, with a dot while there are notes. */
 export const NotepadButton = memo(function NotepadButton({ onPress, style }: { onPress: () => void; style: StyleProp<ViewStyle> }) {
   const has = useStoreValue(notepadHasNotes)
-  useEffect(() => { void loadNotepad() }, [])
+  // The dot needs only the index, not the pages: those load when the pad opens.
+  useEffect(() => { void peekHasNotes() }, [])
+  // A save that failed is retried when the app goes to the background (this
+  // button lives as long as the map, the pad itself may be closed).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', st => { if (st === 'background') void retryPendingSave() })
+    return () => sub.remove()
+  }, [])
   return (
     <TouchableOpacity
       style={style} activeOpacity={0.85} onPress={onPress}
@@ -116,21 +124,22 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
   const [canvas, setCanvas] = useState<{ w: number; h: number } | null>(null)
   const [undoCount, setUndoCount] = useState(notepadState.undo.length)
   const [mode, setMode] = useState<'pen' | 'erase'>('pen')
-  const [fingerOff, setFingerOff] = useState(fingerOffForStylus)
+  const [fingerOff, setFingerOffState] = useState(notepadState.fingerOff)
   const [nightInk, setNightInk] = usePersistedFlag('ovfr:notepadNightInk', false)
   const [thinPen, setThinPen] = usePersistedFlag('ovfr:notepadThinPen', false)
   const penW = thinPen ? PEN_THIN : PEN_THICK
   const [menuOpen, setMenuOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const storage = useStoreValue(notepadStorageStatus)
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const docRef = useRef(doc)
   docRef.current = doc
   const ink = nightInk ? NIGHT_INK : theme.textPrimary
 
+  // Load (or, after a failed read, read again) when the pad opens.
   useEffect(() => {
-    if (notepadState.doc) return
     let alive = true
-    loadNotepad().then(d => { if (alive) setDoc(d) }).catch(() => { if (alive) { notepadState.doc = emptyDoc(); setDoc(notepadState.doc) } })
+    loadNotepad().then(d => { if (alive) { docRef.current = d; setDoc(d) } }).catch(() => { if (alive) setDoc(notepadState.doc ?? emptyDoc()) })
     return () => { alive = false }
   }, [])
 
@@ -148,6 +157,11 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     noticeTimer.current = setTimeout(() => { noticeTimer.current = null; setNotice(null) }, NOTICE_MS)
   }, [])
 
+  const setFingerOff = useCallback((v: boolean) => {
+    notepadState.fingerOff = v
+    setFingerOffState(v)
+  }, [])
+
   /** Applies a change and saves it at once (every stroke is on disk before
    *  the next one starts). `save: false` only for the steps of one eraser
    *  wipe, which saves when the finger lifts. */
@@ -158,36 +172,40 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     if (save) void saveNotepad(next)
   }, [])
 
-  const pushUndo = useCallback((entry: (typeof notepadState.undo)[number]) => {
+  const pushUndo = useCallback((entry: UndoEntry) => {
     const u = notepadState.undo
     u.push(entry)
     if (u.length > UNDO_DEPTH) u.shift()
     setUndoCount(u.length)
   }, [])
 
-  // Closing: drop blank pages and write at once.
+  // Closing drops blank pages from memory too (they are never stored), and
+  // retries a save that failed.
   const close = useCallback(() => {
     const d = docRef.current
-    if (d) { const pruned = pruneEmptyPages(d); notepadState.doc = pruned; void saveNotepad(pruned) }
+    if (d) {
+      const pruned = pruneEmptyPages(d)
+      if (pruned !== d) commit(pruned)
+      else void retryPendingSave()
+    }
     onClose()
-  }, [onClose])
+  }, [commit, onClose])
 
   const page = doc ? doc.pages[doc.current] : null
   const pageCount = doc?.pages.length ?? 1
 
-  /** Replaces page idx, recording the old one for undo when asked. */
-  const setPage = useCallback((d: NotepadDoc, idx: number, next: NotePage, recordUndo: boolean): NotepadDoc => {
-    if (recordUndo) pushUndo({ prev: d.pages[idx], index: idx, kind: 'page' })
-    const pages = d.pages.slice()
-    pages[idx] = next
-    return { ...d, pages }
+  /** Records page idx for undo and replaces it. */
+  const changePage = useCallback((d: NotepadDoc, idx: number, next: NotePage): NotepadDoc => {
+    pushUndo({ prev: d.pages[idx], index: idx, kind: 'page' })
+    return withPage(d, idx, next)
   }, [pushUndo])
 
-  const addStroke = useCallback((stroke: NoteStroke, size: { w: number; h: number } | null) => {
+  /** False when the stroke was not taken (page full): the live copy must go. */
+  const addStroke = useCallback((stroke: NoteStroke, size: { w: number; h: number } | null): boolean => {
     const d = docRef.current
-    if (!d) return
+    if (!d) return false
     const pg = d.pages[d.current]
-    if (pg.strokes.length >= MAX_STROKES_PER_PAGE) { say('This page is full: start a new page (+).'); return }
+    if (pg.strokes.length >= MAX_STROKES_PER_PAGE) { say('This page is full: start a new page (+).'); return false }
     // A blank page takes the size of the writing area it is first written in;
     // writing past its edge later (e.g. after rotating) grows it, so the whole
     // page is always fitted on screen and nothing is cut off.
@@ -199,18 +217,12 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
       startedAt: pg.startedAt ?? Date.now(),
       strokes: [...pg.strokes, stroke],
     }
-    commit(setPage(d, d.current, next, true))
-  }, [commit, setPage, say])
+    commit(changePage(d, d.current, next))
+    return true
+  }, [commit, changePage, say])
 
   // ── Eraser: strokes touched along the eraser's path go; one undo per wipe ──
   const erase = useRef<{ before: NotePage; idx: number; x: number; y: number } | null>(null)
-  const eraseStart = useCallback((x: number, y: number) => {
-    const d = docRef.current
-    if (!d) return
-    erase.current = { before: d.pages[d.current], idx: d.current, x, y }
-    eraseMove(x, y)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   const eraseMove = useCallback((x: number, y: number) => {
     const d = docRef.current, e = erase.current
     if (!d || !e || d.current !== e.idx) return
@@ -220,8 +232,14 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     if (!hits.length) return
     const drop = new Set(hits)
     const strokes = pg.strokes.filter((_, i) => !drop.has(i))
-    commit(setPage(d, e.idx, { ...pg, strokes, startedAt: strokes.length ? pg.startedAt : null }, false), false)
-  }, [commit, setPage])
+    commit(withPage(d, e.idx, { ...pg, strokes, startedAt: strokes.length ? pg.startedAt : null }), false)
+  }, [commit])
+  const eraseStart = useCallback((x: number, y: number) => {
+    const d = docRef.current
+    if (!d) return
+    erase.current = { before: d.pages[d.current], idx: d.current, x, y }
+    eraseMove(x, y)
+  }, [eraseMove])
   const eraseEnd = useCallback(() => {
     const d = docRef.current, e = erase.current
     erase.current = null
@@ -229,37 +247,40 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
   }, [pushUndo])
 
   const onStylus = useCallback(() => {
-    if (fingerOffForStylus) return
-    fingerOffForStylus = true
+    if (notepadState.fingerOff) return
     setFingerOff(true)
     say('Stylus in use: finger touches no longer write. Page menu to change.')
-  }, [say])
+  }, [say, setFingerOff])
 
   const onUndo = useCallback(() => {
     const d = docRef.current
     const e = notepadState.undo.pop()
     setUndoCount(notepadState.undo.length)
     if (!d || !e) return
-    if (e.kind === 'delete') {
-      const pages = d.pages.slice()
-      const at = Math.min(e.index, pages.length)
-      // A lone blank page left after deleting the last one is replaced, not kept beside it.
-      if (pages.length === 1 && !pageHasInk(pages[0])) pages.splice(0, 1)
-      pages.splice(Math.min(at, pages.length), 0, e.prev)
-      commit({ pages, current: pages.indexOf(e.prev) })
+    const idx = d.pages.findIndex(p => p.id === e.prev.id)
+    if (idx >= 0) {
+      // The page is still there: restore it (a 'delete' entry whose page is
+      // back already only shows it).
+      commit(e.kind === 'page' ? { ...withPage(d, idx, e.prev), current: idx } : { ...d, current: idx })
       return
     }
-    let idx = d.pages.findIndex(p => p.id === e.prev.id)
-    if (idx < 0) idx = Math.min(e.index, d.pages.length - 1)
-    commit({ ...setPage(d, idx, e.prev, false), current: idx })   // show the page that changed
-  }, [commit, setPage])
+    // A deleted page, or one no longer in the pad (dropped as blank when the
+    // pad closed): put it back near its old place, never over another page.
+    const next = reinsert(d, e.prev, e.index)
+    if (!next) {
+      notepadState.undo.push(e); setUndoCount(notepadState.undo.length)
+      say(`${MAX_PAGES} pages is the most: delete a page first, then undo.`)
+      return
+    }
+    commit(next)
+  }, [commit, say])
 
   const onClear = useCallback(() => {
     const d = docRef.current
     if (!d || !pageHasInk(d.pages[d.current])) return
     const pg = d.pages[d.current]
-    commit(setPage(d, d.current, { ...pg, w: 0, h: 0, startedAt: null, strokes: [] }, true))
-  }, [commit, setPage])
+    commit(changePage(d, d.current, { ...pg, w: 0, h: 0, startedAt: null, strokes: [] }))
+  }, [commit, changePage])
 
   const onClearAll = useCallback(() => {
     const d = docRef.current
@@ -309,20 +330,31 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
   const setTemplate = useCallback((tpl: NoteTemplate) => {
     const d = docRef.current
     if (!d || d.pages[d.current].tpl === tpl) return
-    commit(setPage(d, d.current, { ...d.pages[d.current], tpl }, true))
-  }, [commit, setPage])
+    commit(changePage(d, d.current, { ...d.pages[d.current], tpl }))
+  }, [commit, changePage])
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout
     setCanvas(c => (c && c.w === width && c.h === height ? c : { w: width, h: height }))
   }, [])
 
+  // The age in the header keeps counting while the pad stays open (an ATIS
+  // read 30 minutes ago must not say 5m). Only while the page has a start time.
+  const [now, setNow] = useState(Date.now())
+  const startedAt = page?.startedAt ?? null
+  useEffect(() => {
+    if (startedAt == null) return
+    setNow(Date.now())
+    const t = setInterval(() => setNow(Date.now()), MINUTE_MS)
+    return () => clearInterval(t)
+  }, [startedAt])
+
   const atLast = !doc || doc.current >= pageCount - 1
   const canNext = !!doc && (!atLast || (!!page && pageHasInk(page) && pageCount < MAX_PAGES))
-  const started = startedLabel(page?.startedAt ?? null)
-  const age = ageLabel(page?.startedAt ?? null)
-  const fit = page && canvas ? fitPage(page.w || canvas.w, page.h || canvas.h, canvas.w, canvas.h) : null
-  const shrunk = !!page && pageHasInk(page) && !!fit && fit.scale < SHRUNK_HINT_SCALE
+  const started = startedLabel(startedAt)
+  const age = ageLabel(startedAt, Math.max(now, startedAt ?? 0))
+  const scale = page && canvas ? fitScale(page.w || canvas.w, page.h || canvas.h, canvas.w, canvas.h) : null
+  const shrunk = !!page && pageHasInk(page) && scale != null && scale < SHRUNK_HINT_SCALE
 
   return (
     <Modal visible animationType="fade" onRequestClose={menuOpen ? () => setMenuOpen(false) : close} statusBarTranslucent supportedOrientations={['portrait', 'landscape']}>
@@ -374,9 +406,9 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
         </View>
 
         <View style={styles.canvas} onLayout={onLayout}>
-          {canvas && page && fit && (
+          {canvas && page && scale != null && (
             <WritingArea
-              key={page.id} page={page} canvas={canvas} scale={fit.scale} ink={ink} penW={penW}
+              key={page.id} page={page} canvas={canvas} scale={scale} ink={ink} penW={penW}
               erasing={mode === 'erase'} fingerOff={fingerOff}
               onStroke={addStroke} onEraseStart={eraseStart} onEraseMove={eraseMove} onEraseEnd={eraseEnd} onStylus={onStylus}
             />
@@ -402,9 +434,16 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
               </View>
             </View>
           )}
-          {notice && (
+          {(notice || storage !== 'ok') && (
             <View style={styles.noticeWrap} pointerEvents="none">
-              <Text style={styles.notice} testID="notepad-notice">{notice}</Text>
+              {storage !== 'ok' && (
+                <Text style={[styles.notice, styles.noticeWarn]} testID="notepad-storage">
+                  {storage === 'readFailed'
+                    ? 'Stored notes could not be read. New notes are not saved; close and reopen the notepad to try again.'
+                    : 'Not saved: the device storage refused the note. It is kept while the app runs and saved again on close.'}
+                </Text>
+              )}
+              {notice && <Text style={styles.notice} testID="notepad-notice">{notice}</Text>}
             </View>
           )}
           {menuOpen && doc && (
@@ -417,7 +456,7 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
               onTemplate={setTemplate}
               onNightInk={setNightInk}
               onThinPen={setThinPen}
-              onFingerOff={(v) => { fingerOffForStylus = v; setFingerOff(v) }}
+              onFingerOff={setFingerOff}
               onClearAll={onClearAll}
             />
           )}
@@ -426,6 +465,24 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
       </GestureHandlerRootView>
     </Modal>
   )
+}
+
+/** The document with page idx replaced. */
+function withPage(d: NotepadDoc, idx: number, next: NotePage): NotepadDoc {
+  const pages = d.pages.slice()
+  pages[idx] = next
+  return { ...d, pages }
+}
+
+/** The document with a page put back at (about) index `at`: a deleted page,
+ *  or a page dropped as blank when the pad closed. Null when the pad is at
+ *  MAX_PAGES. A lone blank page is replaced, not kept beside it. */
+function reinsert(d: NotepadDoc, pg: NotePage, at: number): NotepadDoc | null {
+  const pages = d.pages.slice()
+  if (pages.length === 1 && !pageHasInk(pages[0])) pages.splice(0, 1)
+  if (pages.length >= MAX_PAGES) return null
+  pages.splice(Math.min(at, pages.length), 0, pg)
+  return { pages, current: pages.indexOf(pg) }
 }
 
 function BarButton({ label, hint, onPress, onLongPress, disabled, active, testID, children }: {
@@ -535,17 +592,13 @@ function PageMenu({ doc, ink, nightInk, fingerOff, thinPen, onClose, onGo, onDel
 const THUMB_W = 84, THUMB_H = 108
 const PageThumb = memo(function PageThumb({ page, ink }: { page: NotePage; ink: string }) {
   const w = page.w || 400, h = page.h || 600
+  // One path for all of the page's ink (cached per stroke), drawn at the same
+  // on-screen width for every page, however large it grew.
+  const d = useMemo(() => mergedPaths(page.strokes).map(m => m.d).join(''), [page.strokes])
   return (
     <Svg width={THUMB_W} height={THUMB_H} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMin meet">
-      {page.tpl === 'lines'
-        ? Array.from({ length: Math.floor(h / RULE_GAP) }, (_, i) => (
-            <Line key={`r${i}`} x1={0} y1={(i + 1) * RULE_GAP} x2={w} y2={(i + 1) * RULE_GAP} stroke={theme.borderStrong} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          ))
-        : <TemplateArt tpl={page.tpl} vw={w} vh={h} labels={false} />}
-      {/* Same on-screen width for every page, however large it grew. */}
-      {page.strokes.map((s, i) => (
-        <Path key={i} d={strokePath(s.p)} stroke={ink} strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      ))}
+      {page.tpl === 'lines' ? <Rules w={w} h={h} nonScaling /> : <TemplateArt tpl={page.tpl} vw={w} vh={h} labels={false} />}
+      {d ? <Path d={d} stroke={ink} strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" fill="none" /> : null}
     </Svg>
   )
 })
@@ -559,7 +612,7 @@ function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStr
   penW: number
   erasing: boolean
   fingerOff: boolean
-  onStroke: (s: NoteStroke, size: { w: number; h: number } | null) => void
+  onStroke: (s: NoteStroke, size: { w: number; h: number } | null) => boolean
   onEraseStart: (x: number, y: number) => void
   onEraseMove: (x: number, y: number) => void
   onEraseEnd: () => void
@@ -577,24 +630,57 @@ function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStr
   useEffect(() => { fingerOffSV.value = fingerOff }, [fingerOffSV, fingerOff])
 
   const pts = useSharedValue<number[]>([])
-  const drawing = useSharedValue(0)               // 0 idle, 1 pen, 2 eraser
-  // Path and box apart: the path changes on every move, the box (a layout
+  const drawing = useSharedValue(IDLE)
+  // The stroke under the finger: its path and the screen box it is drawn in
+  // are separate values. The path changes on every move; the box (a layout
   // change, which costs a layout pass) only when the stroke outgrows it.
   const liveD = useSharedValue('')
   const liveBoxSV = useSharedValue({ l: 0, t: 0, w: 0, h: 0 })
+  // Built incrementally, so a move costs the same however long the stroke:
+  // running bounds (screen units), the last point (page units) and the path
+  // before its final segment.
+  const run = useSharedValue({ n: 0, lx: 0, ly: 0, minX: 0, minY: 0, maxX: 0, maxY: 0, prefix: '' })
   const cursor = useSharedValue({ x: -100, y: -100, on: false })
 
   const finish = useCallback((p: number[]) => {
-    onStroke({ w: penW, p }, page.w ? null : { w: vw, h: vh })
-  }, [onStroke, page.w, vw, vh, penW])
+    // Not taken (page full): the live copy must not stay on screen as if written.
+    if (!onStroke({ w: penW, p }, page.w ? null : { w: vw, h: vh })) liveD.value = ''
+  }, [onStroke, page.w, vw, vh, penW, liveD])
 
-  // Defined before the gesture: its worklets capture this when they are created.
-  const setLive = (p: number[], k: number, cw: number, ch: number) => {
+  // Defined before the gesture: its worklets capture these when they are created.
+  /** Adds a point to the live stroke (page units). */
+  const addPoint = (x: number, y: number) => {
     'worklet'
-    const b = liveBox(p, k, cw, ch)
+    const r = run.value
+    if (!isNewPoint(r.n, r.lx, r.ly, x, y)) return
+    pts.modify((a) => { 'worklet'; a.push(x, y); return a })
+    const g = geom.value, k = g.scale
+    const sx = x * k, sy = y * k
+    const n = r.n + 1
+    const minX = n === 1 ? sx : Math.min(r.minX, sx), maxX = n === 1 ? sx : Math.max(r.maxX, sx)
+    const minY = n === 1 ? sy : Math.min(r.minY, sy), maxY = n === 1 ? sy : Math.max(r.maxY, sy)
+    const b = liveBox(minX, minY, maxX, maxY, LIVE_BOX_STEP, g.cw, g.ch)
     const cur = liveBoxSV.value
-    if (b.l !== cur.l || b.t !== cur.t || b.w !== cur.w || b.h !== cur.h) liveBoxSV.value = { l: b.l, t: b.t, w: b.w, h: b.h }
-    liveD.value = b.d
+    let prefix: string
+    if (n === 1 || b.l !== cur.l || b.t !== cur.t || b.w !== cur.w || b.h !== cur.h) {
+      // New stroke or the box moved: rebuild the path in the new box (rare).
+      liveBoxSV.value = b
+      const full = strokePath(pts.value, k, b.l, b.t)
+      prefix = n <= 1 ? full : full.slice(0, full.lastIndexOf('L'))
+    } else {
+      // One more smoothing segment: through the previous point, to the midpoint.
+      prefix = n >= 3
+        ? `${r.prefix}Q${r1(r.lx * k - b.l)} ${r1(r.ly * k - b.t)} ${r1(((r.lx + x) / 2) * k - b.l)} ${r1(((r.ly + y) / 2) * k - b.t)}`
+        : r.prefix
+    }
+    run.value = { n, lx: x, ly: y, minX, minY, maxX, maxY, prefix }
+    liveD.value = n === 1 ? prefix : `${prefix}L${r1(sx - b.l)} ${r1(sy - b.t)}`
+  }
+
+  const endErase = () => {
+    'worklet'
+    scheduleOnRN(onEraseEnd)
+    cursor.value = { x: -100, y: -100, on: false }
   }
 
   const pan = usePanGesture({
@@ -602,50 +688,47 @@ function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStr
     onBegin: (e) => {
       'worklet'
       if (e.pointerType === STYLUS) { if (!fingerOffSV.value) scheduleOnRN(onStylus) }
-      else if (fingerOffSV.value) { drawing.value = 0; return }          // palm or finger beside the stylus
-      if (e.numberOfPointers > 1) { drawing.value = 0; return }
+      else if (fingerOffSV.value) { drawing.value = IDLE; return }       // palm or finger beside the stylus
+      if (e.numberOfPointers > 1) { drawing.value = IDLE; return }
       const g = geom.value
-      const x = clampW(e.x / g.scale, g.vw), y = clampW(e.y / g.scale, g.vh)
+      const x = clampTo(e.x / g.scale, g.vw), y = clampTo(e.y / g.scale, g.vh)
       if (erasingSV.value) {
-        drawing.value = 2
+        drawing.value = ERASER
         cursor.value = { x: e.x, y: e.y, on: true }
         scheduleOnRN(onEraseStart, x, y)
         return
       }
-      const p: number[] = []
-      pushPoint(p, x, y)
-      pts.value = p
-      drawing.value = 1
-      setLive(p, g.scale, g.cw, g.ch)
+      pts.value = []
+      run.value = { n: 0, lx: 0, ly: 0, minX: 0, minY: 0, maxX: 0, maxY: 0, prefix: '' }
+      drawing.value = PEN
+      addPoint(x, y)
     },
     onUpdate: (e) => {
       'worklet'
-      if (!drawing.value) return
-      // A second finger or a resting palm: drop the stroke being drawn.
+      if (drawing.value === IDLE) return
+      // A second finger or a resting palm: drop the stroke being drawn, or
+      // end the wipe (what it erased so far gets its undo entry and is saved).
       if (e.numberOfPointers > 1) {
-        if (drawing.value === 1) { pts.value = []; liveD.value = '' }
-        drawing.value = 0
+        if (drawing.value === PEN) { pts.value = []; liveD.value = '' }
+        else endErase()
+        drawing.value = IDLE
         return
       }
       const g = geom.value
-      const x = clampW(e.x / g.scale, g.vw), y = clampW(e.y / g.scale, g.vh)
-      if (drawing.value === 2) {
+      const x = clampTo(e.x / g.scale, g.vw), y = clampTo(e.y / g.scale, g.vh)
+      if (drawing.value === ERASER) {
         cursor.value = { x: e.x, y: e.y, on: true }
         scheduleOnRN(onEraseMove, x, y)
         return
       }
-      const p = pts.value.slice()
-      if (pushPoint(p, x, y)) {
-        pts.value = p
-        setLive(p, g.scale, g.cw, g.ch)
-      }
+      addPoint(x, y)
     },
     onFinalize: () => {
       'worklet'
-      if (drawing.value === 2) { scheduleOnRN(onEraseEnd); cursor.value = { x: -100, y: -100, on: false } }
+      if (drawing.value === ERASER) endErase()
       // A tap leaves a dot (one point), handy for decimals and the i.
-      else if (drawing.value === 1 && pts.value.length >= 2) scheduleOnRN(finish, pts.value.slice())
-      drawing.value = 0
+      else if (drawing.value === PEN && pts.value.length >= 2) scheduleOnRN(finish, pts.value.slice())
+      drawing.value = IDLE
       pts.value = []
     },
   })
@@ -665,38 +748,27 @@ function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStr
   )
 }
 
-function clampW(v: number, max: number): number {
+function clampTo(v: number, max: number): number {
   'worklet'
   return v < 0 ? 0 : v > max ? max : v
 }
 
-/** Screen box around the stroke (grown in LIVE_BOX_STEP steps) and its path
- *  relative to that box. */
-function liveBox(p: number[], k: number, cw: number, ch: number): { d: string; l: number; t: number; w: number; h: number } {
-  'worklet'
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-  for (let i = 0; i + 1 < p.length; i += 2) {
-    const x = p[i] * k, y = p[i + 1] * k
-    if (x < minX) minX = x
-    if (x > maxX) maxX = x
-    if (y < minY) minY = y
-    if (y > maxY) maxY = y
-  }
-  const S = LIVE_BOX_STEP
-  const l = Math.max(0, Math.floor((minX - S / 2) / S) * S)
-  const t = Math.max(0, Math.floor((minY - S / 2) / S) * S)
-  const r = Math.min(cw, Math.ceil((maxX + S / 2) / S) * S)
-  const b = Math.min(ch, Math.ceil((maxY + S / 2) / S) * S)
-  return { d: strokePath(p, k, l, t), l, t, w: Math.max(1, r - l), h: Math.max(1, b - t) }
+/** Writing lines across an area w x h (in whatever units the Svg uses). */
+function Rules({ w, h, nonScaling }: { w: number; h: number; nonScaling?: boolean }) {
+  return (
+    <>
+      {ruleYs(h, RULE_GAP).map(y => (
+        <Line key={y} x1={0} y1={y} x2={w} y2={y} stroke={theme.borderStrong} strokeWidth={1} vectorEffect={nonScaling ? 'non-scaling-stroke' : undefined} />
+      ))}
+    </>
+  )
 }
 
 /** Writing lines in screen space: the same spacing however a page is fitted. */
 const RulesLayer = memo(function RulesLayer({ w, h }: { w: number; h: number }) {
-  const ys: number[] = []
-  for (let y = RULE_GAP; y < h; y += RULE_GAP) ys.push(y)
   return (
     <Svg width={w} height={h} style={absFill} pointerEvents="none">
-      {ys.map(y => <Line key={y} x1={0} y1={y} x2={w} y2={y} stroke={theme.borderStrong} strokeWidth={1} />)}
+      <Rules w={w} h={h} />
     </Svg>
   )
 })
@@ -719,12 +791,15 @@ function TemplateArt({ tpl, vw, vh, labels = true }: { tpl: NoteTemplate; vw: nu
 const InkLayer = memo(function InkLayer({ strokes, tpl, ink, vw, vh, w, h }: {
   strokes: NoteStroke[]; tpl: NoteTemplate; ink: string; vw: number; vh: number; w: number; h: number
 }) {
-  const paths = useMemo(() => strokes.map(s => strokePath(s.p)), [strokes])
+  // One path per pen width (two at most), each stroke's path cached: adding a
+  // stroke costs the same on a full page as on an empty one, and the Svg has
+  // a couple of elements instead of one per stroke.
+  const paths = useMemo(() => mergedPaths(strokes), [strokes])
   return (
     <Svg width={w} height={h} viewBox={`0 0 ${vw} ${vh}`} preserveAspectRatio="xMinYMin meet" style={absFill} pointerEvents="none">
       <TemplateArt tpl={tpl} vw={vw} vh={vh} />
-      {paths.map((d, i) => (
-        <Path key={i} d={d} stroke={ink} strokeWidth={strokes[i].w} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      {paths.map(m => (
+        <Path key={m.w} d={m.d} stroke={ink} strokeWidth={m.w} strokeLinecap="round" strokeLinejoin="round" fill="none" />
       ))}
     </Svg>
   )
@@ -813,6 +888,7 @@ function makeStyles(t: ScaledTheme) {
       paddingHorizontal: t.space3, paddingVertical: t.space2, borderRadius: t.radiusMd, backgroundColor: t.surfaceMenu,
       borderWidth: 1, borderColor: t.borderStrong,
     },
+    noticeWarn: { borderColor: t.statusBoxWarnBorder, color: t.statusBoxWarnText, marginBottom: t.space1 },
     menuBackdrop: { position: 'absolute' as const, left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.35)' },
     menu: {
       position: 'absolute' as const, left: 0, right: 0, top: 0, maxHeight: '85%' as const,
