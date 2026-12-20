@@ -621,9 +621,16 @@ api, PostgREST and cron (and re-set their passwords: renaming clears an MD5 pass
   `VITE_SITE_BASE_URL` (web) and `EXPO_PUBLIC_SITE_BASE` (native) to the
   origin of a site serving `/privacy` and `/terms`. Unset hides the links.
 - `docker/nginx.conf` is a working reference reverse-proxy config for the
-  single-origin case (proxies `/api/auth`, `/rest`, `/api/weather`,
-  `/api/notam` to the API service; serves `/tiles/*` and hashed JS/CSS
-  assets with appropriate caching).
+  single-origin case (proxies `/api/*` to the API service and `/rest/*` to
+  PostgREST; serves `/tiles/*` and hashed JS/CSS assets with appropriate
+  caching). It passes the client IP to the API on `/api/auth/` only, where
+  the sign-in rate limits are per IP (without an IP every client shares one
+  bucket, and a few requests block sign-in for everybody), and drops any
+  `CF-Connecting-IP` a client sends (the API trusts that header). Behind
+  another proxy or CDN, restore the real client address in nginx first
+  (`ngx_http_realip_module`). With a variable in `proxy_pass` (as there, for
+  start-up order), a URI part replaces the whole request URI: strip a path
+  prefix with `rewrite ... break` instead, as the `/rest/` location does.
 - Request body size in your reverse proxy: `/rest/` needs at least 17 MB
   (a flight log is uploaded in one request; its 1 Hz track passes nginx's
   1 MB default after about 2 h of flight, and the database caps one track
