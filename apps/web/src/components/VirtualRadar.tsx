@@ -1045,21 +1045,25 @@ function VirtualRadar({
   // the profile's data or pull in the countries in view.
   const { key: countriesKey } = useSafetyCountries()
   useEffect(() => {
+    // A slow load for the previous country set must not replace the newer one's data.
+    let stale = false
+    const keep = <T,>(set: (v: T) => void) => (v: T) => { if (!stale) set(v) }
     loadSafetyCountryGeojson('airspace')
-      .then(setAirspaceGeo)
+      .then(keep(setAirspaceGeo))
       .catch(() => { /* offline — no airspace bands */ })
     loadSafetyCountryGeojson('obstacles')
-      .then(setObstacleGeo)
+      .then(keep(setObstacleGeo))
       .catch(() => { /* offline — no obstacle markers */ })
     loadSafetyCountryGeojson('landmarks')
-      .then(setLandmarkGeo)
+      .then(keep(setLandmarkGeo))
       .catch(() => { /* offline — no landmark markers */ })
     const none = () => null
     Promise.all([
       loadSafetyCountryGeojson('aerodromes').catch(none),
       loadSafetyCountryGeojson('waypoints').catch(none),
       loadSafetyCountryGeojson('navaids').catch(none),
-    ]).then(([aerodromes, reporting, navaids]) => setPoiSets({ aerodromes, reporting, navaids }))
+    ]).then(([aerodromes, reporting, navaids]) => { if (!stale) setPoiSets({ aerodromes, reporting, navaids }) })
+    return () => { stale = true }
   }, [countriesKey])
 
   // Fetch terrain profile whenever the route changes
