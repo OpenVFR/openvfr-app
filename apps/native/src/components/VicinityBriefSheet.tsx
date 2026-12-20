@@ -55,6 +55,9 @@ function svcColor(svc: string) { return SVC_COLOR[svc] ?? theme.textMuted }
 
 type Tab = 'freq' | 'wx' | 'notam'
 
+/** useVicinityAerodromes input while the sheet is closed: no route, position or home, so nothing is computed. */
+const CLOSED_VICINITY = { waypoints: [] as RouteWaypoint[], position: null, homeIcao: undefined }
+
 interface Props {
   nearby:         NearbyAerodrome[]
   regionalNotams: NotamItem[]
@@ -76,7 +79,10 @@ export function VicinityBriefSheet({ nearby, regionalNotams, waypoints, position
   const setOpen = (v: boolean) => { if (controlled) onOpenChange?.(v); else setOpenState(v) }
   const [tab, setTab] = useState<Tab>('freq')
 
-  const vicinity = useVicinityAerodromes({ waypoints, position, homeIcao })
+  // Only while the sheet is open: it stays mounted on the map screen, and closed it computed the vicinity on every
+  // position fix and fetched METAR/TAF, the modelled weather (Open-Meteo) and NOTAMs for the nearest aerodrome at
+  // start-up and again each time another aerodrome became the nearest in flight, for a sheet nobody was looking at.
+  const vicinity = useVicinityAerodromes(open ? { waypoints, position, homeIcao } : CLOSED_VICINITY)
   const [selectedIcao, setSelectedIcao] = useState<string | null>(null)
 
 
@@ -86,7 +92,7 @@ export function VicinityBriefSheet({ nearby, regionalNotams, waypoints, position
   const effectiveIcao = vicinity.some((a) => a.icao === selectedIcao) ? selectedIcao : (vicinity[0]?.icao ?? null)
   const selected = vicinity.find((a) => a.icao === effectiveIcao) ?? null
   const { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed } =
-    useAerodromeBriefing(selected?.icao ?? null, selected?.lat, selected?.lng)
+    useAerodromeBriefing(open ? (selected?.icao ?? null) : null, selected?.lat, selected?.lng)
 
   // Which wx tab is displayed -- see AerodromeWxSection.tsx's doc comment.
   // Reset whenever the picked aerodrome changes.
