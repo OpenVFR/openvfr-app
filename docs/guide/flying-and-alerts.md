@@ -240,6 +240,8 @@ designed to stay quiet:
   soaring sectors) Ignore, so they neither warn nor give entered/left notices
   unless you raise them. The route profile and the route check never include
   gliding sectors, whatever the level. Restricted areas, class A and parachute drop zones can be set to Info but never Ignore.
+  The restricted category covers restricted, prohibited and danger areas, TRAs and TSAs (red cards; a TSA is called
+  "segregated area" when spoken).
   Several yellow airspaces at once merge into one "N airspaces" card.
 - **Entered and left** notices for airspace have their own switch.
 - **Aerodrome nearby** (within 1 NM and 1,500 ft, not on the route) only

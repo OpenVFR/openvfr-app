@@ -103,7 +103,7 @@ MSA in red in the route table:
 ![Native app: the Pre-flight check card on the Plan screen, with restricted-area, Class C and RMZ findings](./images/native-plan-preflight.png)
 
 - **Airspace:** the planned level enters a controlled or restricted
-  airspace (class C, D, restricted and TRA). A CTR, TMA or CTA whose class
+  airspace (class C, D, restricted, TRA and TSA). A CTR, TMA or CTA whose class
   the data does not give is listed as "unknown class" and treated as
   needing a clearance.
 - **Below MSA:** a leg is below its minimum safe altitude (not counted near

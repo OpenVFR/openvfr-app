@@ -28,6 +28,7 @@ sidebar:
 | **PPR** | Prior permission required. **PPR\*** on an aerodrome: required only in some cases (traffic, hours or season). |
 | **QNH** | Pressure setting that makes the altimeter read altitude above sea level. |
 | **TOC / TOD** | Top of climb / top of descent. |
+| **TRA / TSA** | Temporary reserved area / temporary segregated area: airspace reserved for military or other activity at published or notified times. OpenVFR draws and alerts both alike, in orange under the restricted layer. |
 | **UTC** | Coordinated universal time. Times are shown in UTC unless a setting says local. |
 | **VFR** | Visual flight rules. |
 | **VOR / NDB** | Radio navaids. |

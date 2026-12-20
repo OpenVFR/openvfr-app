@@ -19,7 +19,7 @@ The map combines a basemap with aviation layers. Open the layer panel (the
 
 | Group | Layers |
 |---|---|
-| Airspace | CTR, TMA / CTA, RMZ / ATZ / TMZ, Restricted / danger / TRA, Parachute drop zones, Glider areas / sectors, Model flying areas, Nature reserves, Low-flying areas, Regional NOTAMs |
+| Airspace | CTR, TMA / CTA, RMZ / ATZ / TMZ, Restricted / danger / TRA / TSA, Parachute drop zones, Glider areas / sectors, Model flying areas, Nature reserves, Low-flying areas, Regional NOTAMs |
 | Aerodromes | Aerodromes, Runways & taxiways, Traffic circuits |
 | Navigation | VOR, NDB, Mandatory reporting points, VFR reporting points, Holding points, Obstacles, Landmarks, Places (web) |
 | Terrain | Land use, Power lines, Cableways & lifts, Hillshade, Contour lines, Terrain colour |
@@ -95,6 +95,12 @@ On native the same switches are in the **Map display** sheet:
 
 - Coloured by class, with a shaded band along the inside of the boundary so
   you can tell which side is the airspace.
+- Restricted, prohibited and danger areas are red; TRAs (temporary reserved
+  areas) are orange. A TSA (temporary segregated area, for example the
+  Danish military areas from FL125) is drawn and alerted exactly like a TRA,
+  under the same Restricted / danger / TRA / TSA switch, and its label and
+  card say "TSA". Check the NOTAMs or the daily airspace use plan for when it
+  is active.
 - A CTR, TMA or CTA whose published data gives no airspace class is still
   drawn, under the CTR or TMA / CTA switch, in a neutral grey with the
   label "unknown class" (for example "CTR unknown class SFC-2000"). Treat it
