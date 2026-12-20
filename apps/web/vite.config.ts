@@ -166,22 +166,31 @@ export default defineConfig({
             },
           },
           {
-            // METAR / TAF proxy — serve stale for up to 10 minutes so popups
-            // open instantly offline, then refresh in background when back online.
+            // METAR / TAF proxy — the last answer (up to 10 minutes old) is
+            // the fallback when the network fails or hangs. NetworkFirst, not
+            // StaleWhileRevalidate: SWR answers from the cache ONLINE too, so a
+            // popup showed the previous report (a SPECI already out) until it
+            // was opened a second time.
             urlPattern: /\/api\/weather(\?.*)?$/,
-            handler: 'StaleWhileRevalidate' as const,
+            handler: 'NetworkFirst' as const,
             options: {
               cacheName: 'wx-cache',
+              networkTimeoutSeconds: 10,
               expiration: { maxEntries: 50, maxAgeSeconds: 60 * 10 },
+              cacheableResponse: { statuses: [200] },
             },
           },
           {
-            // NOTAM proxy — serve stale for up to 30 minutes offline.
+            // NOTAM proxy — the last answer (up to 30 minutes old) is the
+            // fallback when the network fails or hangs; online it is always
+            // fetched (a NOTAM issued since must show the first time).
             urlPattern: /\/api\/notam(\?.*)?$/,
-            handler: 'StaleWhileRevalidate' as const,
+            handler: 'NetworkFirst' as const,
             options: {
               cacheName: 'notam-cache',
+              networkTimeoutSeconds: 10,
               expiration: { maxEntries: 50, maxAgeSeconds: 60 * 30 },
+              cacheableResponse: { statuses: [200] },
             },
           },
         ],

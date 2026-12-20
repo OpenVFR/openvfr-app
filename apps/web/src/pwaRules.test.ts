@@ -34,3 +34,18 @@ describe('no map data in the service worker', () => {
     expect(config).toMatch(/globIgnores: \['\*\*\/\*\.pmtiles'/)
   })
 })
+
+describe('weather and NOTAM service-worker rules', () => {
+  // The rule's block: from its urlPattern to the next rule (or the end of runtimeCaching).
+  const ruleFor = (cacheName: string) => {
+    const at = config.indexOf(`cacheName: '${cacheName}'`)
+    return config.slice(config.lastIndexOf('urlPattern', at), config.indexOf('}', config.indexOf('cacheableResponse', at)) + 1)
+  }
+  it.each(['wx-cache', 'notam-cache'])('%s asks the network first (the cache is only the offline fallback)', (name) => {
+    const rule = ruleFor(name)
+    // StaleWhileRevalidate answers from the cache while online: a new NOTAM or SPECI was missing on the first open.
+    expect(rule).not.toMatch(/StaleWhileRevalidate|CacheFirst/)
+    expect(rule).toMatch(/handler: 'NetworkFirst'/)
+    expect(rule).toMatch(/cacheableResponse: \{ statuses: \[200\] \}/)
+  })
+})
