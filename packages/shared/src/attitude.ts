@@ -168,6 +168,9 @@ const YAW_AID_MIN_MPS = 15
 export const MAX_BIAS = 2 * RAD
 /** Seconds of full-trust correction before the attitude counts as aligned. */
 export const ALIGN_SECONDS = 4
+/** Device still and the estimate further than this from the measured vertical (cos of 30 degrees): re-align fast. A
+ *  turn slow enough to count as still (under 3 deg/s) banks well under 30 degrees, so unaided turns cannot trip it. */
+const STILL_REALIGN_COS = Math.cos(30 * RAD)
 /** Accelerometer trust falls linearly to zero this far (fraction of g) from 1 g. */
 const TRUST_BAND = 0.15
 /** Body rate (rad/s) above which the sensor may be saturated or the device is being handled, not flown. */
@@ -268,6 +271,18 @@ export function attitudeStep(
   let ex = 0, ey = 0, ez = 0
   if (trust > 0) {
     const mx = cx / cn, my = cy / cn, mz = cz / cn
+    const agree = mx * s.ux + my * s.uy + mz * s.uz
+    if (trust > 0.5 && agree < 0) {
+      // More than 90 degrees off a trusted 1 g reading: the estimate is wrong, not the aircraft (no flight holds
+      // the apparent vertical that far from the true one). The cross product vanishes near 180 degrees, so the
+      // correction alone would sit there: start again from the measurement.
+      s.ux = mx; s.uy = my; s.uz = mz
+      s.aligned = 0
+    } else if (trust > 0.5 && s.still > 2 && agree < STILL_REALIGN_COS) {
+      // Still (not turning) and far off: the estimate drifted or the device was moved without the gyro seeing it.
+      // Re-align fast (and say so) instead of creeping back over a minute with a confident wrong picture.
+      s.aligned = 0
+    }
     ex = my * s.uz - mz * s.uy
     ey = mz * s.ux - mx * s.uz
     ez = mx * s.uy - my * s.ux

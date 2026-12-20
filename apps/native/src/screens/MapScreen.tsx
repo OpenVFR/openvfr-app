@@ -1887,7 +1887,11 @@ function MapScreenForCountry() {
   const gpsFlightActive = flying && !simFlight.active && !simPosition
   // Above the alert-history pill ("n recent"), which sits in the map's bottom-left corner.
   const ATTITUDE_BOTTOM_CLEARANCE = 34
-  const attitudeSize = Math.round(Math.max(110, Math.min(200, Math.min(windowWidth, mapAreaH ?? windowHeight) * 0.34)))
+  // About a third of the map's shorter side, 110-200 dp, but never taller than the map leaves room for (landscape
+  // phones with the profile open); below ATTITUDE_MIN_SIZE it is not shown at all (and its sensors stay off).
+  const ATTITUDE_MIN_SIZE = 96
+  const attitudeRoom = (mapAreaH ?? windowHeight) - ATTITUDE_BOTTOM_CLEARANCE - scaledTheme.space2 * 2
+  const attitudeSize = Math.round(Math.min(attitudeRoom, Math.max(110, Math.min(200, Math.min(windowWidth, mapAreaH ?? windowHeight) * 0.34))))
   const toolGroups: ToolGroupDef[] = [
     { id: 'fly', label: 'Flying', items: [toolFlying
       ? { id: 'stop', label: 'Stop flying', description: 'End flying mode and close the flight log', icon: toolIcon(IconPlaneArrival),
@@ -2516,7 +2520,7 @@ function MapScreenForCountry() {
         {/* Attitude indicator (opt-in, flying modes): bottom left of the map, above the alert-history pill, clear
             of the info pill and the compass (bottom right) and of the button column (top right). Outside the MapLibre view, so map
             gestures never reach it. */}
-        {settings.attitudeIndicator && flightModeStatus !== 'off' && (
+        {settings.attitudeIndicator && flightModeStatus !== 'off' && attitudeSize >= ATTITUDE_MIN_SIZE && (
           <View style={{ position: 'absolute', left: edgeLeft, bottom: scaledTheme.space2 + ATTITUDE_BOTTOM_CLEARANCE }} pointerEvents="box-none">
             <AttitudeIndicator
               size={attitudeSize}

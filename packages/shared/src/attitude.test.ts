@@ -163,6 +163,21 @@ describe('attitudeStep', () => {
     expect(Math.abs(pitchOf(s))).toBeLessThan(3)
   })
 
+  it('recovers fast from an estimate upside down or far off, instead of sitting there looking confident', () => {
+    const m = mountFor(20)
+    // Upside down relative to gravity (the cross-product correction vanishes at 180 degrees).
+    const s = newAttitudeState()
+    s.ux = 0; s.uy = 0; s.uz = 1; s.aligned = ALIGN_SECONDS
+    run(s, m, 0.1, [0, 0, 0], [0, 0, -G0])
+    expect(s.aligned).toBeLessThan(ALIGN_SECONDS)  // shows ALIGNING
+    run(s, m, 4, [0, 0, 0], [0, 0, -G0])
+    expect(Math.abs(rollOf(s))).toBeLessThan(1)
+    // Still and 50 degrees off: re-aligns within seconds, not a minute.
+    const s2 = bankedState(50)
+    run(s2, m, 6, [0, 0, 0], [0, 0, -G0])
+    expect(Math.abs(rollOf(s2))).toBeLessThan(2)
+  })
+
   it('learns the whole gyro bias while standing still on the ground', () => {
     const m = mountFor(20)
     const s = bankedState(0)
