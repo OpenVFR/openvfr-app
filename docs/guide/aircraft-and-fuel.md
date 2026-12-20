@@ -76,7 +76,8 @@ All speeds are indicated airspeed (IAS) in knots, fuel is in litres.
 **Runway**
 - **Min runway** (m): the shortest runway you accept for this aircraft.
   Where the aerodrome publishes declared distances, the shorter of TORA
-  and LDA counts, not the full length. 0 means no limit.
+  and LDA in the same direction counts (the better runway end), not the full
+  length; a displaced threshold shortens the landing distance. 0 means no limit.
 - **Paved only:** only asphalt or concrete runways.
 - **Max crosswind** (kt): the maximum demonstrated crosswind from the POH,
   used by the pre-flight crosswind check and to colour the crosswind on the
