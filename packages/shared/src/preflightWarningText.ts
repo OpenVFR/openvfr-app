@@ -41,7 +41,15 @@ export interface WarningParamsByCode {
   'crosswind': { icao: string; role: string; windText: string; crosswindKt: number; runway: string; limitKt: number }
   'runway-short': {
     op: 'takeoff' | 'landing'; icao: string; role: string; requiredM: number; tempC: number | null; safety: number
-    runway: { designator: string | null; lengthM: number; surface: string; paved: boolean }
+    runway: {
+      designator: string | null; lengthM: number; surface: string; paved: boolean
+      /** Distance compared with requiredM: the end's TORA / LDA, else the strip value, else the length (absent = lengthM). */
+      availableM?: number
+      /** 'TORA' / 'LDA' when availableM is a declared distance, null for the plain length. */
+      distanceKind?: 'TORA' | 'LDA' | null
+      /** Runway end availableM is for, when it is an end's own value. */
+      end?: string | null
+    }
   }
 }
 
@@ -146,7 +154,9 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   }),
   'runway-short': p => {
     const what = p.op === 'takeoff' ? 'take-off' : 'landing'
-    const rwy = `${p.runway.designator ? `runway ${p.runway.designator}` : 'the longest runway'} (${p.runway.lengthM} m ${p.runway.paved ? 'paved' : (p.runway.surface.toLowerCase() || 'unknown surface')})`
+    const name = p.runway.end ? `runway ${p.runway.end}` : p.runway.designator ? `runway ${p.runway.designator}` : 'the longest runway'
+    const dist = `${p.runway.distanceKind ? `${p.runway.distanceKind} ` : ''}${p.runway.availableM ?? p.runway.lengthM} m`
+    const rwy = `${name} (${dist} ${p.runway.paved ? 'paved' : (p.runway.surface.toLowerCase() || 'unknown surface')})`
     return {
       title: `Runway short for ${what} at ${p.icao} (${p.role})`,
       detail: `Needs about ${formatNumber(p.requiredM)} m: the aircraft's ${what} distance ${p.op === 'takeoff' ? 'over' : 'from'} 50 ft, scaled for elevation${p.tempC != null ? `, ${p.tempC} °C` : ''}, surface and a ${p.safety} safety factor. Best is ${rwy}. Check the POH for today's mass and conditions.`,

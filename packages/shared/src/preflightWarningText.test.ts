@@ -59,6 +59,9 @@ describe('formatPreflightWarning: the English of every warning code', () => {
       .toEqual(['Runway short for take-off at ESMS (departure)', "Needs about 1,234 m: the aircraft's take-off distance over 50 ft, scaled for elevation, 25 °C, surface and a 1.33 safety factor. Best is runway 06 (600 m grass). Check the POH for today's mass and conditions."])
     expect(f({ level: 'danger', code: 'runway-short', params: { op: 'landing', icao: 'ESMS', role: 'destination', requiredM: 900, tempC: null, safety: 1.43, runway: { designator: null, lengthM: 800, surface: '', paved: false } } })[1])
       .toBe("Needs about 900 m: the aircraft's landing distance from 50 ft, scaled for elevation, surface and a 1.43 safety factor. Best is the longest runway (800 m unknown surface). Check the POH for today's mass and conditions.")
+    expect(f({ level: 'danger', code: 'runway-short', params: { op: 'landing', icao: 'ESMS', role: 'destination', requiredM: 900, tempC: null, safety: 1.43,
+      runway: { designator: '09/27', lengthM: 800, surface: 'ASPH', paved: true, availableM: 625, distanceKind: 'LDA', end: '27' } } })[1])
+      .toContain('Best is runway 27 (LDA 625 m paved)')
   })
 
   it('keeps level, fix, focus and leg, and the params', () => {

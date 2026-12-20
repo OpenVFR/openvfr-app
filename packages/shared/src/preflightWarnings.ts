@@ -390,7 +390,8 @@ export function computeWarnings(
 
   // ── 5. Runway length where the route takes off or lands ────────────────
   // The profile's distances over 50 ft, scaled for elevation, temperature
-  // (current METAR when known), surface and a safety factor.
+  // (current METAR when known), surface and a safety factor, against the
+  // end's TORA / LDA when published, else the strip value, else the length.
   if (aircraft && ((aircraft.takeoffDist50ftM ?? 0) > 0 || (aircraft.landingDist50ftM ?? 0) > 0) && aerodromes && waypoints.length >= 2) {
     const points: RunwayPoint[] = landingPoints(waypoints).map(p => ({
       icao: p.name, role: p.role, ops: p.role === 'departure' ? ['takeoff'] : p.role === 'destination' ? ['landing'] : ['landing', 'takeoff'],
@@ -401,7 +402,8 @@ export function computeWarnings(
         code:   'runway-short',
         params: { op: x.op, icao: x.icao, role: x.role, requiredM: x.requiredM, tempC: x.tempC ?? null,
                   safety: x.op === 'takeoff' ? PERF_FACTORS.safetyTakeoff : PERF_FACTORS.safetyLanding,
-                  runway: { designator: x.runway.designator || null, lengthM: x.runway.lengthM, surface: x.runway.surface, paved: isPavedSurface(x.runway.surface) } },
+                  runway: { designator: x.runway.designator || null, lengthM: x.runway.lengthM, surface: x.runway.surface, paved: isPavedSurface(x.runway.surface),
+                            availableM: x.available.distanceM, distanceKind: x.available.kind, end: x.available.end } },
       })
     }
   }

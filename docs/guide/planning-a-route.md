@@ -115,7 +115,9 @@ MSA in red in the route table:
 - **Runway length:** with the aircraft's take-off and landing distances
   set, the best runway at the departure (take-off), destination (landing)
   or a fuel stop (both) is shorter than the scaled distance (see
-  [Aircraft and fuel](./aircraft-and-fuel.md)).
+  [Aircraft and fuel](./aircraft-and-fuel.md)). The check uses the
+  runway end's TORA (take-off) or LDA (landing) when published, else the
+  runway length, and the warning names which it used.
 - **Crosswind:** at the departure, destination or a fuel stop, the wind the
   aerodrome reports now (METAR, gusts included) gives more crosswind on its
   best runway than the aircraft's maximum demonstrated crosswind. Check

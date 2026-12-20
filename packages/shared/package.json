@@ -74,6 +74,7 @@
     "./waterGlide": "./src/waterGlide.ts",
     "./crosswindCheck": "./src/crosswindCheck.ts",
     "./runwayPerformance": "./src/runwayPerformance.ts",
+    "./runwayDistances": "./src/runwayDistances.ts",
     "./windForecast": "./src/windForecast.ts",
     "./subAreas": "./src/subAreas.ts",
     "./autoFlyDetect": "./src/autoFlyDetect.ts",

@@ -75,7 +75,8 @@ All speeds are indicated airspeed (IAS) in knots, fuel is in litres.
 
 **Runway**
 - **Min runway** (m): the shortest runway you accept for this aircraft.
-  0 means no limit.
+  Where the aerodrome publishes declared distances, the shorter of TORA
+  and LDA counts, not the full length. 0 means no limit.
 - **Paved only:** only asphalt or concrete runways.
 - **Max crosswind** (kt): the maximum demonstrated crosswind from the POH,
   used by the pre-flight crosswind check and to colour the crosswind on the
@@ -88,6 +89,10 @@ All speeds are indicated airspeed (IAS) in knots, fuel is in litres.
   aerodrome reports its temperature), +20 % for take-off and +15 % for
   landing on grass or another unpaved surface, then a safety factor of
   1.33 for take-off and 1.43 for landing. Wind and slope are not counted.
+  The scaled distance is compared with the runway's declared distances
+  when published (TORA for take-off, LDA for landing, per runway end when
+  the ends differ, so a displaced threshold counts), otherwise with its
+  length.
   The pre-flight check warns when the best runway at the departure,
   destination or a fuel stop is shorter, and fuel-stop suggestions skip
   aerodromes where the aircraft could not land and take off again. 0 means

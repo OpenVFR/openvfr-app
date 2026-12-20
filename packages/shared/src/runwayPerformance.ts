@@ -15,8 +15,9 @@
  * tables for the day's mass and conditions decide.
  */
 import type { AircraftProfileDocType } from './types'
+import { runwayAvailable, runwayInfoFromProps, type RunwayAvailable, type RunwayInfo, type RunwayOp } from './runwayDistances'
 
-export type RunwayOp = 'takeoff' | 'landing'
+export type { RunwayInfo, RunwayOp } from './runwayDistances'
 
 export const PERF_FACTORS = {
   perKftElevation: 0.10,
@@ -61,20 +62,22 @@ export function requiredDistanceM(
   return Math.round(base * f)
 }
 
-export interface RunwayInfo { designator?: string; lengthM: number; surface: string }
-
 export interface RunwayFit {
   op:          RunwayOp
   requiredM:   number
-  /** The runway that fits best (largest length / required). */
+  /** The runway that fits best (largest available distance / required). */
   runway:      RunwayInfo
+  /** Distance available on it for `op`: the end's TORA / LDA, else the strip-level value, else the length. */
+  available:   RunwayAvailable
   ok:          boolean
 }
 
 /**
- * Best runway at an aerodrome for an operation: the one with the most length
- * to spare against what this aircraft needs on its surface. Null when the
- * profile has no distance for the operation or no runway has a length.
+ * Best runway at an aerodrome for an operation: the one with the most
+ * distance to spare against what this aircraft needs on its surface. The
+ * distance is the end's TORA (take-off) / LDA (landing) when published, else
+ * the strip-level value, else the length (runwayAvailable). Null when the
+ * profile has no distance for the operation or no runway has a distance.
  */
 export function bestRunwayFit(
   profile: Pick<AircraftProfileDocType, 'takeoffDist50ftM' | 'landingDist50ftM'>,
@@ -85,11 +88,12 @@ export function bestRunwayFit(
 ): RunwayFit | null {
   let best: RunwayFit | null = null
   for (const r of runways) {
-    if (!(r.lengthM > 0)) continue
+    const available = runwayAvailable(r, op)
+    if (!(available.distanceM > 0)) continue
     const req = requiredDistanceM(profile, op, { elevationFt, surface: r.surface, tempC })
     if (req == null) return null
-    const fit = { op, requiredM: req, runway: r, ok: r.lengthM >= req }
-    if (!best || r.lengthM / req > best.runway.lengthM / best.requiredM) best = fit
+    const fit: RunwayFit = { op, requiredM: req, runway: r, available, ok: available.distanceM >= req }
+    if (!best || available.distanceM / req > best.available.distanceM / best.requiredM) best = fit
   }
   return best
 }
@@ -116,10 +120,11 @@ export interface RunwayShortfall {
   op:        RunwayOp
   requiredM: number
   runway:    RunwayInfo
+  available: RunwayAvailable
   tempC:     number | null
 }
 
-/** Runways per ICAO (length, surface) and elevation from the aerodromes GeoJSON. */
+/** Runways per ICAO (length, surface, declared distances) and elevation from the aerodromes GeoJSON. */
 export function runwaysByIcao(fc: { features: { properties: Record<string, unknown> | null }[] }): Map<string, { elevationFt: number; runways: RunwayInfo[] }> {
   const out = new Map<string, { elevationFt: number; runways: RunwayInfo[] }>()
   for (const f of fc.features) {
@@ -129,11 +134,7 @@ export function runwaysByIcao(fc: { features: { properties: Record<string, unkno
     let rwys = p['runways']
     if (typeof rwys === 'string') { try { rwys = JSON.parse(rwys) } catch { rwys = [] } }
     const runways: RunwayInfo[] = Array.isArray(rwys)
-      ? (rwys as Record<string, unknown>[]).map(r => ({
-          designator: String(r['designator'] ?? ''),
-          lengthM:    Number(r['length_m'] ?? 0) || 0,
-          surface:    String(r['surface'] ?? '').toUpperCase(),
-        }))
+      ? (rwys as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === 'object').map(runwayInfoFromProps)
       : []
     out.set(icao, { elevationFt: Number(p['elevation_ft'] ?? 0) || 0, runways })
   }
@@ -155,7 +156,7 @@ export function runwayShortfalls(
     const tempC = tempsC?.get(icao) ?? null
     for (const op of pt.ops) {
       const fit = bestRunwayFit(profile, op, ad.runways, ad.elevationFt, tempC)
-      if (fit && !fit.ok) out.push({ icao, role: pt.role, op, requiredM: fit.requiredM, runway: fit.runway, tempC })
+      if (fit && !fit.ok) out.push({ icao, role: pt.role, op, requiredM: fit.requiredM, runway: fit.runway, available: fit.available, tempC })
     }
   }
   return out

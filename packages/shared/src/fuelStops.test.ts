@@ -123,6 +123,13 @@ describe('suggestFuelStops', () => {
     expect(suggestFuelStops(route(400), [], { ...perf, takeoffDist50ftM: 300, landingDist50ftM: 300 }, [short]).status).toBe('found')
   })
 
+  it('compares the minimum runway with the declared distances, not the length', () => {
+    // 900 m strip, but only 550 m available for landing on either end: below the profile's 600 m minimum.
+    const lda = ad('LDAS', 200, 1, { runways: [{ lengthM: 900, surface: 'ASPH', ends: [{ designator: '09', toraM: 900, ldaM: 550 }, { designator: '27', toraM: 900, ldaM: 500 }] }] })
+    expect(suggestFuelStops(route(400), [], profile, [lda]).status).toBe('none-found')
+    expect(suggestFuelStops(route(400), [], { ...profile, minRunwayM: 500 }, [lda]).status).toBe('found')
+  })
+
   it('reports missing profile data', () => {
     expect(suggestFuelStops(route(400), [], { ...profile, maxFuelL: 0 }, []).status).toBe('missing-profile-data')
   })

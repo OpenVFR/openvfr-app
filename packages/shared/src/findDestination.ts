@@ -4,7 +4,7 @@
  *
  * Parses the se-aerodromes.geojson FeatureCollection into a flat searchable
  * list, then filters/sorts by free-text search, fuel type, surface, minimum
- * runway length, and (when airborne with a known glide ratio) glide range.
+ * runway distance (declared distances when published), and (when airborne with a known glide ratio) glide range.
  */
 
 import { pprModeOf, type PprMode } from './pprMode'
@@ -12,6 +12,7 @@ import type { AircraftProfileDocType, FuelCode } from './types'
 import { sellsAnyFuel } from './fuelTypes'
 import { distanceNm, bearingDeg, type RouteWaypoint } from './routeCalc'
 import { foldForSearch } from './searchFold'
+import { runwayInfoFromProps, runwayUsableM, type RunwayInfo } from './runwayDistances'
 
 export interface AerodromeEntry {
   icao:        string
@@ -23,8 +24,11 @@ export interface AerodromeEntry {
   surfaces:    string[]   // unique surface codes: ASPH, GRASS, CONC, SAND
   fuel:        string[]
   type:        string
-  /** Each runway's length and surface code (for "paved runway of at least N m"). */
-  runways?:    { lengthM: number; surface: string }[]
+  /** Each runway's length, surface code and declared distances (for "paved runway of at least N m" and the runway checks). */
+  runways?:    RunwayInfo[]
+  /** Longest distance usable for both take-off and landing over all runways (end TORA / LDA, else strip value, else
+   *  length; see runwayUsableM). The minimum-runway filters compare with this; absent = use maxRunwayM. */
+  usableRunwayM?: number
   /** Prior permission in four states (always, conditional, none, unknown): see pprMode. */
   pprMode:     PprMode
   /** The PPR sentences of the aerodrome (the limits of a conditional PPR). */
@@ -83,13 +87,15 @@ export function parseAerodromesGeoJson(fc: AerodromeFeatureCollectionLike): Aero
     const runways = parseMaybeJsonArray<Record<string, unknown>>(p.runways)
     let maxRunwayM = 0
     const surfSet = new Set<string>()
-    const rwyList: { lengthM: number; surface: string }[] = []
+    const rwyList: RunwayInfo[] = []
+    let usableRunwayM = 0
     for (const rwy of runways) {
-      const len = Number(rwy.length_m ?? 0)
-      if (len > maxRunwayM) maxRunwayM = len
-      const surf = String(rwy.surface ?? '').toUpperCase()
-      if (surf) surfSet.add(surf)
-      rwyList.push({ lengthM: Number.isFinite(len) ? len : 0, surface: surf })
+      if (!rwy || typeof rwy !== 'object') continue
+      const info = runwayInfoFromProps(rwy)
+      if (info.lengthM > maxRunwayM) maxRunwayM = info.lengthM
+      if (info.surface) surfSet.add(info.surface)
+      usableRunwayM = Math.max(usableRunwayM, runwayUsableM(info))
+      rwyList.push(info)
     }
     entries.push({
       icao:        String(p.icao  ?? ''),
@@ -102,6 +108,7 @@ export function parseAerodromesGeoJson(fc: AerodromeFeatureCollectionLike): Aero
       fuel:        parseMaybeJsonArray<string>(p.fuel),
       type:        String(p.type ?? 'AD'),
       runways:     rwyList,
+      usableRunwayM,
       pprMode:     pprModeOf(p),
       pprRemarks:  parseMaybeJsonArray<string>(p.ppr_remarks),
     })
@@ -110,6 +117,15 @@ export function parseAerodromesGeoJson(fc: AerodromeFeatureCollectionLike): Aero
 }
 
 // ── Filter helpers ──────────────────────────────────────────────────────────
+
+/**
+ * Minimum-runway filter: the distance usable for both take-off and landing (declared distances when published, see
+ * runwayUsableM) against `minM`. An aerodrome with no runway distance at all is kept (unknown, not too short).
+ */
+export function runwayMeetsMin(a: Pick<AerodromeEntry, 'maxRunwayM' | 'usableRunwayM'>, minM: number): boolean {
+  const m = a.usableRunwayM != null && a.usableRunwayM > 0 ? a.usableRunwayM : a.maxRunwayM
+  return !(minM > 0 && m > 0 && m < minM)
+}
 
 export function isHard(surfaces: string[])  { return surfaces.some(s => s === 'ASPH' || s === 'CONC') }
 export function isGrass(surfaces: string[]) { return surfaces.some(s => s === 'GRASS' || s === 'SAND') }
@@ -143,7 +159,7 @@ export function filterAndSortAerodromes(
   return aerodromes
     .filter(a => {
       if (q && !a.icao.includes(q) && !foldForSearch(a.name).includes(q)) return false
-      if (minRunwayM > 0 && a.maxRunwayM > 0 && a.maxRunwayM < minRunwayM) return false
+      if (minRunwayM > 0 && !runwayMeetsMin(a, minRunwayM)) return false
       if (fuelFilter === 'avgas' && !hasAvgas(a.fuel)) return false
       if (fuelFilter === 'jet'   && !hasJet(a.fuel))   return false
       if (fuelFilter === 'aircraft' && filters.fuelCodes?.length && !sellsAnyFuel(a.fuel, filters.fuelCodes)) return false

@@ -31,6 +31,7 @@ import { computeFuelPlan, computeTripFuelPlans, type FuelHop } from './fuelCalc'
 import { matchingFuels } from './fuelTypes'
 import { isHard, type AerodromeEntry } from './findDestination'
 import { runwaysAllowStop } from './runwayPerformance'
+import { runwayUsableM } from './runwayDistances'
 
 type Wind = { dirDeg: number; speedKts: number } | null | undefined
 
@@ -119,8 +120,9 @@ function runwayOk(a: AerodromeEntry, minM: number, hardOnly: boolean): boolean {
   const rwys = a.runways && a.runways.length > 0
     ? a.runways
     : [{ lengthM: a.maxRunwayM, surface: isHard(a.surfaces) ? 'ASPH' : (a.surfaces[0] ?? '') }]
+  // Usable distance (end TORA / LDA, else strip value, else length), not the bare length.
   return rwys.some(r =>
-    (minM <= 0 || r.lengthM >= minM) &&
+    (minM <= 0 || runwayUsableM(r) >= minM) &&
     (!hardOnly || r.surface === 'ASPH' || r.surface === 'CONC'),
   )
 }

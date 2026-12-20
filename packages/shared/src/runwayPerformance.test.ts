@@ -47,4 +47,31 @@ describe('runway fit', () => {
     expect(runwayShortfalls(p, [{ icao: 'ESXX', role: 'destination', ops: ['landing'] }], ads, new Map())).toHaveLength(1)
     expect(runwayShortfalls({}, [{ icao: 'ESXX', role: 'destination', ops: ['landing'] }], ads)).toEqual([])
   })
+  it('uses the end TORA / LDA, then the strip value, then the length', () => {
+    // 600 m strip; take-off from 09 is 600, landing on 27 only 500 (displaced threshold), landing on 09 520.
+    const ads = runwaysByIcao({ features: [{ properties: { icao: 'ESXX', elevation_ft: 0, runways: [{
+      designator: '09/27', length_m: 600, surface: 'ASPH',
+      declared_distances: { tora: 560, lda: 500 },
+      thresholds: [
+        { designator: '09', lat: 59, lon: 18, true_brg: 90, declared_distances: { tora: 600, lda: 520 } },
+        { designator: '27', declared_distances: { tora: 560, lda: 500 }, displaced_m: 100 },
+      ],
+    }] } }] })
+    // Sea level, paved: landing 350 x 1.43 = 501 m -> 09 (LDA 520) fits; take-off 400 x 1.33 = 532 -> 09 (TORA 600) fits.
+    expect(runwayShortfalls(p, [{ icao: 'ESXX', role: 'destination', ops: ['landing', 'takeoff'] }], ads)).toEqual([])
+    const f = bestRunwayFit(p, 'landing', ads.get('ESXX')!.runways, 0)!
+    expect(f.available).toEqual({ distanceM: 520, end: '09', source: 'end', kind: 'LDA' })
+    // Needs 551 m to land at 1,000 ft: the 600 m length would pass, the LDA does not.
+    const short = runwayShortfalls(p, [{ icao: 'ESXX', role: 'destination', ops: ['landing'] }],
+      new Map([['ESXX', { ...ads.get('ESXX')!, elevationFt: 1000 }]]))
+    expect(short.map(x => [x.op, x.available.distanceM, x.available.end])).toEqual([['landing', 520, '09']])
+  })
+  it('falls back to the strip-level declared distance when no end has its own', () => {
+    const ads = runwaysByIcao({ features: [{ properties: { icao: 'ESXX', elevation_ft: 0, runways: [{
+      designator: '09/27', length_m: 600, surface: 'ASPH', declared_distances: { tora: 600, lda: 450 },
+      thresholds: [{ designator: '09', lat: 59, lon: 18 }, { designator: '27' }],
+    }] } }] })
+    const short = runwayShortfalls(p, [{ icao: 'ESXX', role: 'destination', ops: ['landing'] }], ads)
+    expect(short.map(x => [x.available.distanceM, x.available.source, x.available.kind])).toEqual([[450, 'strip', 'LDA']])
+  })
 })
