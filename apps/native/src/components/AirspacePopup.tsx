@@ -13,7 +13,7 @@ import {
 } from 'react-native'
 import Svg, { Path, Rect, Line } from 'react-native-svg'
 import { theme, useActiveThemeName, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, GLIDING_SECTOR_TYPE, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_COLORS as AC, GLIDING_SECTOR_TYPE, isClasslessControlled, isControlledLayerClass, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { extractDesignators } from '@open-vfr/shared/notamDesignator'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
@@ -137,7 +137,7 @@ function Chip({ color, label }: { color: string; label: string }) {
 // class-only lookup previously always showed the CTR colour for TMA too,
 // same bug class as the web popup and the native map layer fixed earlier.
 function classBorderColor(cls: string, type?: string): string {
-  if ((CONTROLLED_CLASSES as readonly string[]).includes(cls)) return controlledStyle(cls, type ?? '').border
+  if (isControlledLayerClass(cls)) return controlledStyle(cls, type ?? '').border
   switch (cls) {
     case 'D':     return AC.dBorder
     case 'E':     return AC.eBorder
@@ -153,7 +153,7 @@ function classBorderColor(cls: string, type?: string): string {
   }
 }
 function classFillColor(cls: string, type?: string): string {
-  if ((CONTROLLED_CLASSES as readonly string[]).includes(cls)) return controlledStyle(cls, type ?? '').fill
+  if (isControlledLayerClass(cls)) return controlledStyle(cls, type ?? '').fill
   switch (cls) {
     case 'D':     return AC.dFill
     case 'E':     return AC.eFill
@@ -172,6 +172,8 @@ const CLASS_LABEL: Record<string, string> = {
   A: 'Class A', B: 'Class B', C: 'Class C', D: 'Class D', E: 'Class E', F: 'Class F', G: 'Class G',
   R: 'Restricted', TRA: 'TRA', GLDR: 'Glider', MODEL: 'Model', PARA: 'Parachuting', NRA: 'Advisory', LFA: 'Military',
 }
+/** Class pill text; controlled airspace without a class in the data (class = its type) reads "Unknown class". */
+const classLabel = (cls: string): string => (isClasslessControlled(cls) ? 'Unknown class' : CLASS_LABEL[cls] ?? cls)
 const TYPE_LABEL: Record<string, string> = {
   CTR: 'CTR', TMA: 'TMA', CTA: 'CTA', FIR: 'FIR', UIR: 'UIR',
   D: 'Danger', R: 'Restricted', P: 'Prohibited',
@@ -586,8 +588,8 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, r
                       <Text style={styles.altTxt}>{altBadge(f, settings.units)}</Text>
                       <View style={styles.chipsRight}>
                         {/* A restricted area is type "Restricted" and class "Restricted": one pill says it once. */}
-                        {f.type && (TYPE_LABEL[f.type] ?? f.type).toLowerCase() !== (CLASS_LABEL[cls] ?? cls).toLowerCase() && <Chip color={color} label={TYPE_LABEL[f.type] ?? f.type} />}
-                        {cls && <Chip color={color} label={CLASS_LABEL[cls] ?? cls} />}
+                        {f.type && (TYPE_LABEL[f.type] ?? f.type).toLowerCase() !== classLabel(cls).toLowerCase() && <Chip color={color} label={TYPE_LABEL[f.type] ?? f.type} />}
+                        {cls && <Chip color={color} label={classLabel(cls)} />}
                       </View>
                     </View>
                     {(() => {

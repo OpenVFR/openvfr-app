@@ -6,6 +6,7 @@ import type { RouteWaypoint } from '../utils/routeCalc'
 import css from './WhatsHerePopup.module.css'
 import { useUnits } from '../db/useSettings'
 import { airspaceLimitLabel } from '@open-vfr/shared/units'
+import { isClasslessControlled } from '@open-vfr/shared/airspaceColors'
 import { IconChevronDown, IconChevronRight, IconX } from '@tabler/icons-react'
 
 // ── Item type union ───────────────────────────────────────────────────────────
@@ -167,7 +168,8 @@ export default function WhatsHerePopup({
                   <span
                     className={`${css.classTag} ${css[`cls_${a.class}`] ?? ''}`}
                   >
-                    {a.class}
+                    {/* "CTR?": controlled airspace the data gives no class for */}
+                    {isClasslessControlled(a.class) ? `${a.class}?` : a.class}
                   </span>
                   <span className={css.airspaceName}>{a.name}</span>
                   <span className={css.airspaceAlt}>{airspaceLimitLabel(a.lower, units)} – {airspaceLimitLabel(a.upper, units)}</span>

@@ -4,7 +4,7 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
 import { scrollIntoContainer } from '../utils/scrollIntoContainer'
 import css from './AirspacePopup.module.css'
-import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, GLIDING_SECTOR_TYPE, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_COLORS as AC, GLIDING_SECTOR_TYPE, isClasslessControlled, isControlledLayerClass, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { extractDesignators } from '@open-vfr/shared/notamDesignator'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
@@ -183,6 +183,9 @@ const CLASS_LABEL: Record<string, string> = {
   LFA:   'Military',
 }
 
+/** Class pill text; controlled airspace without a class in the data (class = its type) reads "Unknown class". */
+const classLabel = (cls: string): string => (isClasslessControlled(cls) ? 'Unknown class' : CLASS_LABEL[cls] ?? cls)
+
 /** Re-express an rgba()/rgb() colour string with a different alpha — used for
  *  translucent fills/backgrounds derived from the (now rgba-based) border
  *  colour. The old `${hex}22` suffix trick only worked with hex strings. */
@@ -201,7 +204,7 @@ function chipStyle(color: string): CSSProperties {
 }
 
 function bandColor(cls: string, type?: string): string {
-  if ((CONTROLLED_CLASSES as readonly string[]).includes(cls)) return controlledStyle(cls, type ?? '').border
+  if (isControlledLayerClass(cls)) return controlledStyle(cls, type ?? '').border
   switch (cls) {
     case 'D':     return AC.dBorder
     case 'E':     return AC.eBorder
@@ -640,7 +643,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
             const f        = item.feature
             const c        = bandColor(f.class, f.type)
             const typeText = TYPE_LABEL[f.type] ?? f.type ?? f.class
-            const sameLabel = typeText.toLowerCase() === (CLASS_LABEL[f.class] ?? f.class).toLowerCase()
+            const sameLabel = typeText.toLowerCase() === classLabel(f.class).toLowerCase()
             const isUnl    = f.upper_ft >= UNL_THRESHOLD_FT
             const isOpen    = expanded.has(i)
             const hasDetail = !!(f.frequencies?.length || (!f.frequencies && f.class === 'G') || f.notams?.length || f.remarks)
@@ -668,7 +671,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                   {/* A restricted area is type "Restricted" and class "Restricted": one pill says it once. */}
                   {!sameLabel && <span className={`${css.typeTag} ${css.pushRight}`}>{typeText}</span>}
                   <span className={`${css.classBadge}${sameLabel ? ` ${css.pushRight}` : ''}`} style={chipStyle(c)}>
-                    {CLASS_LABEL[f.class] ?? f.class}
+                    {classLabel(f.class)}
                   </span>
                   {hasDetail ? (
                     <button

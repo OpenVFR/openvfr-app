@@ -2,7 +2,8 @@ import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import type { StyleSpecification, FilterSpecification, ExpressionSpecification } from 'maplibre-gl'
 import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
-import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_COLORS as AC, CONTROLLED_LAYER_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_LABEL_TEXT_FIELD as SHARED_AIRSPACE_LABEL_TEXT_FIELD, controlledFilter as sharedControlledFilter, type ControlledKind } from '@open-vfr/shared/airspaceMapExpressions'
 import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, RUNWAY_COLORS } from '@open-vfr/shared/featureColors'
 import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import {
@@ -22,15 +23,8 @@ import { BASEMAP_TOGGLE_LAYERS, basemapStack, basemapSourceId, hillshadeWaterCov
 // along the boundary line (symbol-placement: 'line') so it repeats around the
 // perimeter and stays visible even when the polygon's centre is off-screen.
 // Built from our own class/type/lower/upper GeoJSON properties via a style
-// expression, rather than a precomputed label property.
-const AIRSPACE_LABEL_TEXT_FIELD = [
-  'concat',
-  ['match', ['get', 'type'], 'CTR', ['concat', 'CTR ', ['get', 'class']], ['get', 'class']],
-  ' ',
-  ['get', 'lower'],
-  '-',
-  ['get', 'upper'],
-] as unknown as ExpressionSpecification
+// expression (shared with native), rather than a precomputed label property.
+const AIRSPACE_LABEL_TEXT_FIELD = SHARED_AIRSPACE_LABEL_TEXT_FIELD as unknown as ExpressionSpecification
 
 // RMZ / ATZ / TMZ zones are named by their type (the data files them under class G).
 const AIRSPACE_ZONE_LABEL_TEXT_FIELD = [
@@ -232,27 +226,23 @@ const RESTRICTED_ONLY_FILTER = ['in', ['get', 'class'], ['literal', ['R', 'TRA']
 const DANGER_FILTER = DANGER as unknown as FilterSpecification
 const RESTRICTED_FILTER = ['any', ['in', ['get', 'class'], ['literal', ['R', 'TRA']]], DANGER] as unknown as FilterSpecification
 
-// Controlled airspace (ICAO classes A-F): one layer set per KIND, whatever the
-// class. 'ctr' = CTR, 'tma' = every other polygon (TMA, CTA, ...). Colours are
-// picked per class from the shared palette (controlledStyle). Class G is the
-// default airspace everywhere and is never drawn; RMZ/ATZ/TMZ have their own
-// zone layers, danger areas the restricted layers. Ids:
+// Controlled airspace (ICAO classes A-F, and controlled airspace whose class
+// the source does not give: class = its type, CTR/TMA/CTA): one layer set per
+// KIND, whatever the class. 'ctr' = CTR, 'tma' = every other polygon (TMA,
+// CTA, ...). Colours are picked per class from the shared palette
+// (controlledStyle; unknown class = neutral grey). Class G is the default
+// airspace everywhere and is never drawn; RMZ/ATZ/TMZ have their own zone
+// layers, danger areas the restricted layers. Ids:
 // airspace-{fill,inset,border,label}-<kind>.
-const NON_CONTROLLED_TYPES = [...ZONE_TYPES, 'FIR', 'UIR', 'D']
-const controlledFilter = (k: CKind): FilterSpecification => ['all',
-  ['in', ['get', 'class'], ['literal', [...CONTROLLED_CLASSES]]],
-  k === 'ctr'
-    ? ['==', ['get', 'type'], 'CTR']
-    : ['all', ['!=', ['get', 'type'], 'CTR'], ['!', ['in', ['get', 'type'], ['literal', NON_CONTROLLED_TYPES]]]],
-] as unknown as FilterSpecification
-type CKind = 'ctr' | 'tma'
+const controlledFilter = (k: CKind): FilterSpecification => sharedControlledFilter(k) as unknown as FilterSpecification
+type CKind = ControlledKind
 const ZONE_FILTER = ['in', ['get', 'type'], ['literal', [...ZONE_TYPES]]] as unknown as FilterSpecification
 
 /** data-driven colour: one value per class, resolved for this kind */
 function byClass(k: CKind, field: 'border' | 'fill' | 'mapFill' | 'band' | 'width'): ExpressionSpecification {
   const type = k === 'ctr' ? 'CTR' : 'TMA'
   const out: unknown[] = ['match', ['get', 'class']]
-  for (const c of CONTROLLED_CLASSES) out.push(c, controlledStyle(c, type)[field])
+  for (const c of CONTROLLED_LAYER_CLASSES) out.push(c, controlledStyle(c, type)[field])
   out.push(field === 'band' ? 0 : field === 'width' ? 1 : AC.transparent)
   return out as unknown as ExpressionSpecification
 }

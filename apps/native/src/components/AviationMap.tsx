@@ -50,7 +50,8 @@ import {
   buildRunwayWindHighlight,
   type RunwayWindHighlightEnd,
 } from '@open-vfr/shared/runwayWind'
-import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_COLORS as AC, CLASSLESS_CONTROLLED_TYPES, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_LABEL_TEXT_FIELD as SHARED_AIRSPACE_LABEL_TEXT_FIELD, CLASSLESS_CONTROLLED_FILTER, controlledKindFilter } from '@open-vfr/shared/airspaceMapExpressions'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
 import { formatObstacleName, formatLandmarkName, obstacleWaypointName, isObstacleFeature, snapIconName, CURRENT_POSITION_LABEL } from '@open-vfr/shared/snapLabels'
 import { chooseSnapTarget, sortSnapCandidates, snapHintText, neighbourAtDrop } from '@open-vfr/shared/snapChoice'
@@ -660,14 +661,8 @@ const LANDMARK_LABEL_COLORS = [
   { k: 'other',       f: ['!', ['in', ['get', 'kind'], ['literal', ['mast', 'windmill', 'water_tower', 'chimney', 'lighthouse']]]], col: '#455a64' },
 ]
 
-const AIRSPACE_LABEL_TEXT_FIELD: any = [
-  'concat',
-  ['match', ['get', 'type'], 'CTR', ['concat', 'CTR ', ['get', 'class']], ['get', 'class']],
-  ' ',
-  ['get', 'lower'],
-  '-',
-  ['get', 'upper'],
-]
+// Class (CTRs prefixed "CTR", "unknown class" without one) + limits, the same text as on the web map.
+const AIRSPACE_LABEL_TEXT_FIELD: any = SHARED_AIRSPACE_LABEL_TEXT_FIELD
 
 // Restricted areas (R) and TRAs already have a unique, self-describing
 // designator in their 'name' property (e.g. 'ESR1 ESRANGE', 'ESTRA80') —
@@ -1764,20 +1759,18 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     dng: { inset: { w: 6, off: 3,   op: 0.24 }, bdr: { w: 1.8, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD } },
     act: { inset: { w: 5, off: 2.5, op: 0.16 }, bdr: { w: 1.0, dash: [3, 2] }, label: { size: 9,  field: AIRSPACE_LABEL_TEXT_FIELD } },
   }
-  // Controlled airspace (ICAO classes A-F) x kind (CTR / TMA+CTA): one static-colour
-  // layer set each. Class G is never drawn; RMZ/ATZ/TMZ have the 'g' zone variant,
-  // danger areas the red restricted variants.
-  const NON_CONTROLLED_TYPES = [...ZONE_TYPES, 'FIR', 'UIR', 'D']
+  // Controlled airspace (ICAO classes A-F, plus one 'unknown class' set for areas whose
+  // source had no class: class = type, CTR/TMA/CTA) x kind (CTR / TMA+CTA): one
+  // static-colour layer set each. Class G is never drawn; RMZ/ATZ/TMZ have the 'g'
+  // zone variant, danger areas the red restricted variants.
   // TMA/CTA first, CTR last: later layers draw on top, and CTR edges often share
   // a boundary with TMA/CTA limits, so the magenta CTR border must not be buried.
   const controlledVariants = (['tma', 'ctr'] as const).flatMap((kind) =>
-    CONTROLLED_CLASSES.map((cls) => {
-      const st = controlledStyle(cls, kind === 'ctr' ? 'CTR' : 'TMA')
+    [...CONTROLLED_CLASSES, 'unknown' as const].map((cls) => {
+      const st = controlledStyle(cls === 'unknown' ? CLASSLESS_CONTROLLED_TYPES[0] : cls, kind === 'ctr' ? 'CTR' : 'TMA')
       return {
         k: `${cls.toLowerCase()}-${kind}`,
-        f: ['all', mkFilter(['==', ['get', 'class'], cls]), kind === 'ctr'
-          ? ['==', ['get', 'type'], 'CTR']
-          : ['all', ['!=', ['get', 'type'], 'CTR'], ['!', ['in', ['get', 'type'], ['literal', NON_CONTROLLED_TYPES]]]]] as unknown[],
+        f: ['all', mkFilter(cls === 'unknown' ? CLASSLESS_CONTROLLED_FILTER : ['==', ['get', 'class'], cls]), controlledKindFilter(kind)] as unknown[],
         col: st.border, fill: st.mapFill, kind, band: st.band, width: st.width,
         show: kind === 'ctr' ? showClassCtr : showClassCtma,
         p: AS_PARAMS[kind],
