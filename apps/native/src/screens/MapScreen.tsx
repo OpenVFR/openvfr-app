@@ -1851,6 +1851,16 @@ function MapScreenForCountry() {
     () => <RouteHeaderStart waypoints={waypoints} legOverrides={legOverrides} units={settings.units} cruiseKts={aircraftProfile?.cruiseIas} cruiseAltFt={aircraftProfile?.cruiseAltFt} />,
     [waypoints, legOverrides, settings.units, aircraftProfile?.cruiseIas, aircraftProfile?.cruiseAltFt],
   )
+  // Ruler profile header and close: stable props for the memoized VerticalProfile.
+  const rulerHeaderStart = useMemo(
+    () => (rulerPoints.length === 2 ? <RulerHeaderStart from={rulerPoints[0]} to={rulerPoints[1]} units={settings.units} /> : null),
+    [rulerPoints, settings.units],
+  )
+  const rulerHeaderEnd = useMemo(
+    () => (rulerPoints.length === 2 ? <RulerHeaderEnd from={rulerPoints[0]} to={rulerPoints[1]} aircraftProfile={aircraftProfile} /> : null),
+    [rulerPoints, aircraftProfile],
+  )
+  const clearRuler = useCallback(() => { setRulerPoints([]); setRulerMode(false) }, [])
   const toolIcon = (Icon: import("@tabler/icons-react-native").Icon) => (color: string) => <Icon size={22} strokeWidth={2} color={color} />
   const navigation = useNavigation()
   const voiceMute = useVoiceMuted()
@@ -2666,17 +2676,16 @@ function MapScreenForCountry() {
           <VerticalProfile
             corridorBand={false}
             waypoints={rulerPoints}
-            legOverrides={[]}
+            // Stable empty list: a fresh [] rebuilt the whole profile (airspace crossings, labels) on every render.
+            legOverrides={NO_LEG_OVERRIDES}
             units={settings.units}
             airspaceCeilingFt={settings.airspaceCeilingFt}
             msaMargins={settings.msaMargins}
             aircraftProfile={aircraftProfile}
             weatherStations={rulerWeatherStations}
-            headerStart={<RulerHeaderStart from={rulerPoints[0]} to={rulerPoints[1]} units={settings.units} />}
-            headerEnd={
-              <RulerHeaderEnd from={rulerPoints[0]} to={rulerPoints[1]} aircraftProfile={aircraftProfile} />
-            }
-            onClose={() => { setRulerPoints([]); setRulerMode(false) }}
+            headerStart={rulerHeaderStart}
+            headerEnd={rulerHeaderEnd}
+            onClose={clearRuler}
             closeLabel="Clear ruler"
             height={profileHeight}
             onHeightChange={setProfileHeight}
