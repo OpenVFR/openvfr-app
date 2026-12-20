@@ -198,7 +198,9 @@ function parseExclusions(s: string, base: Date): { days: boolean[] | null; dates
   for (const tok of s.split(/[\s,]+/).filter(Boolean)) {
     if (dowIdx(tok) >= 0) { days = or(days, daySet(tok)!); continue }
     const mi = MONTHS.indexOf(tok)
-    if (mi >= 0) { if (mi < base.getUTCMonth()) year++; month = mi; continue }
+    // Months run forward from the effective month: an earlier month than the previous one is next year (once, not
+    // once per month token: "JAN 05 FEB 02" after a November start are both next year).
+    if (mi >= 0) { if (mi < (month >= 0 ? month : base.getUTCMonth())) year++; month = mi; continue }
     if (/^\d{1,2}$/.test(tok) && month >= 0) { dates.push([utcDay(year, month, Number(tok)), utcDay(year, month, Number(tok)) + DAY_MS]); continue }
     return null
   }

@@ -73,6 +73,13 @@ describe('item D schedules (live samples)', () => {
     expect(scheduleOverlaps(p, at('2026-05-14T10:00:00Z'), at('2026-05-14T10:01:00Z'), POS)).toBe(false)
     expect(scheduleOverlaps(p, at('2026-06-19T10:00:00Z'), at('2026-06-19T10:01:00Z'), POS)).toBe(false)
   })
+  it('EXC dates in two later months across the new year', () => {
+    // Effective in November: JAN and FEB are both next year, not FEB the year after.
+    const p = parseNotamSchedule({ itemD: 'DAILY 0800-1000 EXC JAN 05 FEB 02', effective: '2026-11-01T00:00:00Z' })!
+    expect(scheduleOverlaps(p, at('2027-01-05T09:00:00Z'), at('2027-01-05T09:01:00Z'), POS)).toBe(false)
+    expect(scheduleOverlaps(p, at('2027-02-02T09:00:00Z'), at('2027-02-02T09:01:00Z'), POS)).toBe(false)
+    expect(scheduleOverlaps(p, at('2027-02-03T09:00:00Z'), at('2027-02-03T09:01:00Z'), POS)).toBe(true)
+  })
   it('periods from one day/time to another', () => {
     const d = '13-15 0500-1400, 16 0500-1000, 19 0500-1400, 20 0500 - 21 1400'
     const eff = '2026-10-13T00:00:00Z'
