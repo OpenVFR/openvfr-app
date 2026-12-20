@@ -9,7 +9,8 @@
  * highest terrain in a ~460 m cell) stands in. Without a grid their ground is
  * unknown (`groundKnown` false): the tip is then taken relative to the ground
  * under the aircraft (see obstructionTipFt), valid because alerts only look
- * 1 NM around the aircraft.
+ * 1 NM around the aircraft. An obstacle recorded with elevation 0 (unknown) is
+ * treated the same way.
  */
 import type { FeatureCollection, Point } from 'geojson'
 import { effectiveHeight, FT_PER_M } from './obstacleHeights'
@@ -65,8 +66,9 @@ export function buildObstructionPoints(
   }
   add(obstacles, 'obs', (lat, lng, e) => {
     const v = Number(e ?? 0)
-    // A recorded 0 ft elevation is usually "unknown": prefer the grid if present.
-    return v > 0 ? v : (gridGroundFt(grids, lat, lng) ?? 0)
+    // A recorded 0 ft elevation is usually "unknown": prefer the grid if present, else the ground is unknown (like a
+    // landmark's): taking it as sea level put the tip of an inland obstacle hundreds of feet too low.
+    return v > 0 ? v : gridGroundFt(grids, lat, lng)
   })
   add(landmarks, 'lm', (lat, lng) => gridGroundFt(grids, lat, lng))
   return pts

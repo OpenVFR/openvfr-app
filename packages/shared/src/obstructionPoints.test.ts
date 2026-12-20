@@ -25,6 +25,17 @@ describe('buildObstructionPoints', () => {
     expect(obstructionTipFt(p, 200)).toBe(200 + 164)
     expect(obstructionTipFt(p, null)).toBeNull()
   })
+  it('takes an obstacle with no recorded elevation and no grid relative to the aircraft ground, not sea level', () => {
+    // A 100 m tower inland (ground 800 ft) recorded with elevation 0: its tip is ~1,128 ft, not 328 ft.
+    const [p] = buildObstructionPoints(fc([{ kind: 'tower', elevation_ft: 0, height_m: 100 }]), null, [])
+    expect(p.groundKnown).toBe(false)
+    expect(obstructionTipFt(p, 800)).toBe(800 + 328)
+    // With a grid the grid's ground is used.
+    const grid = { codes: new Uint8Array([7]), cols: 1, rows: 1, west: 16, north: 61, cellLon: 2, cellLat: 2, unitFt: 100 }
+    const [g] = buildObstructionPoints(fc([{ kind: 'tower', elevation_ft: 0, height_m: 100 }]), null, [grid])
+    expect(g.groundKnown).toBe(true)
+    expect(g.tipFt).toBe(700 + 328)
+  })
   it('gives unique keys even for equal names', () => {
     const pts = buildObstructionPoints(fc([{ kind: 'tower', name: 'A', elevation_ft: 1, height_m: 5 }, { kind: 'tower', name: 'A', elevation_ft: 1, height_m: 5 }]), null, [])
     expect(new Set(pts.map((x) => x.key)).size).toBe(2)
