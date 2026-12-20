@@ -13,6 +13,7 @@
  * that and remounts when the country changes.
  */
 import { useEffect, useMemo, useState } from 'react'
+import { AppState } from 'react-native'
 import {
   fetchAvailableCountries, resolveSelectedCountries, type AvailableCountry,
 } from '@open-vfr/shared/countries'
@@ -78,7 +79,8 @@ function start() {
       loaded: true,
     })
   }).catch(() => { set({ loaded: true }) }).finally(() => { void refresh() })
-  setInterval(() => { void refresh() }, REFRESH_MS)
+  // Not while the app is in the background (a flight with the screen off): the next tick in the foreground catches up.
+  setInterval(() => { if (AppState.currentState === 'active') void refresh() }, REFRESH_MS)
 }
 
 export function setSelectedCountries(codes: string[]) {

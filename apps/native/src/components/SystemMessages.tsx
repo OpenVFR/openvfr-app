@@ -71,7 +71,8 @@ function useSystemMessages() {
       }
     }
     void load()
-    const id = setInterval(() => { void load() }, SYSTEM_MESSAGES_POLL_MS)
+    // Not while the app is in the background (a flight with the screen off): the return to the foreground loads at once.
+    const id = setInterval(() => { if (AppState.currentState === 'active') void load() }, SYSTEM_MESSAGES_POLL_MS)
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') void load() })
     return () => { cancelled = true; clearInterval(id); sub.remove() }
   }, [])
