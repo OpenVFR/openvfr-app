@@ -90,6 +90,11 @@ test('per location: a point that cannot be served fails the request (no partial 
 test('rejects unknown endpoints, parameters and oversized coordinate lists', async () => {
   const s = newProxyState()
   assert.equal((await handleProxy(OPEN_METEO, s, 'u', '/api/open-meteo/archive', Q)).status, 404)
+  // Names every object has are not endpoints either (was a TypeError, i.e. a 500).
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.equal((await handleProxy(OPEN_METEO, s, 'u', `/api/open-meteo/${name}`, Q)).status, 404, name)
+    assert.equal((await handleProxy(ELEVATION, s, 'u', `/api/elevation/${name}`, '?locations=59.3,18.1')).status, 404, name)
+  }
   assert.equal((await om(s, Q + '&apikey=x')).status, 400)
   const many = Array.from({ length: 26 }, () => '59.3').join(',')
   assert.equal((await om(s, `?latitude=${many}&longitude=${many}&current=wind_speed_10m`)).status, 400)

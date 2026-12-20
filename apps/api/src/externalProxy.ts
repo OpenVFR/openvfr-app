@@ -261,8 +261,13 @@ type Upstream =
   | { kind: 'unavailable'; retryAfterS: number }
 
 /** Normalised cache key: endpoint + allowed params in a fixed order. */
+/** The allowed parameters of an endpoint; undefined for anything else (incl. `constructor`, `__proto__`: own keys only). */
+function endpointParams(spec: ProxySpec, endpoint: string): readonly string[] | undefined {
+  return Object.hasOwn(spec.endpoints, endpoint) ? spec.endpoints[endpoint] : undefined
+}
+
 export function cacheKey(spec: ProxySpec, endpoint: string, q: URLSearchParams): string {
-  const allowed = spec.endpoints[endpoint]
+  const allowed = endpointParams(spec, endpoint)
   const parts = (allowed ?? []).filter((k) => q.has(k)).map((k) => `${k}=${q.get(k)}`)
   return `${endpoint}?${parts.join('&')}`
 }
@@ -520,7 +525,7 @@ async function handlePerLocation(
 ): Promise<Response> {
   const lats = q.get('latitude')!.split(','), lngs = q.get('longitude')!.split(',')
   const rest = new URLSearchParams()
-  for (const k of spec.endpoints[endpoint] ?? []) {
+  for (const k of endpointParams(spec, endpoint) ?? []) {
     if (k !== 'latitude' && k !== 'longitude' && q.has(k)) rest.set(k, q.get(k)!)
   }
   const base = `${endpoint}?${rest.toString()}`
@@ -693,7 +698,7 @@ export async function handleProxy(
 ): Promise<Response> {
   const caller: Caller = typeof callerOrUserId === 'string' ? { kind: 'user', id: callerOrUserId } : callerOrUserId
   const endpoint = path.slice(spec.prefix.length)
-  const allowed = spec.endpoints[endpoint]
+  const allowed = endpointParams(spec, endpoint)
   if (!allowed) return json(JSON.stringify({ error: true, reason: 'Unknown endpoint' }), 404)
   const q = new URLSearchParams(search)
   for (const k of q.keys()) {
