@@ -55,6 +55,7 @@ import UdpSockets from 'react-native-udp'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { createNmeaParser, parseXgps } from '../utils/simSentences'
 import { parseXatt } from '@open-vfr/shared/attitude'
+import { isValidWsUrl } from '../utils/wsUrl'
 import { createValueStore, type ValueStore } from '../utils/valueStore'
 
 /** Latest attitude from the simulator (null until it sends one, and again once the feed stops). */
@@ -250,6 +251,13 @@ export function useSimInput(): UseSimInputResult {
     modeRef.current = 'ws'
     parseNmeaRef.current = createNmeaParser()
 
+    // React Native's Android WebSocket throws on an address it cannot parse, on a native thread (the app closes):
+    // refuse it here, whatever the caller checked.
+    if (!isValidWsUrl(url)) {
+      modeRef.current = 'off'
+      setSimStatus({ mode: 'error', message: `Invalid address: ${url}` })
+      return
+    }
     let ws: WebSocket
     try {
       ws = new WebSocket(url)

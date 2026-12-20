@@ -13,6 +13,7 @@
  *   Enter PC's LAN IP: ws://192.168.x.x:5104
  */
 
+import { isValidWsUrl } from '../utils/wsUrl'
 import React, { useState } from 'react'
 import {
   View, Text, TextInput, TouchableOpacity,
@@ -34,6 +35,8 @@ export function SimConnectSheet({ simStatus, onStartUdp, onStartWs, onStop }: Pr
   const styles = useThemedStyles(makeStyles)
   const [open,   setOpen]   = useState(false)
   const [wsUrl,  setWsUrl]  = useState('ws://192.168.1.')
+  // An incomplete address (the default above) must never reach the native WebSocket: it closed the app.
+  const wsValid = isValidWsUrl(wsUrl)
 
   const connected = simStatus.mode === 'udp' || simStatus.mode === 'ws'
   const waiting   = simStatus.mode === 'udp'  // bound but no packet yet
@@ -134,10 +137,13 @@ export function SimConnectSheet({ simStatus, onStartUdp, onStartWs, onStop }: Pr
               autoCorrect={false}
               keyboardType="url"
             />
+            {!wsValid && wsUrl.trim().length > 'ws://'.length && (
+              <Text style={styles.cardDesc}>Enter the full address, e.g. ws://192.168.1.20:5104</Text>
+            )}
             <TouchableOpacity
-              style={[styles.btn, styles.btnSecondary, connected && styles.btnDisabled]}
-              onPress={() => onStartWs(wsUrl.trim())}
-              disabled={connected || !wsUrl.trim().startsWith('ws')}
+              style={[styles.btn, styles.btnSecondary, (connected || !wsValid) && styles.btnDisabled]}
+              onPress={() => { if (wsValid) onStartWs(wsUrl.trim()) }}
+              disabled={connected || !wsValid}
             >
               <Text style={[styles.btnTxt, styles.btnTxtSecondary]}>Connect via WebSocket</Text>
             </TouchableOpacity>
