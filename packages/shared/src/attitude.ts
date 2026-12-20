@@ -136,9 +136,12 @@ export type AttitudeState = {
   peakRate: number
   /** Low-passed GPS track rate minus gyro vertical rate (rad/s): the turn-rate correction for the centripetal term. */
   dTurn: number
-  /** Mount-yaw measurement (see mountYawFromRun): the specific force at rest (body frame, m/s^2, 0 = none yet),
-   *  and, during a straight ground run, the sums of the body acceleration along the GPS speed change. */
+  /** Mount-yaw measurement (see mountYawFromRun): the specific force at rest (body frame, m/s^2, 0 = none yet);
+   *  the current continuous segment of straight ground acceleration (cur*: sums of the body acceleration along the
+   *  GPS speed change); and the last finished segment of at least YAW_RUN_SECONDS (run*), the one that is judged.
+   *  Each segment is judged on its own, so GPS speed noise after the takeoff roll cannot dilute the roll. */
   restX: number; restY: number; restZ: number; restOk: number
+  curX: number; curY: number; curDv: number; curT: number
   runX: number; runY: number; runDv: number; runT: number
   /** Samples processed (0 = never run). */
   n: number
@@ -149,7 +152,8 @@ export function newAttitudeState(): AttitudeState {
   return {
     ux: 0, uy: 0, uz: -1, bx: 0, by: 0, bz: 0, aligned: 0, ball: 0, trust: 0,
     lpx: 0, lpy: 0, lpz: 0, still: 0, peakRate: 0, dTurn: 0,
-    restX: 0, restY: 0, restZ: 0, restOk: 0, runX: 0, runY: 0, runDv: 0, runT: 0, n: 0,
+    restX: 0, restY: 0, restZ: 0, restOk: 0, curX: 0, curY: 0, curDv: 0, curT: 0,
+    runX: 0, runY: 0, runDv: 0, runT: 0, n: 0,
   }
 }
 
@@ -157,7 +161,7 @@ export function newAttitudeState(): AttitudeState {
 export function resetAttitude(s: AttitudeState): void {
   'worklet'
   s.ux = 0; s.uy = 0; s.uz = -1; s.aligned = 0; s.ball = 0; s.trust = 0; s.still = 0; s.peakRate = 0; s.dTurn = 0; s.n = 0
-  s.restOk = 0; s.runX = 0; s.runY = 0; s.runDv = 0; s.runT = 0
+  s.restOk = 0; s.curX = 0; s.curY = 0; s.curDv = 0; s.curT = 0; s.runX = 0; s.runY = 0; s.runDv = 0; s.runT = 0
 }
 
 /**
@@ -242,16 +246,24 @@ export function attitudeStep(
       s.restX += (fxb - s.restX) * kr; s.restY += (fyb - s.restY) * kr; s.restZ += (fzb - s.restZ) * kr
     }
     s.restOk = 1
-    s.runX = 0; s.runY = 0; s.runDv = 0; s.runT = 0
-  } else if (s.restOk === 1 && v > 2 && v < RUN_MAX_MPS && rate < RUN_MAX_RATE) {
+    s.curX = 0; s.curY = 0; s.curDv = 0; s.curT = 0
+  } else {
     const dva = aid.accelMps2
     const trn = aid.turnRateRadS
-    if ((dva > RUN_MIN_ACCEL || dva < -RUN_MIN_ACCEL) && !(Math.abs(trn) > RUN_MAX_TURN)) {
+    const accelerating = s.restOk === 1 && v > 2 && v < RUN_MAX_MPS && rate < RUN_MAX_RATE
+      && (dva > RUN_MIN_ACCEL || dva < -RUN_MIN_ACCEL) && !(Math.abs(trn) > RUN_MAX_TURN)
+    if (accelerating) {
       const sg = dva > 0 ? 1 : -1
-      s.runX += sg * (fxb - s.restX) * dt
-      s.runY += sg * (fyb - s.restY) * dt
-      s.runDv += sg * dva * dt
-      s.runT += dt
+      s.curX += sg * (fxb - s.restX) * dt
+      s.curY += sg * (fyb - s.restY) * dt
+      s.curDv += sg * dva * dt
+      s.curT += dt
+    } else if (s.curT > 0) {
+      // The segment ended. Only one that passes the checks itself (long enough, measured acceleration the size of
+      // the GPS speed change) becomes the run that is judged: GPS speed noise later (climb, gusts) forms segments
+      // the device did not feel, and they must not replace a good takeoff roll. The newest good one wins.
+      if (yawRunValid(s.curX, s.curY, s.curDv, s.curT)) { s.runX = s.curX; s.runY = s.curY; s.runDv = s.curDv; s.runT = s.curT }
+      s.curX = 0; s.curY = 0; s.curDv = 0; s.curT = 0
     }
   }
 
@@ -395,11 +407,16 @@ export const YAW_REPORT_DEG = 15
  * the GPS speed change in size (bumps, a crosswind weathervane, the device moving): no verdict rather than a wrong one.
  */
 export function mountYawFromRun(r: { runX: number; runY: number; runDv: number; runT: number }): number | null {
-  if (!(r.runT >= YAW_RUN_SECONDS) || !(r.runDv > 0)) return null
-  const mag = Math.hypot(r.runX, r.runY)
-  const ratio = mag / r.runDv
-  if (ratio < 0.6 || ratio > 1.6) return null
+  if (!yawRunValid(r.runX, r.runY, r.runDv, r.runT)) return null
   return Math.atan2(r.runY, r.runX) / RAD
+}
+
+/** A ground-run segment is judged only when long enough and its measured acceleration matches the GPS in size. */
+export function yawRunValid(x: number, y: number, dv: number, t: number): boolean {
+  'worklet'
+  if (!(t >= YAW_RUN_SECONDS) || !(dv > 0)) return false
+  const ratio = Math.hypot(x, y) / dv
+  return ratio >= 0.6 && ratio <= 1.6
 }
 
 // ── Simulator attitude ────────────────────────────────────────────────────

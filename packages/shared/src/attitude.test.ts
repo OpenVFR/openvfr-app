@@ -331,7 +331,9 @@ describe('mount yaw from the takeoff run', () => {
       const bump = Math.sin(t * 37) * 0.6
       step([0, 0, yaw], [a, 0, -G0 + bump], { speedMps: v, accelMps2: a, turnRateRadS: yaw })
     }
-    return { s, yaw: mountYawFromRun(s) }
+    // Lift-off: the run ends (no more acceleration), which closes the segment.
+    for (let t = 0; t < 2; t += dt) step([0, 0, 0], [0, 0, -G0], { speedMps: v, accelMps2: 0, turnRateRadS: 0 })
+    return { s, yaw: mountYawFromRun(s), step, v }
   }
 
   it('measures a device turned toward the right or left of the nose', () => {
@@ -342,6 +344,16 @@ describe('mount yaw from the takeoff run', () => {
   it('reads straight back as near zero, and a corrected mount as near zero', () => {
     expect(Math.abs(takeoff(0).yaw!)).toBeLessThan(1)
     expect(Math.abs(takeoff(30, 30).yaw!)).toBeLessThan(1)
+  })
+  it('GPS speed noise after the roll (climb, wind) does not spoil the roll\'s verdict', () => {
+    const r = takeoff(40)
+    // Ten seconds of the GPS speed jumping by +-1.5 m/s^2 while the aircraft does not really accelerate.
+    for (let t = 0; t < 10; t += 0.02) {
+      const jump = Math.floor(t) % 2 === 0 ? 1.5 : -1.5
+      r.step([0, 0, 0], [0, 0, -G0], { speedMps: 30, accelMps2: jump, turnRateRadS: 0 })
+    }
+    r.step([0, 0, 0], [0, 0, -G0], { speedMps: 30, accelMps2: 0, turnRateRadS: 0 })
+    expect(mountYawFromRun(r.s)!).toBeCloseTo(40, 0)
   })
   it('gives no verdict on a short run, a weak acceleration or in a taxi turn', () => {
     expect(takeoff(30, 0, { seconds: YAW_RUN_SECONDS - 1 }).yaw).toBeNull()

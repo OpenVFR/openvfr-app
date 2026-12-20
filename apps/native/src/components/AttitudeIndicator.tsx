@@ -153,7 +153,8 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
     fixesRef.current = [...fixesRef.current.filter((f) => now - f.tMs <= 4_000), fix]
     lastFixRef.current = { tMs: Date.now(), speedKts: fix.speedKts }
     const dtS = prev ? (now - prev.tMs) / 1000 : 0
-    const accel = prev && dtS > 0.5 && dtS < 3 ? ((fix.speedKts - prev.speedKts) * 0.514444) / dtS : 0
+    // Up to 6 s between fixes (a busy JS thread, a missed fix): still the mean acceleration over that span.
+    const accel = prev && dtS > 0.5 && dtS <= 6 ? ((fix.speedKts - prev.speedKts) * 0.514444) / dtS : 0
     const rate = fix.speedKts >= AIRBORNE_SPEED_KTS / 2 ? trackRateDegS(fixesRef.current) : null
     aid.value = {
       speedMps: fix.speedKts * 0.514444,
@@ -206,7 +207,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
       const e = levelErrorDeg(leveled, snap.lpx, snap.lpy, snap.lpz)
       turned = e != null && (Math.abs(e.roll) > MOUNT_TURNED_ROLL_DEG || Math.abs(e.pitch) > MOUNT_TURNED_PITCH_DEG)
     }
-    if (source === "device" && snap) {
+    if (source === 'device' && snap) {
       const y = mountYawFromRun(snap)
       if (y != null) {
         const r = Math.round(y)
