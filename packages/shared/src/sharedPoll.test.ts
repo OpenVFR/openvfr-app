@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { subscribePoll } from './sharedPoll'
+import { subscribePoll, pollNow } from './sharedPoll'
 
 describe('subscribePoll', () => {
   beforeEach(() => { vi.useFakeTimers() })
@@ -12,8 +12,8 @@ describe('subscribePoll', () => {
     const offB = subscribePoll('k1', fetcher, 1000, b)
     await vi.advanceTimersByTimeAsync(0)
     expect(fetcher).toHaveBeenCalledTimes(1)
-    expect(a).toHaveBeenCalledWith(1)
-    expect(b).toHaveBeenCalledWith(1)
+    expect(a).toHaveBeenCalledWith(1, expect.any(Number))
+    expect(b).toHaveBeenCalledWith(1, expect.any(Number))
     offA(); offB()
   })
 
@@ -23,7 +23,7 @@ describe('subscribePoll', () => {
     await vi.advanceTimersByTimeAsync(0)
     const late = vi.fn()
     const off = subscribePoll('k2', fetcher, 60_000, late)
-    expect(late).toHaveBeenCalledWith('x')
+    expect(late).toHaveBeenCalledWith('x', expect.any(Number))
     await vi.advanceTimersByTimeAsync(0)
     expect(fetcher).toHaveBeenCalledTimes(1)
     off()
@@ -94,5 +94,45 @@ describe('subscribePoll', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(f).toHaveBeenCalledTimes(1)
     off()
+  })
+
+  it('hands a later subscriber the time the kept result was fetched', async () => {
+    vi.setSystemTime(1_000_000_000_000)
+    subscribePoll('k-at', async () => 'x', 60_000, () => {})()
+    await vi.advanceTimersByTimeAsync(0)
+    vi.setSystemTime(1_000_000_030_000)
+    const late = vi.fn()
+    subscribePoll('k-at', async () => 'x', 60_000, late)()
+    expect(late).toHaveBeenCalledWith('x', 1_000_000_000_000)
+  })
+
+  it('tells a later subscriber that the latest request failed, and clears it after a success', async () => {
+    let fail = false
+    const fetcher = vi.fn(async () => { if (fail) throw new Error('503'); return 1 })
+    const offA = subscribePoll('k-err', fetcher, 1000, () => {})
+    await vi.advanceTimersByTimeAsync(0)
+    fail = true
+    await vi.advanceTimersByTimeAsync(1000)
+    const onData = vi.fn(), onError = vi.fn()
+    const offB = subscribePoll('k-err', fetcher, 1000, onData, onError)
+    expect(onData).toHaveBeenCalledWith(1, expect.any(Number))
+    expect(onError).toHaveBeenCalledTimes(1)
+    fail = false
+    await pollNow('k-err')
+    const onError2 = vi.fn()
+    const offC = subscribePoll('k-err', fetcher, 1000, () => {}, onError2)
+    expect(onError2).not.toHaveBeenCalled()
+    offA(); offB(); offC()
+  })
+
+  it('pollNow asks at once, and does nothing without subscribers', async () => {
+    const fetcher = vi.fn(async () => 1)
+    const off = subscribePoll('k-now', fetcher, 60_000, () => {})
+    await vi.advanceTimersByTimeAsync(0)
+    await pollNow('k-now')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    off()
+    await pollNow('k-now')
+    expect(fetcher).toHaveBeenCalledTimes(2)
   })
 })

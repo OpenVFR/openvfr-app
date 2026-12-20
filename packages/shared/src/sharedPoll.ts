@@ -6,7 +6,7 @@
  * interval.
  */
 interface Entry<T> {
-  listeners: Set<(d: T) => void>
+  listeners: Set<(d: T, at: number) => void>
   errorListeners: Set<(err: unknown) => void>
   data: T | undefined
   at: number
@@ -16,6 +16,8 @@ interface Entry<T> {
   run: () => Promise<void>
   /** A request is out: no second one for the same key meanwhile. */
   inFlight: boolean
+  /** The latest request failed (after the last good data): replayed to a new subscriber. */
+  lastError: { err: unknown } | null
 }
 
 /** A hidden browser tab polls nothing (battery, radio); it catches up on return (see below). Native has no `document`. */
@@ -45,14 +47,15 @@ export function subscribePoll<T>(
   key: string,
   fetcher: () => Promise<T>,
   intervalMs: number,
-  onData: (d: T) => void,
-  /** Called when a request fails (the last good data stays valid). */
+  /** The data and when it was fetched (ms epoch): a kept result is older than the subscription. */
+  onData: (d: T, at: number) => void,
+  /** Called when a request fails (the last good data stays valid), and at subscription when the latest one failed. */
   onError?: (err: unknown) => void,
 ): () => void {
   let e = entries.get(key) as Entry<T> | undefined
   if (!e) {
     const kept = lastKnown.get(key)
-    const created: Entry<T> = { listeners: new Set(), errorListeners: new Set(), data: kept?.data as T | undefined, at: kept?.at ?? 0, timer: null, fetcher, intervalMs, inFlight: false, run: async () => {} }
+    const created: Entry<T> = { listeners: new Set(), errorListeners: new Set(), data: kept?.data as T | undefined, at: kept?.at ?? 0, timer: null, fetcher, intervalMs, inFlight: false, lastError: null, run: async () => {} }
     const run = async () => {
       if (pageHidden() || created.inFlight) return
       created.inFlight = true
@@ -63,10 +66,12 @@ export function subscribePoll<T>(
         if ((lastKnown.get(key)?.at ?? 0) > startedAt) return
         created.data = d
         created.at = Date.now()
+        created.lastError = null
         keep(key, d, created.at)
-        if (entries.get(key) === created) created.listeners.forEach((l) => l(d))
+        if (entries.get(key) === created) created.listeners.forEach((l) => l(d, created.at))
       } catch (err) {
         console.warn(`[poll ${key.slice(0, 40)}] failed:`, err)
+        created.lastError = { err }
         if (entries.get(key) === created) created.errorListeners.forEach((l) => l(err))
       } finally {
         created.inFlight = false
@@ -88,7 +93,8 @@ export function subscribePoll<T>(
   e.fetcher = fetcher
   e.listeners.add(onData)
   if (onError) e.errorListeners.add(onError)
-  if (e.data !== undefined) onData(e.data)
+  if (e.data !== undefined) onData(e.data, e.at)
+  if (e.lastError && onError) onError(e.lastError.err)
   return () => {
     const cur = entries.get(key) as Entry<T> | undefined
     if (!cur) return
@@ -100,4 +106,9 @@ export function subscribePoll<T>(
       entries.delete(key)
     }
   }
+}
+
+/** Asks now (a "try again" button), unless a request for the key is already out. Nothing when nobody subscribes. */
+export function pollNow(key: string): Promise<void> {
+  return entries.get(key)?.run() ?? Promise.resolve()
 }

@@ -110,6 +110,7 @@
     "./fetchWx":        "./src/fetchWx.ts",
     "./parseTaf":       "./src/parseTaf.ts",
     "./fetchNotam":     "./src/fetchNotam.ts",
+    "./notamAvailability": "./src/notamAvailability.ts",
     "./types":          "./src/types.ts",
     "./routeCalc": "./src/routeCalc.ts",
     "./fuelCalc":  "./src/fuelCalc.ts",

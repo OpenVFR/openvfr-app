@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { fetchNotams, NotamNoIcaoError } from './fetchNotam'
+import { fetchNotams, fetchRegionalNotams, fetchAerodromeNotamTexts, NotamNoIcaoError, NotamUnavailableError } from './fetchNotam'
 
 describe('fetchNotams', () => {
   afterEach(() => { vi.unstubAllGlobals() })
@@ -31,5 +31,21 @@ describe('fetchNotams', () => {
     vi.stubGlobal('fetch', fetchMock)
     await expect(fetchNotams('ESMS', 'https://x')).resolves.toEqual({ notams: [] })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('a 503 that outlasts the retries is NotamUnavailableError, never an empty list', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) }))
+      vi.stubGlobal('fetch', fetchMock)
+      for (const call of [() => fetchNotams('ESMS', 'https://x'), () => fetchRegionalNotams('https://x'), () => fetchAerodromeNotamTexts('https://x')]) {
+        const p = call()
+        const settled = p.then(() => 'resolved', (e: unknown) => e)
+        await vi.runAllTimersAsync()
+        expect(await settled).toBeInstanceOf(NotamUnavailableError)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

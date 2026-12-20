@@ -95,6 +95,17 @@ export class NotamNoIcaoError extends Error {
   }
 }
 
+/**
+ * The NOTAM service answered 503 (after fetchWithRetry's retries): the list was NOT loaded. Callers must show
+ * "NOTAMs unavailable" (and keep any earlier list with its age), never "no NOTAMs".
+ */
+export class NotamUnavailableError extends Error {
+  constructor(what: string, readonly status = 503) {
+    super(`${what} unavailable: HTTP ${status}`)
+    this.name = 'NotamUnavailableError'
+  }
+}
+
 export async function fetchNotams(
   icao: string | null | undefined,      // an aerodrome without an ICAO code (data from other sources) has none
   baseUrl = '',
@@ -106,12 +117,10 @@ export async function fetchNotams(
   const code = (icao ?? '').trim().toUpperCase()
   if (!/^[A-Z]{4}$/.test(code)) throw new NotamNoIcaoError(icao ?? '')
   const url = `${baseUrl}/api/notam?icao=${encodeURIComponent(code)}`
-  // Retries transient network blips / 502-504 -- see fetchWithRetry.ts. A
-  // 503 that persists past retries still falls through to the empty-result
-  // fallback below, same as before -- a single brief 503 no longer
-  // masquerades as "NOTAM service unavailable" for this ICAO.
+  // Retries transient network blips / 502-504 -- see fetchWithRetry.ts. A 503 that persists past the retries is
+  // an outage: it throws NotamUnavailableError, so a list that was not loaded never reads as "no NOTAMs".
   const resp = await fetchWithRetry(url, { signal, headers })
-  if (resp.status === 503) return { notams: [] }
+  if (resp.status === 503) throw new NotamUnavailableError('NOTAM service')
   if (!resp.ok) throw new Error(`NOTAM fetch failed: HTTP ${resp.status}`)
   return resp.json() as Promise<NotamResult>
 }
@@ -135,7 +144,8 @@ export async function fetchRegionalNotams(
     : ''
   const url = `${baseUrl}/api/notam/regional${scope}`
   const resp = await fetchWithRetry(url, { signal, headers })
-  if (resp.status === 503) return { notams: [] }
+  // Not loaded is not empty: the poller keeps its last list and the UI says the service is unavailable.
+  if (resp.status === 503) throw new NotamUnavailableError('Regional NOTAM service')
   if (!resp.ok) throw new Error(`Regional NOTAM fetch failed: HTTP ${resp.status}`)
   return resp.json() as Promise<NotamResult>
 }
@@ -160,7 +170,8 @@ export async function fetchAerodromeNotamTexts(
     : ''
   const url = `${baseUrl}/api/notam/aerodrome-texts${scope}`
   const resp = await fetchWithRetry(url, { signal, headers })
-  if (resp.status === 503) return {}
+  // Not loaded is not empty: callers keep the hints they have (an empty map would clear every ATC hint).
+  if (resp.status === 503) throw new NotamUnavailableError('Aerodrome NOTAM texts')
   if (!resp.ok) throw new Error(`Aerodrome NOTAM texts fetch failed: HTTP ${resp.status}`)
   return resp.json() as Promise<Record<string, string[]>>
 }
