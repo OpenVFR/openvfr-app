@@ -1,6 +1,6 @@
 /**
  * mefGrid — reader for the `<cc>-mef.mef` grid-maximum-elevation file the
- * infra pipeline builds (openvfr-infra scripts/mef_format.py has the layout).
+ * data pipeline builds (layout below).
  *
  * Each cell holds the HIGHEST terrain inside it (max of the 30 m DEM, rounded
  * up to 100 ft), a few MB per country. It gives an offline, conservative
@@ -12,12 +12,15 @@
  * Layout (little endian): "OMEF", version u8 (1), flags u8, unit_ft u16,
  * cols u32, rows u32, west f64, north f64, cell_lon f64, cell_lat f64, then a
  * zlib stream of cols*rows bytes, north -> south. Codes: 0 = sea level,
- * 1..254 = code * unit_ft, 255 = no data.
+ * 1..254 = code * unit_ft, 255 = no data. Flags bit 0 (SEA_MASKED): every
+ * no-data cell is open sea; without it a no-data cell may be a DEM void over
+ * land and must be treated as unknown terrain.
  */
 
 import { unzlibSync } from 'fflate'
 
 export const MEF_NODATA = 255
+export const MEF_SEA_MASKED = 0x01
 const HEADER_BYTES = 48
 const NM_PER_DEG_LAT = 60
 
@@ -30,6 +33,8 @@ export type MefGrid = {
   cellLon: number
   cellLat: number
   unitFt: number
+  /** No-data cells are open sea (flags bit 0); false = a no-data cell may be a DEM void over land. */
+  seaMasked?: boolean
 }
 
 /** Parse a `.mef` file. Returns null for anything that is not a valid v1 file. */
@@ -49,7 +54,8 @@ export function parseMef(bytes: Uint8Array): MefGrid | null {
   let codes: Uint8Array
   try { codes = unzlibSync(bytes.subarray(HEADER_BYTES)) } catch { return null }
   if (codes.length !== cols * rows) return null
-  return { codes, cols, rows, west, north, cellLon, cellLat, unitFt }
+  const seaMasked = (bytes[5]! & MEF_SEA_MASKED) !== 0
+  return { codes, cols, rows, west, north, cellLon, cellLat, unitFt, seaMasked }
 }
 
 /** Highest-terrain figure (ft) of the cell containing the point, or null for no data / outside. */

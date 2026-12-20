@@ -1093,8 +1093,9 @@ export function resolveTerrainGaps(
       const col = Math.floor((lng - g.west) / g.cellLon), row = Math.floor((g.north - lat) / g.cellLat)
       if (row < 0 || col < 0 || row >= g.rows || col >= g.cols) continue
       const code = g.codes[row * g.cols + col]!
-      if (code === MEF_NODATA || code === 0) sea = true
-      else land = Math.max(land ?? 0, code * g.unitFt)
+      // 0 = highest ground at or below sea level; no data is open sea only in a grid built with the land mask (a DEM void over land is unknown)
+      if (code === 0 || (code === MEF_NODATA && g.seaMasked)) sea = true
+      else if (code !== MEF_NODATA) land = Math.max(land ?? 0, code * g.unitFt)       // an unmasked no-data cell says nothing
     }
     if (land != null) {
       if (p.elevFt === land) return p

@@ -22,6 +22,7 @@ import {
   computeMsaProfile,
   terrainForMsa,
   applyTerrainToBands,
+  resolveTerrainGaps,
   terrainAt,
   coordinateAlongRouteNm,
   type VirtualRadarProfile,
@@ -171,10 +172,13 @@ export default function PreflightWarnings(props: Props) {
     if (waypoints.length < 2 || !airspaceGeo || !obstacleGeo) return null
     return buildVirtualRadarProfile(waypoints, legOverrides, airspaceGeo, obstacleGeo, landmarkGeo ?? undefined, Infinity, aircraft?.cruiseAltFt || undefined, { obstacleNm: abeamNm, landmarkNm: abeamNm })
   }, [waypoints, legOverrides, airspaceGeo, obstacleGeo, landmarkGeo, aircraft?.cruiseAltFt, abeamNm])
+  const mefGrids = useMefGrids()
+  // Terrain gaps settled by the grid (sea level over open sea, the cell maximum over land), as the chart draws them.
+  const resolvedTerrain = useMemo(() => resolveTerrainGaps(waypoints, terrainPts, mefGrids), [waypoints, terrainPts, mefGrids])
   // AGL limits lifted onto the terrain so the penetration check compares altitudes.
   const profile = useMemo(
-    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, terrainPts) },
-    [rawProfile, terrainPts],
+    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, resolvedTerrain) },
+    [rawProfile, resolvedTerrain],
   )
 
   // Regional NOTAMs for the countries the route touches (restricted areas a NOTAM creates).
@@ -190,7 +194,6 @@ export default function PreflightWarnings(props: Props) {
   const regionalNotams = regional.notams
   const vfrNotams = useMemo(() => regionalNotams.filter((n) => !isIfrOnly(n)), [regionalNotams])
 
-  const mefGrids = useMefGrids()
   // Fetched terrain, or (once the fetch failed) route samples from the terrain grid.
   const msaTerrain = useMemo(
     () => terrainForMsa(waypoints, terrainPts, mefGrids, msaMargins, terrainFailed),

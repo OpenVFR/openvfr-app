@@ -213,7 +213,8 @@ own taxi fuel and reserves, and the pre-flight check tests each hop.
 
 When the fuel is short, the fuel plan offers **Suggest fuel stop**. It
 looks for aerodromes that add at most about 25 NM to the leg they split
-(roughly 12 NM either side of the route) and list a fuel your
+(so near the ends of a leg only about 12 NM off it, further out near the
+middle of a long leg) and list a fuel your
 aircraft can use and have a runway it accepts (the aircraft's fuel types,
 minimum runway and paved-only settings), and picks the stops that split
 the trip into hops the tanks can cover. It prefers stops that add little

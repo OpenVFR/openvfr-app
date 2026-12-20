@@ -15,7 +15,7 @@ import { advancePosition } from './routeCalc'
 
 // A grid over lng 15.0-15.5 at 60N: land (1 200 ft cells) west of 15.2, open sea (no data) from 15.2 to 15.4, then a
 // strip of 0 ft cells (coast) east of 15.4.
-function grid() {
+function grid(seaMasked = true) {
   const cell = 1 / 240
   const cols = 120, rows = 40
   const west = 15, north = 60.08
@@ -26,7 +26,7 @@ function grid() {
   }
   const head = new ArrayBuffer(48)
   const dv = new DataView(head)
-  new Uint8Array(head).set([0x4f, 0x4d, 0x45, 0x46]); dv.setUint8(4, 1); dv.setUint16(6, 100, true)
+  new Uint8Array(head).set([0x4f, 0x4d, 0x45, 0x46]); dv.setUint8(4, 1); dv.setUint8(5, seaMasked ? 1 : 0); dv.setUint16(6, 100, true)
   dv.setUint32(8, cols, true); dv.setUint32(12, rows, true)
   dv.setFloat64(16, west, true); dv.setFloat64(24, north, true); dv.setFloat64(32, cell, true); dv.setFloat64(40, cell, true)
   const body = zlibSync(codes)
@@ -93,6 +93,10 @@ describe('resolveTerrainGaps with the terrain grid', () => {
     const out = resolveTerrainGaps(route, pts, [g])
     expect(out.slice(1, 4)).toEqual([{ distNm: at(15.25), elevFt: 0 }, { distNm: at(15.3), elevFt: 0 }, { distNm: at(15.35), elevFt: 0 }])
     expect(terrainGapNm(out)).toBe(0)
+  })
+  it('in a grid built without the land mask, no data may be a DEM void over land: the gap stays', () => {
+    const pts = [{ distNm: 0, elevFt: 500 }, gapAt(15.3), { distNm: at(15.5), elevFt: 0 }]
+    expect(resolveTerrainGaps(route, pts, [grid(false)])[1]).toEqual(gapAt(15.3))
   })
   it('a 0 ft cell (coast at sea level) is sea level too', () => {
     const out = resolveTerrainGaps(route, [{ distNm: 0, elevFt: 500 }, gapAt(15.45)], [g])
