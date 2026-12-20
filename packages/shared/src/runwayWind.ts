@@ -25,7 +25,8 @@ import type { ParsedWind } from './fetchWx'
 
 export interface RunwayThresholdInput {
   designator: string
-  mag_brg: number | null
+  /** Absent on an end without a surveyed threshold (designator only): such an end has no wind components. */
+  mag_brg?: number | null
   /** True bearing, degrees -- used as a fallback when `mag_brg` is the data
    *  pipeline's "not yet computed" placeholder (see effectiveMagBrg below). */
   true_brg?: number | null
@@ -139,6 +140,9 @@ export function computeRunwayWind(
   const withWind = ends.filter((e) => e.headwindKt != null)
   if (withWind.length > 0) {
     const bestHw = Math.max(...withWind.map((e) => e.headwindKt!))
+    // An end without a surveyed threshold (designator only) has no bearing: when the only end with one has a
+    // tailwind, the unknown end is the better one, so neither is marked favoured.
+    if (bestHw < 0 && withWind.length < ends.length) return ends
     for (const e of ends) {
       if (e.headwindKt === bestHw) e.favored = true
     }

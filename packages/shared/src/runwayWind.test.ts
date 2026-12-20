@@ -204,3 +204,13 @@ describe('fmtRunwayWindShort', () => {
     expect(fmtRunwayWindShort(computeRunwayWind(rwy, null)[0])).toBeNull()
   })
 })
+
+describe('ends without a surveyed threshold', () => {
+  it('a designator-only end gets no components and is never favoured', () => {
+    const ends = computeRunwayWind([{ designator: '09', mag_brg: 88, true_brg: 92 }, { designator: '27' }], wind(270, 15))
+    // Tailwind on the only known end: the unknown end is the better one, so nothing is marked favoured.
+    expect(ends.map(e => [e.designator, e.headwindKt, e.favored])).toEqual([['09', -15, false], ['27', null, false]])
+    const head = computeRunwayWind([{ designator: '09', mag_brg: 88, true_brg: 92 }, { designator: '27' }], wind(90, 15))
+    expect(head.map(e => [e.designator, e.favored])).toEqual([['09', true], ['27', false]])
+  })
+})
