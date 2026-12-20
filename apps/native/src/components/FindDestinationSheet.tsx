@@ -63,6 +63,8 @@ interface Props {
   onOpenChange?:    (open: boolean) => void
 }
 
+const NO_RESULTS: AerodromeResult[] = []
+
 const FUEL_OPTS: { v: FuelFilter; label: string }[] = [
   { v: 'any', label: 'Any' }, { v: 'avgas', label: 'AVGAS' }, { v: 'jet', label: 'JET A1' },
 ]
@@ -151,13 +153,16 @@ export function FindDestinationSheet({ center, homeIcao, aircraftProfile, onFlyT
     [center.altFt, aircraftProfile],
   )
 
+  // Only while the sheet is open, and keyed on the centre's coordinates: `center` is a new object on every map screen
+  // render, so this sorted every served country's aerodromes on each position fix, also with the sheet closed.
   const sorted = React.useMemo(
-    () => filterAndSortAerodromes(
-      aerodromes, center, homeIcao,
+    () => (open ? filterAndSortAerodromes(
+      aerodromes, { lat: center.lat, lng: center.lng, altFt: center.altFt }, homeIcao,
       { search, minRunwayM, fuelFilter, fuelCodes: aircraftProfile?.fuelTypes, surfFilter },
       glideRangeNm,
-    ).slice(0, 80),
-    [aerodromes, center, homeIcao, minRunwayM, fuelFilter, aircraftProfile?.fuelTypes, surfFilter, search, glideRangeNm],
+    ).slice(0, 80) : NO_RESULTS),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [open, aerodromes, center.lat, center.lng, center.altFt, homeIcao, minRunwayM, fuelFilter, aircraftProfile?.fuelTypes, surfFilter, search, glideRangeNm],
   )
 
   const placeMatches = React.useMemo(() => {
