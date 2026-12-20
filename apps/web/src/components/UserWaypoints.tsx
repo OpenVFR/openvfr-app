@@ -7,6 +7,7 @@ import css from './UserWaypoints.module.css'
 import { IconX, IconFocus2, IconPlus, IconPencil, IconCornerDownRight, IconDownload, IconUpload, IconMapPin, IconEye, IconEyeOff } from '@tabler/icons-react'
 import SectionActions from './SectionActions'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
+import { downloadFile } from '../utils/downloadFile'
 
 // ── GPX helpers ───────────────────────────────────────────────────────────────
 
@@ -14,15 +15,7 @@ function toGpx(waypoints: UserWaypointDocType[]): string {
   return waypointsToGpx(waypoints.map(w => ({ name: w.name, lat: w.lat, lng: w.lng, folder: w.folder })))
 }
 
-function downloadBlob(filename: string, content: string, mime: string) {
-  const blob = new Blob([content], { type: mime })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
-}
+const downloadBlob = downloadFile
 
 // ── Blank form ────────────────────────────────────────────────────────────────
 

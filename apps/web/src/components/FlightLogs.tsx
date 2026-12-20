@@ -23,6 +23,7 @@ import type { AircraftProfileDocType } from '../db'
 import css from './FlightLogs.module.css'
 import { IconCheck, IconX, IconChevronDown, IconChevronRight, IconEye, IconEyeOff, IconDownload, IconUpload, IconTrash, IconPencil } from '@tabler/icons-react'
 import SectionActions from './SectionActions'
+import { downloadFile } from '../utils/downloadFile'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 
 const EVENT_ICON: Record<FlownEvent['kind'], string> = {
@@ -328,11 +329,7 @@ export default function FlightLogs({ selectedLogId, onSelect, onClear, importAir
   function handleExport(log: FlightLogDocType) {
     try {
       const { filename, xml } = flightLogToGpx(log)
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(new Blob([xml], { type: 'application/gpx+xml' }))
-      a.download = filename
-      a.click()
-      URL.revokeObjectURL(a.href)
+      downloadFile(filename, xml, 'application/gpx+xml')
     } catch (e) {
       window.alert(e instanceof Error ? e.message : 'Export failed')
     }

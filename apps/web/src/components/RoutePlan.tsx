@@ -13,6 +13,7 @@ import { loadCountryGeojson, activeCountriesKey } from '@open-vfr/shared/country
 import css from './RoutePlan.module.css'
 import { formatMinSec } from '../utils/durationLabels'
 import { RouteCloseContext } from './routeCloseContext'
+import { downloadFile } from '../utils/downloadFile'
 import { IconX, IconKeyboard, IconArrowBackUp, IconArrowForwardUp, IconDots, IconSearch, IconArrowsExchange, IconFileExport, IconDownload, IconUpload } from '@tabler/icons-react'
 
 // ---------------------------------------------------------------------------
@@ -49,11 +50,7 @@ function exportGpx(waypoints: RouteWaypoint[]) {
 }
 
 function download(filename: string, mime: string, content: string) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([content], { type: mime }))
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(a.href)
+  downloadFile(filename, content, mime)
 }
 
 // ---------------------------------------------------------------------------
