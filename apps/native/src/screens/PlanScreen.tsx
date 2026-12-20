@@ -107,6 +107,7 @@ import * as DocumentPicker from 'expo-document-picker'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
 import { formatDurationHm, formatEtaZ } from '../utils/timeFormat'
+import { autoLegWinds } from '../utils/legWinds'
 
 const fmtTime = formatDurationHm
 const fmtEta = formatEtaZ
@@ -599,8 +600,8 @@ export function PlanScreen() {
   // Fuel plan: one hop per take-off (the route splits at points marked as fuel stops).
   const fuelLegWinds = useMemo(
     // Legs without a manual wind use the global wind, else the forecast (same as the leg table above).
-    () => forecastWinds.map(fw => (wind ? { dirDeg: wind.dirDeg, speedKts: wind.speedKts } : fw)),
-    [wind, forecastWinds],
+    () => autoLegWinds(waypoints.length - 1, wind, forecastWinds),
+    [waypoints.length, wind, forecastWinds],
   )
   const fuelHops = useMemo(() => {
     if (!profile || waypoints.length < 2) return null
