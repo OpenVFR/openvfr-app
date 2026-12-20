@@ -82,6 +82,7 @@ import { groundSourcesWanted, countriesForPoint } from '@open-vfr/shared/country
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
 
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
+import { terrainColorLiveAltFt } from '../utils/terrainColorAlt'
 import { useWindGrid } from '../hooks/useWindGrid'
 import { useTileData, useMapData } from '../hooks/useTileData'
 import { useTileDataTick, createTileDerived, useTileDerived } from '../utils/tileDerived'
@@ -4025,9 +4026,13 @@ export const AviationMap = React.memo(function AviationMap({
     }
   }, [ownship, trajectoryNm, trajectoryMode, trajectoryThresholds, terrainFt])
 
-  // Coarse own altitude for the terrain-colour reference (100 ft steps): the
-  // memoized static layers must not see every position tick.
-  const ownAltFt = gpsPosition ? Math.round(gpsPosition.altFt / 100) * 100 : 0
+  // Live altitude for the terrain-colour reference: in flight with the layer on only (on the ground the
+  // reference altitude applies), in 100 ft steps with hysteresis so the memoized static layers do not see
+  // every position tick (see terrainColorLiveAltFt). 0 = use terrainColorRefAltFt.
+  const terrainAltRef = useRef<number | null>(null)
+  terrainAltRef.current = terrainColorLiveAltFt(
+    terrainAltRef.current, gpsPosition && !gpsPosition.noAlt ? gpsPosition.altFt : null, flyingActive && showTerrainColor)
+  const ownAltFt = terrainAltRef.current ?? 0
 
   return (
     <View

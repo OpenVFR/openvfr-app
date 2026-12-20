@@ -2560,7 +2560,9 @@ function MapScreenForCountry() {
             flyingActive={flyingActive}
             terrainColorRefAltFt={settings.terrainColorRefAltFt}
             onTerrainColorRefAltFtChange={(ft) => update({ terrainColorRefAltFt: ft })}
-            inFlight={!!activePosition && activePosition.altFt > 0}
+            // The terrain colour follows the live altitude only while flying (AviationMap): the
+            // reference altitude field is shown on the ground, also with a position known.
+            inFlight={flyingActive}
             satelliteLocked={flyingActive}
             terrainMemoryLocked={terrainMemoryLocked}
           />
