@@ -6,6 +6,7 @@ import type { GlobalWind } from '../db/useSettings'
 import css from './LegPropsPanel.module.css'
 import { iasToTas } from '@open-vfr/shared/airspeed'
 import { IconX } from '@tabler/icons-react'
+import { formatMinSec } from '../utils/durationLabels'
 
 interface Props {
   legIndex: number
@@ -252,7 +253,7 @@ export default function LegPropsPanel({
           {eteMin  != null && (
             <span>
               <span className={css.infoLabel}>ETE</span>{' '}
-              {Math.floor(eteMin)}:{String(Math.round((eteMin % 1) * 60)).padStart(2, '0')}
+              {formatMinSec(eteMin)}
             </span>
           )}
         </div>

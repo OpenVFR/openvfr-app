@@ -14,6 +14,7 @@ import type { NearestFeature } from '../hooks/useNearestFeature'
 import type { WindAloft } from '@open-vfr/shared/fetchWind'
 import { computeWindRelative } from '@open-vfr/shared/windRelative'
 import css from './GoFlyingPanel.module.css'
+import { fmtEte } from '../utils/durationLabels'
 
 type EteMode = 'ete-nxt' | 'eta-nxt' | 'ete-end' | 'eta-end'
 
@@ -52,15 +53,6 @@ function fmtDist(nm: number): string {
   if (nm >= 100) return `${nm.toFixed(0)} NM`
   if (nm >= 10)  return `${nm.toFixed(1)} NM`
   return `${nm.toFixed(2)} NM`
-}
-
-function fmtEte(minutes: number): string {
-  if (minutes >= 60) {
-    const h = Math.floor(minutes / 60)
-    const m = Math.round(minutes % 60)
-    return `${h}h ${m}m`
-  }
-  return `${Math.round(minutes)}m`
 }
 
 function fmtEta(minutesFromNow: number): string {

@@ -12,6 +12,7 @@ import { FUEL_LABELS, preferenceLabel } from '@open-vfr/shared/fuelTypes'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import type { LegOverride, AircraftProfileDocType } from '../db/index'
 import css from './FuelStopSuggest.module.css'
+import { fmtStopTime as fmtTime } from '../utils/durationLabels'
 
 interface Props {
   waypoints:    RouteWaypoint[]
@@ -21,12 +22,6 @@ interface Props {
   onInsertInRoute: (wp: RouteWaypoint, afterIdx: number) => void
   /** Marks an existing route point as a fuel stop (an aerodrome the route already passes). */
   onSetFuelStop: (wpIdx: number, on: boolean) => void
-}
-
-function fmtTime(mins: number): string {
-  const h = Math.floor(mins / 60)
-  const m = Math.round(mins % 60)
-  return h > 0 ? `${h}h ${m.toString().padStart(2, '0')}` : `${m} min`
 }
 
 function PprTag({ mode }: { mode: PprMode }) {

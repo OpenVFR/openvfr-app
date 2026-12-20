@@ -21,6 +21,7 @@
     "./airspaceUnits": "./src/airspaceUnits.ts",
     "./radioFrequencies": "./src/radioFrequencies.ts",
     "./dailyUsePlan": "./src/dailyUsePlan.ts",
+    "./durationFormat": "./src/durationFormat.ts",
     "./aerodromeId":     "./src/aerodromeId.ts",
     "./pprMode":         "./src/pprMode.ts",
     "./airspaceColors":  "./src/airspaceColors.ts",

@@ -4,6 +4,7 @@ import type { RouteWaypoint } from '../utils/routeCalc'
 import type { LegOverride, AircraftProfileDocType } from '../db/index'
 import css from './FuelPlan.module.css'
 import FuelStopSuggest from './FuelStopSuggest'
+import { fmtFuelTime as fmtTime } from '../utils/durationLabels'
 
 interface Props {
   waypoints:    RouteWaypoint[]
@@ -18,14 +19,6 @@ interface Props {
 
 function fmt(l: number): string {
   return `${l.toFixed(1)} L`
-}
-
-function fmtTime(mins: number): string {
-  if (mins <= 0) return '0 min'
-  const h = Math.floor(mins / 60)
-  const m = Math.round(mins % 60)
-  if (h === 0) return `${m} min`
-  return `${h}h ${m.toString().padStart(2, '0')}min`
 }
 
 /** One hop's fuel table and margin. */

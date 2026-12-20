@@ -11,6 +11,7 @@ import { useLegMsa } from '../hooks/useLegMsa'
 import { legBelowMsa, legMsaApplies } from '@open-vfr/shared/legLevelDrag'
 import { loadCountryGeojson, activeCountriesKey } from '@open-vfr/shared/countryData'
 import css from './RoutePlan.module.css'
+import { formatMinSec } from '../utils/durationLabels'
 import { RouteCloseContext } from './routeCloseContext'
 import { IconX, IconKeyboard, IconArrowBackUp, IconArrowForwardUp, IconDots, IconSearch, IconArrowsExchange, IconFileExport, IconDownload, IconUpload } from '@tabler/icons-react'
 
@@ -644,7 +645,7 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
                     </td>
                     {hasAnyEte && (
                       <td className={css.ete} title={leg ? legSpeedTip(i) : undefined}>
-                        {leg ? (ete != null ? `${Math.floor(ete)}:${String(Math.round((ete % 1) * 60)).padStart(2, '0')}` : '\u2014') : ''}
+                        {leg ? (ete != null ? formatMinSec(ete) : '\u2014') : ''}
                       </td>
                     )}
                     {takeoffTime && hasAnyEte && (
@@ -697,7 +698,7 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
                 <td />
                 {hasAnyEte && (
                   <td className={css.ete}>
-                    {Math.floor(totalEteMin)}:{String(Math.round((totalEteMin % 1) * 60)).padStart(2, '0')}
+                    {formatMinSec(totalEteMin)}
                   </td>
                 )}
                 {takeoffTime && hasAnyEte && (
