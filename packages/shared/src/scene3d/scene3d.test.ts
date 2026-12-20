@@ -218,7 +218,7 @@ describe('pathMesh', () => {
     expect(d.length % (VOLUME_STRIDE * 3)).toBe(0)
     const a = aircraftSymbol(11, 47, 1000, 45, o, '#fff', 100)
     expect(a.length).toBe(4 * 36 * VOLUME_STRIDE)
-    const withShadow = aircraftSymbol(11, 47, 1000, 45, o, '#fff', 100, 400)
+    const withShadow = aircraftSymbol(11, 47, 1000, 45, o, '#fff', 100, 800)
     expect(withShadow.length).toBe((4 * 36 + 18) * VOLUME_STRIDE)
     const dense = densifyPath(pts, 1000)
     expect(dense.length).toBeGreaterThan(pts.length)

@@ -8,7 +8,7 @@
  * and the profile chart agree.
  */
 import type { LegOverride } from '../types'
-import type { RouteWaypoint } from '../routeCalc'
+import { bearingDeg, type RouteWaypoint } from '../routeCalc'
 import {
   EMPTY_FEATURES, buildVirtualRadarProfile, coordinateAlongRouteNm, plannedAltitudeLine,
   type AircraftPerfModel,
@@ -182,9 +182,11 @@ export function aircraftSymbol(
   box(0.02, 0.2, -0.5, 0.5, 0.06, 0.085)          // wing (high wing)
   box(-0.42, -0.32, -0.17, 0.17, 0.0, 0.02)       // tailplane
   box(-0.43, -0.3, -0.012, 0.012, 0.02, 0.2)      // fin
-  if (groundM != null && Number.isFinite(groundM) && altM - groundM > 2) {
+  // a ground shadow close to the ground only (take-off, landing, low level), fading out by 600 m above it
+  const agl = groundM != null && Number.isFinite(groundM) ? altM - groundM : Infinity
+  if (groundM != null && agl > 2 && agl < 600) {
     const g = groundM + 1.5
-    const sh: Rgba = [0, 0, 0, 0.35]
+    const sh: Rgba = [0, 0, 0, 0.35 * (1 - agl / 600)]
     const q = (f0: number, f1: number, s0: number, s1: number) => {
       const a = P(f0, s0, 0, g), b = P(f1, s0, 0, g), c = P(f1, s1, 0, g), d = P(f0, s1, 0, g)
       tri(a, b, c, sh); tri(a, c, d, sh)
@@ -230,6 +232,24 @@ export function densifyPath(pts: readonly Path3dPoint[], maxM: number): Path3dPo
 }
 
 export { VOLUME_STRIDE }
+
+/** Position on a 3D path (routePath3d) at `d` NM along it, with the track of the leg there. */
+export function pointAlongPath(pts: readonly Path3dPoint[], d: number): { lng: number; lat: number; altFt: number; trackDeg: number } | null {
+  if (pts.length < 2) return null
+  let i = 0
+  while (i + 2 < pts.length && (pts[i + 1]!.distNm ?? 0) <= d) i++
+  // skip zero-length steps (level changes at a turning point) for the track
+  let a = pts[i]!, b = pts[i + 1]!
+  const da = a.distNm ?? 0, db = b.distNm ?? 0
+  const f = db > da ? Math.min(1, Math.max(0, (d - da) / (db - da))) : 1
+  const lng = a.lng + (b.lng - a.lng) * f, lat = a.lat + (b.lat - a.lat) * f
+  const altM = a.altM + (b.altM - a.altM) * f
+  let j = i
+  while (j + 1 < pts.length && pts[j]!.lng === pts[j + 1]!.lng && pts[j]!.lat === pts[j + 1]!.lat) j++
+  a = pts[Math.min(j, pts.length - 2)]!; b = pts[Math.min(j + 1, pts.length - 1)]!
+  return { lng, lat, altFt: altM / 0.3048, trackDeg: bearingDeg(a, b) }
+}
+
 
 export interface Mast3d { lng: number; lat: number; baseM: number; topM: number; color: string }
 

@@ -5,9 +5,11 @@
  * the caller picks the nearest few.
  */
 import type { Map as MLMap } from 'maplibre-gl'
-import { mercX, mercY } from '@open-vfr/shared/scene3d/mercator'
-import type { Scene3dLayer } from './sceneLayer'
-import css from './Scene3dControls.module.css'
+import { mercX, mercY } from './mercator'
+import type { Scene3dLayer } from './glLayer'
+
+/** Class names of the tag parts (each app styles them: web CSS module, native DOM view inline CSS). */
+export interface SceneLabelClasses { labels: string; tag: string; tagTitle: string; tagSub: string; tagHot: string }
 
 export interface SceneLabel {
   key: string
@@ -30,9 +32,9 @@ export class SceneLabels {
   private items: SceneLabel[] = []
   private onRender = () => this.place()
 
-  constructor(private map: MLMap, private layer: Scene3dLayer) {
+  constructor(private map: MLMap, private layer: Scene3dLayer, private css: SceneLabelClasses) {
     this.root = document.createElement('div')
-    this.root.className = css.labels!
+    this.root.className = css.labels
     map.getContainer().appendChild(this.root)
     map.on('render', this.onRender)
   }
@@ -45,9 +47,9 @@ export class SceneLabels {
       let el = this.els.get(it.key)
       if (!el) {
         el = document.createElement('div')
-        el.className = css.tag!
-        const t = document.createElement('div'); t.className = css.tagTitle!
-        const s = document.createElement('div'); s.className = css.tagSub!
+        el.className = this.css.tag
+        const t = document.createElement('div'); t.className = this.css.tagTitle
+        const s = document.createElement('div'); s.className = this.css.tagSub
         el.append(t, s)
         this.root.appendChild(el)
         this.els.set(it.key, el)
@@ -55,7 +57,7 @@ export class SceneLabels {
       ;(el.children[0] as HTMLElement).textContent = it.title
       ;(el.children[1] as HTMLElement).textContent = it.sub
       el.style.setProperty('--tag-color', it.color)
-      el.classList.toggle(css.tagHot!, !!it.hot)
+      el.classList.toggle(this.css.tagHot, !!it.hot)
     }
     this.place()
   }

@@ -15,7 +15,7 @@
  * Draws only when MapLibre renders (no own animation loop): idle stays idle.
  */
 import type { CustomLayerInterface, Map as MLMap } from 'maplibre-gl'
-import { VOLUME_STRIDE } from '@open-vfr/shared/scene3d/airspaceMesh'
+import { VOLUME_STRIDE } from './airspaceMesh'
 
 const VS = `#version 300 es
 precision highp float;

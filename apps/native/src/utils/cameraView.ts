@@ -16,3 +16,6 @@ export function setCameraView(v: CameraView): void {
 }
 
 export const useCameraView = (): CameraView | null => useStoreValue(store)
+
+/** The last reported camera, read once (no subscription). */
+export const getCameraView = (): CameraView | null => store.get()

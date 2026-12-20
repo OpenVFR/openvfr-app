@@ -76,7 +76,7 @@
   .note { font-size: 11px; max-width: calc(100% - 90px); }
 }
 
-/* Name tags at a 3D point (sceneLabels.ts). Positioned by transform; the tip points at the anchor. */
+/* Name tags at a 3D point (@open-vfr/shared/scene3d/glLabels). Positioned by transform; the tip points at the anchor. */
 .labels { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
 .tag {
   position: absolute; left: 0; top: 0;

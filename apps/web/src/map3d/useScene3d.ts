@@ -23,8 +23,9 @@ import { effectiveHeight } from '@open-vfr/shared/obstacleHeights'
 import { OBSTACLE_COLORS } from '@open-vfr/shared/featureColors'
 import { airspaceVolumeColor } from '@open-vfr/shared/airspaceColors'
 import { onServedCountriesChange } from '@open-vfr/shared/countryData'
-import { SceneLabels, type SceneLabel } from './sceneLabels'
-import { ensureBasemap3d, removeBasemap3d } from './basemap3d'
+import { SceneLabels, type SceneLabel } from '@open-vfr/shared/scene3d/glLabels'
+import labelCss from './Scene3dControls.module.css'
+import { ensureBasemap3d, removeBasemap3d } from '@open-vfr/shared/scene3d/glBasemap'
 import { cameraPose, cameraTrack, lerpPose, type CameraPose } from '@open-vfr/shared/scene3d/camera3d'
 import { mercX, mercY, localDistanceM } from '@open-vfr/shared/scene3d/mercator'
 import { levelBandM, type View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
@@ -35,7 +36,7 @@ import { PLAN_COLOR, SKY_TOP, SKY_BOTTOM } from '@open-vfr/shared/radarStyle'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import type { LegOverride } from '@open-vfr/shared/types'
-import { Scene3dLayer } from './sceneLayer'
+import { Scene3dLayer } from '@open-vfr/shared/scene3d/glLayer'
 import { registerDemProtocol, demSourceSpec, groundElevationsM, releaseDemArchives, DEM_SOURCE_ID } from './terrainDem3d'
 import { airspaceInclude3d } from './airspaceFilter3d'
 import { useQnhNear, type QnhNear } from './useQnhNear'
@@ -444,7 +445,14 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     if (!layer) return
     const origin = originAround(focus.lng, focus.lat)
     let lastKey = ''
+    let lastSpot = ''
     const update = () => {
+      // Rebuilt only when the view has moved about a kilometre or changed zoom: in flight the map settles after
+      // every position update, and re-querying then would redraw every second for nothing.
+      const c0 = map.getCenter()
+      const spot = `${c0.lng.toFixed(2)},${c0.lat.toFixed(2)},${Math.round(map.getZoom() * 2)},${Math.round(map.getBearing() / 30)}`
+      if (spot === lastSpot) return
+      lastSpot = spot
       const ids = (map.getStyle()?.layers ?? []).filter((l) => l.id.startsWith('obstacles-circle')).map((l) => l.id)
       const feats = ids.length ? map.queryRenderedFeatures(undefined, { layers: ids }) : []
       const c = map.getCenter()
@@ -531,7 +539,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
   const labelsRef = useRef<SceneLabels | null>(null)
   useEffect(() => {
     if (!map || !active || !layerRef.current) return
-    const l = new SceneLabels(map, layerRef.current)
+    const l = new SceneLabels(map, layerRef.current, { labels: labelCss.labels!, tag: labelCss.tag!, tagTitle: labelCss.tagTitle!, tagSub: labelCss.tagSub!, tagHot: labelCss.tagHot! })
     labelsRef.current = l
     return () => { l.remove(); labelsRef.current = null }
   }, [map, active])

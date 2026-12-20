@@ -62,7 +62,7 @@ Legend: **Yes** = available, **Partial** = available with differences
 | "What's here" popup on a map point | Yes | No | Native shows its own popover with Save / Direct / Route actions. |
 | Weather and winds along the route | Yes | Yes | |
 | Vertical profile (terrain, airspace, cloud) | Yes | Yes | Web: Virtual Radar, resizable. Native: vertical profile. |
-| 3D view (terrain, airspace volumes, route preview, in-flight follow) | Yes | No | Web only for now. |
+| 3D view (terrain, airspace volumes, route preview, in-flight follow) | Yes | Yes | Mobile: map tools → 3D view, needs a connection, fewer options. |
 | Export route as GPX, import GPX | Yes | Yes | Web downloads a file; native opens the share sheet. |
 | Reverse route | Yes | Yes | |
 

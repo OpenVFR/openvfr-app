@@ -11,9 +11,15 @@ at its planned altitudes, and other traffic at its reported altitude. It
 helps you see whether an airspace is above you or in your way, where a
 floor steps down, and how high a leg passes over a ridge.
 
-The 3D view is in the web app. Select **3D** in the map buttons at the top
-right. Select **2D** in the bar at the bottom, or the 3D button again, to
-go back to the flat map.
+- **Web app:** select **3D** in the map buttons at the top right. Select
+  **2D** in the bar at the bottom, or the 3D button again, to go back to
+  the flat map.
+- **Mobile app:** open the map tools menu and select **3D view**. It opens
+  full screen; **2D** at the bottom left closes it. In the mobile app the
+  3D view needs a connection (it does not use the maps stored on the
+  device yet). It has the camera buttons, the route preview (play, stop,
+  speed) and the height scale; the other options below are web only for
+  now.
 
 > The 3D view is for orientation, not for navigation. The terrain is a
 > generalised model and peaks can read several hundred feet too low.
