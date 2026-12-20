@@ -10,7 +10,8 @@
  *          valid Cloudflare Access JWT whose email matches the admin
  *          (accessJwt.ts). Email-OTP sign-in is allowed.
  *       b) otherwise passkey-only: the admin needs >=1 registered passkey,
- *          and OTP sign-in is refused for admin accounts (auth.ts hooks).
+ *          and only a passkey sign-in creates a session for an admin account
+ *          (adminSessionGuard.ts, called from auth.ts).
  *     Either way the session must be younger than ADMIN_MAX_SESSION_HOURS
  *     (default 12); older ones must sign in again.
  *   - ORIGIN: if ADMIN_APP_ORIGIN is set, a request carrying any other Origin

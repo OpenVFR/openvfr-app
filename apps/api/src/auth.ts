@@ -21,6 +21,7 @@ import { sendEmail }  from './mailer.js'
 import { assistantClientName } from './assistantAccess.js'
 import { pool }        from './db.js'
 import { ACCESS_CONFIG } from './accessJwt.js'
+import { assertAdminSessionAllowed } from './adminSessionGuard.js'
 import { RateLimiter, limitFromEnv } from './rateLimiter.js'
 import { UNUSED_AUTH_PATHS } from './authDisabledPaths.js'
 
@@ -191,6 +192,18 @@ function isNativeSignIn(ctx: { headers?: Headers; request?: Request } | null | u
   return h?.get(NATIVE_CLIENT_HEADER) === 'native' && !h.has('sec-fetch-site') && !h.has('sec-fetch-mode')
 }
 
+/** A new session from the native app lives NATIVE_SESSION_S (see `session` below); others keep better-auth's default. */
+function nativeSession<S extends object>(session: S, ctx: Parameters<typeof isNativeSignIn>[0]) {
+  return isNativeSignIn(ctx)
+    ? { data: { ...session, client: 'native', expiresAt: new Date(Date.now() + NATIVE_SESSION_S * 1000) } }
+    : undefined
+}
+
+async function adminRole(userId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ role: string | null }>('SELECT role FROM ba_user WHERE id = $1', [userId])
+  return rows[0]?.role ?? null
+}
+
 // ---------------------------------------------------------------------------
 // better-auth instance
 // ---------------------------------------------------------------------------
@@ -257,9 +270,10 @@ export const auth = betterAuth({
   // admin. Two modes (see admin.ts):
   //   - Cloudflare Access configured (CF_ACCESS_*): Access is the second
   //     factor, verified on every admin request, so OTP sign-in is allowed.
-  //   - Otherwise admins are passkey-only: the OTP sign-in route is refused
-  //     for any user whose role is 'admin', with the same message as a bad
-  //     code so it doesn't reveal which emails are admins.
+  //   - Otherwise admins are passkey-only: a session for a user whose role is
+  //     'admin' is only created by a passkey sign-in (databaseHooks below,
+  //     adminSessionGuard.ts); a correct email code gets the bad-code answer,
+  //     so it doesn't reveal which emails are admins.
   // Lost passkey? See docs/self-hosting.md "Admin UI".
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
@@ -276,15 +290,6 @@ export const auth = betterAuth({
         const email = (ctx.body as { email?: unknown } | undefined)?.email
         if (typeof email === 'string') enforceOtpSendCaps(ctx.headers, email.trim().toLowerCase())
         return
-      }
-      if (ACCESS_CONFIG) return
-      if (ctx.path !== '/sign-in/email-otp') return
-      const email = (ctx.body as { email?: unknown } | undefined)?.email
-      if (typeof email !== 'string') return
-      const { rows } = await pool.query<{ role: string | null }>(
-        'SELECT role FROM ba_user WHERE lower(email) = lower($1)', [email.trim()])
-      if (rows[0]?.role === 'admin') {
-        throw APIError.from('BAD_REQUEST', { message: 'Invalid OTP', code: 'INVALID_OTP' })
       }
     }),
     // Sliding window for native sessions (see `session` above): on every
@@ -397,9 +402,11 @@ export const auth = betterAuth({
   databaseHooks: {
     session: {
       create: {
-        before: async (session, ctx) => (isNativeSignIn(ctx)
-          ? { data: { ...session, client: 'native', expiresAt: new Date(Date.now() + NATIVE_SESSION_S * 1000) } }
-          : undefined),
+        before: async (session, ctx) => {
+          // Passkey mode: an admin session only from a passkey sign-in (see hooks.before above and adminSessionGuard.ts).
+          if (!ACCESS_CONFIG) await assertAdminSessionAllowed(session.userId, ctx?.path, adminRole)
+          return nativeSession(session, ctx)
+        },
       },
     },
   },

@@ -435,7 +435,8 @@ A compromised mailbox (email OTP) alone must never be enough, so admins need a
 second factor, in one of two modes:
 
 - **Passkey-only (default).** The admin account needs a registered passkey,
-  and email-OTP sign-in is refused for admin accounts. Bootstrap: sign in by
+  and only a passkey sign-in creates a session for an admin account (a
+  correct email code is answered like a wrong one). Bootstrap: sign in by
   OTP, register a passkey, *then* grant the role. Lost the passkey? Demote
   (`SET role = 'user'`), sign in by OTP, register a new passkey, promote again.
 - **Cloudflare Access.** If the admin UI and `/api/admin/*` sit behind a
