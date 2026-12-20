@@ -165,7 +165,8 @@ const tcpServer = createTcpServer(socket => {
     for (const line of lines) {
       const s = line.trim()
       // Accept $GP* (single-constellation GPS) and $GN* (multi-constellation GNSS)
-      if (s.startsWith('$GP') || s.startsWith('$GN')) {
+      // XATT (simulator attitude) passes through as well.
+      if (s.startsWith('$GP') || s.startsWith('$GN') || s.startsWith('XATT')) {
         broadcast(s)
       }
     }
@@ -180,8 +181,11 @@ const udpSocket = createUdpSocket('udp4')
 let udpPeerLogged = false
 
 udpSocket.on('message', (msg, rinfo) => {
-  const text = msg.toString('utf8')
-  if (!text.startsWith('XGPS')) return  // ignore XATT and unknown packets
+  const text = msg.toString('utf8').replace(/\0+$/, '').trim()
+  // Attitude goes through unchanged (the app's attitude indicator reads it, rate-limited there); there is no NMEA
+  // sentence for it.
+  if (text.startsWith('XATT')) { broadcast(text); return }
+  if (!text.startsWith('XGPS')) return  // ignore unknown packets
 
   if (!udpPeerLogged) {
     console.log(`[UDP] X-Plane connected     ${rinfo.address}:${rinfo.port}`)

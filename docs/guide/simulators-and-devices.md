@@ -39,7 +39,8 @@ Settings → Simulator, choose one of:
 - **WebSocket bridge:** run the bridge script on the simulator PC and enter
   its address (`ws://<pc-address>:5104`). Use it when UDP is blocked or the
   source only sends TCP NMEA. It accepts the X-Plane format and NMEA
-  (`$GPRMC` and `$GPGGA`). The script is `nmea-ws-bridge.mjs` in the
+  (`$GPRMC` and `$GPGGA`), and passes X-Plane's attitude through for the
+  attitude indicator. The script is `nmea-ws-bridge.mjs` in the
   `openvfr-app` repository (`apps/native/scripts`).
 
 The app listens to the first sender it hears and ignores packets from any

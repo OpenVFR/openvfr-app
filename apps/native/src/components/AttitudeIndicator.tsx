@@ -40,7 +40,7 @@ import {
   type AidFix, type AttitudeAid, type AttitudeHealth, type AttitudeMount, type MiscompareState, type StoredAttitudeMount,
 } from '@open-vfr/shared/attitude'
 import type { GpsPosition } from '../utils/gpsTypes'
-import { useStoreValue, type ValueStore } from '../utils/valueStore'
+import type { ValueStore } from '../utils/valueStore'
 import { useAppActive } from '../hooks/useAppActive'
 import type { SimAttitudeSample } from '../hooks/useSimInput'
 import { NativeSheet } from './NativeSheet'
@@ -96,7 +96,8 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
   // While an external simulator drives the position, the picture is the simulator's or none: this device sits on
   // a desk and its attitude says nothing about the simulated aircraft. A simulator that sends no attitude (some
   // bridges send only the position) or stops sending it fails as "no sim data".
-  const sim = useStoreValue(p.simAttitude ?? NULL_STORE)
+  // The packets themselves never re-render this component: they go straight into the shared values (below), and
+  // the health check reads the store once a second.
   const source: 'device' | 'sim' = p.simAttitude != null ? 'sim' : 'device'
   // The aircraft-symbol trim corrects this device's mount; a simulator's attitude is exact and gets none.
   const trimDeg = source === 'device' ? (p.mount?.pitchTrimDeg ?? 0) : 0
@@ -323,8 +324,6 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
     </>
   )
 })
-
-const NULL_STORE: ValueStore<null> = { get: () => null, set: () => {}, subscribe: () => () => {} }
 
 function sameHealth(a: AttitudeHealth, b: AttitudeHealth): boolean {
   return a.state === b.state && (a.state !== 'fail' || (b.state === 'fail' && a.reason === b.reason))
