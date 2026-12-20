@@ -9,6 +9,7 @@
 import React, { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, useWindowDimensions, type LayoutChangeEvent } from 'react-native'
 import type { GpsPosition } from '../utils/gpsTypes'
+import { gpsAltitudeText, groundSpeedText } from '../utils/gaugeText'
 import type { WindAloft } from '@open-vfr/shared/fetchWind'
 import { computeWindRelative } from '@open-vfr/shared/windRelative'
 import type { AltitudeSourceResult } from '@open-vfr/shared/baroAltitude'
@@ -134,17 +135,11 @@ export function GaugesBar({ position, agl, wind, showAgl, onToggleAgl, altitudeS
   const [barWidth, setBarWidth] = useState(0)
   const onLayout = (e: LayoutChangeEvent) => setBarWidth(e.nativeEvent.layout.width)
 
-  const gs = position ? `${Math.round(position.speedKts)}` : '\u2013'
+  // A fix without speed / altitude (noSpeed / noAlt: 0 in the number) reads "–", not 0 kt or 0 ft.
+  const gs = groundSpeedText(position)
   const tt = position ? `${Math.round(position.trackDeg).toString().padStart(3, '0')}\u00b0` : '\u2013'
 
-  const talt = (() => {
-    if (!position) return '\u2013'
-    if (showAgl) {
-      if (agl == null) return '\u2013'
-      return `${Math.round(position.altFt - agl)}`
-    }
-    return `${Math.round(position.altFt)}`
-  })()
+  const talt = gpsAltitudeText(position, agl, !!showAgl)
 
   const hasBaro = altitudeSource != null && altitudeSource.tier !== 'gps' && altitudeSource.altFt != null
   const isVarioLow = varioBatteryLow && altitudeSource?.tier === 'baro-vario'

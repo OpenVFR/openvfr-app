@@ -141,6 +141,9 @@ altitude on QNH and vertical speed (the variometer reading).
 | Time, UTC (tap for local time) | **UTC** / **LT** | Yes | Yes | Yes |
 | Wind, with headwind or tailwind and crosswind | **HW** or **TW** and **XW** | Yes | Yes | Yes |
 
+- **A dash instead of a number:** when the GPS fix carries no altitude or no
+  speed, **GPS ALT** / **GPS HGT** or **GS** shows "–" (never 0). **GPS HGT**
+  also shows "–" while the terrain under the aircraft is unknown.
 - **Vertical speed has no GPS-only value:** it needs a pressure source, so
   with GPS alone the **VS fpm** gauge is not shown. The vertical profile and
   alerts still work from GPS altitude.
