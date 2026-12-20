@@ -50,6 +50,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import UdpSockets from 'react-native-udp'
 import type { GpsPosition } from '../utils/gpsTypes'
+import { createNmeaParser, parseXgps as parseXgpsSentence } from '../utils/simSentences'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -77,23 +78,7 @@ const SIM_SILENCE_MS = 5_000
 /** At most one published position per this many ms (bridges can send 10-20 Hz; a real fix is 1 Hz). */
 const SIM_PUBLISH_MIN_MS = 500
 
-// ── NMEA helpers (shared with web useGoFlying) ────────────────────────────────
-
-function parseDMM(raw: string, dir: string): number {
-  if (!raw) return 0
-  const dot = raw.indexOf('.')
-  if (dot < 0) return 0
-  const degLen = dot - 2
-  const deg = parseFloat(raw.slice(0, degLen))
-  const min = parseFloat(raw.slice(degLen))
-  const val = deg + min / 60
-  return (dir === 'S' || dir === 'W') ? -val : val
-}
-
 // ── Hook ──────────────────────────────────────────────────────────────────────
-
-/** Parser state: altitude is valid only after a GGA sentence with a readable field 9 (an RMC-only stream has none: not 0 ft). */
-const newNmeaState = () => ({ lat: 0, lng: 0, altFt: 0, hasAlt: false, speedKts: 0, trackDeg: 0, hasPos: false })
 
 export function useSimInput(): UseSimInputResult {
   const [simStatus,   setSimStatus]   = useState<SimStatus>({ mode: 'off' })
@@ -154,66 +139,16 @@ export function useSimInput(): UseSimInputResult {
 
   useEffect(() => () => { stopSim() }, [stopSim])
 
-  // ── XGPS packet parser (X-Plane + MSFS via a broadcast bridge add-on) ───────
-  const parseXgps = useCallback((line: string): GpsPosition | null => {
-    // XGPSXPlane,lon,lat,alt_m_msl,track_true_deg,speed_mps
-    if (!line.startsWith('XGPS')) return null
-    const f = line.replace(/\0+$/, '').split(',')
-    if (f.length < 6) return null
-    const lon      = parseFloat(f[1])
-    const lat      = parseFloat(f[2])
-    const altM     = parseFloat(f[3])
-    const trackDeg = parseFloat(f[4])
-    const speedMps = parseFloat(f[5])
-    if (!isFinite(lat) || !isFinite(lon)) return null
-    return {
-      lat,
-      lng:      lon,
-      altFt:    altM * 3.28084,
-      speedKts: speedMps * 1.94384,
-      trackDeg: trackDeg || 0,
-      accuracy: 5,
-    }
-  }, [])
-
-  // ── NMEA sentence parser ($GPRMC / $GPGGA) ─────────────────────────────────
-  const nmeaPartialRef = useRef(newNmeaState())
-
-  const parseNmea = useCallback((line: string): GpsPosition | null => {
-    const raw  = line.includes('*') ? line.slice(0, line.lastIndexOf('*')) : line
-    const f    = raw.split(',')
-    const type = f[0]
-    const p    = nmeaPartialRef.current
-
-    if (type === '$GPRMC' || type === '$GNRMC') {
-      if (f[2] !== 'A') return null
-      p.lat      = parseDMM(f[3], f[4])
-      p.lng      = parseDMM(f[5], f[6])
-      p.speedKts = parseFloat(f[7]) || 0
-      p.trackDeg = parseFloat(f[8]) || 0
-      p.hasPos   = true
-    } else if (type === '$GPGGA' || type === '$GNGGA') {
-      if (f[6] === '0') return null
-      // GGA field 9 is height above mean sea level (the receiver already applies its geoid model): no correction. A blank
-      // or unreadable field is "no altitude", not 0 ft.
-      const altM = parseFloat(f[9] ?? '')
-      p.hasAlt = Number.isFinite(altM)
-      p.altFt = p.hasAlt ? altM * 3.28084 : 0
-      if (!p.hasPos && f[2]) {
-        p.lat    = parseDMM(f[2], f[3])
-        p.lng    = parseDMM(f[4], f[5])
-        p.hasPos = true
-      }
-    }
-
-    if (!p.hasPos) return null
-    return { lat: p.lat, lng: p.lng, altFt: p.altFt, ...(p.hasAlt ? {} : { noAlt: true as const }), speedKts: p.speedKts, trackDeg: p.trackDeg, accuracy: 5 }
-  }, [])
+  // ── Sentence parsers (utils/simSentences): XGPS is stateless, NMEA keeps state per connection ──
+  const parseNmeaRef = useRef(createNmeaParser())
+  const parseXgps = useCallback((line: string) => parseXgpsSentence(line), [])
+  const parseNmea = useCallback((line: string) => parseNmeaRef.current(line), [])
 
   // ── Mode A: UDP broadcast ─────────────────────────────────────────────────
   const startUdp = useCallback(() => {
     stopSim()
     modeRef.current = 'udp'
+    parseNmeaRef.current = createNmeaParser()
 
     const socket = UdpSockets.createSocket({ type: 'udp4', reusePort: true })
     udpRef.current = socket
@@ -284,7 +219,7 @@ export function useSimInput(): UseSimInputResult {
   const startWs = useCallback((url: string) => {
     stopSim()
     modeRef.current = 'ws'
-    nmeaPartialRef.current = newNmeaState()
+    parseNmeaRef.current = createNmeaParser()
 
     let ws: WebSocket
     try {
