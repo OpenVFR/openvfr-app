@@ -69,6 +69,10 @@ export type StoredAttitudeMount = {
   gx: number; gy: number; gz: number
   /** Miniature-aircraft adjustment, degrees (positive raises the drawn horizon reference: shows more nose-down). */
   pitchTrimDeg: number
+  /** Mount yaw, degrees: the aircraft's nose measured from the back of the device, positive to the right (a device
+   *  on a side panel). Measured on the takeoff run (mountYawFromRun) and applied only when the pilot accepts it;
+   *  0 / absent = the device faces straight back. A new level resets it (the device may have moved). */
+  yawDeg?: number
   /** Epoch ms of the level capture. */
   at: number
 }
@@ -85,7 +89,7 @@ export const MAX_MOUNT_TILT_DEG = 60
  * Fails when the sample is not near 1 g in any plausible unit, or when the
  * device lies too flat to tell which way the nose points.
  */
-export function mountFromGravity(gx: number, gy: number, gz: number): MountResult {
+export function mountFromGravity(gx: number, gy: number, gz: number, yawDeg = 0): MountResult {
   const n = Math.hypot(gx, gy, gz)
   // Android reports m/s^2 (~9.8), iOS g (~1.0). Anything else is not a still device.
   const plausible = (n > 0.85 && n < 1.15) || (n > 0.85 * G0 && n < 1.15 * G0)
@@ -99,9 +103,16 @@ export function mountFromGravity(gx: number, gy: number, gz: number): MountResul
   if (Math.abs(d) > Math.sin(MAX_MOUNT_TILT_DEG * RAD) || fn < 1e-6) return { ok: false, reason: 'flat' }
   fx /= fn; fy /= fn; fz /= fn
   // Right = nose x up (x forward, z up, y left => x cross z = -y = right).
-  const rx = fy * uz - fz * uy
-  const ry = fz * ux - fx * uz
-  const rz = fx * uy - fy * ux
+  let rx = fy * uz - fz * uy
+  let ry = fz * ux - fx * uz
+  let rz = fx * uy - fy * ux
+  if (yawDeg) {
+    // Turn nose and right wing about up: the nose moves yawDeg toward the right wing.
+    const c = Math.cos(yawDeg * RAD), sn = Math.sin(yawDeg * RAD)
+    const nfx = c * fx + sn * rx, nfy = c * fy + sn * ry, nfz = c * fz + sn * rz
+    const nrx = c * rx - sn * fx, nry = c * ry - sn * fy, nrz = c * rz - sn * fz
+    fx = nfx; fy = nfy; fz = nfz; rx = nrx; ry = nry; rz = nrz
+  }
   return { ok: true, mount: { fx, fy, fz, rx, ry, rz, ux, uy, uz, gUnits: n } }
 }
 
@@ -125,6 +136,10 @@ export type AttitudeState = {
   peakRate: number
   /** Low-passed GPS track rate minus gyro vertical rate (rad/s): the turn-rate correction for the centripetal term. */
   dTurn: number
+  /** Mount-yaw measurement (see mountYawFromRun): the specific force at rest (body frame, m/s^2, 0 = none yet),
+   *  and, during a straight ground run, the sums of the body acceleration along the GPS speed change. */
+  restX: number; restY: number; restZ: number; restOk: number
+  runX: number; runY: number; runDv: number; runT: number
   /** Samples processed (0 = never run). */
   n: number
 }
@@ -133,7 +148,8 @@ export function newAttitudeState(): AttitudeState {
   'worklet'
   return {
     ux: 0, uy: 0, uz: -1, bx: 0, by: 0, bz: 0, aligned: 0, ball: 0, trust: 0,
-    lpx: 0, lpy: 0, lpz: 0, still: 0, peakRate: 0, dTurn: 0, n: 0,
+    lpx: 0, lpy: 0, lpz: 0, still: 0, peakRate: 0, dTurn: 0,
+    restX: 0, restY: 0, restZ: 0, restOk: 0, runX: 0, runY: 0, runDv: 0, runT: 0, n: 0,
   }
 }
 
@@ -141,6 +157,7 @@ export function newAttitudeState(): AttitudeState {
 export function resetAttitude(s: AttitudeState): void {
   'worklet'
   s.ux = 0; s.uy = 0; s.uz = -1; s.aligned = 0; s.ball = 0; s.trust = 0; s.still = 0; s.peakRate = 0; s.dTurn = 0; s.n = 0
+  s.restOk = 0; s.runX = 0; s.runY = 0; s.runDv = 0; s.runT = 0
 }
 
 /**
@@ -168,6 +185,12 @@ const YAW_AID_MIN_MPS = 15
 export const MAX_BIAS = 2 * RAD
 /** Seconds of full-trust correction before the attitude counts as aligned. */
 export const ALIGN_SECONDS = 4
+/** Ground run used for the mount-yaw measurement: below ~68 kt (before rotation), GPS speed changing by more than
+ *  this (m/s^2), straight (track rate under 2 deg/s, body rate under 10 deg/s: no taxi turn). */
+const RUN_MAX_MPS = 35
+const RUN_MIN_ACCEL = 0.8
+const RUN_MAX_TURN = 2 * RAD
+const RUN_MAX_RATE = 10 * RAD
 /** Device still and the estimate further than this from the measured vertical (cos of 30 degrees): re-align fast. A
  *  turn slow enough to count as still (under 3 deg/s) banks well under 30 degrees, so unaided turns cannot trip it. */
 const STILL_REALIGN_COS = Math.cos(30 * RAD)
@@ -210,6 +233,28 @@ export function attitudeStep(
   s.still = rate < 3 * RAD && dev < 0.03 ? s.still + dt : 0
 
   const v = aid.speedMps > 0 && Number.isFinite(aid.speedMps) ? aid.speedMps : 0
+  // Mount yaw: the resting specific force (aircraft standing, device still), then the aircraft's own acceleration
+  // over it during a straight ground run (takeoff, landing roll). Measured against the rest sample, not the filter
+  // estimate, so the filter's slow correction during the run cannot bias it.
+  if (s.still > 1 && v < 0.5) {
+    const kr = Math.min(1, dt / 1.0)
+    if (s.restOk === 0) { s.restX = fxb; s.restY = fyb; s.restZ = fzb } else {
+      s.restX += (fxb - s.restX) * kr; s.restY += (fyb - s.restY) * kr; s.restZ += (fzb - s.restZ) * kr
+    }
+    s.restOk = 1
+    s.runX = 0; s.runY = 0; s.runDv = 0; s.runT = 0
+  } else if (s.restOk === 1 && v > 2 && v < RUN_MAX_MPS && rate < RUN_MAX_RATE) {
+    const dva = aid.accelMps2
+    const trn = aid.turnRateRadS
+    if ((dva > RUN_MIN_ACCEL || dva < -RUN_MIN_ACCEL) && !(Math.abs(trn) > RUN_MAX_TURN)) {
+      const sg = dva > 0 ? 1 : -1
+      s.runX += sg * (fxb - s.restX) * dt
+      s.runY += sg * (fyb - s.restY) * dt
+      s.runDv += sg * dva * dt
+      s.runT += dt
+    }
+  }
+
   // Standing still (device quiet, GPS not moving): the true rate is zero, so the gyro output is all bias.
   if (s.still > 1 && v < 0.5) {
     // w = raw - bias, so moving the bias toward the raw rate is bias += w * k.
@@ -336,6 +381,27 @@ export function levelErrorDeg(m: AttitudeMount, gx: number, gy: number, gz: numb
   return { pitch: pitchOf({ ux }), roll: rollOf({ uy, uz }) }
 }
 
+// ── Mount yaw ─────────────────────────────────────────────────────────────
+
+/** At least this much straight ground run (seconds of accelerating or braking) before the mount yaw is judged. */
+export const YAW_RUN_SECONDS = 3
+/** A measured mount yaw at or beyond this is reported (pitch and bank start to mix noticeably). */
+export const YAW_REPORT_DEG = 15
+
+/**
+ * Mount yaw from a ground run: the aircraft accelerates along its nose, so the direction of the measured
+ * acceleration in the assumed body frame is where the nose really is. Degrees, positive = the nose is to the right
+ * of the back of the device. Null until the run is long enough, or when the measured acceleration does not match
+ * the GPS speed change in size (bumps, a crosswind weathervane, the device moving): no verdict rather than a wrong one.
+ */
+export function mountYawFromRun(r: { runX: number; runY: number; runDv: number; runT: number }): number | null {
+  if (!(r.runT >= YAW_RUN_SECONDS) || !(r.runDv > 0)) return null
+  const mag = Math.hypot(r.runX, r.runY)
+  const ratio = mag / r.runDv
+  if (ratio < 0.6 || ratio > 1.6) return null
+  return Math.atan2(r.runY, r.runX) / RAD
+}
+
 // ── Simulator attitude ────────────────────────────────────────────────────
 
 export type SimAttitude = { pitchDeg: number; rollDeg: number; headingDeg: number }
@@ -368,12 +434,13 @@ export function parseXatt(line: string): SimAttitude | null {
  *  - no-gps:      drawn, amber: flying without fresh GPS aiding (turns will slowly read too level)
  *  - miscompare:  drawn, amber: bank disagrees with the bank the GPS turn rate implies
  *  - mount-moved: drawn, amber: on the ground the device no longer sits where it was leveled
+ *  - mount-angled: drawn, amber: the takeoff run shows the device not facing straight back (YAW_REPORT_DEG)
  *  - not-leveled: no picture: the mount has never been leveled
  *  - fail:        no picture (red cross): sensors silent, implausible, the device turned in its mount (portrait to
  *                 landscape, flipped), or GPS aiding gone too long
  */
 export type AttitudeHealth =
-  | { state: 'ok' | 'aligning' | 'no-gps' | 'miscompare' | 'mount-moved' }
+  | { state: 'ok' | 'aligning' | 'no-gps' | 'miscompare' | 'mount-moved' | 'mount-angled' }
   | { state: 'not-leveled' }
   | { state: 'fail'; reason: 'no-sensor' | 'sensor-stale' | 'gps-lost' | 'feed-stale' | 'implausible' | 'mount-turned' }
 
@@ -486,6 +553,8 @@ export type HealthInputs = {
   mountMoved: boolean
   /** Device held still far from where it was leveled (MOUNT_TURNED_*): the level no longer describes the mount. */
   mountTurned: boolean
+  /** The last ground run measured a mount yaw of YAW_REPORT_DEG or more that has not been corrected. */
+  mountAngled?: boolean
 }
 
 /** The instrument's health from everything above; failures first, then the amber notes by importance. */
@@ -510,6 +579,7 @@ export function attitudeHealth(i: HealthInputs): AttitudeHealth {
   if (i.aligning) return { state: 'aligning' }
   if (i.miscompare) return { state: 'miscompare' }
   if (i.mountMoved) return { state: 'mount-moved' }
+  if (i.mountAngled) return { state: 'mount-angled' }
   return { state: 'ok' }
 }
 
@@ -521,6 +591,7 @@ export function healthLabel(h: AttitudeHealth): string {
     case 'no-gps': return 'NO GPS AID'
     case 'miscompare': return 'ROLL ≠ GPS TURN'
     case 'mount-moved': return 'MOUNT MOVED'
+    case 'mount-angled': return 'MOUNT ANGLED'
     case 'not-leveled': return 'SET LEVEL'
     case 'fail':
       return h.reason === 'gps-lost' ? 'ATT FAIL · NO GPS'
@@ -539,10 +610,11 @@ export function healthExplanation(h: AttitudeHealth): string {
     case 'no-gps': return 'No recent GPS fix. Without it the attitude cannot be corrected in turns and slowly reads too level.'
     case 'miscompare': return 'The bank shown does not match the bank your GPS turn rate implies. The device may have moved in its mount, or you are slipping. Do not rely on it until it clears.'
     case 'mount-moved': return 'The device is no longer where it was leveled. Set level again before relying on pitch and bank.'
+    case 'mount-angled': return 'The takeoff run shows the device does not face straight back from the nose, so pitch and bank mix. Correct for the measured angle, or turn the device to face straight back and set level again.'
     case 'not-leveled': return 'Mount the device firmly, screen facing you, then set level with the aircraft level.'
     case 'fail':
       return h.reason === 'gps-lost' ? 'No GPS for over a minute in flight: the attitude can no longer be corrected and is removed.'
-        : h.reason === 'feed-stale' ? 'The simulator stopped sending attitude.'
+        : h.reason === 'feed-stale' ? 'No attitude from the simulator: it stopped, or it sends only its position (X-Plane sends attitude with "Broadcast to all mapping apps"; some MSFS bridges do not).'
         : h.reason === 'no-sensor' ? 'This device has no gyroscope or accelerometer the app can use.'
         : h.reason === 'implausible' ? 'The device turned faster than an aircraft does: it was moved or the sensor saturated. Wait for it to settle.'
         : h.reason === 'mount-turned' ? 'The device sits far from where it was leveled (turned between portrait and landscape, or re-mounted). Set level again.'

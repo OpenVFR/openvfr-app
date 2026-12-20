@@ -206,19 +206,35 @@ For a usable DEVICE picture:
    again or forget it in Settings.
 3. **Aircraft symbol − / +** moves the pitch reference by a degree, like the
    adjustment knob on a real instrument.
+4. The device should face straight back from the nose. On every takeoff
+   run OpenVFR measures which way the device really faces, from the
+   direction of the acceleration. If it is turned 15° or more (a device on a
+   side panel), the instrument shows **MOUNT ANGLED**; the instrument's sheet
+   says by how much and offers **Correct for …°**. Setting level again drops
+   the correction, and the next takeoff measures again.
+
+The DEVICE picture needs a gyroscope. Many low-cost tablets have none (their
+"rotation" sensors are estimates from the accelerometer and compass, which
+cannot follow a turn): there the instrument is only offered while a flight
+simulator is connected, and Settings → Attitude indicator says so.
+
+While X-Plane or MSFS drives your position, the instrument shows only the
+simulator's attitude, never this device's (it sits on a desk). A simulator
+or bridge that sends only its position shows **ATT FAIL · NO SIM DATA**.
 
 What it shows when something is wrong:
 
 | On the instrument | Meaning |
 |---|---|
 | **SET LEVEL** (grey, no picture) | The mount was never leveled on this device. |
-| Red cross, **ATT FAIL** | No picture: the motion sensors stopped, the device was turned faster than an aircraft turns (handled or dropped), or the simulator stopped sending attitude (**NO SIM DATA**). |
+| Red cross, **ATT FAIL** | No picture: the motion sensors stopped, the device was turned faster than an aircraft turns (handled or dropped), or the simulator stopped sending attitude or sends none (**NO SIM DATA**). |
 | Red cross, **TURNED · SET LEVEL** | The device is held far from where it was leveled: turned between portrait and landscape, flipped or re-mounted. Set level again. |
 | Red cross, **ATT FAIL · NO GPS** | In flight with no GPS for over a minute: turns can no longer be corrected. |
 | **ALIGNING** (amber) | Settling for a few seconds after a start, a new level or a return to the app. |
 | **NO GPS AID** (amber) | In flight without a GPS fix for a few seconds: turns slowly read too level. |
 | **ROLL ≠ GPS TURN** (amber) | The bank shown has disagreed with the bank your GPS turn rate implies for about 12 seconds. The device may have moved in its mount (or you are slipping). Do not rely on it until it clears. |
 | **MOUNT MOVED** (amber) | Parked in a GPS flight, the device no longer sits where it was leveled. Set level again. |
+| **MOUNT ANGLED** (amber) | The takeoff run showed the device facing 15° or more to the side of the nose. Correct for the angle in the instrument's sheet, or turn the device and set level again. |
 
 The sensors only run while the instrument is shown and the app is in front;
 the picture is drawn on the display thread, so it does not slow the map.

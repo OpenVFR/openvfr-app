@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  mountYawFromRun, YAW_RUN_SECONDS,
   ALIGN_SECONDS, G0, attitudeHealth, attitudeStep, coordinatedBankDeg, healthDrawsAttitude, levelErrorDeg,
   mountFromGravity, newAttitudeState, newMiscompare, parseXatt, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   type AttitudeMount, type AttitudeState, type HealthInputs,
@@ -303,5 +304,60 @@ describe('attitudeHealth', () => {
   it('simulator attitude only while packets arrive', () => {
     expect(attitudeHealth({ ...base, source: 'sim', lastSampleMs: 99_000 })).toEqual({ state: 'ok' })
     expect(attitudeHealth({ ...base, source: 'sim', lastSampleMs: 90_000 })).toEqual({ state: 'fail', reason: 'feed-stale' })
+  })
+})
+
+describe('mount yaw from the takeoff run', () => {
+  /** Stand still, then accelerate straight down the runway, with the device yawed trueYawDeg on its mount. */
+  function takeoff(trueYawDeg: number, assumedYawDeg = 0, opts: { accel?: number; seconds?: number; taxiTurnRate?: number } = {}) {
+    const g = deviceUpAxis(20).map((v) => v * G0) as V3
+    const truth = mountFromGravity(g[0], g[1], g[2], trueYawDeg)
+    const assumed = mountFromGravity(g[0], g[1], g[2], assumedYawDeg)
+    if (!truth.ok || !assumed.ok) throw new Error('mount')
+    const s = newAttitudeState()
+    s.aligned = ALIGN_SECONDS
+    const dt = 0.02
+    const step = (rates: V3, force: V3, aid: { speedMps: number; accelMps2: number; turnRateRadS: number }) => {
+      const gd = toDevice(truth.mount, rates), ad = toDevice(truth.mount, force)
+      attitudeStep(s, assumed.mount, gd[0], gd[1], gd[2], ad[0], ad[1], ad[2], dt, aid)
+    }
+    for (let t = 0; t < 5; t += dt) step([0, 0, 0], [0, 0, -G0], { speedMps: 0, accelMps2: 0, turnRateRadS: NaN })
+    const a = opts.accel ?? 2.5
+    let v = 0
+    for (let t = 0; t < (opts.seconds ?? 10); t += dt) {
+      v += a * dt
+      const yaw = opts.taxiTurnRate ?? 0
+      // Small bumps on the roll: noise on the vertical force.
+      const bump = Math.sin(t * 37) * 0.6
+      step([0, 0, yaw], [a, 0, -G0 + bump], { speedMps: v, accelMps2: a, turnRateRadS: yaw })
+    }
+    return { s, yaw: mountYawFromRun(s) }
+  }
+
+  it('measures a device turned toward the right or left of the nose', () => {
+    expect(takeoff(30).yaw!).toBeCloseTo(30, 0)
+    expect(takeoff(-50).yaw!).toBeCloseTo(-50, 0)
+    expect(takeoff(90).yaw!).toBeCloseTo(90, 0)
+  })
+  it('reads straight back as near zero, and a corrected mount as near zero', () => {
+    expect(Math.abs(takeoff(0).yaw!)).toBeLessThan(1)
+    expect(Math.abs(takeoff(30, 30).yaw!)).toBeLessThan(1)
+  })
+  it('gives no verdict on a short run, a weak acceleration or in a taxi turn', () => {
+    expect(takeoff(30, 0, { seconds: YAW_RUN_SECONDS - 1 }).yaw).toBeNull()
+    expect(takeoff(30, 0, { accel: 0.5 }).yaw).toBeNull()
+    expect(takeoff(30, 0, { taxiTurnRate: 0.3 }).yaw).toBeNull()
+  })
+  it('a corrected mount shows true pitch and bank: banked 10 degrees right is roll, not pitch', () => {
+    const g = deviceUpAxis(20).map((v) => v * G0) as V3
+    const truth = mountFromGravity(g[0], g[1], g[2], 90)
+    const fixed = mountFromGravity(g[0], g[1], g[2], 90)
+    const wrong = mountFromGravity(g[0], g[1], g[2], 0)
+    if (!truth.ok || !fixed.ok || !wrong.ok) throw new Error('mount')
+    const ph = 10 * RAD
+    const upB: V3 = [0, -Math.sin(ph), -Math.cos(ph)]
+    const ad = toDevice(truth.mount, upB.map((v) => v * G0) as V3)
+    expect(levelErrorDeg(fixed.mount, ad[0], ad[1], ad[2])!.roll).toBeCloseTo(10, 5)
+    expect(Math.abs(levelErrorDeg(wrong.mount, ad[0], ad[1], ad[2])!.pitch)).toBeCloseTo(10, 5)
   })
 })

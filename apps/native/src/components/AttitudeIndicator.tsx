@@ -26,14 +26,14 @@
  */
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { View, Text, TouchableOpacity } from 'react-native'
+import { View, Text, TouchableOpacity, Platform } from 'react-native'
 import Animated, {
   SensorType, useAnimatedReaction, useAnimatedSensor, useAnimatedStyle, useSharedValue, type SharedValue,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import Svg, { Line, Path, Circle, G, Text as SvgText } from 'react-native-svg'
 import {
-  attitudeHealth, attitudeStep, coordinatedBankDeg, healthDrawsAttitude, healthExplanation, healthLabel,
+  attitudeHealth, attitudeStep, coordinatedBankDeg, mountYawFromRun, YAW_REPORT_DEG, healthDrawsAttitude, healthExplanation, healthLabel,
   levelErrorDeg, mountFromGravity, newAttitudeState, newMiscompare, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   AIRBORNE_SPEED_KTS, ALIGN_SECONDS, MAX_PLAUSIBLE_RATE, SNAPSHOT_MS, MOUNT_MOVED_PITCH_DEG, MOUNT_MOVED_ROLL_DEG,
   MOUNT_TURNED_PITCH_DEG, MOUNT_TURNED_ROLL_DEG,
@@ -68,6 +68,8 @@ const BANK_TICKS = [10, 20, 30, 45, 60]
 type EngineSnapshot = {
   atMs: number; roll: number; pitch: number; aligning: boolean; implausible: boolean
   still: number; lpx: number; lpy: number; lpz: number
+  /** Ground-run sums for the mount-yaw measurement (see @open-vfr/shared/attitude mountYawFromRun). */
+  runX: number; runY: number; runDv: number; runT: number
 }
 
 /** Full-scale ball offset (tan of the lateral angle) drawn at the bar's end: ~10 degrees. */
@@ -91,10 +93,11 @@ type Props = {
 
 export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
   const appActive = useAppActive()
-  // The simulator's picture once its feed has sent one (the store is cleared when the feed stops); a feed that
-  // then goes quiet fails as "no sim data" rather than silently switching to this device's (desk) attitude.
+  // While an external simulator drives the position, the picture is the simulator's or none: this device sits on
+  // a desk and its attitude says nothing about the simulated aircraft. A simulator that sends no attitude (some
+  // bridges send only the position) or stops sending it fails as "no sim data".
   const sim = useStoreValue(p.simAttitude ?? NULL_STORE)
-  const source: 'device' | 'sim' = sim != null ? 'sim' : 'device'
+  const source: 'device' | 'sim' = p.simAttitude != null ? 'sim' : 'device'
   // The aircraft-symbol trim corrects this device's mount; a simulator's attitude is exact and gets none.
   const trimDeg = source === 'device' ? (p.mount?.pitchTrimDeg ?? 0) : 0
   const trim = useSharedValue(trimDeg)
@@ -157,12 +160,14 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
   // ── Health (once a second while shown) ─────────────────────────────────
   const leveled = useMemo(() => {
     if (!p.mount) return null
-    const r = mountFromGravity(p.mount.gx, p.mount.gy, p.mount.gz)
+    const r = mountFromGravity(p.mount.gx, p.mount.gy, p.mount.gz, p.mount.yawDeg ?? 0)
     return r.ok ? r.mount : null
   }, [p.mount])
   const [sensorsAvailable, setSensorsAvailable] = useState(true)
   const [health, setHealth] = useState<AttitudeHealth>({ state: 'aligning' })
   const [mountMoved, setMountMoved] = useState(false)
+  /** Mount yaw measured on the last ground run with the current mount, degrees (null = no verdict yet). */
+  const [runYaw, setRunYaw] = useState<number | null>(null)
   const lastEvalRef = useRef(0)
   const evaluate = useCallback(() => {
     const now = Date.now()
@@ -190,6 +195,14 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
       const e = levelErrorDeg(leveled, snap.lpx, snap.lpy, snap.lpz)
       turned = e != null && (Math.abs(e.roll) > MOUNT_TURNED_ROLL_DEG || Math.abs(e.pitch) > MOUNT_TURNED_PITCH_DEG)
     }
+    if (source === 'device' && snap) {
+      const y = mountYawFromRun(snap)
+      if (y != null) {
+        const r = Math.round(y)
+        setRunYaw((prev) => (prev === r ? prev : r))
+      }
+    }
+    const angled = source === 'device' && runYaw != null && Math.abs(runYaw) >= YAW_REPORT_DEG
     const h = attitudeHealth({
       nowMs: now,
       source,
@@ -205,9 +218,10 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
       miscompare: miscompareRef.current.active,
       mountMoved: moved,
       mountTurned: turned,
+      mountAngled: angled,
     })
     setHealth((prev) => (sameHealth(prev, h) ? prev : h))
-  }, [p.simAttitude, p.gpsFlight, p.aidPosition, leveled, sensorsAvailable, source, mountMoved])
+  }, [p.simAttitude, p.gpsFlight, p.aidPosition, leveled, sensorsAvailable, source, mountMoved, runYaw])
   useEffect(() => {
     evaluate()
     const t = setInterval(evaluate, 1000)
@@ -215,11 +229,12 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
   }, [evaluate])
 
   // A new level, a new source or a return from the background starts a fresh alignment.
-  const engineKey = `${p.mount?.at ?? 0}`
+  const engineKey = `${p.mount?.at ?? 0}:${p.mount?.yawDeg ?? 0}`
   useEffect(() => {
     snapRef.current = null
     miscompareRef.current = newMiscompare()
     startedRef.current = Date.now()
+    setRunYaw(null)
   }, [engineKey, appActive, source])
 
   const onSnapshot = useCallback((s: EngineSnapshot) => { snapRef.current = { ...s, atMs: Date.now() } }, [])
@@ -243,6 +258,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
         : 'The motion sensor reading is not steady. Try again.')
       return
     }
+    // A new level is a new position: any mount-yaw correction is dropped and measured again on the next takeoff.
     p.onMountChange({ gx: snap.lpx, gy: snap.lpy, gz: snap.lpz, pitchTrimDeg: p.mount?.pitchTrimDeg ?? 0, at: Date.now() })
     setMountMoved(false)
     setLevelMsg('Level set. The horizon aligns in a few seconds.')
@@ -253,6 +269,12 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
     const v = Math.max(-TRIM_LIMIT, Math.min(TRIM_LIMIT, (p.mount.pitchTrimDeg ?? 0) + d))
     p.onMountChange({ ...p.mount, pitchTrimDeg: v })
   }, [p])
+
+  const applyYaw = useCallback(() => {
+    if (!p.mount || runYaw == null) return
+    const yaw = ((((p.mount.yawDeg ?? 0) + runYaw) % 360) + 540) % 360 - 180
+    p.onMountChange({ ...p.mount, yawDeg: yaw })
+  }, [p, runYaw])
 
   const draws = healthDrawsAttitude(health)
   const label = healthLabel(health)
@@ -291,6 +313,8 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
         levelMsg={levelMsg}
         onSetLevel={setLevel}
         onTrim={adjustTrim}
+        runYaw={runYaw}
+        onApplyYaw={applyYaw}
         onHide={() => { setSheetOpen(false); p.onHide() }}
       />
     </>
@@ -303,16 +327,40 @@ function sameHealth(a: AttitudeHealth, b: AttitudeHealth): boolean {
   return a.state === b.state && (a.state !== 'fail' || (b.state === 'fail' && a.reason === b.reason))
 }
 
-/** Device frame specific force from the two Reanimated accelerometer outputs: -(linear + gravity) (see below). */
+/**
+ * Gyroscope and specific force (the raw accelerometer: gravity included), in Reanimated's sign convention (every
+ * axis negated against the platform's), so the specific force is minus what the hook returns.
+ *
+ * Android: the raw accelerometer through id 6, added by patches/react-native-reanimated@4.8.1.patch. Reanimated's
+ * own ACCELEROMETER is the OS linear acceleration and GRAVITY the OS gravity estimate: virtual sensors that, on
+ * devices without a sensor hub, keep the AOSP fusion running the gyroscope at 200 Hz for as long as they are
+ * registered (seen on the emulator). The raw sensor costs only itself at 50 Hz.
+ * iOS: Core Motion has no raw-accelerometer path in Reanimated; linear + gravity (both from the device-motion
+ * service, which Core Motion runs anyway) sum back to the specific force.
+ */
+type SpecificForce = { x: number; y: number; z: number } | undefined
+const SENSOR_CFG = { interval: SENSOR_INTERVAL_MS, adjustToInterfaceOrientation: false }
+/** Patched id, not in Reanimated's enum. */
+const RAW_ACCELEROMETER = 6 as unknown as SensorType.ACCELEROMETER
+
+function useAndroidSensors() {
+  const gyro = useAnimatedSensor(SensorType.GYROSCOPE, SENSOR_CFG)
+  const acc = useAnimatedSensor(RAW_ACCELEROMETER, SENSOR_CFG)
+  const zero = useSharedValue({ x: 0, y: 0, z: 0 })
+  return { gyro, acc, grav: zero, available: gyro.isAvailable && acc.isAvailable }
+}
+function useIosSensors() {
+  const gyro = useAnimatedSensor(SensorType.GYROSCOPE, SENSOR_CFG)
+  const acc = useAnimatedSensor(SensorType.ACCELEROMETER, SENSOR_CFG)
+  const g = useAnimatedSensor(SensorType.GRAVITY, SENSOR_CFG)
+  return { gyro, acc, grav: g.sensor, available: gyro.isAvailable && acc.isAvailable && g.isAvailable }
+}
+/** Chosen once per platform, so the hook order never changes between renders. */
+const usePlatformSensors = Platform.OS === 'android' ? useAndroidSensors : useIosSensors
+
 function useSpecificForceSensors() {
-  // Reanimated's accelerometer is the OS linear acceleration and its gravity the OS gravity estimate, both
-  // sign-flipped to one convention on both platforms. Their sum is the raw accelerometer (the OS defines it so),
-  // which is what the filter needs: the OS gravity alone levels itself in turns.
-  const cfg = { interval: SENSOR_INTERVAL_MS, adjustToInterfaceOrientation: false }
-  const gyro = useAnimatedSensor(SensorType.GYROSCOPE, cfg)
-  const lin = useAnimatedSensor(SensorType.ACCELEROMETER, cfg)
-  const grav = useAnimatedSensor(SensorType.GRAVITY, cfg)
-  return { gyro, lin, grav, available: gyro.isAvailable && lin.isAvailable && grav.isAvailable }
+  const { gyro, acc, grav, available } = usePlatformSensors()
+  return { gyro, acc: acc.sensor, grav, available }
 }
 
 /** Reports whether all three sensors registered (a device without a gyroscope cannot show attitude). */
@@ -327,7 +375,7 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
   onSnapshot: (s: EngineSnapshot) => void
   onAvailable: (a: boolean) => void
 }) {
-  const { gyro, lin, grav, available } = useSpecificForceSensors()
+  const { gyro, acc, grav, available } = useSpecificForceSensors()
   useReportAvailable(available, onAvailable)
   const state = useSharedValue(newAttitudeState())
   const lastT = useSharedValue(0)
@@ -339,7 +387,8 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
       const prevT = lastT.value
       lastT.value = now
       if (prevT === 0) return
-      const l = lin.sensor.value, gr = grav.sensor.value
+      const l = acc.value as SpecificForce, gr = grav.value as SpecificForce
+      if (!l || !gr || !g) return  // no sample yet (the patched sensor id starts without a value)
       const a = aid.value
       const dt = (now - prevT) / 1000
       // In place: the state object lives on the UI thread and is never copied per sample.
@@ -359,6 +408,7 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
         scheduleOnRN(onSnapshot, {
           atMs: now, roll: r, pitch: pt, aligning: s.aligned < ALIGN_SECONDS,
           implausible: s.peakRate > MAX_PLAUSIBLE_RATE, still: s.still, lpx: s.lpx, lpy: s.lpy, lpz: s.lpz,
+          runX: s.runX, runY: s.runY, runDv: s.runDv, runT: s.runT,
         })
       }
     },
@@ -368,14 +418,15 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
 
 /** Before the first level: only the low-pass and stillness the level capture needs (no attitude). */
 const LevelSampler = memo(function LevelSampler({ onSnapshot, onAvailable }: { onSnapshot: (s: EngineSnapshot) => void; onAvailable: (a: boolean) => void }) {
-  const { gyro, lin, grav, available } = useSpecificForceSensors()
+  const { gyro, acc: accel, grav, available } = useSpecificForceSensors()
   useReportAvailable(available, onAvailable)
   const acc = useSharedValue({ lpx: 0, lpy: 0, lpz: 0, still: 0, n: 0, t: 0, push: 0 })
   useAnimatedReaction(
     () => gyro.sensor.value,
     (g) => {
       const now = Date.now()
-      const l = lin.sensor.value, gr = grav.sensor.value
+      const l = accel.value as SpecificForce, gr = grav.value as SpecificForce
+      if (!l || !gr || !g) return
       const ax = -(l.x + gr.x), ay = -(l.y + gr.y), az = -(l.z + gr.z)
       const rate = Math.hypot(g.x, g.y, g.z)
       acc.modify((a) => {
@@ -395,7 +446,7 @@ const LevelSampler = memo(function LevelSampler({ onSnapshot, onAvailable }: { o
         acc.modify((v) => { 'worklet'; v.push = now; return v }, false)
         scheduleOnRN(onSnapshot, {
           atMs: now, roll: 0, pitch: 0, aligning: true, implausible: false,
-          still: a.still, lpx: a.lpx, lpy: a.lpy, lpz: a.lpz,
+          still: a.still, lpx: a.lpx, lpy: a.lpy, lpz: a.lpz, runX: 0, runY: 0, runDv: 0, runT: 0,
         })
       }
     },
@@ -569,12 +620,14 @@ function FailCross({ size }: { size: number }) {
 
 // ── Sheet: level, trim, hide, and what the instrument is (and is not) ────
 
-function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLevel, onTrim, onHide }: {
+function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLevel, onTrim, runYaw, onApplyYaw, onHide }: {
   open: boolean; onClose: () => void
   health: AttitudeHealth; source: 'device' | 'sim'
   mount: StoredAttitudeMount | null
   levelMsg: string | null
-  onSetLevel: () => void; onTrim: (d: number) => void; onHide: () => void
+  onSetLevel: () => void; onTrim: (d: number) => void
+  runYaw: number | null; onApplyYaw: () => void
+  onHide: () => void
 }) {
   const styles = useThemedStyles(makeStyles)
   const trimDeg = mount?.pitchTrimDeg ?? 0
@@ -585,8 +638,30 @@ function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLe
           {healthLabel(health) || 'Normal'}
         </Text>
         <Text style={styles.text}>
-          {source === 'sim' ? 'Pitch and bank sent by the connected flight simulator.' : healthExplanation(health)}
+          {source === 'sim' && health.state === 'ok' ? 'Pitch and bank sent by the connected flight simulator.' : healthExplanation(health)}
         </Text>
+        {source === 'device' && mount && (runYaw != null || (mount.yawDeg ?? 0) !== 0) && (
+          <View style={styles.yawBox}>
+            {(mount.yawDeg ?? 0) !== 0 && (
+              <Text style={styles.hint}>Corrected for a device facing {sideText(-(mount.yawDeg ?? 0))} of the nose.</Text>
+            )}
+            {runYaw != null && (
+              <Text style={styles.text} testID="attitude-run-yaw">
+                {Math.abs(runYaw) < YAW_REPORT_DEG
+                  ? `Takeoff run: the device faces within ${YAW_REPORT_DEG}° of straight back (${Math.abs(runYaw)}°).`
+                  : `Takeoff run: the device faces ${sideText(-runYaw)} of the nose.`}
+              </Text>
+            )}
+            {runYaw != null && Math.abs(runYaw) >= YAW_REPORT_DEG && (
+              <TouchableOpacity style={styles.secondaryBtn} onPress={onApplyYaw} accessibilityRole="button" testID="attitude-apply-yaw">
+                <Text style={styles.secondaryBtnTxt}>Correct for {Math.abs(runYaw)}°</Text>
+              </TouchableOpacity>
+            )}
+            {runYaw != null && Math.abs(runYaw) >= YAW_REPORT_DEG && (
+              <Text style={styles.hint}>The attitude re-aligns for a few seconds afterwards: correct on the ground or in straight and level flight.</Text>
+            )}
+          </View>
+        )}
         {source === 'device' && (
           <>
             <TouchableOpacity style={styles.primaryBtn} onPress={onSetLevel} accessibilityRole="button" testID="attitude-set-level">
@@ -629,7 +704,13 @@ function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLe
   )
 }
 
+/** "28° to the left" (negative) / "to the right" (positive). */
+function sideText(deg: number): string {
+  return `${Math.abs(Math.round(deg))}° to the ${deg < 0 ? 'left' : 'right'}`
+}
+
 const makeStyles = (t: typeof theme) => ({
+  yawBox: { gap: t.space2 },
   body: { padding: t.space4, gap: t.space3 },
   status: { color: t.textPrimary, fontSize: t.textLg, fontWeight: '800' as const },
   statusAmber: { color: t.accentYellow },

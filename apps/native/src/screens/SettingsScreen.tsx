@@ -29,6 +29,7 @@ import { MSA_CLEARANCE_RANGE_FT } from '@open-vfr/shared/msaMargins'
 import { CRUISE_SCALE_DEFAULT, CRUISE_SCALE_OPTIONS } from '@open-vfr/shared/followZoom'
 import { formatScaleRatio } from '@open-vfr/shared/mapScale'
 import { useInternalBarometer } from '../hooks/useInternalBarometer'
+import { useGyroAvailable } from '../hooks/useGyroAvailable'
 import { useVarioContext } from '../context/VarioContext'
 import type { VarioState } from '@open-vfr/shared/blueflyVario'
 import { useNearestQnh } from '../hooks/useNearestQnh'
@@ -208,6 +209,7 @@ export function SettingsScreen() {
   const vario = useVarioContext()
   const [showBaroWarning, setShowBaroWarning] = useState(false)
   const [showAttitudeWarning, setShowAttitudeWarning] = useState(false)
+  const gyroAvailable = useGyroAvailable()
   const [showBleScan, setShowBleScan] = useState(false)
   // Raw pressure for manual QNH calibration: BlueFly if connected, else the phone barometer.
   const calibratePressurePa: number | null =
@@ -670,6 +672,9 @@ export function SettingsScreen() {
             }}
           />
         </View>
+        {gyroAvailable === false && (
+          <InfoRow label="This device" value="No gyroscope: simulator only" />
+        )}
         {showAttitudeWarning && (
           <View style={styles.warningBox}>
             <Text style={styles.warningTitle}>⚠️ Supplementary only, not for flight in cloud</Text>
@@ -695,7 +700,9 @@ export function SettingsScreen() {
         <InfoRow
           label="Level"
           value={settings.attitudeMount
-            ? `Set ${new Date(settings.attitudeMount.at).toISOString().slice(0, 10)}${settings.attitudeMount.pitchTrimDeg ? `, symbol ${settings.attitudeMount.pitchTrimDeg > 0 ? '+' : ''}${settings.attitudeMount.pitchTrimDeg}°` : ''}`
+            ? `Set ${new Date(settings.attitudeMount.at).toISOString().slice(0, 10)}`
+              + (settings.attitudeMount.pitchTrimDeg ? `, symbol ${settings.attitudeMount.pitchTrimDeg > 0 ? '+' : ''}${settings.attitudeMount.pitchTrimDeg}°` : '')
+              + (settings.attitudeMount.yawDeg ? `, angled ${Math.abs(Math.round(settings.attitudeMount.yawDeg))}° ${settings.attitudeMount.yawDeg > 0 ? 'L' : 'R'}` : '')
             : 'Not set (tap the instrument in flight)'}
         />
         {settings.attitudeMount && (
