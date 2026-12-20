@@ -23,6 +23,7 @@ import { IconX } from '@tabler/icons-react'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
 import { runwayMeetsMin } from '@open-vfr/shared/findDestination'
 import { runwayInfoFromProps, runwayUsableM } from '@open-vfr/shared/runwayDistances'
+import { glideReachNm } from '../utils/glideReach'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -117,13 +118,10 @@ export default function DirectToPanel({
   }, [])
 
   // ── Glide range from current altitude ────────────────────────────────────
-  // height_ft × glideRatio / 6076.12 ft-per-NM = glide range in NM
-  const glideRangeNm = useMemo(() => {
-    if (!aircraftProfile || aircraftProfile.glideRatio <= 0) return null
-    const altFt = position.altFt
-    if (altFt <= 200) return null
-    return (altFt * aircraftProfile.glideRatio) / 6076.12
-  }, [position.altFt, aircraftProfile])
+  // Header figure: to sea level. Each aerodrome is checked against the height
+  // above its own elevation (glideReachNm), which is shorter for any field above sea level.
+  const glideRatio = aircraftProfile?.glideRatio ?? 0
+  const glideRangeNm = useMemo(() => glideReachNm(position.altFt, 0, glideRatio), [position.altFt, glideRatio])
 
   // ── Sort + filter ─────────────────────────────────────────────────────────
   const sorted = useMemo(() => {
@@ -137,12 +135,10 @@ export default function DirectToPanel({
       .map(a => {
         const dist    = distanceNm(position, a)
         const bearing = bearingDeg(position, a)
-        // Within glide if we have glide range AND dist ≤ glide range AND
-        // we're at least 200 ft above the aerodrome elevation
-        const withinGlide =
-          glideRangeNm !== null &&
-          dist <= glideRangeNm &&
-          position.altFt > a.elevationFt + 200
+        // Within glide: still-air reach from the height above this aerodrome
+        // (at least 200 ft above it) covers the distance.
+        const reach = glideReachNm(position.altFt, a.elevationFt, glideRatio)
+        const withinGlide = reach !== null && dist <= reach
         return { ...a, dist, bearing, withinGlide }
       })
       .sort((a, b) => {
@@ -153,7 +149,7 @@ export default function DirectToPanel({
         if (!a.withinGlide && b.withinGlide) return  1
         return a.dist - b.dist
       })
-  }, [aerodromes, position, homeIcao, minRunwayM, search, glideRangeNm])
+  }, [aerodromes, position, homeIcao, minRunwayM, search, glideRatio])
 
   const hasAvgas = (a: AerodromeEntry) => a.fuel.some(f => f === 'AVGAS' || f.startsWith('100'))
   const hasJet   = (a: AerodromeEntry) => a.fuel.some(f => f === 'A1' || f.startsWith('JET'))
@@ -166,7 +162,7 @@ export default function DirectToPanel({
         <div className={css.header}>
           <span className={css.title}>Direct To</span>
           {glideRangeNm !== null && (
-            <span className={css.glideNote}>
+            <span className={css.glideNote} title="Still air, down to sea level. Each aerodrome is checked against the height above its own elevation.">
               ⬡ Glide range: {glideRangeNm.toFixed(0)} NM
             </span>
           )}
@@ -199,13 +195,13 @@ export default function DirectToPanel({
         <div className={css.list}>
           {sorted.slice(0, 60).map(a => (
             <button
-              key={a.icao}
+              key={`${a.icao}|${a.lat}|${a.lng}`}
               className={[
                 css.row,
                 a.icao === homeIcao ? css.rowHome  : '',
                 a.withinGlide       ? css.rowGlide : '',
               ].join(' ')}
-              onClick={() => { onDirectTo({ lng: a.lng, lat: a.lat, name: a.icao }); onClose() }}
+              onClick={() => { onDirectTo({ lng: a.lng, lat: a.lat, name: a.icao || a.name }); onClose() }}
             >
               <span className={css.rowIcao}>{a.icao}</span>
               <span className={css.rowName}>{a.name}</span>

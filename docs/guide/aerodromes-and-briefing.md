@@ -190,7 +190,8 @@ direct to it.
 
 - Your **home airfield** is always listed first.
 - If the aircraft has glide data, aerodromes within glide range are
-  highlighted in green.
+  highlighted in green. The range is for still air, from your height above
+  that aerodrome (not above sea level), and needs at least 200 ft above it.
 - You can filter by name or ICAO code and minimum runway length (declared
   distances when published, as in Find a destination).
 
