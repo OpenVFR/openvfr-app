@@ -659,31 +659,31 @@ export function SettingsScreen() {
         )}
       </Section>
 
-      {/* ── Attitude indicator ─────────────────────────────────── */}
-      <Section title="Attitude indicator" collapsible>
+      {/* ── Flight instrument ──────────────────────────────────── */}
+      {/* Turned on here, on the ground, with its explanation: in flight the tools tile only shows or hides it. */}
+      <Section title="Flight instrument" collapsible>
         <View style={styles.row}>
-          <Text style={styles.rowLabel}>Show in flying mode</Text>
+          <Text style={styles.rowLabel}>Turn indicator / attitude</Text>
           <Switch
-            value={settings.attitudeIndicator}
+            value={settings.instrumentEnabled}
             onValueChange={(v) => {
-              if (!v) { update({ attitudeIndicator: false }); return }
-              if (settings.attitudeAcknowledged) update({ attitudeIndicator: true })
+              if (!v) { update({ instrumentEnabled: false, attitudeIndicator: false }); return }
+              if (settings.attitudeAcknowledged) update({ instrumentEnabled: true, attitudeIndicator: true })
               else setShowAttitudeWarning(true)
             }}
           />
         </View>
-        {/* Attitude needs a device fixed to the aircraft; on a knee or lap (or without a gyroscope) the GPS turn
-            indicator, which no movement of the device can affect. */}
         <RowToggle
           label="Instrument"
-          left="Attitude"
-          right="GPS turn"
-          value={settings.attitudeInstrument === 'turn'}
-          onToggle={(v) => update({ attitudeInstrument: v ? 'turn' : 'attitude' })}
+          left="GPS turn"
+          right="Attitude (exp.)"
+          value={settings.attitudeInstrument === 'attitude'}
+          onToggle={(v) => update({ attitudeInstrument: v ? 'attitude' : 'turn' })}
         />
         <Text style={styles.sectionHint}>
-          Attitude only with the device fixed to the aircraft (cradle or panel mount). On a knee or lap use GPS turn:
-          the device moves with your leg.
+          GPS turn: from the positions only, works anywhere, on a knee or lap too. Attitude: experimental, not yet
+          validated in real flights; only with the device fixed to the aircraft (cradle or panel mount), or with a
+          simulator. When on, the Flying tools menu shows or hides it in flight.
         </Text>
         {gyroAvailable === false && (
           <InfoRow label="This device" value="No gyroscope: GPS turn (attitude from a simulator only)" />
@@ -692,10 +692,12 @@ export function SettingsScreen() {
           <View style={styles.warningBox}>
             <Text style={styles.warningTitle}>⚠️ Supplementary only, not for flight in cloud</Text>
             <Text style={styles.warningText}>
-              Not a certified instrument. It shows pitch and bank from this device's gyroscope and accelerometer,
-              corrected with GPS, or the attitude a connected flight simulator sends. If the device is knocked,
-              moved in its mount, gets hot or loses GPS, it is wrong. Mount it firmly, screen facing you, and set
-              level (tap the instrument) with the aircraft level before relying on it.
+              Not a certified instrument. The GPS turn indicator shows how fast your track turns, from the positions,
+              a second or two late and without pitch. The attitude indicator (experimental, not yet validated in
+              real flights) shows pitch and bank from this device's gyroscope and accelerometer, corrected with GPS,
+              or the attitude a connected simulator sends; if the device is knocked, moved in its mount, gets hot or
+              loses GPS, it is wrong. Use either to cross-check, and as a last aid to keep the wings level and turn
+              back toward clear weather, never instead of outside references or the aircraft's own instruments.
             </Text>
             <View style={styles.warningActions}>
               <TouchableOpacity style={styles.warningBtn} onPress={() => setShowAttitudeWarning(false)}>
@@ -703,7 +705,7 @@ export function SettingsScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.warningBtn, styles.warningBtnPrimary]}
-                onPress={() => { update({ attitudeIndicator: true, attitudeAcknowledged: true }); setShowAttitudeWarning(false) }}
+                onPress={() => { update({ instrumentEnabled: true, attitudeIndicator: true, attitudeAcknowledged: true }); setShowAttitudeWarning(false) }}
               >
                 <Text style={[styles.warningBtnText, styles.warningBtnPrimaryText]}>I understand</Text>
               </TouchableOpacity>

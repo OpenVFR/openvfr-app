@@ -211,7 +211,7 @@ function TurnSheet({ open, onClose, health, sourceLabel, onUseAttitude, onHide }
         </View>
         {onUseAttitude && (
           <TouchableOpacity style={styles.secondaryBtn} onPress={onUseAttitude} accessibilityRole="button" testID="turn-use-attitude">
-            <Text style={styles.secondaryBtnTxt}>Device fixed to the aircraft? Use the attitude indicator</Text>
+            <Text style={styles.secondaryBtnTxt}>Device fixed to the aircraft? Use the attitude indicator (experimental)</Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity style={styles.secondaryBtn} onPress={onHide} accessibilityRole="button">

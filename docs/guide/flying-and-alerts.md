@@ -168,27 +168,38 @@ What each way of flying shows:
 | **X-Plane / MSFS** (native) | The simulator's position is used like GPS. A barometer or vario that is switched on still takes priority for altitude, so switch them off when flying a simulator. |
 | **Web app** | The instrument bar shows ground speed, true track, **GPS ALT**, wind with headwind or tailwind and crosswind, and the next waypoint. The web app has no barometer, vario, QNH or **VS** gauge. |
 
-### Attitude indicator (native)
+### Flight instrument: turn indicator and attitude indicator (native)
 
-An optional, classic attitude indicator (artificial horizon) in the bottom
-left corner of the map in flying mode: blue sky over brown ground, pitch
-lines every 5°, a bank scale at 10, 20, 30, 45 and 60° read against the
-pointer on the horizon card, a slip/skid bar under that pointer and a fixed
-aircraft symbol.
+An optional instrument in the bottom left corner of the map in flying mode:
 
-**Supplementary only, not for flight in cloud.** It is not a certified
-instrument. Use it to cross-check, and as a last aid to keep the wings level
-and turn back toward clear weather, never instead of outside references or
-the aircraft's own instruments.
+- the **GPS turn indicator** (the default): how fast your track turns, from
+  the positions only, so it works anywhere, a knee or lap included; see
+  [GPS turn indicator](#gps-turn-indicator) below;
+- the **attitude indicator** (artificial horizon), **experimental**: not yet
+  validated in real flights. Blue sky over brown ground, pitch lines every
+  5°, a bank scale at 10, 20, 30, 45 and 60° read against the pointer on the
+  horizon card, a slip/skid bar under that pointer and a fixed aircraft
+  symbol.
 
-Turn it on with **Attitude** in the tools menu while flying (or Settings →
-Attitude indicator). The first time, OpenVFR explains what it is and is not.
+**Supplementary only, not for flight in cloud.** Neither is a certified
+instrument. Use them to cross-check, and as a last aid to keep the wings
+level and turn back toward clear weather, never instead of outside
+references or the aircraft's own instruments.
+
+Turn it on **on the ground** in Settings → Flight instrument, where OpenVFR
+explains once what it is and is not, and choose the instrument there. From
+then on the Flying tools menu has a **Turn** (or **Attitude**) tile that
+shows or hides it in flight with one tap, without any dialog. Until it is
+turned on in Settings, the tile does not appear: nothing to read or accept
+can ever open in flight, where a pilot reaching for it may be entering cloud.
+
+#### Attitude indicator (experimental)
 
 Where the picture comes from (the word at the bottom of the instrument):
 
 - **SIM:** a connected X-Plane or MSFS sends its attitude with its position;
   it is shown as sent.
-- **DEVICE:** this phone's or tablet's gyroscope and accelerometer,
+- **DEVICE · EXP:** this phone's or tablet's gyroscope and accelerometer,
   corrected with GPS. The phone's own "which way is down" cannot be used: in
   a coordinated turn it feels straight down through the seat, just like
   level flight, and slowly shows wings level in a bank. OpenVFR integrates
@@ -221,14 +232,15 @@ For a usable DEVICE picture:
 The DEVICE picture needs a gyroscope. Many low-cost tablets have none (their
 "rotation" sensors are estimates from the accelerometer and compass, which
 cannot follow a turn): there the slot shows the GPS turn indicator, and the
-attitude only while a flight simulator sends it. Settings → Attitude indicator
+attitude only while a flight simulator sends it. Settings → Flight instrument
 says so.
 
 #### GPS turn indicator
 
-For a device on a knee or lap, or without a gyroscope: tap the instrument and
-choose **On a knee or lap? Use the GPS turn indicator** (or Settings →
-Attitude indicator → Instrument → GPS turn). A miniature aircraft seen from
+The default instrument, and the one for a device on a knee or lap or without
+a gyroscope (Settings → Flight instrument → Instrument → GPS turn; from the
+attitude indicator's sheet, **On a knee or lap? Use the GPS turn
+indicator**). A miniature aircraft seen from
 behind tilts with how fast your track turns; on the **2 MIN** marks it is a
 standard-rate turn (a full circle in two minutes), and the bank that turn
 needs at your ground speed is written underneath (**WINGS LEVEL**,

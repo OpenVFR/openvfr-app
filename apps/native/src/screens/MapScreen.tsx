@@ -180,7 +180,7 @@ import IconListDetails from '@tabler/icons-react-native/IconListDetails'
 import IconNotes from '@tabler/icons-react-native/IconNotes'
 import { Notepad, useNotepadHasNotes } from '../components/Notepad'
 import IconPlaneTilt from '@tabler/icons-react-native/IconPlaneTilt'
-import { AttitudeIndicator, AttitudeIntroSheet } from '../components/AttitudeIndicator'
+import { AttitudeIndicator } from '../components/AttitudeIndicator'
 import { useGyroAvailable } from '../hooks/useGyroAvailable'
 import { TurnIndicator } from '../components/TurnIndicator'
 import type { StoredAttitudeMount } from '@open-vfr/shared/attitude'
@@ -1872,17 +1872,9 @@ function MapScreenForCountry() {
   const toolIcon = (Icon: import("@tabler/icons-react-native").Icon) => (color: string) => <Icon size={22} strokeWidth={2} color={color} />
   const navigation = useNavigation()
   const voiceMute = useVoiceMuted()
-  // Attitude indicator: opt-in; the first time it is turned on the pilot reads what it is and is not.
-  const [attitudeIntro, setAttitudeIntro] = useState(false)
-  const toggleAttitude = useCallback(() => {
-    if (settings.attitudeIndicator) { void update({ attitudeIndicator: false }); return }
-    if (!settings.attitudeAcknowledged) { setAttitudeIntro(true); return }
-    void update({ attitudeIndicator: true })
-  }, [settings.attitudeIndicator, settings.attitudeAcknowledged, update])
-  const acceptAttitudeIntro = useCallback(() => {
-    setAttitudeIntro(false)
-    void update({ attitudeIndicator: true, attitudeAcknowledged: true })
-  }, [update])
+  // Flight instrument: turned on in Settings (on the ground, with its explanation); in flight the tile only shows or
+  // hides it, with no dialog: a pilot reaching for it may be entering cloud.
+  const toggleAttitude = useCallback(() => { void update({ attitudeIndicator: !settings.attitudeIndicator }) }, [settings.attitudeIndicator, update])
   const setAttitudeMount = useCallback((m: StoredAttitudeMount | null) => { void update({ attitudeMount: m }) }, [update])
   const hideAttitude = useCallback(() => { void update({ attitudeIndicator: false }) }, [update])
   // No gyroscope (common on cheap tablets): the device source cannot work, only a simulator feed can. Unknown
@@ -1903,7 +1895,7 @@ function MapScreenForCountry() {
   const ATTITUDE_MIN_SIZE = 96
   const attitudeRoom = (mapAreaH ?? windowHeight) - ATTITUDE_BOTTOM_CLEARANCE - scaledTheme.space2 * 2
   const attitudeSize = Math.round(Math.min(attitudeRoom, Math.max(110, Math.min(200, Math.min(windowWidth, mapAreaH ?? windowHeight) * 0.34))))
-  const attitudeShown = settings.attitudeIndicator && flightModeStatus !== 'off' && attitudeSize >= ATTITUDE_MIN_SIZE
+  const attitudeShown = settings.instrumentEnabled && settings.attitudeIndicator && flightModeStatus !== 'off' && attitudeSize >= ATTITUDE_MIN_SIZE
   const attitudeBottom = scaledTheme.space2 + ATTITUDE_BOTTOM_CLEARANCE
   // The followed aircraft never sits under the instrument (north up puts it in a corner when flying north-east).
   const attitudeBox = useMemo(
@@ -1924,12 +1916,10 @@ function MapScreenForCountry() {
             : 'The map keeps your zoom level while following you. Tap to zoom automatically, keeping your departure or destination in view.',
         icon: toolIcon(IconZoomScan), active: settings.autoZoom && !autoZoomPaused, keepOpen: true,
         onSelect: () => { if (settings.autoZoom && autoZoomPaused) setAutoZoomResumeNonce((n) => n + 1); else update({ autoZoom: !settings.autoZoom }) } }] : []),
-      ...(toolFlying ? [{ id: 'attitude', label: 'Attitude',
-        description: settings.attitudeIndicator
-          ? (slotInstrument === 'turn' ? 'Hide the GPS turn indicator.' : 'Hide the attitude indicator.')
-          : !attitudePossible
-            ? 'Show a GPS turn indicator (this device has no gyroscope, so no attitude of its own). Supplementary only, not for flight in cloud.'
-            : 'Show an attitude indicator from this device\'s motion sensors or the connected simulator, or a GPS turn indicator for a device on a knee or lap. Supplementary only, not for flight in cloud.',
+      ...(toolFlying && settings.instrumentEnabled ? [{ id: 'attitude', label: slotInstrument === 'turn' ? 'Turn' : 'Attitude',
+        description: slotInstrument === 'turn'
+          ? (settings.attitudeIndicator ? 'Hide the GPS turn indicator.' : 'Show the GPS turn indicator. Supplementary only, not for flight in cloud.')
+          : (settings.attitudeIndicator ? 'Hide the attitude indicator (experimental).' : 'Show the attitude indicator (experimental). Supplementary only, not for flight in cloud.'),
         icon: toolIcon(IconPlaneTilt), active: settings.attitudeIndicator, keepOpen: true,
         onSelect: toggleAttitude }] : []),
       ...(toolFlying ? [{ id: 'direct', label: 'Direct to',
@@ -2913,8 +2903,6 @@ function MapScreenForCountry() {
           baroExpected={settings.useInternalBarometer || vario.status === 'connected' || vario.status === 'connecting'}
         />
       )}
-
-      <AttitudeIntroSheet open={attitudeIntro} onCancel={() => setAttitudeIntro(false)} onAccept={acceptAttitudeIntro} />
 
       <AerodromePopup
         feature={aerodromeFeature}

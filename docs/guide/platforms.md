@@ -95,7 +95,7 @@ Legend: **Yes** = available, **Partial** = available with differences
 | Flight logs: list, review on profile, GPX export and import | Yes | Yes | |
 | Flight logs sync between devices | Yes | Yes | |
 | Instrument readouts and gauges bar | No | Yes | Native only. |
-| Attitude indicator (supplementary, from the device's motion sensors or the simulator) | No | Yes | Native only, opt-in. |
+| Attitude indicator (experimental, supplementary; from the device's motion sensors or the simulator) | No | Yes | Native only, opt-in. |
 | GPS turn indicator (for a device on a knee or lap, or without a gyroscope) | No | Yes | Native only, opt-in. |
 | Internal barometer (phone pressure sensor) | No | Yes | Used for altitude on devices that have one. |
 | External vario (BlueFly) and phone vario | No | Yes | |

@@ -315,7 +315,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
       >
         <AttitudeFace
           size={p.size} roll={roll} pitch={pitch} ball={ball} trim={trim}
-          draws={draws} tone={tone} label={label} sourceLabel={source === 'sim' ? 'SIM' : 'DEVICE'}
+          draws={draws} tone={tone} label={label} sourceLabel={source === 'sim' ? 'SIM' : 'DEVICE · EXP'}
         />
       </TouchableOpacity>
       <AttitudeSheet
@@ -651,7 +651,7 @@ function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLe
   const styles = useThemedStyles(makeStyles)
   const trimDeg = mount?.pitchTrimDeg ?? 0
   return (
-    <NativeSheet isPresented={open} onDismiss={onClose} title="Attitude indicator" testID="attitude-sheet">
+    <NativeSheet isPresented={open} onDismiss={onClose} title={source === 'sim' ? 'Attitude indicator' : 'Attitude indicator (experimental)'} testID="attitude-sheet">
       <View style={styles.body}>
         <Text style={[styles.status, health.state === 'fail' ? styles.statusRed : health.state === 'ok' ? null : styles.statusAmber]}>
           {healthLabel(health) || 'Normal'}
@@ -707,9 +707,9 @@ function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLe
           </>
         )}
         <View style={styles.warnBox}>
-          <Text style={styles.warnTitle}>Supplementary only</Text>
+          <Text style={styles.warnTitle}>{source === 'sim' ? 'Supplementary only' : 'Experimental, supplementary only'}</Text>
           <Text style={styles.warnText}>
-            Not a certified instrument and not for flight in cloud. A phone in a cradle is not an aircraft gyro: it
+            {source === 'sim' ? '' : 'Not yet validated in real flights. '}Not a certified instrument and not for flight in cloud. A phone in a cradle is not an aircraft gyro: it
             can be knocked, moved, overheat or lose GPS, and then it is wrong. Use it to cross-check, and as a last
             aid to keep the wings level and turn back toward clear weather, never instead of outside references or
             the aircraft's own instruments.
@@ -755,38 +755,3 @@ const makeStyles = (t: typeof theme) => ({
   warnTitle: { color: t.accentYellow, fontSize: t.textMd, fontWeight: '700' as const },
   warnText: { color: t.textSecondary, fontSize: t.textSm },
 })
-
-/** Shown once, before the attitude indicator is first turned on. */
-export function AttitudeIntroSheet({ open, onCancel, onAccept }: { open: boolean; onCancel: () => void; onAccept: () => void }) {
-  const styles = useThemedStyles(makeStyles)
-  return (
-    <NativeSheet isPresented={open} onDismiss={onCancel} title="Attitude indicator" testID="attitude-intro">
-      <View style={styles.body}>
-        <View style={styles.warnBox}>
-          <Text style={styles.warnTitle}>Supplementary only, not for flight in cloud</Text>
-          <Text style={styles.warnText}>
-            This is not a certified instrument. It shows pitch and bank from this device's gyroscope and
-            accelerometer, corrected with GPS, or the attitude a connected flight simulator sends. A phone or tablet
-            is not an aircraft gyro: if it is knocked, moved in its mount, gets hot or loses GPS, it is wrong.
-          </Text>
-        </View>
-        <Text style={styles.text}>For a usable picture:</Text>
-        <Text style={styles.hint}>
-          {'\u2022'} Fix the device to the aircraft (a cradle or panel mount), screen facing you and roughly upright,
-          facing straight back from the nose. On a knee or lap it moves with your leg: choose the GPS turn indicator
-          there (tap the instrument), which no movement of the device can affect.{'\n'}
-          {'\u2022'} Tap the instrument and Set level with the aircraft level: parked on level ground, or in steady
-          straight-and-level cruise for a tailwheel aircraft.{'\n'}
-          {'\u2022'} A red cross or SET LEVEL means no attitude is shown; an amber note means check it against the
-          outside view and your instruments.
-        </Text>
-        <TouchableOpacity style={styles.primaryBtn} onPress={onAccept} accessibilityRole="button" testID="attitude-intro-accept">
-          <Text style={styles.primaryBtnTxt}>I understand, show it</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.secondaryBtn} onPress={onCancel} accessibilityRole="button">
-          <Text style={styles.secondaryBtnTxt}>Cancel</Text>
-        </TouchableOpacity>
-      </View>
-    </NativeSheet>
-  )
-}

@@ -108,16 +108,20 @@ export type AppSettings = {
    *  Off (default): in flight the map shows only what is on the device, so a dropped connection changes nothing on
    *  screen (@open-vfr/shared/offlineReadiness). Airspace and obstacles are not affected (kept on the device). */
   onlineMapInFlight: boolean
-  /** Show the attitude indicator over the map in flying mode (opt-in, behind attitudeAcknowledged). */
+  /** The flight instrument (GPS turn indicator / experimental attitude indicator) is turned on: its tile appears in
+   *  the flying tools menu. Turned on only in Settings, on the ground, after the explanation: never a dialog in
+   *  flight, where the pilot reaching for it may be entering cloud. */
+  instrumentEnabled: boolean
+  /** The instrument is shown over the map in flying mode (the tools tile and the instrument's Hide toggle it). */
   attitudeIndicator: boolean
-  /** The pilot has read what the attitude indicator is and is not (shown once before it is first turned on). */
+  /** The pilot has read what the instrument is and is not (Settings, once). */
   attitudeAcknowledged: boolean
   /** Where the device sat when it was last leveled (the mount), plus the aircraft-symbol trim; null = never leveled.
    *  Device-specific and never synced: another phone or cradle needs its own level. */
   attitudeMount: StoredAttitudeMount | null
-  /** Which instrument the attitude-indicator slot shows: the attitude indicator (device fixed to the aircraft, or a
-   *  simulator) or the GPS turn indicator (device on a knee or lap). A device without a gyroscope always gets the
-   *  turn indicator unless a simulator sends attitude. */
+  /** Which instrument the slot shows: the GPS turn indicator (default: no sensors, works on a knee or lap) or the
+   *  experimental attitude indicator (device fixed to the aircraft, or a simulator). A device without a gyroscope
+   *  always gets the turn indicator unless a simulator sends attitude. */
   attitudeInstrument: 'attitude' | 'turn'
 }
 
@@ -160,10 +164,11 @@ const DEFAULTS: AppSettings = {
   theme:                    'dark',
   terrainColorRefAltFt:     2000,
   onlineMapInFlight:        false,
+  instrumentEnabled:        false,
   attitudeIndicator:        false,
   attitudeAcknowledged:     false,
   attitudeMount:            null,
-  attitudeInstrument:       'attitude',
+  attitudeInstrument:       'turn',
 }
 
 export function useSettings() {
