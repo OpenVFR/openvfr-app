@@ -1,13 +1,14 @@
 /**
  * ProfileViewToggle / ProfileModeLabel: header button of the in-flight vertical profile that
  * switches between the path ahead of the aircraft and the whole planned
- * route (MapScreen, showWholeRoute). Same look as the profile header's own
- * buttons.
+ * route (MapScreen, showWholeRoute), and the notepad shortcut. Same look as the
+ * profile header's own buttons.
  */
 
 import React from 'react'
 import { Text, TouchableOpacity } from 'react-native'
-import { useThemedStyles, type ScaledTheme } from '../styles/theme'
+import IconNotes from '@tabler/icons-react-native/IconNotes'
+import { theme as T, useThemedStyles, type ScaledTheme } from '../styles/theme'
 
 /** Short in-flight mode label for the profile header (native has no title row):
  *  "ROUTE AHEAD", "OFF ROUTE · TRK 090°", "LOOK-AHEAD · TRK 090°". */
@@ -26,6 +27,18 @@ export function ProfileViewToggle({ label, accessibilityLabel, onPress }: {
     <TouchableOpacity style={styles.btn} onPress={onPress} hitSlop={{ left: 8, right: 8 }}
       accessibilityRole="button" accessibilityLabel={accessibilityLabel}>
       <Text style={styles.txt}>{label.toUpperCase()}</Text>
+    </TouchableOpacity>
+  )
+}
+
+/** In-flight shortcut to the notepad from the profile header (the profile is
+ *  where the pilot's eyes are; the map button may be scrolled away). */
+export function ProfileNotepadButton({ onPress }: { onPress: () => void }) {
+  const styles = useThemedStyles(makeStyles)
+  return (
+    <TouchableOpacity style={styles.btn} onPress={onPress} hitSlop={{ left: 8, right: 8, top: 6, bottom: 6 }}
+      accessibilityRole="button" accessibilityLabel="Notepad" testID="profile-notepad">
+      <IconNotes size={16} strokeWidth={2} color={T.textSecondary} />
     </TouchableOpacity>
   )
 }

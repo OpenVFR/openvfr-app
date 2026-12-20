@@ -74,8 +74,9 @@ While flying mode is on:
 
 A full-screen page to write on with your finger or a stylus: a clearance,
 the ATIS, QNH, a squawk or a frequency. Open it with the notepad button
-under the map tools button (a dot on it means there are notes), or
-**Map tools → Notepad**. It works on the ground and in flight, and the
+under the map tools button (a dot on it means there are notes),
+**Map tools → Notepad**, or in flight the notepad button in the vertical
+profile's header. It works on the ground and in flight, and the
 screen stays on while it is open.
 
 - **Write** anywhere on the page. Only one finger writes: a second touch,
@@ -95,10 +96,11 @@ screen stays on while it is open.
 - **Page menu** (tap the title): every page with its age, tap one to open
   it or **×** to delete it; the background of the page (writing lines,
   blank, an **ATIS** form or a **Clearance** form, also offered on every
-  empty page); **Night red** ink for night flying; finger or stylus input;
-  clear all pages.
+  empty page); **Night red** ink for night flying; a thick (default) or
+  thin pen; finger or stylus input; clear all pages.
 - Notes are kept on this device only (not synced) until you clear them,
-  also after the app restarts. Signing out, or signing in with another
+  also after the app restarts: every line is saved as soon as you lift
+  your finger. Signing out, or signing in with another
   account, erases them. A page written in portrait is shown shrunk to fit
   in landscape (and the other way round), never cut off; **New page**
   starts one that uses the whole screen.

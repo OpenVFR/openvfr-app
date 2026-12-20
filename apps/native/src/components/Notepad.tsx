@@ -57,8 +57,10 @@ import {
 } from '../utils/notepad'
 
 const KEEP_AWAKE_TAG = 'notepad'
-/** Pen width in page units (~dp): bold enough to read at a glance. */
-const PEN_W = 3
+/** Pen widths in page units (~dp). Thick (default, about 0.8 mm) reads at a
+ *  glance in turbulence; thin fits more on a page. */
+const PEN_THICK = 5
+const PEN_THIN = 3
 /** Eraser radius, page units: about a fingertip. */
 const ERASER_R = 14
 /** Spacing of the writing lines and form rows (dp / page units). */
@@ -70,7 +72,6 @@ const EDGE_MARGIN = Platform.OS === 'android' ? 24 : 0
 const SHRUNK_HINT_SCALE = 0.8
 /** The live stroke's box grows in steps of this many dp, so it rarely resizes. */
 const LIVE_BOX_STEP = 96
-const SAVE_DELAY_MS = 600
 const NOTICE_MS = 3500
 const UNDO_DEPTH = 100
 const ICON = 24
@@ -117,9 +118,10 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<'pen' | 'erase'>('pen')
   const [fingerOff, setFingerOff] = useState(fingerOffForStylus)
   const [nightInk, setNightInk] = usePersistedFlag('ovfr:notepadNightInk', false)
+  const [thinPen, setThinPen] = usePersistedFlag('ovfr:notepadThinPen', false)
+  const penW = thinPen ? PEN_THIN : PEN_THICK
   const [menuOpen, setMenuOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const docRef = useRef(doc)
   docRef.current = doc
@@ -137,8 +139,6 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     return () => {
       KeepAwake.deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {})
       if (noticeTimer.current) clearTimeout(noticeTimer.current)
-      // Unmounted some other way than Close (screen left): write a pending change now.
-      if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; if (notepadState.doc) void saveNotepad(notepadState.doc) }
     }
   }, [])
 
@@ -148,12 +148,14 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     noticeTimer.current = setTimeout(() => { noticeTimer.current = null; setNotice(null) }, NOTICE_MS)
   }, [])
 
-  const commit = useCallback((next: NotepadDoc) => {
+  /** Applies a change and saves it at once (every stroke is on disk before
+   *  the next one starts). `save: false` only for the steps of one eraser
+   *  wipe, which saves when the finger lifts. */
+  const commit = useCallback((next: NotepadDoc, save = true) => {
     notepadState.doc = next
     docRef.current = next             // two strokes can arrive before the next render
     setDoc(next)
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-    saveTimer.current = setTimeout(() => { saveTimer.current = null; void saveNotepad(next) }, SAVE_DELAY_MS)
+    if (save) void saveNotepad(next)
   }, [])
 
   const pushUndo = useCallback((entry: (typeof notepadState.undo)[number]) => {
@@ -165,7 +167,6 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
 
   // Closing: drop blank pages and write at once.
   const close = useCallback(() => {
-    if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null }
     const d = docRef.current
     if (d) { const pruned = pruneEmptyPages(d); notepadState.doc = pruned; void saveNotepad(pruned) }
     onClose()
@@ -219,12 +220,12 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     if (!hits.length) return
     const drop = new Set(hits)
     const strokes = pg.strokes.filter((_, i) => !drop.has(i))
-    commit(setPage(d, e.idx, { ...pg, strokes, startedAt: strokes.length ? pg.startedAt : null }, false))
+    commit(setPage(d, e.idx, { ...pg, strokes, startedAt: strokes.length ? pg.startedAt : null }, false), false)
   }, [commit, setPage])
   const eraseEnd = useCallback(() => {
     const d = docRef.current, e = erase.current
     erase.current = null
-    if (d && e && d.pages[e.idx] !== e.before) pushUndo({ prev: e.before, index: e.idx, kind: 'page' })
+    if (d && e && d.pages[e.idx] !== e.before) { pushUndo({ prev: e.before, index: e.idx, kind: 'page' }); void saveNotepad(d) }
   }, [pushUndo])
 
   const onStylus = useCallback(() => {
@@ -375,7 +376,7 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
         <View style={styles.canvas} onLayout={onLayout}>
           {canvas && page && fit && (
             <WritingArea
-              key={page.id} page={page} canvas={canvas} scale={fit.scale} ink={ink}
+              key={page.id} page={page} canvas={canvas} scale={fit.scale} ink={ink} penW={penW}
               erasing={mode === 'erase'} fingerOff={fingerOff}
               onStroke={addStroke} onEraseStart={eraseStart} onEraseMove={eraseMove} onEraseEnd={eraseEnd} onStylus={onStylus}
             />
@@ -408,13 +409,14 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
           )}
           {menuOpen && doc && (
             <PageMenu
-              doc={doc} ink={ink} nightInk={nightInk} fingerOff={fingerOff}
+              doc={doc} ink={ink} nightInk={nightInk} fingerOff={fingerOff} thinPen={thinPen}
               onClose={() => setMenuOpen(false)}
               onGo={(i) => { goTo(i); setMenuOpen(false) }}
               onDelete={deletePage}
               onNew={() => { newPage(); setMenuOpen(false) }}
               onTemplate={setTemplate}
               onNightInk={setNightInk}
+              onThinPen={setThinPen}
               onFingerOff={(v) => { fingerOffForStylus = v; setFingerOff(v) }}
               onClearAll={onClearAll}
             />
@@ -463,8 +465,8 @@ function TemplateChips({ value, onChange, start }: { value: NoteTemplate; onChan
 }
 
 /** Page list and settings, dropped down from the title. */
-function PageMenu({ doc, ink, nightInk, fingerOff, onClose, onGo, onDelete, onNew, onTemplate, onNightInk, onFingerOff, onClearAll }: {
-  doc: NotepadDoc; ink: string; nightInk: boolean; fingerOff: boolean
+function PageMenu({ doc, ink, nightInk, fingerOff, thinPen, onClose, onGo, onDelete, onNew, onTemplate, onNightInk, onThinPen, onFingerOff, onClearAll }: {
+  doc: NotepadDoc; ink: string; nightInk: boolean; fingerOff: boolean; thinPen: boolean; onThinPen: (v: boolean) => void
   onClose: () => void; onGo: (i: number) => void; onDelete: (i: number) => void; onNew: () => void
   onTemplate: (t: NoteTemplate) => void; onNightInk: (v: boolean) => void; onFingerOff: (v: boolean) => void; onClearAll: () => void
 }) {
@@ -508,6 +510,10 @@ function PageMenu({ doc, ink, nightInk, fingerOff, onClose, onGo, onDelete, onNe
             <Chip label="Bright" selected={!nightInk} onPress={() => onNightInk(false)} testID="notepad-ink-bright" />
             <Chip label="Night red" selected={nightInk} onPress={() => onNightInk(true)} testID="notepad-ink-night" />
           </View>
+          <View style={[styles.chips, styles.chipsStart]}>
+            <Chip label="Thick pen" selected={!thinPen} onPress={() => onThinPen(false)} testID="notepad-pen-thick" />
+            <Chip label="Thin pen" selected={thinPen} onPress={() => onThinPen(true)} testID="notepad-pen-thin" />
+          </View>
 
           <Text style={styles.menuHeading}>Finger</Text>
           <View style={[styles.chips, styles.chipsStart]}>
@@ -540,11 +546,12 @@ const PageThumb = memo(function PageThumb({ page, ink }: { page: NotePage; ink: 
 })
 
 /** One page: the touch surface plus its drawing layers. Remounted per page. */
-function WritingArea({ page, canvas, scale, ink, erasing, fingerOff, onStroke, onEraseStart, onEraseMove, onEraseEnd, onStylus }: {
+function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStroke, onEraseStart, onEraseMove, onEraseEnd, onStylus }: {
   page: NotePage
   canvas: { w: number; h: number }
   scale: number
   ink: string
+  penW: number
   erasing: boolean
   fingerOff: boolean
   onStroke: (s: NoteStroke, size: { w: number; h: number } | null) => void
@@ -570,8 +577,8 @@ function WritingArea({ page, canvas, scale, ink, erasing, fingerOff, onStroke, o
   const cursor = useSharedValue({ x: -100, y: -100, on: false })
 
   const finish = useCallback((p: number[]) => {
-    onStroke({ w: PEN_W, p }, page.w ? null : { w: vw, h: vh })
-  }, [onStroke, page.w, vw, vh])
+    onStroke({ w: penW, p }, page.w ? null : { w: vw, h: vh })
+  }, [onStroke, page.w, vw, vh, penW])
 
   const pan = usePanGesture({
     minDistance: 0,
@@ -634,7 +641,7 @@ function WritingArea({ page, canvas, scale, ink, erasing, fingerOff, onStroke, o
       <View style={styles.fill} accessibilityLabel="Writing area" testID="notepad-canvas" collapsable={false}>
         {page.tpl === 'lines' && <RulesLayer w={canvas.w} h={canvas.h} />}
         <InkLayer strokes={page.strokes} tpl={page.tpl} ink={ink} vw={vw} vh={vh} w={canvas.w} h={canvas.h} />
-        <LiveLayer live={live} ink={ink} strokeW={PEN_W * scale} />
+        <LiveLayer live={live} ink={ink} strokeW={penW * scale} />
         <EraserCursor cursor={cursor} r={ERASER_R * scale} />
       </View>
     </GestureDetector>

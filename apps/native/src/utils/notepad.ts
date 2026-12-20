@@ -314,15 +314,23 @@ export function loadNotepad(): Promise<NotepadDoc> {
   return loading
 }
 
-/** Saves the document; a failed write keeps the notes in memory (next save retries). */
-export async function saveNotepad(doc: NotepadDoc): Promise<void> {
+let writeChain: Promise<void> = Promise.resolve()
+
+/**
+ * Saves the document; a failed write keeps the notes in memory (the next save
+ * retries). Called at the end of every stroke, so an app killed right after
+ * writing keeps the note. Writes run one after another, so an older document
+ * can never land after a newer one.
+ */
+export function saveNotepad(doc: NotepadDoc): Promise<void> {
   const pruned = pruneEmptyPages(doc)
   notepadHasNotes.set(pruned.pages.some(pageHasInk))
-  if (pruned.pages.length === 1 && !pageHasInk(pruned.pages[0])) {
-    await AsyncStorage.removeItem(NOTEPAD_KEY).catch(() => {})
-    return
-  }
-  await AsyncStorage.setItem(NOTEPAD_KEY, serializeNotepad(pruned)).catch(() => {})
+  const empty = pruned.pages.length === 1 && !pageHasInk(pruned.pages[0])
+  writeChain = writeChain.then(() => (empty
+    ? AsyncStorage.removeItem(NOTEPAD_KEY)
+    : AsyncStorage.setItem(NOTEPAD_KEY, serializeNotepad(pruned))
+  ).catch(() => {}))
+  return writeChain
 }
 
 /** Forgets the notes in memory (the stored copy is removed by the caller with

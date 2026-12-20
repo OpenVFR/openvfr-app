@@ -158,7 +158,7 @@ import { autoFlyThresholds, AUTO_FLY_DEFAULT } from '@open-vfr/shared/autoFlyDet
 import { iasToTas } from '@open-vfr/shared/airspeed'
 import { VerticalProfile, defaultChartHeight, COLLAPSE_THRESHOLD } from '../components/VerticalProfile'
 import { RulerHeaderStart, RulerHeaderEnd, RouteHeaderStart } from '../components/RulerHeaderStats'
-import { ProfileViewToggle, ProfileModeLabel } from '../components/ProfileViewToggle'
+import { ProfileViewToggle, ProfileModeLabel, ProfileNotepadButton } from '../components/ProfileViewToggle'
 import { flightLogProfile, flownCoordinateAt, flownPointAt } from '@open-vfr/shared/flightLogProfile'
 import { parseLogRoute, type FlightLogRoute } from '@open-vfr/shared/flightLogRoute'
 import { AppIcon } from '../components/AppIcon'
@@ -617,6 +617,7 @@ function MapScreenForCountry() {
   const [showNotepad, setShowNotepad] = useState(false)
   const closeNotepad = useCallback(() => setShowNotepad(false), [])
   const openNotepad = useCallback(() => setShowNotepad(true), [])
+  const profileNotepadBtn = useMemo(() => <ProfileNotepadButton onPress={openNotepad} />, [openNotepad])
   // Deadline of the pending return-to-follow (null = none); drives the countdown badge.
   const followReturnAtStore = useMemo(() => createValueStore<number | null>(null), [])
   // A manual zoom pauses auto-zoom until resumed from the tools menu.
@@ -2700,7 +2701,10 @@ function MapScreenForCountry() {
           aircraftProfile={aircraftProfile}
           headerStart={routeHeaderStart}
           headerEnd={flyingActive ? (
-            <ProfileViewToggle label="Ahead" accessibilityLabel="Show the path ahead of the aircraft" onPress={() => setShowWholeRoute(false)} />
+            <>
+              {profileNotepadBtn}
+              <ProfileViewToggle label="Ahead" accessibilityLabel="Show the path ahead of the aircraft" onPress={() => setShowWholeRoute(false)} />
+            </>
           ) : undefined}
           currentDistNm={currentDistNm}
           currentAltFt={bestAltFt ?? undefined}
@@ -2730,8 +2734,11 @@ function MapScreenForCountry() {
               : `${waypoints.length >= 2 ? 'OFF ROUTE · ' : ''}TRK ${String(Math.round(aheadPath.trackDeg)).padStart(3, '0')}°`}
             warn={!aheadPath.onRoute && waypoints.length >= 2} />}
           headerEnd={waypoints.length >= 2 ? (
-            <ProfileViewToggle label="Whole route" accessibilityLabel="Show the whole planned route" onPress={() => setShowWholeRoute(true)} />
-          ) : undefined}
+            <>
+              {profileNotepadBtn}
+              <ProfileViewToggle label="Whole route" accessibilityLabel="Show the whole planned route" onPress={() => setShowWholeRoute(true)} />
+            </>
+          ) : profileNotepadBtn}
           waypoints={aheadWaypoints}
           legOverrides={lookaheadLegOverrides}
           units={settings.units}
