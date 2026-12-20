@@ -401,6 +401,12 @@ async function downloadAssetsNow(
     // The URL first: it waits for the manifest, and the entry (level prefix, expected size) must come from it.
     const url = await remoteUrlForReady(asset.fileName)
     const entry = getCachedTileManifest()?.files?.[asset.fileName]
+    // What this download fetches, from the SAME manifest as its URL: a manifest refreshed during a long transfer
+    // describes a newer file than the bytes arriving, and recording its hash marked an old copy as current.
+    const cc = countryOfFile(asset.fileName)
+    const cycleAtStart = cc && asset.key === 'airspace'
+      ? getCachedTileManifest()?.countries?.[cc]?.['airspace']?.airac_cycle ?? null
+      : null
     const prefix = LEVELED_KEYS.has(asset.key) ? levelPrefix(entry, level) : null
     try {
       await downloadWithStallGuard(url, dest, {
@@ -454,17 +460,14 @@ async function downloadAssetsNow(
       // A copy of this archive under its twin name (next- vs plain) is replaced by this one.
       const twin = archiveTwin(asset.fileName)
       if (twin) { const t = new File(dir, twin); if (t.exists) t.delete(); setLocalLevel(twin, null) }
-      const serverHash = getCachedTileManifest()?.files?.[asset.fileName]?.sha256
-      if (serverHash) {
-        const sidecar = readSidecar()
-        sidecar[asset.fileName] = serverHash
-        writeSidecar(sidecar)
-      }
+      // No hash known for these bytes: any earlier record is dropped (it described the replaced file).
+      const sidecar = { ...readSidecar() }
+      if (entry?.sha256) sidecar[asset.fileName] = entry.sha256
+      else delete sidecar[asset.fileName]
+      writeSidecar(sidecar)
       // The AIRAC cycle the stored airspace belongs to: lets the app tell an expired copy by the date alone, offline.
-      const cc = countryOfFile(asset.fileName)
       if (cc && asset.key === 'airspace') {
-        const cycle = getCachedTileManifest()?.countries?.[cc]?.['airspace']?.airac_cycle ?? null
-        updateDeviceState(s => { if (cycle) s.airac[cc] = cycle; else delete s.airac[cc] })
+        updateDeviceState(s => { if (cycleAtStart) s.airac[cc] = cycleAtStart; else delete s.airac[cc] })
       }
     } catch (err) {
       if (dest.exists) dest.delete()
