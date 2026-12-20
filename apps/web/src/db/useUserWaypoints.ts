@@ -10,15 +10,18 @@ export function useUserWaypoints() {
 
   useEffect(() => {
     let sub: { unsubscribe(): void } | null = null
+    let cancelled = false
     getDb()
       .then((db) => {
+        // Unmounted before the database opened: subscribing now would never be undone.
+        if (cancelled) return
         sub = db.user_waypoints
           .find()
           .sort({ updatedAt: 'asc' })
           .$.subscribe((docs) => setWaypoints(docs.map((d) => d.toJSON())))
       })
       .catch(console.error)
-    return () => { sub?.unsubscribe() }
+    return () => { cancelled = true; sub?.unsubscribe() }
   }, [])
 
   /** Create or update a user waypoint. Returns the persisted id. */

@@ -17,13 +17,16 @@ export function useAircraftProfiles(): AircraftProfilesHook {
 
   useEffect(() => {
     let unsub: (() => void) | null = null
+    let cancelled = false
     getDb().then(db => {
+      // Unmounted before the database opened: subscribing now would never be undone.
+      if (cancelled) return
       const sub = db.aircraft_profiles.find().$.subscribe(docs => {
         setProfiles([...docs].sort((a, b) => a.name.localeCompare(b.name)).map(d => d.toJSON()))
       })
       unsub = () => sub.unsubscribe()
     }).catch(console.error)
-    return () => unsub?.()
+    return () => { cancelled = true; unsub?.() }
   }, [])
 
   const saveProfile = useCallback(async (

@@ -309,7 +309,10 @@ export function useRouteLibrary(): RouteLibraryHook {
 
   useEffect(() => {
     let unsub: (() => void) | null = null
+    let cancelled = false
     getDb().then(db => {
+      // Unmounted before the database opened: subscribing now would never be undone.
+      if (cancelled) return
       const subscription = db.routes.find({
         selector: { id: { $ne: ROUTE_ID } },
       }).$.subscribe(docs => {
@@ -318,7 +321,7 @@ export function useRouteLibrary(): RouteLibraryHook {
       })
       unsub = () => subscription.unsubscribe()
     }).catch(console.error)
-    return () => unsub?.()
+    return () => { cancelled = true; unsub?.() }
   }, [])
 
   const saveRoute = useCallback(async (

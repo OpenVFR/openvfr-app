@@ -340,7 +340,10 @@ export default function FlightLogs({ selectedLogId, onSelect, onClear, importAir
 
   useEffect(() => {
     let sub: { unsubscribe(): void } | null = null
+    let cancelled = false
     getDb().then(db => {
+      // Closed before the database opened: subscribing now would never be undone.
+      if (cancelled) return
       sub = db.flight_logs
         .find({ selector: { endedAt: { $gt: 0 } } })
         .$.subscribe(docs => {
@@ -359,8 +362,8 @@ export default function FlightLogs({ selectedLogId, onSelect, onClear, importAir
           }))
           for (const id of cache.keys()) if (!live.has(id)) cache.delete(id)
         })
-    })
-    return () => sub?.unsubscribe()
+    }).catch(console.error)
+    return () => { cancelled = true; sub?.unsubscribe() }
   }, [])
 
   const sectionActionsFor = (inline: boolean) => (
