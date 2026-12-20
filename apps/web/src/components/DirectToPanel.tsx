@@ -21,9 +21,8 @@ import { loadCountryGeojson } from '@open-vfr/shared/countryData'
 import { FUEL_TAGS } from '@open-vfr/shared/fuelTypes'
 import { IconX } from '@tabler/icons-react'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
-import { runwayMeetsMin } from '@open-vfr/shared/findDestination'
+import { glideReachNm, runwayMeetsMin } from '@open-vfr/shared/findDestination'
 import { runwayInfoFromProps, runwayUsableM } from '@open-vfr/shared/runwayDistances'
-import { glideReachNm } from '../utils/glideReach'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 

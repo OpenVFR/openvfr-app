@@ -132,7 +132,25 @@ export function isGrass(surfaces: string[]) { return surfaces.some(s => s === 'G
 export function hasAvgas(fuel: string[])    { return fuel.some(f => f === 'AVGAS' || f.startsWith('100')) }
 export function hasJet(fuel: string[])      { return fuel.some(f => f === 'A1' || f.startsWith('JET')) }
 
-/** Straight-line glide range in NM, or null when not airborne / no glide data. */
+/** Height above an aerodrome below which it is never offered as a glide target (ft). */
+export const GLIDE_MIN_HEIGHT_FT = 200
+
+/**
+ * Still-air glide distance (NM) to an aerodrome at `elevationFt` from `altFt`
+ * AMSL: the height ABOVE THAT AERODROME times the glide ratio. The range from
+ * the altitude above sea level overstates the reach to every aerodrome above
+ * sea level (by about 4 NM at 1500 ft elevation and 15:1).
+ * null when not at least GLIDE_MIN_HEIGHT_FT above it, or without a glide ratio.
+ */
+export function glideReachNm(altFt: number, elevationFt: number, glideRatio: number): number | null {
+  if (!(glideRatio > 0) || !Number.isFinite(altFt)) return null
+  const heightFt = altFt - (Number.isFinite(elevationFt) ? elevationFt : 0)
+  if (heightFt <= GLIDE_MIN_HEIGHT_FT) return null
+  return (heightFt * glideRatio) / 6076.12
+}
+
+/** Straight-line glide range in NM down to sea level (the panel header), or null when not airborne / no glide data.
+ *  Whether an aerodrome is in reach uses glideReachNm (height above that aerodrome). */
 export function computeGlideRangeNm(
   centre: FindDestCentre,
   aircraftProfile?: Pick<AircraftProfileDocType, 'glideRatio'>,
@@ -170,10 +188,13 @@ export function filterAndSortAerodromes(
     .map(a => {
       const dist    = distanceNm(centre, a)
       const bearing = bearingDeg(centre, a)
+      // Range scales with height: the sea-level range times the share of the height that is above this aerodrome.
+      const altFt = centre.altFt ?? 0
+      const reach = glideRangeNm !== null && altFt > 0 ? glideRangeNm * (altFt - a.elevationFt) / altFt : null
       const withinGlide =
-        glideRangeNm !== null &&
-        dist <= glideRangeNm &&
-        (centre.altFt ?? 0) > a.elevationFt + 200
+        reach !== null &&
+        dist <= reach &&
+        altFt > a.elevationFt + GLIDE_MIN_HEIGHT_FT
       return { ...a, dist, bearing, withinGlide }
     })
     .sort((a, b) => {
