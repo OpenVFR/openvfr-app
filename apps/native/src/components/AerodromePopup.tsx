@@ -551,6 +551,8 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
           {/* ── Wx tab ───────────────────────────────────────────────── */}
           {activeTab === 'wx' && (
             <AerodromeWxSection
+              // A new aerodrome starts with empty OAT / QNH and runway choice (not the previous one's).
+              key={feature.icao}
               icao={feature.icao}
               maxCrosswindKts={maxCrosswindKts}
               lat={feature.lat}

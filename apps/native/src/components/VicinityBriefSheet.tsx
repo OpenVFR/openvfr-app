@@ -221,6 +221,8 @@ export function VicinityBriefSheet({ nearby, regionalNotams, waypoints, position
 
             {selected && tab === 'wx' && (
               <AerodromeWxSection
+                // A new aerodrome starts with empty OAT / QNH and runway choice (not the previous one's).
+                key={selected.icao}
                 icao={selected.icao}
                 lat={selected.lat}
                 lng={selected.lng}
