@@ -323,14 +323,17 @@ export const flightLogs = {
   delete: (id: string): Promise<void> =>
     logWrite(async () => { await migrateLogs(); await AsyncStorage.removeItem(logKey(id)) }),
 
-  /** Remove every stored log (sign-out / account switch). */
-  wipeAll: async (): Promise<void> => {
-    await AsyncStorage.removeItem(KEY.logs)
-    const keys = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(FLIGHT_LOG_KEY_PREFIX))
-    if (keys.length > 0) await AsyncStorage.removeMany(keys)
-    logsMigrated = null
-    notifyLogsChanged()
-  },
+  /**
+   * Remove every stored log (sign-out / account switch). Under the log lock like every other write: a track save or
+   * log close queued before the wipe used to run after it and put the previous account's log back.
+   */
+  wipeAll: (): Promise<void> =>
+    logWrite(async () => {
+      await AsyncStorage.removeItem(KEY.logs)
+      const keys = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(FLIGHT_LOG_KEY_PREFIX))
+      if (keys.length > 0) await AsyncStorage.removeMany(keys)
+      logsMigrated = null
+    }),
 
   // Cloud sync, same rules as the array collections above (local edit newer than the server wins).
   listForSync: (): Promise<FlightLogDocType[]> => readLogsOrThrow(),
