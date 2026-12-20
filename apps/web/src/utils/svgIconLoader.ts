@@ -95,13 +95,18 @@ export async function loadColoredSvgMarkup(svgUrl: string, color: string): Promi
   if (pending) return pending
 
   const promise = (async () => {
-    const res = await fetch(svgUrl)
-    if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${svgUrl}`)
-    let svgText = await res.text()
-    svgText = svgText.replace(/(<svg\b)/, `$1 fill="${color}" color="${color}"`)
-    markupCache.set(key, svgText)
-    markupInFlight.delete(key)
-    return svgText
+    try {
+      const res = await fetch(svgUrl)
+      if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${svgUrl}`)
+      let svgText = await res.text()
+      svgText = svgText.replace(/(<svg\b)/, `$1 fill="${color}" color="${color}"`)
+      markupCache.set(key, svgText)
+      return svgText
+    } finally {
+      // Also after a failure: a rejected promise left here was handed to every later caller, so one failed
+      // fetch (offline at start) kept the icon on its fallback for the rest of the session.
+      markupInFlight.delete(key)
+    }
   })()
   markupInFlight.set(key, promise)
   return promise
