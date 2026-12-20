@@ -1,0 +1,285 @@
+/**
+ * Scene3dLayer — a MapLibre custom layer that draws the 3D scene's own
+ * geometry over the terrain: airspace volumes (glass walls, faint caps,
+ * outlines), the planned route at its altitudes, drop lines and the own
+ * aircraft. Geometry comes ready-made from @open-vfr/shared/scene3d (one
+ * vertex layout, VOLUME_STRIDE floats); this file only uploads and draws.
+ *
+ * Matrix units (MapLibre 6.22, checked against map.project with terrain on):
+ * the custom layer's modelViewProjectionMatrix takes x/y in world pixels
+ * (mercator × worldSize, worldSize = 512 · 2^zoom) and z in metres. The
+ * vertices are mercator offsets from `origin`; worldSize and the origin are
+ * folded into the matrix in float64 every frame (relative-to-origin), so
+ * float32 stays precise close to the ground.
+ *
+ * Draws only when MapLibre renders (no own animation loop): idle stays idle.
+ */
+import type { CustomLayerInterface, Map as MLMap } from 'maplibre-gl'
+import { VOLUME_STRIDE } from '@open-vfr/shared/scene3d/airspaceMesh'
+
+const VS = `#version 300 es
+precision highp float;
+uniform mat4 u_matrix;
+uniform float u_exag;
+uniform vec2 u_band;          // only-my-levels band (m); x > y = off
+uniform float u_hiVol[8];     // volumes being entered / ahead (index, -1 = unused)
+uniform float u_inVol[8];     // volumes the aircraft is in
+uniform float u_selVol;       // tapped / selected volume
+in vec3 a_pos; in vec4 a_col; in float a_t; in float a_vol; in vec2 a_range;
+out vec4 v_col; out float v_t; out float v_emph; out float v_z;
+void main() {
+  v_col = a_col; v_t = a_t; v_z = a_pos.z;
+  float emph = 0.0;
+  if (a_vol >= 0.0) {
+    for (int i = 0; i < 8; i++) {
+      if (abs(u_hiVol[i] - a_vol) < 0.5) emph = max(emph, 1.0);
+      if (abs(u_inVol[i] - a_vol) < 0.5) emph = max(emph, 0.6);
+    }
+    if (abs(u_selVol - a_vol) < 0.5) emph = max(emph, 0.8);
+    // outside the level band: faded (never hidden: it is still airspace)
+    if (u_band.x <= u_band.y && (a_range.x > u_band.y || a_range.y < u_band.x) && emph == 0.0) emph = -1.0;
+  }
+  v_emph = emph;
+  gl_Position = u_matrix * vec4(a_pos.xy, a_pos.z * u_exag, 1.0);
+}`
+
+const FS = `#version 300 es
+precision highp float;
+uniform float u_alpha;
+uniform int u_mode;           // 0 glass wall, 1 flat (caps, lines, route)
+in vec4 v_col; in float v_t; in float v_emph; in float v_z; out vec4 fragColor;
+void main() {
+  float a = u_alpha * v_col.a;
+  if (u_mode == 0) {
+    a *= 0.30 + 0.70 * pow(abs(v_t * 2.0 - 1.0), 5.0);  // limits read stronger than the middle
+    // a faint line every 1,000 ft on the walls: heights can be read off the glass
+    float zz = v_z / 304.8;
+    float d = 0.5 - abs(fract(zz) - 0.5);
+    float line = 1.0 - smoothstep(0.0, fwidth(zz) * 1.2, d);
+    a += line * 0.22 * u_alpha;
+  }
+  if (v_emph > 0.0) a = min(1.0, a * (1.0 + 2.5 * v_emph) + 0.12 * v_emph);
+  if (v_emph < 0.0) a *= 0.18;
+  vec3 c = v_col.rgb;
+  if (v_emph >= 1.0) c = mix(c, vec3(1.0, 0.25, 0.2), 0.35);
+  fragColor = vec4(c * a, a);
+}`
+
+type Gpu = { vao: WebGLVertexArrayObject; buf: WebGLBuffer; count: number; origin: [number, number] }
+
+export interface SceneGeometry {
+  /** Airspace walls+caps triangles; walls first (wallVertexCount). */
+  airspaceTriangles?: Float32Array
+  wallVertexCount?: number
+  airspaceLines?: Float32Array
+  route?: Float32Array
+  drops?: Float32Array
+  aircraft?: Float32Array
+  masts?: Float32Array
+  traffic?: Float32Array
+  curtain?: Float32Array
+  landmarks?: Float32Array
+}
+
+export interface SceneStyle {
+  exaggeration: number
+  showCaps: boolean
+  /** [lowM, highM] only-my-levels band, or null. */
+  band: [number, number] | null
+  highlight: number[]
+  inside: number[]
+  selected: number
+  /** Overall airspace opacity factor (0..1). */
+  opacity: number
+}
+
+const DEFAULT_STYLE: SceneStyle = { exaggeration: 1, showCaps: true, band: null, highlight: [], inside: [], selected: -1, opacity: 1 }
+
+export class Scene3dLayer implements CustomLayerInterface {
+  readonly id: string
+  readonly type = 'custom' as const
+  readonly renderingMode = '3d' as const
+  private map: MLMap | null = null
+  private gl: WebGL2RenderingContext | null = null
+  private prog: WebGLProgram | null = null
+  private loc: Record<string, WebGLUniformLocation | null> = {}
+  private gpu: Partial<Record<'walls' | 'caps' | 'lines' | 'route' | 'drops' | 'aircraft' | 'masts' | 'traffic' | 'curtain' | 'landmarks', Gpu>> = {}
+  private style: SceneStyle = { ...DEFAULT_STYLE }
+
+  constructor(id = 'scene3d') { this.id = id }
+
+  /** Camera of the last frame drawn, for placing screen labels at a 3D point (see project()). */
+  private lastFrame: { M: number[]; ws: number; exag: number } | null = null
+
+  /**
+   * Screen position (CSS px) of a point at altitude `altM` (m AMSL) in the last
+   * frame drawn, or null when it is behind the camera / off screen.
+   */
+  project(lng: number, lat: number, altM: number, mercX: (l: number) => number, mercY: (l: number) => number): { x: number; y: number; depth: number } | null {
+    const f = this.lastFrame, map = this.map
+    if (!f || !map) return null
+    const v = [mercX(lng) * f.ws, mercY(lat) * f.ws, altM * f.exag, 1]
+    const c = [0, 1, 2, 3].map((r) => f.M[r]! * v[0]! + f.M[4 + r]! * v[1]! + f.M[8 + r]! * v[2]! + f.M[12 + r]! * v[3]!)
+    if (c[3]! <= 0) return null
+    const nx = c[0]! / c[3]!, ny = c[1]! / c[3]!
+    if (nx < -1.1 || nx > 1.1 || ny < -1.1 || ny > 1.1) return null
+    const el = map.getCanvas()
+    return { x: ((nx + 1) / 2) * el.clientWidth, y: ((1 - ny) / 2) * el.clientHeight, depth: c[3]! }
+  }
+
+  onAdd(map: MLMap, gl: WebGL2RenderingContext): void {
+    this.map = map
+    this.gl = gl
+    const sh = (t: number, s: string) => {
+      const o = gl.createShader(t)!
+      gl.shaderSource(o, s); gl.compileShader(o)
+      if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(`scene3d shader: ${gl.getShaderInfoLog(o) ?? ''}`)
+      return o
+    }
+    const p = gl.createProgram()!
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, VS))
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS))
+    gl.linkProgram(p)
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`scene3d program: ${gl.getProgramInfoLog(p) ?? ''}`)
+    this.prog = p
+    for (const n of ['u_matrix', 'u_exag', 'u_band', 'u_hiVol', 'u_inVol', 'u_selVol', 'u_alpha', 'u_mode']) this.loc[n] = gl.getUniformLocation(p, n)
+    // Re-upload whatever was set before the layer was added.
+    const pending = this.pending
+    this.pending = null
+    if (pending) this.setGeometry(pending.geom, pending.origin)
+  }
+
+  onRemove(_map: MLMap, gl: WebGL2RenderingContext): void {
+    for (const k of Object.keys(this.gpu) as (keyof typeof this.gpu)[]) this.free(gl, this.gpu[k])
+    this.gpu = {}
+    if (this.prog) gl.deleteProgram(this.prog)
+    this.prog = null
+    this.gl = null
+    this.map = null
+  }
+
+  private pending: { geom: SceneGeometry; origin: [number, number] } | null = null
+
+  private free(gl: WebGL2RenderingContext, g: Gpu | undefined) {
+    if (!g) return
+    gl.deleteBuffer(g.buf)
+    gl.deleteVertexArray(g.vao)
+  }
+
+  private uploadOrigin: [number, number] = [0, 0]
+
+  private upload(data: Float32Array, from = 0, count?: number): Gpu | undefined {
+    const gl = this.gl, p = this.prog
+    if (!gl || !p) return undefined
+    const n = count ?? data.length / VOLUME_STRIDE - from
+    if (n <= 0) return undefined
+    const vao = gl.createVertexArray()!
+    gl.bindVertexArray(vao)
+    const buf = gl.createBuffer()!
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.bufferData(gl.ARRAY_BUFFER, data.subarray(from * VOLUME_STRIDE, (from + n) * VOLUME_STRIDE), gl.STATIC_DRAW)
+    const S = VOLUME_STRIDE * 4
+    const attr = (name: string, size: number, offset: number) => {
+      const l = gl.getAttribLocation(p, name)
+      if (l < 0) return
+      gl.enableVertexAttribArray(l)
+      gl.vertexAttribPointer(l, size, gl.FLOAT, false, S, offset * 4)
+    }
+    attr('a_pos', 3, 0); attr('a_col', 4, 3); attr('a_t', 1, 7); attr('a_vol', 1, 8); attr('a_range', 2, 9)
+    gl.bindVertexArray(null)
+    return { vao, buf, count: n, origin: this.uploadOrigin }
+  }
+
+  /**
+   * Replace geometry (positions relative to `origin`, mercator). Only the parts given are replaced (undefined keeps,
+   * an empty array clears), so a 1 Hz aircraft update does not re-upload the
+   * airspace.
+   */
+  setGeometry(geom: SceneGeometry, origin: [number, number]): void {
+    if (!this.gl) {
+      const prev = this.pending?.geom ?? {}
+      this.pending = { geom: { ...prev, ...geom }, origin }
+      return
+    }
+    const gl = this.gl
+    // Each buffer keeps the origin it was built around, so parts rebuilt at different times never shift.
+    this.uploadOrigin = [origin[0], origin[1]]
+    const replace = (key: keyof typeof this.gpu, g: Gpu | undefined) => { this.free(gl, this.gpu[key]); this.gpu[key] = g }
+    if (geom.airspaceTriangles) {
+      const wc = geom.wallVertexCount ?? geom.airspaceTriangles.length / VOLUME_STRIDE
+      replace('walls', this.upload(geom.airspaceTriangles, 0, wc))
+      replace('caps', this.upload(geom.airspaceTriangles, wc))
+    }
+    if (geom.airspaceLines) replace('lines', this.upload(geom.airspaceLines))
+    if (geom.route) replace('route', this.upload(geom.route))
+    if (geom.drops) replace('drops', this.upload(geom.drops))
+    if (geom.aircraft) replace('aircraft', this.upload(geom.aircraft))
+    if (geom.masts) replace('masts', this.upload(geom.masts))
+    if (geom.traffic) replace('traffic', this.upload(geom.traffic))
+    if (geom.curtain) replace('curtain', this.upload(geom.curtain))
+    if (geom.landmarks) replace('landmarks', this.upload(geom.landmarks))
+    this.map?.triggerRepaint()
+  }
+
+  setStyle(s: Partial<SceneStyle>): void {
+    this.style = { ...this.style, ...s }
+    this.map?.triggerRepaint()
+  }
+
+  render(gl: WebGL2RenderingContext, options: { modelViewProjectionMatrix: ArrayLike<number> }): void {
+    const p = this.prog, map = this.map
+    if (!p || !map) return
+    const M = options.modelViewProjectionMatrix
+    const ws = 512 * Math.pow(2, map.getZoom())
+    this.lastFrame = { M: Array.from(M), ws, exag: this.style.exaggeration }
+    const m = new Float32Array(16)
+    let mo: [number, number] | null = null
+    const setOrigin = (o: [number, number]) => {
+      if (mo && mo[0] === o[0] && mo[1] === o[1]) return
+      mo = o
+      const [ox, oy] = o
+      for (let r = 0; r < 4; r++) {
+        m[r] = M[r]! * ws
+        m[4 + r] = M[4 + r]! * ws
+        m[8 + r] = M[8 + r]!
+        m[12 + r] = M[r]! * ox * ws + M[4 + r]! * oy * ws + M[12 + r]!
+      }
+      gl.uniformMatrix4fv(this.loc.u_matrix!, false, m)
+    }
+    const st = this.style
+    gl.useProgram(p)
+    gl.uniform1f(this.loc.u_exag!, st.exaggeration)
+    gl.uniform2f(this.loc.u_band!, st.band ? st.band[0] : 1, st.band ? st.band[1] : 0)
+    const pad8 = (a: number[]) => { const o = new Float32Array(8).fill(-1); a.slice(0, 8).forEach((v, i) => { o[i] = v }); return o }
+    gl.uniform1fv(this.loc.u_hiVol!, pad8(st.highlight))
+    gl.uniform1fv(this.loc.u_inVol!, pad8(st.inside))
+    gl.uniform1f(this.loc.u_selVol!, st.selected)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LEQUAL)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.disable(gl.CULL_FACE)
+    const draw = (g: Gpu | undefined, mode: number, alpha: number, prim: number, depthWrite: boolean) => {
+      if (!g || alpha <= 0) return
+      setOrigin(g.origin)
+      gl.depthMask(depthWrite)
+      gl.uniform1f(this.loc.u_alpha!, alpha)
+      gl.uniform1i(this.loc.u_mode!, mode)
+      gl.bindVertexArray(g.vao)
+      gl.drawArrays(prim, 0, g.count)
+    }
+    // Solid things first (they write depth), glass after.
+    draw(this.gpu.route, 1, 0.95, gl.TRIANGLES, true)
+    draw(this.gpu.drops, 1, 0.75, gl.TRIANGLES, true)
+    draw(this.gpu.aircraft, 1, 1, gl.TRIANGLES, true)
+    draw(this.gpu.masts, 1, 0.95, gl.TRIANGLES, true)
+    draw(this.gpu.landmarks, 1, 1, gl.TRIANGLES, true)
+    draw(this.gpu.traffic, 1, 1, gl.TRIANGLES, true)
+    draw(this.gpu.curtain, 1, 1, gl.TRIANGLES, false)
+    if (st.showCaps) draw(this.gpu.caps, 1, 0.06 * st.opacity, gl.TRIANGLES, false)
+    draw(this.gpu.walls, 0, 0.40 * st.opacity, gl.TRIANGLES, false)
+    draw(this.gpu.lines, 1, 1 * st.opacity, gl.LINES, false)
+    gl.bindVertexArray(null)
+    gl.depthMask(true)
+  }
+}

@@ -321,7 +321,45 @@ over land and the gap stays unknown; grids built before the flag existed need a 
 
 ### Protomaps POI Limitation
 
-The `pois` layer in Protomaps v4 (wind turbines, churches, towers…) starts at minzoom=16. Our basemap is extracted at `--maxzoom=12`. **Point POIs do not exist in our tiles at all.** Never attempt to style Protomaps `pois` — use OpenAIP for obstacle data instead.
+The `pois` layer in Protomaps v4 (wind turbines, churches, towers…) starts at minzoom=16. Our basemap is extracted at `--maxzoom=12`, so **almost no point POIs are in our tiles**. Never use Protomaps `pois` for obstacles — use OpenAIP for obstacle data instead. The exception is mountain peaks (`kind: peak`, with `elevation` in metres), which the archive does carry from z7; the 3D view labels them.
+
+### 3D view (web)
+
+Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre glue) and `packages/shared/src/scene3d/`
+(pure geometry, unit-tested, ready for a native renderer).
+
+- **Turning it on** (`useScene3d`): `setTerrain` + `setSky` + a raised `maxPitch`, its own DEM source and relief layer,
+  basemap extras (`basemap3d.ts`) and one custom WebGL2 layer (`Scene3dLayer`). Everything goes through the runtime API.
+  Turning it off removes all of it. There is no style reload.
+- **Terrain:** MapLibre takes one `raster-dem` source, but the DEM archives are per country. The `ovfr-dem://` protocol
+  (`terrainDem3d.ts`) answers each tile from the archive of the country under the tile's centre, then any other
+  covering archive, else a flat sea-level tile. The DEM is the hillshade archive (Terrarium, Copernicus GLO-30). It is
+  smoothed for shading and downsampled, so peaks read low: the 3D view says it is not for clearance.
+- **Airspace volumes:** `planAirspaceMesh` → terrain heights for AGL edges (`groundElevationsM`, batched per DEM tile
+  at z9) → `buildAirspaceMesh`. The result is typed arrays: walls, caps and outlines, in mercator offsets from a local
+  origin, z in metres. Limits go through `scene3d/limits3d`: GND/SFC below the terrain, AGL on the terrain, FL with
+  the QNH (`useQnhNear`, METARs of the nearest aerodromes, else 1013 hPa and marked approximate). The 2D layers' own
+  filters decide which polygons are drawn (`airspaceFilter3d.ts` evaluates `AIRSPACE_BASE_FILTERS` with the style-spec's
+  `featureFilter`), together with the altitude ceiling and `airspaceEnded`. Only airspace within 120 km of the focus is
+  built (90 km while following an aircraft), and the focus moves in 30 km steps.
+- **Custom layer:** one shader for everything (vertex layout `VOLUME_STRIDE`). Each buffer keeps the origin it was built
+  around; worldSize and the origin are folded into the matrix in float64 per frame (see the AGENTS.md gotcha on the
+  matrix units). Highlights (entering/inside from the airspace alerts, the level band) are uniforms, so they need no
+  rebuild. Name tags (`sceneLabels.ts`) are a few DOM elements, moved on MapLibre's `render` event with simple screen
+  declutter.
+- **Other 3D content:** the route from `routePath3d` (the vertical profile's `plannedAltitudeLine`), with ribbon,
+  curtain and drop lines; the obstacles the 2D obstacle layer shows in view (`queryRenderedFeatures`) as masts, using
+  `effectiveHeight` for unknown heights; the landmarks the landmark layer shows as small models (`landmarkModels`; their
+  `landmarks-icon` symbols get `icon-opacity` 0 while 3D is on, so they stay tappable); line-like geometry is sized
+  in screen pixels at the current zoom and rebuilt per half zoom level; live traffic at its altitude; the own aircraft (GPS, simulator or the route
+  preview `useRoutePreview`). Buildings are `fill-extrusion` on the basemap's `buildings` layer from z12; peaks come from
+  `pois`.
+- **Camera:** `scene3d/camera3d.cameraPose` (chase / pilot / overview) → `calculateCameraOptionsFromCameraLngLatAltRotation`
+  → `jumpTo`, once per position update. Smooth motion adds `SMOOTH_FPS` frames until the next fix, never a free-running
+  loop. A gesture by hand pauses following for `FOLLOW_PAUSE_MS`. The 2D follow in `MapView` is skipped while 3D is on.
+  In flight the map renders at a pixel ratio of at most 1.5.
+- **Native:** not built yet. MapLibre Native has no 3D terrain in a release (`feature/terrain-3d`) and the React
+  Native wrapper has no custom layers. The shared `scene3d` geometry is renderer-independent for when one is chosen.
 
 ---
 

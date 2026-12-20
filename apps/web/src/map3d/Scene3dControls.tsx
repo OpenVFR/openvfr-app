@@ -1,0 +1,150 @@
+/**
+ * On-map controls of the 3D view, laid out for a tablet held in the cockpit:
+ * one bar at the bottom centre with large touch targets, an options sheet
+ * above it, and a short note saying what the picture is (and is not).
+ *
+ * - Flying: camera (Behind / Cockpit / High), Follow after a hand gesture.
+ * - Planning with a route: play the route preview, speed, a position slider.
+ * - Always: tilt up / down, reset, options, leave 3D.
+ */
+import { useState } from 'react'
+import {
+  IconPlayerPlayFilled, IconPlayerPauseFilled, IconPlayerStopFilled, IconChevronUp, IconChevronDown,
+  IconAdjustmentsHorizontal, IconX, IconFocus2,
+} from '@tabler/icons-react'
+import type { View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
+import { LEVEL_BAND_OPTIONS_FT } from '@open-vfr/shared/scene3d/view3dSettings'
+import type { CameraView3d } from '@open-vfr/shared/scene3d/camera3d'
+import { formatNumber } from '@open-vfr/shared/formatNumber'
+import type { Scene3dState } from './useScene3d'
+import { PREVIEW_SPEEDS, type RoutePreview } from './useRoutePreview'
+import css from './Scene3dControls.module.css'
+
+const VIEW_LABEL: Record<CameraView3d, string> = { chase: 'Behind', pilot: 'Cockpit', overview: 'High' }
+const NEXT_VIEW: Record<CameraView3d, CameraView3d> = { chase: 'pilot', pilot: 'overview', overview: 'chase' }
+const ICON = { size: 22, stroke: 1.8 } as const
+
+function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className={css.toggle} title={hint}>
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <span>{label}</span>
+    </label>
+  )
+}
+
+function Chips<T extends string | number>({ value, options, label, onChange }: { value: T; options: readonly T[]; label: (v: T) => string; onChange: (v: T) => void }) {
+  return (
+    <div className={css.chips} role="radiogroup">
+      {options.map((o) => (
+        <button key={String(o)} type="button" role="radio" aria-checked={o === value}
+          className={`${css.chip} ${o === value ? css.chipOn : ''}`} onClick={() => onChange(o)}>{label(o)}</button>
+      ))}
+    </div>
+  )
+}
+
+export default function Scene3dControls({ state, settings, onSettings, preview, flying, onExit }: {
+  state: Scene3dState
+  settings: View3dSettings
+  onSettings: (patch: Partial<View3dSettings>) => void
+  /** Present when a route can be previewed (not flying, a route of 2+ points). */
+  preview: RoutePreview | null
+  flying: boolean
+  onExit: () => void
+}) {
+  const [sheet, setSheet] = useState(false)
+  const showCamera = flying || !!preview?.position
+  const qnhText = state.qnh
+    ? `FL on QNH ${formatNumber(Math.round(state.qnh.qnhHpa))}`
+    : 'FL on 1013 hPa (no QNH)'
+
+  return (
+    <>
+      <div className={css.note} role="note">
+        <strong>3D</strong> · not for navigation{flying ? '' : ` · terrain is generalised · ${qnhText}`}
+        {state.building ? ' · building…' : ''}
+      </div>
+
+      {sheet && (
+        <div className={css.sheet} role="dialog" aria-label="3D view options">
+          <div className={css.sheetHead}>
+            <span>3D view</span>
+            <button type="button" className={css.iconBtn} onClick={() => setSheet(false)} aria-label="Close options"><IconX {...ICON} /></button>
+          </div>
+          <div className={css.section}>
+            <div className={css.heading}>Airspace</div>
+            <Toggle label="Volumes" hint="Airspace as volumes between their published floor and ceiling" on={settings.volumes} onChange={(v) => onSettings({ volumes: v })} />
+            <Toggle label="Ceilings" hint="Faint surfaces at ceilings and raised floors" on={settings.caps} onChange={(v) => onSettings({ caps: v })} />
+            <Toggle label="Fade other levels" hint="Fade airspace wholly above or below your altitude (planned levels when not flying)" on={settings.levelBand} onChange={(v) => onSettings({ levelBand: v })} />
+            {settings.levelBand && (
+              <Chips value={settings.levelBandFt} options={LEVEL_BAND_OPTIONS_FT} label={(v) => `±${formatNumber(v)} ft`} onChange={(v) => onSettings({ levelBandFt: v })} />
+            )}
+          </div>
+          <div className={css.section}>
+            <div className={css.heading}>Terrain</div>
+            <Toggle label="Relief shading" on={settings.relief} onChange={(v) => onSettings({ relief: v })} />
+            <Toggle label="Buildings" hint="Buildings from the basemap at their height, when zoomed in. Heights are often estimated." on={settings.buildings} onChange={(v) => onSettings({ buildings: v })} />
+            <Toggle label="Peaks" hint="Mountain peaks with their elevation" on={settings.peaks} onChange={(v) => onSettings({ peaks: v })} />
+            <div className={css.row}>
+              <span className={css.rowLabel}>Height scale</span>
+              <Chips value={settings.exaggeration} options={[1, 1.5, 2] as const} label={(v) => `${v}×`} onChange={(v) => onSettings({ exaggeration: v })} />
+            </div>
+          </div>
+          <div className={css.section}>
+            <div className={css.heading}>Camera</div>
+            <Chips value={settings.view} options={['chase', 'pilot', 'overview'] as const} label={(v) => VIEW_LABEL[v]} onChange={(v) => onSettings({ view: v })} />
+            <Toggle label="Smooth motion" hint="A few extra frames between position updates. Uses more battery." on={settings.smooth} onChange={(v) => onSettings({ smooth: v })} />
+          </div>
+          <p className={css.fine}>
+            Heights are approximate: terrain is a generalised model (peaks can read low) and flight levels are placed with the
+            QNH shown, at standard temperature. Never use this view to judge terrain or obstacle clearance.
+          </p>
+        </div>
+      )}
+
+      {/* In flight the bar sits at the bottom left, clear of the alerts and of the aircraft (lower middle) */}
+      <div className={`${css.bar} ${flying ? css.barFlying : ''}`}>
+        {preview && !flying && (
+          <div className={css.group}>
+            {preview.playing
+              ? <button type="button" className={`${css.btn} ${css.on}`} onClick={preview.pause} aria-label="Pause route preview"><IconPlayerPauseFilled {...ICON} /></button>
+              : <button type="button" className={css.btn} onClick={preview.play} aria-label="Play route preview" title="Fly the planned route in 3D"><IconPlayerPlayFilled {...ICON} /></button>}
+            {preview.position && (
+              <>
+                <button type="button" className={css.btn} onClick={preview.stop} aria-label="Stop route preview"><IconPlayerStopFilled {...ICON} /></button>
+                <input className={css.slider} type="range" min={0} max={Math.max(0.1, preview.totalNm)} step={0.1} value={preview.distNm}
+                  aria-label="Position along the route" onChange={(e) => preview.seek(Number(e.target.value))} />
+                <button type="button" className={`${css.btn} ${css.speed}`} aria-label={`Preview speed ${preview.speed} times, change`}
+                  onClick={() => preview.setSpeed(PREVIEW_SPEEDS[(PREVIEW_SPEEDS.indexOf(preview.speed) + 1) % PREVIEW_SPEEDS.length]!)}>{preview.speed}×</button>
+              </>
+            )}
+          </div>
+        )}
+        {showCamera && (
+          <div className={css.group}>
+            {flying
+              ? <button type="button" className={`${css.btn} ${css.wide}`} aria-label={`Camera: ${VIEW_LABEL[settings.view]}. Change`}
+                  onClick={() => onSettings({ view: NEXT_VIEW[settings.view] })}><span className={css.camLabel}>{VIEW_LABEL[settings.view]}</span></button>
+              : <Chips value={settings.view} options={['chase', 'pilot', 'overview'] as const} label={(v) => VIEW_LABEL[v]} onChange={(v) => onSettings({ view: v })} />}
+            {state.followPausedUntil != null && (
+              <button type="button" className={`${css.btn} ${css.wide} ${css.attn}`} onClick={state.resumeFollow}>
+                <IconFocus2 {...ICON} /><span>Follow</span>
+              </button>
+            )}
+          </div>
+        )}
+        <div className={css.group}>
+          {!flying && <>
+            <button type="button" className={css.btn} onClick={() => state.tilt(10)} aria-label="Tilt towards the horizon"><IconChevronUp {...ICON} /></button>
+            <button type="button" className={css.btn} onClick={() => state.tilt(-10)} aria-label="Tilt towards straight down"><IconChevronDown {...ICON} /></button>
+          </>}
+          <button type="button" className={`${css.btn} ${sheet ? css.on : ''}`} onClick={() => setSheet((s) => !s)} aria-label="3D view options" aria-expanded={sheet}>
+            <IconAdjustmentsHorizontal {...ICON} />
+          </button>
+          <button type="button" className={`${css.btn} ${css.wide}`} onClick={onExit} aria-label="Back to the 2D map"><span className={css.twoD}>2D</span></button>
+        </div>
+      </div>
+    </>
+  )
+}

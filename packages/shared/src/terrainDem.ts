@@ -237,6 +237,42 @@ export class PmtilesDem implements ElevationLookup {
     const m = await this.elevationM(lat, lng)
     return m == null ? null : Math.round(m * FT_PER_M)
   }
+
+  /**
+   * Ground elevation (m) of many points at once: `lngLat` holds lng, lat pairs; the result has one value per pair,
+   * NaN outside coverage / on a failed read. Points are grouped by DEM tile, so every tile is read and decoded once
+   * however many points fall in it (the per-point lookup would thrash the small LRU for a long airspace outline).
+   * `maxZoom` caps the zoom read (coarser = fewer tiles); `concurrency` tiles are in flight at once.
+   */
+  async elevationsM(lngLat: ArrayLike<number>, opts: { maxZoom?: number; concurrency?: number; signal?: AbortSignal } = {}): Promise<Float32Array> {
+    const n = Math.floor(lngLat.length / 2)
+    const out = new Float32Array(n).fill(NaN)
+    if (n === 0) return out
+    const h = await this.getHeader()
+    if (h.tileType !== 2 /* PNG */) return out
+    const z = Math.min(h.maxZoom, opts.maxZoom ?? h.maxZoom)
+    const groups = new Map<string, { x: number; y: number; idx: number[]; px: number[] }>()
+    for (let i = 0; i < n; i++) {
+      const lng = lngLat[2 * i]!, lat = lngLat[2 * i + 1]!
+      if (!(lng >= h.minLon && lng <= h.maxLon && lat >= h.minLat && lat <= h.maxLat)) continue
+      const t = latLngToTilePixel(lat, lng, z)
+      const key = `${t.x}/${t.y}`
+      let g = groups.get(key)
+      if (!g) { g = { x: t.x, y: t.y, idx: [], px: [] }; groups.set(key, g) }
+      g.idx.push(i); g.px.push(t.py * TILE_PX + t.px)
+    }
+    const queue = [...groups.values()]
+    const worker = async () => {
+      for (let g = queue.shift(); g; g = queue.shift()) {
+        if (opts.signal?.aborted) return
+        const dem = await this.tile(z, g.x, g.y).catch(() => null)
+        if (!dem) continue
+        for (let k = 0; k < g.idx.length; k++) out[g.idx[k]!] = dem[g.px[k]!] ?? NaN
+      }
+    }
+    await Promise.all(Array.from({ length: Math.max(1, opts.concurrency ?? 4) }, worker))
+    return out
+  }
 }
 
 /** How far (km) the coarse country outlines (countryShapes, ~3-4 km simplification) may be off the real border. */

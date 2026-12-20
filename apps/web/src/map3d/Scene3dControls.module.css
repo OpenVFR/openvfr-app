@@ -1,0 +1,91 @@
+/* 3D view controls: tablet first (44 px touch targets), bottom centre above the scale pill. */
+.bar {
+  /* bottom left: the middle of the picture (the aircraft, the terrain ahead) stays clear */
+  position: absolute; left: 10px; bottom: 46px; z-index: 6;
+  display: flex; flex-wrap: wrap-reverse; justify-content: flex-start; align-items: center; gap: 8px;
+  max-width: calc(100% - 220px);
+  font-size: 14px;
+  pointer-events: none;
+}
+.barFlying { max-width: calc(100% - 200px); }
+.camLabel { min-width: 64px; font-weight: 600; }
+.group {
+  display: flex; align-items: center; gap: 4px; padding: 4px;
+  background: var(--surface-elevated); color: var(--text-primary);
+  border: 1px solid var(--border-default); border-radius: 12px;
+  box-shadow: var(--shadow-panel);
+  pointer-events: auto;
+}
+.btn, .iconBtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-width: 44px; height: 44px; padding: 0 6px;
+  background: transparent; color: var(--text-primary);
+  border: 1px solid transparent; border-radius: 9px; cursor: pointer;
+  touch-action: manipulation;
+}
+.btn:hover { background: var(--surface-hover); }
+.btn:active { background: var(--surface-active); }
+.on { color: var(--accent-blue); border-color: var(--accent-blue); }
+.wide { padding: 0 12px; }
+.attn { color: var(--accent-blue); border-color: var(--accent-blue); font-weight: 600; }
+.twoD { font-weight: 800; letter-spacing: 0.02em; }
+
+.chips { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--surface-base); }
+.chip {
+  min-width: 44px; height: 40px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--text-secondary); cursor: pointer; touch-action: manipulation;
+}
+.chipOn { background: var(--surface-active); color: var(--text-primary); border-color: var(--accent-blue); font-weight: 600; }
+
+.slider { width: clamp(90px, 14vw, 220px); height: 44px; accent-color: var(--accent-blue); }
+.speed { min-width: 52px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.note {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 5;
+  max-width: min(560px, calc(100% - 140px));
+  text-align: center;
+  padding: 6px 10px; border-radius: 8px;
+  background: var(--surface-overlay); color: var(--text-secondary);
+  font-size: 12px; line-height: 1.35;
+  pointer-events: none;
+}
+.note strong { color: var(--text-primary); }
+
+.sheet {
+  position: absolute; left: 48px; bottom: 104px; z-index: 7;
+  width: min(660px, calc(100% - 180px)); max-height: calc(100% - 150px); overflow-y: auto;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 18px; padding: 12px 14px 14px;
+  background: var(--surface-elevated); color: var(--text-primary);
+  border: 1px solid var(--border-strong); border-radius: 14px;
+  box-shadow: var(--shadow-heavy);
+  font-size: 14px;
+}
+.sheetHead { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 16px; }
+.section { display: flex; flex-direction: column; gap: 6px; }
+.heading { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }
+.toggle { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+.toggle input { width: 22px; height: 22px; accent-color: var(--accent-blue); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.rowLabel { color: var(--text-secondary); }
+.fine { grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); line-height: 1.4; }
+
+/* Phone / narrow portrait: the bar takes the full width, the note shortens. */
+@media (max-width: 700px) {
+  .bar { max-width: calc(100% - 70px); bottom: 44px; }
+  .sheet { width: calc(100% - 20px); }
+  .note { font-size: 11px; max-width: calc(100% - 90px); }
+}
+
+/* Name tags at a 3D point (sceneLabels.ts). Positioned by transform; the tip points at the anchor. */
+.labels { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
+.tag {
+  position: absolute; left: 0; top: 0;
+  padding: 3px 7px 4px; margin-top: -6px;
+  background: var(--surface-overlay); color: var(--text-primary);
+  border-left: 3px solid var(--tag-color, var(--accent-blue)); border-radius: 6px;
+  box-shadow: var(--shadow-panel);
+  font-size: 12px; line-height: 1.2; white-space: nowrap;
+}
+.tagTitle { font-weight: 700; letter-spacing: 0.01em; }
+.tagSub { color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tagHot { outline: 2px solid var(--accent-red); }

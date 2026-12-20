@@ -16,7 +16,7 @@ import MapToolbar, { type ToolGroupDef, type ToolItem } from './MapToolbar'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   IconCurrentLocation, IconCurrentLocationFilled, IconHome, IconPlaneDeparture, IconPlaneArrival,
-  IconRulerMeasure, IconSearch, IconNews, IconMapPinPlus,
+  IconRulerMeasure, IconSearch, IconNews, IconMapPinPlus, IconBadge3d,
   IconZoomScan, IconArrowBigRight, IconX } from '@tabler/icons-react'
 
 // Map control button glyphs (Tabler Icons). The imperative MapLibre buttons
@@ -183,6 +183,7 @@ import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/d
 import css from './MapView.module.css'
 import MapInfoBar from './MapInfoBar'
 import MapCompass from './MapCompass'
+import Scene3dView from '../map3d/Scene3dView'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { truePosition } from '@open-vfr/shared/symbolDeclutter'
 import { glideReachNm } from '@open-vfr/shared/findDestination'
@@ -434,6 +435,7 @@ const NOTAM_HINT_POLL_MS = 5 * 60_000
 
 // Stable empty list for alert categories the pilot turned off.
 const NO_ALERTS: never[] = []
+const NO_TRAFFIC: never[] = []
 
 /** Route point for a clicked navaid / reporting point (popup's route action). */
 function pointRouteWp(feat: maplibregl.MapGeoJSONFeature, name: string): RouteWaypoint {
@@ -1646,6 +1648,12 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // Ref so the map click handler (registered once) always sees latest targets.
   const trafficTargetsRef = useRef(trafficTargets)
   useEffect(() => { trafficTargetsRef.current = trafficTargets }, [trafficTargets])
+
+  // ── 3D view (map3d/Scene3dView): its own component, so its state never re-renders this screen ──
+  const [view3d, setView3d] = useState(false)
+  const view3dRef = useRef(false)
+  view3dRef.current = view3d
+  const exit3d = useCallback(() => setView3d(false), [])
 
   const regionalNotamsState = useRegionalNotamsState(regionalNotamsEnabled && mapReady, notamRegions)
   const regionalNotamsAll = regionalNotamsState.notams
@@ -4201,8 +4209,10 @@ export default function MapView({ auth }: { auth: AuthState }) {
     map.on('dragstart', onDragStart)
     map.on('dragend',   onDragEnd)
     map.on('movestart', onMoveStart)
-    map.on('pitchstart', disableFollow)
-    map.on('rotatestart', disableFollow)
+    // Only gestures: a programmatic pitch / turn (the 3D follow camera, track up) is not the pilot taking over.
+    const onPitchRotateStart = (e: { originalEvent?: unknown }) => { if (e.originalEvent) disableFollow() }
+    map.on('pitchstart', onPitchRotateStart)
+    map.on('rotatestart', onPitchRotateStart)
     // A pilot zoom (not a pan) pauses auto-zoom.
     const onZoomStart = (e: { originalEvent?: unknown }) => {
       if (e.originalEvent && flyingModeRef.current !== 'off' && !autoZoomPausedRef.current) setAutoZoomPaused(true)
@@ -4218,8 +4228,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
       map.off('dragstart', onDragStart)
       map.off('dragend',   onDragEnd)
       map.off('movestart', onMoveStart)
-      map.off('pitchstart', disableFollow)
-      map.off('rotatestart', disableFollow)
+      map.off('pitchstart', onPitchRotateStart)
+      map.off('rotatestart', onPitchRotateStart)
       map.off('zoomstart', onZoomStart)
       clearTimeout(dragEndTimer)
       clearTimeout(followReturnTimer)
@@ -5078,7 +5088,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // Optionally pan / rotate to follow. The map moves in steps, not on every
     // position tick: only after the aircraft has moved a meaningful distance
     // across the screen or the map heading is off by 15 deg (recenterNeeded).
-    if (followAircraft) {
+    // In 3D the 3D camera follows (useScene3d); the 2D follow would fight it.
+    if (followAircraft && !view3dRef.current) {
       const legBearing =
         routeWaypoints.length >= 2 && activeWpIdx > 0 && activeWpIdx < routeWaypoints.length
           ? bearingDeg(routeWaypoints[activeWpIdx - 1], routeWaypoints[activeWpIdx])
@@ -5487,6 +5498,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           // Brief is the most-used lookup, so it stays one tap away on the map.
           const solos: ToolItem[] = [
             { id: 'brief', label: 'Brief', description: 'Frequencies, weather and NOTAMs for the aerodromes near you or the map centre', icon: <IconNews {...CTRL_ICON} />, active: showVicinityBrief, onSelect: () => setShowVicinityBrief(m => !m) },
+            { id: '3d', label: view3d ? '2D map' : '3D view', description: view3d ? 'Back to the flat map' : 'Terrain and airspace in 3D, the route at its altitudes; follows you in flight. Not for navigation.', icon: <IconBadge3d {...CTRL_ICON} />, active: view3d, onSelect: () => setView3d(v => !v) },
           ]
           return <MapToolbar groups={groups} solos={solos} />
         })(), toolbarHost)}
@@ -5497,6 +5509,23 @@ export default function MapView({ auth }: { auth: AuthState }) {
           canCourse={routeWaypoints.length >= 2}
           onOrientationChange={handleOrientation}
         />
+        {view3d && mapReady && (
+          <Scene3dView
+            map={mapRef.current}
+            visibility={visibility}
+            ceilingFt={ceilingFt}
+            waypoints={routeWaypoints}
+            legOverrides={legOverrides}
+            defaultAltFt={selectedAircraftProfile?.cruiseAltFt || 3500}
+            cruiseKts={selectedAircraftProfile?.cruiseIas || 100}
+            flying={flyingMode !== 'off'}
+            position={flyingMode !== 'off' ? gpsPosition : null}
+            alerts={flyingMode !== 'off' ? airspaceAlerts : NO_ALERTS}
+            satellite={basemapMode === 'satellite'}
+            traffic={trafficEnabled ? trafficTargets : NO_TRAFFIC}
+            onExit={exit3d}
+          />
+        )}
         <MapInfoBar map={mapReady ? mapRef.current : null} ceilingFt={ceilingFt} units={units} windLabel={windEnabled ? windOverlay.label : undefined} windSurface={windSurface} onToggleWindSurface={() => setWindSurface((v) => !v)} />
 
       {/* ── Data-update notification banner ──────────────────────────── */}
