@@ -25,6 +25,7 @@
     "./aerodromeId":     "./src/aerodromeId.ts",
     "./pprMode":         "./src/pprMode.ts",
     "./airspaceColors":  "./src/airspaceColors.ts",
+    "./airspaceAlertLabels": "./src/airspaceAlertLabels.ts",
     "./aerodromeSymbol": "./src/aerodromeSymbol.ts",
     "./airspaceAltitude": "./src/airspaceAltitude.ts",
     "./lookahead": "./src/lookahead.ts",

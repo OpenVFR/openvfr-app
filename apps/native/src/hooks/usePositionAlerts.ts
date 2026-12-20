@@ -42,7 +42,7 @@ import { filterDismissed } from '@open-vfr/shared/alertDismiss'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
 import { updateClimbRate, type ClimbState } from '@open-vfr/shared/climbRate'
 import { onPlannedCourse } from '@open-vfr/shared/plannedCourse'
-import { applyAirspaceLevel, DEFAULT_AIRSPACE_LEVELS, noticeWanted, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
+import { airspaceSeverity, applyAirspaceLevel, DEFAULT_AIRSPACE_LEVELS, noticeWanted, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import { useMefGrids } from './useMefGrids'
 import type { RouteWaypoint } from '@open-vfr/shared/types'
 import { pointInPolygon } from '@open-vfr/shared/airspaceGeometry'
@@ -107,13 +107,9 @@ export type AirspaceNotification = {
   direction: NotificationDirection; severity: WarningSeverity; expiresAt: number
 }
 
-function getSeverity(cls: string): WarningSeverity {
-  // Follows the usual chart-warning convention: prohibited/restricted/danger and
-  // class A red; class B, C, D yellow. E/F are advisory and stay informational (blue).
-  if (cls === 'R' || cls === 'TRA' || cls === 'A') return 'red'
-  if (cls === 'B' || cls === 'C' || cls === 'D')   return 'yellow'
-  return 'blue'
-}
+// Prohibited/restricted/danger/TRA and class A red; clearance airspace (B, C, D,
+// controlled of unknown class) yellow; the rest blue (shared with web).
+const getSeverity = (cls: string): WarningSeverity => airspaceSeverity(cls)
 
 // ── Feature record types ────────────────────────────────────────────────────
 type AirspaceFeature = {

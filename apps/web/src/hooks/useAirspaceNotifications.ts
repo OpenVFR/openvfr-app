@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import type { AlertPosition } from './useAirspaceWarnings'
-import { DEFAULT_AIRSPACE_LEVELS, noticeWanted, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
+import { DEFAULT_AIRSPACE_LEVELS, airspaceSeverity, noticeWanted, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
 import { useSafetyCountries } from '../utils/countryData'
@@ -41,13 +41,9 @@ export type AirspaceNotification = {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-function getSeverity(cls: string): NotificationSeverity {
-  // Follows the usual chart-warning convention: prohibited/restricted/danger and
-  // class A red; class B, C, D yellow. E/F are advisory and stay informational (blue).
-  if (cls === 'R' || cls === 'TRA' || cls === 'A') return 'red'
-  if (cls === 'B' || cls === 'C' || cls === 'D')   return 'yellow'
-  return 'blue'
-}
+// Prohibited/restricted/danger/TRA and class A red; clearance airspace (B, C, D,
+// controlled of unknown class) yellow; the rest blue (shared with native).
+const getSeverity = (cls: string): NotificationSeverity => airspaceSeverity(cls)
 
 function pointInRing(lat: number, lng: number, ring: number[][]): boolean {
   let inside = false

@@ -26,6 +26,7 @@ import { legSpans, legMsaList, legBelowMsa } from './legLevelDrag'
 import { airspaceCategory, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels, type AirspaceCategory } from './airspaceAlertLevel'
 import { type RouteWaypoint, type LegOverride, type AircraftProfileDocType, type AssistantReview } from './types'
 import { landingPoints } from './routeCalc'
+import { isClasslessControlled, needsClearance } from './airspaceColors'
 import { hasVhfRadio } from './icaoFlightPlan'
 import type { MefGrid } from './mefGrid'
 import { waterStretches } from './waterGlide'
@@ -67,9 +68,10 @@ const ZONE_NAMES = ['ATZ', 'RMZ', 'TMZ']
 const ACTIVITY_CLASSES = new Set(['GLDR', 'MODEL', 'PARA', 'NRA', 'LFA'])
 const RED_CATEGORIES = new Set<AirspaceCategory>(['restricted', 'classA'])
 
-/** Airspace worth checking: ICAO classes A-F, restricted, zones, glider/model. Plain class G / FIR is not. */
+/** Airspace worth checking: ICAO classes A-F, controlled airspace of unknown class, restricted, zones, glider/model. Plain
+ *  class G / FIR is not. */
 function isCheckedAirspace(cls: string, type: string): boolean {
-  return /^[A-F]$/.test(cls) || RESTRICTED_CLASSES.has(cls) || ACTIVITY_CLASSES.has(cls)
+  return /^[A-F]$/.test(cls) || isClasslessControlled(cls) || RESTRICTED_CLASSES.has(cls) || ACTIVITY_CLASSES.has(cls)
     || ZONE_NAMES.includes(cls) || ZONE_NAMES.includes(type)
 }
 const DEFAULT_ALT_FT = 3500
@@ -305,7 +307,7 @@ export function computeWarnings(
       const level: WarningLevel = setting === 'info' ? 'info' : RED_CATEGORIES.has(category) ? 'danger' : 'warn'
       // Equipment the aircraft lacks for this airspace: a hard stop, not a reminder.
       const zone = band.class === 'TMZ' || band.type === 'TMZ' ? 'TMZ' : band.class === 'RMZ' || band.type === 'RMZ' ? 'RMZ' : null
-      const controlled = /^[A-D]$/.test(band.class)
+      const controlled = needsClearance(band.class)
       const noXpdr  = aircraft?.transponder === 'none'
       const noRadio = aircraft ? hasVhfRadio(aircraft) === false : false
       const lacks = zone === 'TMZ' && noXpdr ? 'transponder' as const

@@ -30,6 +30,11 @@ describe('pointsNear', () => {
     expect(r[0]!.identifier).toBe('NAV')
     expect(r[0]!.controlledAbove).toEqual({ name: 'TEST TMA', cls: 'C', floorFt: 1500 })
   })
+  it('counts controlled airspace of unknown class as controlled airspace above a point', () => {
+    const classless = { ...tma, features: [{ ...tma.features[0]!, properties: { class: 'TMA', type: 'TMA', name: 'X TMA', lower_ft: 2000, upper_ft: 9500 } }] }
+    const r = pointsNearPosition(all, { lat: 59.05, lng: 17.5 }, 10, { airspace: classless })
+    expect(r[0]!.controlledAbove).toEqual({ name: 'X TMA', cls: 'TMA', floorFt: 2000 })
+  })
   it('along a leg, with side and distance along', () => {
     const r = pointsNearLeg(all, { lat: 59, lng: 17, name: 'ESAA' }, { lat: 59, lng: 18, name: 'ESBB' }, 12, { kinds: ['landmark', 'waypoint'] })
     const church = r.find(p => p.identifier === 'LM/Byns kyrka')!

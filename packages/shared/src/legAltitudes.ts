@@ -19,9 +19,8 @@ import type { RouteWaypoint } from './routeCalc'
 import { magneticBearingDeg } from './routeCalc'
 import type { AirspaceCrossSection, MsaPoint, TerrainPoint } from './virtualRadarCalc'
 import type { LegSpan } from './legLevelDrag'
+import { isClasslessControlled, needsClearance } from './airspaceColors'
 
-/** Airspace classes that need an ATC clearance for VFR. */
-const CLEARANCE_CLASSES = new Set(['A', 'B', 'C', 'D'])
 /** Restricted classes (the profile bands already carry the display class: danger areas are 'R'). */
 const RESTRICTED_CLASSES = new Set(['R', 'TRA', 'P'])
 /** By type, 'D' is a danger area; as a class 'D' is ICAO class D (controlled), never restricted. */
@@ -143,7 +142,7 @@ const fmt = (ft: number) => `${ft.toLocaleString('en-US')} ft`
 const span = (from: number, to: number, len: number) =>
   from <= 0.5 && to >= len - 0.5 ? 'the whole leg' : `NM ${Math.round(from)}-${Math.round(to)} of the leg`
 const where = (a: { fromNm: number; toNm: number }, len: number) => span(a.fromNm, a.toNm, len)
-const label = (a: LegAirspace) => `${a.name} (class ${a.cls}, ${fmt(a.lowerFt)}-${fmt(a.upperFt)}${a.freq ? `, ${a.freq}` : ''})`
+const label = (a: LegAirspace) => `${a.name} (${isClasslessControlled(a.cls) ? `${a.type || a.cls}, class unknown` : `class ${a.cls}`}, ${fmt(a.lowerFt)}-${fmt(a.upperFt)}${a.freq ? `, ${a.freq}` : ''})`
 const covers = (a: LegAirspace, from: number, to: number) => a.fromNm <= from + 0.01 && a.toNm >= to - 0.01
 
 function maxMsa(msaPts: readonly MsaPoint[], from: number, to: number): number {
@@ -313,7 +312,8 @@ export function legAltitudes(input: LegAltitudesInput): LegAltitude[] {
         fromNm: Math.max(0, x.entryNm - s.fromNm), toNm: Math.min(len, x.exitNm - s.fromNm),
       }))
       .filter(x => x.lowerFt < MAX_SUGGEST_FT)
-    const clearance = over.filter(x => CLEARANCE_CLASSES.has(x.cls))
+    // ATC clearance for VFR: classes A-D, and controlled airspace whose class the data does not give (assume the stricter case)
+    const clearance = over.filter(x => needsClearance(x.cls))
     const fromSurface = clearance.filter(x => x.lowerFt <= 0)
     const controlled = clearance.filter(x => x.lowerFt > 0).sort((p, q) => p.lowerFt - q.lowerFt)
     const restricted = over.filter(x => RESTRICTED_CLASSES.has(x.cls) || RESTRICTED_TYPES.has(x.type))

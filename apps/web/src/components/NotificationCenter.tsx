@@ -13,6 +13,7 @@
  *   - WaypointReminderToast   (transient, single item, 30s auto-dismiss)
  */
 
+import { airspaceAlertBadge, airspaceNoticeBadge } from '@open-vfr/shared/airspaceAlertLabels'
 import { useUnits } from '../db/useSettings'
 import { airspaceLimitLabel } from '@open-vfr/shared/units'
 import { useEffect, useState } from 'react'
@@ -50,29 +51,9 @@ interface Item extends StableTiming {
   transient?:  boolean           // fades out on its own (CSS animation)
 }
 
-const CLS_LABEL: Record<string, string> = {
-  A: 'Class A', B: 'Class B', C: 'Class C', D: 'Class D',
-  E: 'Class E', G: 'Class G', R: 'Restricted', TRA: 'TRA',
-  CTR: 'CTR', GLDR: 'Glider', MODEL: 'Model', PARA: 'Parachuting', NRA: 'Nature reserve', LFA: 'Low-flying area', RMZ: 'RMZ', ATZ: 'ATZ',
-}
-function clsLabel(cls: string, type: string): string {
-  return CLS_LABEL[cls] ?? CLS_LABEL[type] ?? (cls || type)
-}
-
-function airspaceSeverityLabel(a: AirspaceAlert): string {
-  if (a.cls === 'R')   return a.type === 'D' ? 'DANGER' : a.type === 'P' ? 'PROHIBITED' : 'RESTRICTED'
-  if (a.cls === 'TRA') return 'TEMP RESERVED'
-  if (/^[A-F]$/.test(a.cls) && a.type !== 'CTR') return `CLASS ${a.cls}`
-  if (a.type === 'ATZ') return 'ATZ'
-  if (a.type === 'RMZ') return 'RMZ'
-  if (a.type === 'CTR') return `CTR ${a.cls}`
-  if (a.cls === 'GLDR') return 'GLIDER AREA'
-  if (a.cls === 'MODEL') return 'MODEL FLYING'
-  if (a.cls === 'PARA') return 'PARACHUTING'
-  if (a.cls === 'NRA') return 'NATURE RESERVE'
-  if (a.cls === 'LFA') return 'LOW-FLYING AREA'
-  return a.cls || a.type
-}
+// Badge texts shared with the other app (@open-vfr/shared/airspaceAlertLabels).
+const clsLabel = airspaceNoticeBadge
+const airspaceSeverityLabel = (a: AirspaceAlert): string => airspaceAlertBadge(a)
 
 function airspaceStatus(a: AirspaceAlert): string {
   if (a.verticalClosure === 'floor')   return `↑ CLIMBING +${a.gapFt}ft`

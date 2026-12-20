@@ -45,6 +45,12 @@ export const AIRSPACE_COLORS = {
   fBorder:     'rgba(90, 150, 220, 0.75)',
   fFill:       'rgba(90, 150, 220, 0.05)',
 
+  /** Controlled airspace whose ICAO class the source does not give (class "CTR"/"TMA"/"CTA", see
+   *  CLASSLESS_CONTROLLED_TYPES): a neutral grey drawn like class B/C/D (solid line, inset band), so it reads as
+   *  "controlled, clearance needed" without claiming a class. */
+  unknownCtlFill:   'rgba(95, 95, 105, 0.10)',
+  unknownCtlBorder: 'rgba(95, 95, 105, 0.85)',
+
   /** Class G — RMZ / ATZ zones */
   gFill:       'rgba(120, 120, 120, 0.12)',
   gBorder:     'rgba(60, 70, 95, 0.9)',
@@ -90,12 +96,41 @@ export type AirspaceColorKey = keyof typeof AIRSPACE_COLORS
  * consumer that keys on class should read it through this helper.
  */
 export function airspaceDisplayClass(cls: string, type: string): string {
-  return cls === 'D' && type === 'D' ? 'R' : cls
+  if (cls === 'D' && type === 'D') return 'R'
+  // A controlled area without any class: file it under its type like the data pipeline does (see CLASSLESS_CONTROLLED_TYPES).
+  if (!cls && isClasslessControlled(type)) return type
+  return cls
 }
 
 /** ICAO classes that describe controlled/advisory airspace drawn as CTR or TMA/CTA. Class G is deliberately absent: it is the default airspace everywhere. */
 export const CONTROLLED_CLASSES = ['A', 'B', 'C', 'D', 'E', 'F'] as const
 export type ControlledClass = (typeof CONTROLLED_CLASSES)[number]
+
+/**
+ * Controlled airspace whose source record has no ICAO class: the data pipeline then sets `class` to the type ("CTR", "TMA",
+ * "CTA"). It is still controlled airspace: drawn on the CTR / TMA-CTA layers with an "unknown class" label, and treated as
+ * needing a clearance (the safe assumption) by alerts, the profile and the pre-flight check.
+ */
+export const CLASSLESS_CONTROLLED_TYPES = ['CTR', 'TMA', 'CTA'] as const
+
+/** Whether a display class is controlled airspace of unknown ICAO class (see CLASSLESS_CONTROLLED_TYPES). */
+export function isClasslessControlled(cls: string): boolean {
+  return (CLASSLESS_CONTROLLED_TYPES as readonly string[]).includes(cls)
+}
+
+/** Classes drawn on the controlled-airspace (CTR, TMA/CTA) layers: ICAO A-F plus controlled airspace of unknown class. */
+export const CONTROLLED_LAYER_CLASSES: readonly string[] = [...CONTROLLED_CLASSES, ...CLASSLESS_CONTROLLED_TYPES]
+
+/** Whether a display class is drawn as controlled airspace (ICAO A-F, or controlled of unknown class). */
+export function isControlledLayerClass(cls: string): boolean {
+  return CONTROLLED_LAYER_CLASSES.includes(cls)
+}
+
+/** Whether VFR flight in an airspace of this display class needs an ATC clearance: ICAO A-D, and controlled airspace whose
+ *  class is unknown (assume the stricter case). */
+export function needsClearance(cls: string): boolean {
+  return cls === 'A' || cls === 'B' || cls === 'C' || cls === 'D' || isClasslessControlled(cls)
+}
 
 /** Types that are structural zones inside uncontrolled airspace or not airspace to draw (RMZ/ATZ/TMZ get their own style, FIR/UIR none). */
 export const ZONE_TYPES = ['RMZ', 'ATZ', 'TMZ'] as const
@@ -113,7 +148,9 @@ export function withAlphaColor(color: string, alpha: number): string {
  * The colour follows what the pilot must do: A (not for VFR) dark magenta;
  * B/C/D (clearance needed) blue with an inset band; E (no clearance) the same
  * blue as a thicker line only, no band or fill; F (advisory) a thin lighter
- * line. `fill` is the profile/popup fill, `mapFill` the near-clear map fill
+ * line. Controlled airspace of unknown class (class = its type, see
+ * CLASSLESS_CONTROLLED_TYPES) is drawn like B/C/D in a neutral grey.
+ * `fill` is the profile/popup fill, `mapFill` the near-clear map fill
  * for TMA/CTA (their sectors overlap heavily) while CTRs keep `fill`.
  * `band` scales the inset band's opacity, `width` the border width.
  */
@@ -122,6 +159,8 @@ export function controlledStyle(cls: string, type: string): ControlledStyle {
   const A = AIRSPACE_COLORS
   const isCtr = type === 'CTR'
   const clear = (c: string) => withAlphaColor(c, 0.01)
+  // Unknown class: drawn like B/C/D (clearance assumed) in the neutral grey.
+  if (isClasslessControlled(cls)) return { border: A.unknownCtlBorder, fill: A.unknownCtlFill, mapFill: isCtr ? A.unknownCtlFill : clear(A.unknownCtlBorder), band: 1, width: 1 }
   switch (cls) {
     case 'A': return { border: A.aBorder, fill: A.aFill, mapFill: isCtr ? A.aFill : clear(A.aBorder), band: 1, width: 1 }
     case 'B': return { border: A.cTmaBorder, fill: A.cTmaFill, mapFill: isCtr ? A.cTmaFill : A.cTmaMapFill, band: 1, width: 1 }

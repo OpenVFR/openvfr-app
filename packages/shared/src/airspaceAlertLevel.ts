@@ -11,7 +11,7 @@
  */
 
 export type AirspaceCategory = 'restricted' | 'classA' | 'controlled' | 'classEF' | 'zones' | 'glider' | 'gliding' | 'model' | 'parachute' | 'activity'
-import { GLIDING_SECTOR_TYPE } from './airspaceColors'
+import { GLIDING_SECTOR_TYPE, isClasslessControlled } from './airspaceColors'
 
 export type AlertLevel = 'alert' | 'info' | 'ignore'
 export type AirspaceAlertLevels = Record<AirspaceCategory, AlertLevel>
@@ -53,7 +53,8 @@ const isLevel = (v: unknown): v is AlertLevel => typeof v === 'string' && (LEVEL
 export function airspaceCategory(cls: string, type: string): AirspaceCategory {
   if (cls === 'R' || cls === 'TRA') return 'restricted'
   if (cls === 'A') return 'classA'
-  if (cls === 'B' || cls === 'C' || cls === 'D') return 'controlled'
+  // controlled airspace whose class the source does not give (class = CTR/TMA/CTA): assume a clearance is needed
+  if (cls === 'B' || cls === 'C' || cls === 'D' || isClasslessControlled(cls)) return 'controlled'
   if (cls === 'E' || cls === 'F') return 'classEF'
   if (['ATZ', 'RMZ', 'TMZ'].includes(cls) || ['ATZ', 'RMZ', 'TMZ'].includes(type)) return 'zones'
   if (type === GLIDING_SECTOR_TYPE) return 'gliding'          // a federation's soaring sector (class GLDR)
@@ -61,6 +62,18 @@ export function airspaceCategory(cls: string, type: string): AirspaceCategory {
   if (cls === 'MODEL') return 'model'
   if (cls === 'PARA') return 'parachute'
   return 'activity'
+}
+
+/**
+ * Default severity of an airspace alert or notice by display class, before the per-category level is applied: restricted /
+ * danger / TRA and class A red; airspace that needs a clearance (B, C, D, and controlled airspace of unknown class)
+ * yellow; everything else (E, F, zones, activity areas) blue. Shared by the web and native alert hooks.
+ */
+export function airspaceSeverity(cls: string): 'red' | 'yellow' | 'blue' {
+  const cat = airspaceCategory(cls, '')
+  if (cat === 'restricted' || cat === 'classA') return 'red'
+  if (cat === 'controlled') return 'yellow'
+  return 'blue'
 }
 
 /** Fill gaps with defaults and refuse `ignore` where it is not allowed. */

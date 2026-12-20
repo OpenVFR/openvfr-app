@@ -41,6 +41,12 @@ describe('legAltitudes', () => {
     expect(l!.advice.kind).toBe('split')
     expect(l!.advice.text).toMatch(/2,500 ft on NM 0-10 of the leg, then 1,500 ft on NM 10-30 of the leg \(below TEST TMA from 2,000 ft\)/)
   })
+  it('treats controlled airspace of unknown class as needing a clearance, and says the class is unknown', () => {
+    const [l] = legAltitudes({ waypoints: wps, spans: [span], bands: [band({ class: 'TMA', tag: 'TMA?' })], legMsaFt: [1300], msaApplies: [true], terrain: flat })
+    expect(l!.controlledFloorFt).toBe(2500)
+    expect(l!.advice).toMatchObject({ kind: 'ok', suggestedFt: 1500 })
+    expect(l!.planned.join()).toMatch(/inside TEST TMA \(TMA, class unknown, .*needs a clearance/)
+  })
   it('treats a control zone from the surface as a clearance at any altitude, not as a floor', () => {
     const ctr = band({ type: 'CTR', name: 'TEST CTR', lower_ft: 0, upper_ft: 2000, entryNm: 12, exitNm: 18 })
     const [l] = legAltitudes({ waypoints: wps, spans: [span], bands: [ctr], legMsaFt: [1300], msaApplies: [true], terrain: flat })

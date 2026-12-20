@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { airspaceCategory, applyAirspaceLevel, noticeWanted, resolveAirspaceLevels, DEFAULT_AIRSPACE_LEVELS } from './airspaceAlertLevel'
+import { airspaceCategory, airspaceSeverity, applyAirspaceLevel, noticeWanted, resolveAirspaceLevels, DEFAULT_AIRSPACE_LEVELS } from './airspaceAlertLevel'
 
 const a = (cls: string, type = '', severity: 'red' | 'yellow' | 'blue' = 'yellow') => ({ cls, type, severity })
 
@@ -10,6 +10,10 @@ describe('airspaceCategory', () => {
     expect(airspaceCategory('A', '')).toBe('classA')
     expect(airspaceCategory('C', 'CTR')).toBe('controlled')
     expect(airspaceCategory('E', '')).toBe('classEF')
+    // controlled airspace whose source had no class (class = type): controlled, clearance assumed
+    expect(airspaceCategory('CTR', 'CTR')).toBe('controlled')
+    expect(airspaceCategory('TMA', 'TMA')).toBe('controlled')
+    expect(airspaceCategory('CTA', 'CTA')).toBe('controlled')
     expect(airspaceCategory('', 'ATZ')).toBe('zones')
     expect(airspaceCategory('RMZ', '')).toBe('zones')
     expect(airspaceCategory('GLDR', '')).toBe('glider')
@@ -67,5 +71,15 @@ describe('resolveAirspaceLevels', () => {
   it('falls back to defaults for missing or bad values', () => {
     expect(resolveAirspaceLevels({ zones: 'loud' })).toEqual(DEFAULT_AIRSPACE_LEVELS)
     expect(resolveAirspaceLevels(null)).toEqual(DEFAULT_AIRSPACE_LEVELS)
+  })
+})
+
+describe('airspaceSeverity', () => {
+  it('red for restricted and class A, yellow for clearance airspace incl. unknown class, blue otherwise', () => {
+    expect(airspaceSeverity('R')).toBe('red')
+    expect(airspaceSeverity('TRA')).toBe('red')
+    expect(airspaceSeverity('A')).toBe('red')
+    for (const c of ['B', 'C', 'D', 'CTR', 'TMA', 'CTA']) expect(airspaceSeverity(c)).toBe('yellow')
+    for (const c of ['E', 'F', 'G', 'RMZ', 'GLDR', 'MODEL', 'PARA', 'NRA', 'LFA', '']) expect(airspaceSeverity(c)).toBe('blue')
   })
 })

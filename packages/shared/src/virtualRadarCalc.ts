@@ -56,7 +56,7 @@ import type { RouteWaypoint, LegOverride } from './types'
 import { iasToTas } from './airspeed'
 import { GLIDING_SECTOR_TYPE } from './airspaceColors'
 import { apiAuthHeaders } from './apiAuth'
-import { AIRSPACE_COLORS, CONTROLLED_CLASSES, airspaceDisplayClass, controlledStyle } from './airspaceColors'
+import { AIRSPACE_COLORS, CONTROLLED_CLASSES, airspaceDisplayClass, controlledStyle, isClasslessControlled, isControlledLayerClass } from './airspaceColors'
 import { limitIsAgl } from './airspaceAltitude'
 import { airspaceEnded } from './airspaceInForce'
 import type { ElevationLookup } from './terrainDem'
@@ -202,17 +202,19 @@ const AIRSPACE_COLOURS: Record<string, ClassColours> = {
 }
 
 function airspaceColours(cls: string, type: string): ClassColours {
-  if ((CONTROLLED_CLASSES as readonly string[]).includes(cls)) {
+  if (isControlledLayerClass(cls)) {
     const c = controlledStyle(cls, type)
     return { fill: c.fill, border: c.border }
   }
   return AIRSPACE_COLOURS[cls] ?? { fill: 'rgba(128,128,128,0.15)', border: 'rgba(128,128,128,0.6)' }
 }
 
-/** Short chip tag: ICAO class letter for controlled airspace, the designator
- *  (first word of the name) for restricted/danger/TRA, else the type. */
+/** Short chip tag: ICAO class letter for controlled airspace (its type and "?"
+ *  when the class is unknown, "CTR?"), the designator (first word of the name)
+ *  for restricted/danger/TRA, else the type. */
 export function bandTag(cls: string, type: string, name: string): string {
   if ((CONTROLLED_CLASSES as readonly string[]).includes(cls)) return cls
+  if (isClasslessControlled(cls)) return `${cls}?`
   if (cls === 'R' || cls === 'TRA') return name.trim().split(/\s+/)[0] || cls
   return type || cls
 }

@@ -64,6 +64,20 @@ describe('computeWarnings', () => {
     expect(computeWarnings(profile({ altitudeProfile: low, airspaceBands: [band] } as never), [], undefined, [], [])).toEqual([])
   })
 
+  it('flags controlled airspace whose class the data does not give, as needing a clearance', () => {
+    const band = { class: 'TMA', type: 'TMA', name: 'Nameless TMA', lower_ft: 1500, upper_ft: 9500, entryNm: 10, exitNm: 20 }
+    const w = computeWarnings(profile({ airspaceBands: [band] as never }), [], undefined, [], [])
+    expect(codes(w)).toEqual(['airspace-penetration'])
+    expect(w[0].level).toBe('warn')
+    expect(w[0].title).toBe('TMA (unknown class) penetration — Nameless TMA')
+    expect(w[0].detail).toMatch(/no airspace class: treat it as controlled airspace that needs a clearance/)
+  })
+  it('needs a radio in a control zone of unknown class', () => {
+    const band = { class: 'CTR', type: 'CTR', name: 'X CTR', lower_ft: 0, upper_ft: 4000, entryNm: 25, exitNm: 30 }
+    const w = computeWarnings(profile({ airspaceBands: [band] as never }), [], { hasRadio: false } as never, [], [])
+    expect(codes(w)).toEqual(['airspace-equipment'])
+  })
+
   it('does not flag airspace above the planned altitude', () => {
     const band = { class: 'D', type: 'CTA', name: 'High', lower_ft: 5000, upper_ft: 9000, entryNm: 10, exitNm: 20 }
     expect(computeWarnings(profile({ airspaceBands: [band] as never }), [], undefined, [], [])).toEqual([])

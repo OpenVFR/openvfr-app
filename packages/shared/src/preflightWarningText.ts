@@ -14,6 +14,7 @@ import { notamTitle } from './notamQCode'
 import { notamSummary } from './preflightNotams'
 import type { PreflightWarning, WarningFix, WarningLevel } from './preflightWarnings'
 import { formatNumber } from './formatNumber'
+import { isClasslessControlled } from './airspaceColors'
 
 /** Parameters per warning code. Numbers are raw values (rounding for display happens in the formatter, as before). */
 export interface WarningParamsByCode {
@@ -69,6 +70,7 @@ export type PreflightWarningItem = {
 
 
 function classLabel(cls: string, type: string): string {
+  if (isClasslessControlled(cls)) return `${type || cls} (unknown class)`
   return /^[A-F]$/.test(cls)
     ? (type === 'CTR' ? `Class ${cls} CTR` : `Class ${cls}`)
     : cls === 'R' ? 'Restricted / danger area'
@@ -126,7 +128,8 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   }),
   'airspace-penetration': p => ({
     title: `${classLabel(p.bandClass, p.bandType)} penetration — ${p.name}`,
-    detail: `Planned altitude ${formatNumber(p.plannedFt)} ft enters ${formatNumber(p.lowerFt)}–${formatNumber(p.upperFt)} ft`,
+    detail: `Planned altitude ${formatNumber(p.plannedFt)} ft enters ${formatNumber(p.lowerFt)}–${formatNumber(p.upperFt)} ft`
+      + (isClasslessControlled(p.bandClass) ? '. The data gives no airspace class: treat it as controlled airspace that needs a clearance' : ''),
   }),
   'notam-airspace': p => ({
     title: `${notamTitle(p.notam)} on route`,

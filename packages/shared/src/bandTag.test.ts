@@ -9,6 +9,10 @@ describe('bandTag', () => {
   it('falls back to class when name is empty', () => {
     expect(bandTag('R', 'R', '')).toBe('R')
   })
+  it('marks controlled airspace of unknown class with its type and a question mark', () => {
+    expect(bandTag('CTR', 'CTR', 'X CTR')).toBe('CTR?')
+    expect(bandTag('CTA', 'CTA', 'X CTA')).toBe('CTA?')
+  })
   it('uses class letter for controlled airspace', () => {
     expect(bandTag('C', 'CTA', 'Stockholm CTA')).toBe('C')
   })

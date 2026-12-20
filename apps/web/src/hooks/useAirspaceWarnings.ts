@@ -34,7 +34,7 @@ import { updateClimbRate, type ClimbState } from '@open-vfr/shared/climbRate'
 import { filterDismissed } from '@open-vfr/shared/alertDismiss'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
 import { onPlannedCourse } from '@open-vfr/shared/plannedCourse'
-import { applyAirspaceLevel, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
+import { airspaceSeverity, applyAirspaceLevel, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { altitudeForLimit, effectiveLimitFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
@@ -54,13 +54,9 @@ export type WarningSeverity = 'red' | 'yellow' | 'blue'
 
 const SEVERITY_ORDER: Record<WarningSeverity, number> = { red: 0, yellow: 1, blue: 2 }
 
-function getSeverity(cls: string): WarningSeverity {
-  // Follows the usual chart-warning convention: prohibited/restricted/danger and
-  // class A red; class B, C, D yellow. E/F are advisory and stay informational (blue).
-  if (cls === 'R' || cls === 'TRA' || cls === 'A') return 'red'
-  if (cls === 'B' || cls === 'C' || cls === 'D')   return 'yellow'
-  return 'blue'  // E, G, RMZ, ATZ, GLDR, MODEL, CTR…
-}
+// Prohibited/restricted/danger/TRA and class A red; clearance airspace (B, C, D,
+// controlled of unknown class) yellow; E/F, zones and activity areas blue (shared with native).
+const getSeverity = (cls: string): WarningSeverity => airspaceSeverity(cls)
 
 // ── Warning type ────────────────────────────────────────────────────────────
 export type AirspaceAlert = {
