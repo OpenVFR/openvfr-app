@@ -84,9 +84,12 @@ they agree with each other.
 
 ## Cruise level
 
-A new leg gets a level automatically if the default would be below the
-terrain under it plus 1,000 ft, or the highest obstacle in a 1 NM corridor
-plus 500 ft, rounded up to 100 ft. You are told when it happens. Legs you
+A new leg gets a level automatically if the default would be below its
+minimum safe altitude: the highest terrain in a corridor around the leg
+plus the terrain clearance, or the highest obstacle in the corridor plus
+the obstacle clearance, rounded up to 100 ft (the MSA margins in Settings;
+by default 5 NM either side, 800 ft and 1,000 ft, see
+[Virtual Radar](./virtual-radar.md#msa-and-margins)). You are told when it happens. Legs you
 set yourself, or whose endpoints you only moved, are not changed (the
 pre-flight check still flags them).
 
