@@ -712,19 +712,22 @@ export function SettingsScreen() {
             </View>
           </View>
         )}
+        {/* The level belongs to the attitude indicator only. */}
+        {settings.attitudeInstrument === 'attitude' && (<>
         <InfoRow
           label="Level"
           value={settings.attitudeMount
             ? `Set ${new Date(settings.attitudeMount.at).toISOString().slice(0, 10)}`
               + (settings.attitudeMount.pitchTrimDeg ? `, symbol ${settings.attitudeMount.pitchTrimDeg > 0 ? '+' : ''}${settings.attitudeMount.pitchTrimDeg}°` : '')
               + (settings.attitudeMount.yawDeg ? `, angled ${Math.abs(Math.round(settings.attitudeMount.yawDeg))}° ${settings.attitudeMount.yawDeg > 0 ? 'L' : 'R'}` : '')
-            : 'Not set (tap the instrument in flight)'}
+            : 'Not set (tap the instrument)'}
         />
         {settings.attitudeMount && (
           <TouchableOpacity onPress={() => update({ attitudeMount: null })} accessibilityRole="button" accessibilityLabel="Forget the level">
             <InfoRow label="" value="Forget level ›" />
           </TouchableOpacity>
         )}
+        </>)}
       </Section>
 
       {/* ── Simulator ───────────────────────────────── */}
