@@ -68,6 +68,26 @@ While flying mode is on:
   [Aerodromes and briefing](./aerodromes-and-briefing.md).
 - **Direct to**, **Drop point**, **Brief**, the vertical profile with your
   aircraft on it, and the alert stack. See the other pages.
+- **Notepad** (native): see [Notepad](#notepad-native) below.
+
+### Notepad (native)
+
+A full-screen page to write on with your finger or a stylus: a clearance,
+the ATIS, QNH, a squawk or a frequency. Open it with the notepad button
+under the map tools button, or **Map tools → Notepad**. It works on the
+ground and in flight, and the screen stays on while it is open.
+
+- **Write** anywhere on the page. Only one finger writes: a second touch,
+  such as a hand resting on the screen, cancels the line being drawn.
+- **Undo** takes back the last line, and also a cleared page.
+- **Clear** (bin) erases the page. Long-press it to clear all pages.
+- **Pages:** the arrows move between pages; on the last page **+** starts
+  a new one. The header shows the page and the UTC time it was started, so
+  you can tell how old a note is. Empty pages are dropped when you close
+  the notepad.
+- Notes are kept on this device only (not synced) until you clear them,
+  also after the app restarts. A page written in portrait is shown shrunk
+  to fit in landscape, never cut off.
 
 ### Altitude
 

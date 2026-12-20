@@ -176,6 +176,8 @@ import IconZoomScan from '@tabler/icons-react-native/IconZoomScan'
 import IconVolume from '@tabler/icons-react-native/IconVolume'
 import IconVolumeOff from '@tabler/icons-react-native/IconVolumeOff'
 import IconListDetails from '@tabler/icons-react-native/IconListDetails'
+import IconNotes from '@tabler/icons-react-native/IconNotes'
+import { Notepad } from '../components/Notepad'
 import { MapToolbar, type ToolGroupDef } from '../components/MapToolbar'
 import { StatusScrim } from '../components/StatusScrim'
 import { ReservedRegionsProvider, useReservedRegions } from 'react-native-reserved-regions'
@@ -612,6 +614,8 @@ function MapScreenForCountry() {
   const bearingStore = useMemo(() => createValueStore<number>(0), [])
   const [resetNorthNonce, setResetNorthNonce] = useState(0)
   const [showPlog, setShowPlog] = useState(false)
+  const [showNotepad, setShowNotepad] = useState(false)
+  const closeNotepad = useCallback(() => setShowNotepad(false), [])
   // Deadline of the pending return-to-follow (null = none); drives the countdown badge.
   const followReturnAtStore = useMemo(() => createValueStore<number | null>(null), [])
   // A manual zoom pauses auto-zoom until resumed from the tools menu.
@@ -1885,6 +1889,8 @@ function MapScreenForCountry() {
         onSelect: () => { if (homeCoord) setFindDestFlyTarget({ lat: homeCoord[1], lng: homeCoord[0], zoom: 13, nonce: Date.now() }) } },
     ] },
     { id: 'tools', label: 'Map tools', items: [
+      { id: 'notepad', label: 'Notepad', description: 'Scribble clearances, ATIS, QNH or frequencies with your finger. Kept on this device until you clear it.',
+        icon: toolIcon(IconNotes), onSelect: () => setShowNotepad(true) },
       { id: 'ruler', label: 'Ruler', description: 'Measure distance and bearing: tap two points on the map. Tap again to switch off and clear.',
         icon: toolIcon(IconRulerMeasure), active: rulerMode, onSelect: () => { if (!rulerMode) finishExtending(); setRulerMode(!rulerMode); setRulerPoints([]) } },
       ...(toolFlying ? [{ id: 'drop', label: 'Drop point', description: 'Save your current position as a place in the "Dropped in Flight" folder',
@@ -2506,6 +2512,20 @@ function MapScreenForCountry() {
         <View style={stackGap}>
           <MapToolbar groups={toolGroups} />
         </View>
+        {/* Notepad: one tap from the map, on the ground and in flight. */}
+        <View style={stackGap}>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            activeOpacity={0.85}
+            onPress={() => setShowNotepad(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Notepad"
+            accessibilityHint="Scribble clearances, ATIS or frequencies"
+            testID="notepad-open"
+          >
+            <IconNotes size={20} strokeWidth={2} color={theme.textPrimary} />
+          </TouchableOpacity>
+        </View>
         <View style={stackGap}>
           <VicinityBriefSheet
             nearby={nearbyFreqs}
@@ -2816,6 +2836,7 @@ function MapScreenForCountry() {
       />
       <ChartOverlayBar />
       <ChartViewer />
+      <Notepad open={showNotepad} onClose={closeNotepad} />
       <AirspacePopup
         features={airspaceFeatures}
         regionalNotams={regionalNotamHits}

@@ -1,0 +1,92 @@
+/** Notepad page model: path smoothing, point thinning, fitting, pruning and defensive parsing. */
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() } }))
+
+import {
+  MIN_POINT_GAP, emptyPage, fitPage, parseNotepad, pruneEmptyPages, pushPoint, serializeNotepad, startedLabel, strokeExtent, strokePath,
+  type NotePage, type NotepadDoc,
+} from './notepad'
+
+const inked = (id: string): NotePage => ({ ...emptyPage(), id, w: 400, h: 600, startedAt: 1, strokes: [{ w: 3, p: [0, 0, 10, 10] }] })
+const blank = (id: string): NotePage => ({ ...emptyPage(), id })
+
+describe('pushPoint', () => {
+  it('drops points closer than the minimum gap', () => {
+    const p: number[] = []
+    expect(pushPoint(p, 10, 10)).toBe(true)
+    expect(pushPoint(p, 10 + MIN_POINT_GAP / 2, 10)).toBe(false)
+    expect(pushPoint(p, 20, 10)).toBe(true)
+    expect(p).toEqual([10, 10, 20, 10])
+  })
+})
+
+describe('strokePath', () => {
+  it('draws a dot for a single point and a line for two', () => {
+    expect(strokePath([5, 6])).toBe('M5 6l0 0.01')
+    expect(strokePath([0, 0, 10, 5])).toBe('M0 0L10 5')
+  })
+  it('smooths through midpoints and ends on the last point', () => {
+    expect(strokePath([0, 0, 10, 0, 10, 10])).toBe('M0 0Q10 0 10 5L10 10')
+  })
+  it('is empty for no points', () => { expect(strokePath([])).toBe('') })
+})
+
+describe('fitPage', () => {
+  it('keeps 1:1 when the page fits', () => { expect(fitPage(400, 600, 800, 1000).scale).toBe(1) })
+  it('shrinks a portrait page into a landscape area', () => { expect(fitPage(400, 800, 800, 400).scale).toBe(0.5) })
+  it('falls back to 1:1 for an unsized page', () => { expect(fitPage(0, 0, 800, 400).scale).toBe(1) })
+})
+
+describe('strokeExtent', () => {
+  it('is the furthest point plus half the pen', () => { expect(strokeExtent({ w: 4, p: [10, 50, 300, 20] })).toEqual({ x: 302, y: 52 }) })
+})
+
+describe('startedLabel', () => {
+  it('formats UTC clock time', () => { expect(startedLabel(Date.UTC(2026, 0, 1, 9, 5))).toBe('09:05Z') })
+  it('is null without a start', () => { expect(startedLabel(null)).toBeNull() })
+})
+
+describe('pruneEmptyPages', () => {
+  it('keeps one page when all are blank', () => {
+    const d = pruneEmptyPages({ pages: [blank('a'), blank('b')], current: 1 })
+    expect(d.pages.map(p => p.id)).toEqual(['b'])
+    expect(d.current).toBe(0)
+  })
+  it('keeps the current written page selected', () => {
+    const d = pruneEmptyPages({ pages: [inked('a'), blank('b'), inked('c'), blank('d')], current: 2 })
+    expect(d.pages.map(p => p.id)).toEqual(['a', 'c'])
+    expect(d.pages[d.current].id).toBe('c')
+  })
+  it('moves from a blank current page to the last written page before it', () => {
+    const d = pruneEmptyPages({ pages: [inked('a'), inked('b'), blank('c')], current: 2 })
+    expect(d.pages[d.current].id).toBe('b')
+  })
+  it('returns the same object when nothing is blank', () => {
+    const doc: NotepadDoc = { pages: [inked('a')], current: 0 }
+    expect(pruneEmptyPages(doc)).toBe(doc)
+  })
+})
+
+describe('parseNotepad', () => {
+  it('round-trips a document', () => {
+    const doc: NotepadDoc = { pages: [inked('a'), inked('b')], current: 1 }
+    const back = parseNotepad(serializeNotepad(doc))
+    expect(back.current).toBe(1)
+    expect(back.pages.map(p => p.id)).toEqual(['a', 'b'])
+    expect(back.pages[0].strokes[0].p).toEqual([0, 0, 10, 10])
+  })
+  it('never throws on garbage and drops malformed strokes', () => {
+    expect(parseNotepad('{nope').pages).toHaveLength(1)
+    expect(parseNotepad('null').pages).toHaveLength(1)
+    const d = parseNotepad(JSON.stringify({ current: 9, pages: [{ id: 'x', w: 100, h: 100, startedAt: 5, strokes: [
+      { w: 3, p: [1, 2, 3] }, { w: -1, p: [1, 2] }, { w: 3, p: [1, 'a'] }, { w: 3, p: [1, 2, 3, 4] },
+    ] }] }))
+    expect(d.current).toBe(0)
+    expect(d.pages[0].strokes).toEqual([{ w: 3, p: [1, 2, 3, 4] }])
+  })
+  it('clears the start time of a page without strokes', () => {
+    const d = parseNotepad(JSON.stringify({ pages: [{ id: 'x', startedAt: 5, strokes: [] }] }))
+    expect(d.pages[0].startedAt).toBeNull()
+  })
+})

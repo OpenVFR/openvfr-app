@@ -45,6 +45,7 @@ see [Web app and native app](./platforms.md).
 - Flying mode with GPS, in-flight instrument bar, auto zoom, orientation. [Flying mode and alerts](./flying-and-alerts.md)
 - Auto start and stop.
 - Direct to and drop point.
+- Notepad for clearances and ATIS (native). [Flying mode and alerts](./flying-and-alerts.md#notepad-native)
 - Pilot log: live ETA, frequencies. [Flying mode and alerts](./flying-and-alerts.md)
 - Alert stack: airspace, obstacles, aerodromes, NOTAMs.
 - Vertical profile with your aircraft. [Virtual Radar](./virtual-radar.md)

@@ -91,6 +91,7 @@ Legend: **Yes** = available, **Partial** = available with differences
 | Voice alerts (tone + short phrase, also in the background) | No | Yes | Native only. |
 | Drop a point at your position | Yes | Yes | Saved in the "Dropped in Flight" folder. |
 | Pilot log (live) | Yes | Yes | |
+| Notepad (write with a finger, several pages) | No | Yes | Kept on the device, not synced. |
 | Flight logs: list, review on profile, GPX export and import | Yes | Yes | |
 | Flight logs sync between devices | Yes | Yes | |
 | Instrument readouts and gauges bar | No | Yes | Native only. |

@@ -155,7 +155,7 @@ The tools menu groups:
 
 - **Flying:** go flying or stop, auto zoom, direct to, pilot log.
 - **Find and look up:** find a destination, home airfield.
-- **Map tools:** ruler, drop point.
+- **Map tools:** ruler, drop point, notepad (native).
 - **Go to** (native): flight plan and settings.
 - **Brief:** one tap away on the map. See
   [Aerodromes and briefing](./aerodromes-and-briefing.md).
