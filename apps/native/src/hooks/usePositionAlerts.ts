@@ -441,8 +441,10 @@ export function usePositionAlerts(
       const found: ObstructionAlert[] = []
       // Only obstacles in the forward corridor (none while nearly stationary).
       const reachNm = obstructionReachNm(speedKts)
-      obsClimbRef.current = updateClimbRate(obsClimbRef.current, altFt, now)
-      const climbRateFpm = obsClimbRef.current.rateFpm
+      // A fix without altitude carries altFt 0: restart the rate (as the airspace check does) instead of reading a
+      // dive to sea level and the climb back from it as the aircraft's vertical speed.
+      obsClimbRef.current = noAltitude ? null : updateClimbRate(obsClimbRef.current, altFt, now)
+      const climbRateFpm = obsClimbRef.current?.rateFpm ?? 0
       const own = { lat, lng, trackDeg, speedKts, accuracyM: accuracy }
       for (const obs of obstacleFeatures) {
         if (Math.abs(obs.lat - lat) > reachNm / NM_PER_DEG_LAT * 1.2) continue
