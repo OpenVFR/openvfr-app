@@ -70,7 +70,7 @@ let _fetchedOnce = false
  *   'F','DDA5BA','TypeName','Registration','CN','Y','Y','1'
  * Columns: device_type, device_id, aircraft_model, registration, cn, tracked, identified, aircraft_type
  */
-function parseDdbCsv(text: string): Set<string> {
+export function parseDdbCsv(text: string): Set<string> {
   const optedOut = new Set<string>()
   for (const line of text.split('\n')) {
     const trimmed = line.trim()
@@ -83,15 +83,32 @@ function parseDdbCsv(text: string): Set<string> {
   return optedOut
 }
 
+/**
+ * Whether a freshly parsed opt-out list may replace the current one. A 200
+ * that is not the CSV (a maintenance or error page) parses to an empty set,
+ * and a cut-off download to a much smaller one: taking either would show the
+ * positions of pilots who opted out (and save that to disk). Opt-outs only
+ * accumulate, so a list that is empty or under half the current size is
+ * refused and the current one kept. Exported for tests.
+ */
+export function plausibleOptOutList(next: ReadonlySet<string>, current: ReadonlySet<string>): boolean {
+  return next.size > 0 && next.size >= current.size / 2
+}
+
 async function refresh(): Promise<boolean> {
   try {
-    const res = await fetch(DDB_DOWNLOAD_URL)
+    // A stalled download must not hang the boot retry loop (it waits for this answer).
+    const res = await fetch(DDB_DOWNLOAD_URL, { signal: AbortSignal.timeout(60_000) })
     if (!res.ok) {
       console.error(`[ogn-ddb] Download failed: ${res.status}`)
       return false
     }
     const text = await res.text()
     const optedOut = parseDdbCsv(text)
+    if (!plausibleOptOutList(optedOut, _optedOut)) {
+      console.error(`[ogn-ddb] Download refused: ${optedOut.size} opt-out device IDs (have ${_optedOut.size}); not the DDB list, or cut off. Keeping the current list.`)
+      return false
+    }
     _optedOut = optedOut
     _fetchedOnce = true
     console.log(`[ogn-ddb] Loaded ${optedOut.size} tracking-opt-out device IDs`)
