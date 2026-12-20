@@ -583,7 +583,8 @@ function MapScreenForCountry() {
   // off legOverrides -- VerticalProfile's profile/yMax/path useMemos) does not
   // recompute on every sub-unit GPS/sim jitter; a fresh array every render
   // once compounded into a render storm ("Maximum update depth exceeded").
-  const lookaheadAltFt   = Math.round((bestAltFt ?? activePosition?.altFt ?? 1000) / 50) * 50
+  // A GPS fix without altitude carries altFt 0 (noAlt): that is no level, so the 1000 ft fallback applies, not 0 ft.
+  const lookaheadAltFt   = Math.round((bestAltFt ?? (activePosition && !activePosition.noAlt ? activePosition.altFt : null) ?? 1000) / 50) * 50
   const lookaheadSpeedKts = Math.round((activePosition?.speedKts || 90) / 5) * 5
   const lookaheadLegOverrides = React.useMemo(
     // Empty entries (route legs without their own level) mean the default level,
