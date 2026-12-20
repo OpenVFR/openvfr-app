@@ -40,6 +40,36 @@ type SimState = {
 
 // ── Hook ────────────────────────────────────────────────────────────────────
 
+// ── Geolocation fix → GpsPosition ──
+
+type FixCoords = Pick<GeolocationCoordinates, 'latitude' | 'longitude' | 'altitude' | 'altitudeAccuracy' | 'speed' | 'heading' | 'accuracy'>
+
+const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/**
+ * One Geolocation fix as a GpsPosition. A value the browser does not know is
+ * null by the spec, but engines also report NaN (heading while stationary,
+ * speed on some): a non-finite value counts as missing, so it is flagged
+ * (noSpeed / noAlt) instead of reaching the flight log, the alerts and the
+ * profile as NaN, which compares false with every threshold.
+ */
+export function gpsFixToPosition(c: FixCoords, reference: Parameters<typeof gpsAltitudeToMslM>[3]): GpsPosition {
+  // null = no altitude (none reported, or ellipsoidal where the geoid is unknown): never an uncorrected value.
+  const mslM = finite(c.altitude) ? gpsAltitudeToMslM(c.altitude, c.latitude, c.longitude, reference) : null
+  return {
+    lat:      c.latitude,
+    lng:      c.longitude,
+    altFt:    mslM == null ? 0 : mslM * 3.28084,
+    ...(mslM == null ? { noAlt: true as const } : {}),
+    ...(finite(c.altitude) ? { rawAltM: c.altitude } : {}),
+    ...(finite(c.altitudeAccuracy) ? { altAccuracyM: c.altitudeAccuracy } : {}),
+    speedKts: finite(c.speed) ? c.speed * 1.94384 : 0,
+    ...(!finite(c.speed) ? { noSpeed: true as const } : {}),
+    trackDeg: finite(c.heading) ? c.heading : 0,
+    accuracy: c.accuracy,
+  }
+}
+
 export type UseGoFlyingReturn = {
   mode:     FlyingMode
   position: GpsPosition | null
@@ -149,21 +179,7 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
       (pos) => {
         lastFixAtRef.current = Date.now()
         setGpsLost(false)
-        // null = no altitude (none reported, or ellipsoidal where the geoid is unknown): never an uncorrected value.
-        const mslM = pos.coords.altitude == null ? null
-          : gpsAltitudeToMslM(pos.coords.altitude, pos.coords.latitude, pos.coords.longitude, gpsAltitudeReference())
-        setPosition({
-          lat:      pos.coords.latitude,
-          lng:      pos.coords.longitude,
-          altFt:    mslM == null ? 0 : mslM * 3.28084,
-          ...(mslM == null ? { noAlt: true as const } : {}),
-          ...(pos.coords.altitude != null ? { rawAltM: pos.coords.altitude } : {}),
-          ...(pos.coords.altitudeAccuracy != null ? { altAccuracyM: pos.coords.altitudeAccuracy } : {}),
-          speedKts: (pos.coords.speed     ?? 0) * 1.94384,
-          ...(pos.coords.speed == null ? { noSpeed: true as const } : {}),
-          trackDeg: (pos.coords.heading   ?? 0) || 0,
-          accuracy: pos.coords.accuracy,
-        })
+        setPosition(gpsFixToPosition(pos.coords, gpsAltitudeReference()))
       },
       (err) => {
         // A timeout or a missing fix is transient (tunnel, hangar, a moment of poor sky): the watch keeps
