@@ -54,8 +54,17 @@ export function useHomeAirfield(): [HomeAirfield | null, (h: HomeAirfield | null
 // ---------------------------------------------------------------------------
 // useUnits — persists { distance: 'nm'|'km', speed: 'kts'|'kmh' } to settings
 // ---------------------------------------------------------------------------
+// Every mounted useUnits() (map, popups, notification centre) hears a change made in
+// Settings at once; each used to keep the units it read on mount until a reload.
+const unitsListeners = new Set<(u: Units) => void>()
+
 export function useUnits(): [Units, (u: Units) => void] {
   const [units, setUnitsState] = useState<Units>(DEFAULT_UNITS)
+
+  useEffect(() => {
+    unitsListeners.add(setUnitsState)
+    return () => { unitsListeners.delete(setUnitsState) }
+  }, [])
 
   useEffect(() => {
     getDb().then(async (db) => {
@@ -69,6 +78,7 @@ export function useUnits(): [Units, (u: Units) => void] {
   }, [])
 
   const setUnits = useCallback((u: Units) => {
+    for (const l of unitsListeners) l(u)
     setUnitsState(u)
     getDb().then(async (db) => {
       await db.settings.upsert({ id: UNITS_KEY, value: JSON.stringify(u) })
