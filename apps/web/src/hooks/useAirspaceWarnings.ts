@@ -1,7 +1,8 @@
 /**
  * useAirspaceWarnings — proactive airspace penetration alerts.
  *
- * Loads se-airspace.geojson once on mount. On each position update it:
+ * Loads the airspace of the safety set (route + position + home countries) and
+ * again when that set changes. On each position update it:
  *   1. Checks if the aircraft is currently INSIDE any airspace polygon
  *      (and the aircraft altitude is within the vertical limits).
  *   2. Projects the aircraft forward by LOOKAHEAD_MIN minutes at current
@@ -40,8 +41,8 @@ import { altitudeForLimit, effectiveLimitFt, limitMarginFt, insideBand } from '@
 import { pointInPolygon } from '@open-vfr/shared/airspaceGeometry'
 import { lookaheadPath, accuracyRing } from '@open-vfr/shared/lookahead'
 import { collapseSubAreas } from '@open-vfr/shared/subAreas'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
-import { useActiveCountries } from '../utils/countryData'
+import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
+import { useSafetyCountries } from '../utils/countryData'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 
 // ── Config ──────────────────────────────────────────────────────────────────
@@ -146,10 +147,15 @@ export function useAirspaceWarnings(
   const lastSigRef = useRef<string>('')
 
   // ── Load airspace GeoJSON once ────────────────────────────────────────────
-  const { key: countriesKey } = useActiveCountries()
+  // The safety set (route + position + home, with a border margin for the lookahead), not the countries in view:
+  // panning the map in flight must not reload and re-parse the airspace. A load for an earlier set that answers late
+  // is dropped.
+  const { key: countriesKey } = useSafetyCountries()
   useEffect(() => {
-    loadCountryGeojson('airspace')
+    let cancelled = false
+    loadSafetyCountryGeojson('airspace')
       .then((fc: GeoJSON.FeatureCollection) => {
+        if (cancelled) return
         const arr: AirspaceFeature[] = []
         for (const f of fc.features) {
           const g = f.geometry
@@ -172,6 +178,7 @@ export function useAirspaceWarnings(
         setFeatures(collapseSubAreas(arr).map(f => ({ ...f, key: `${f.name}::${f.cls}::${f.lower_ft}-${f.upper_ft}` })))
       })
       .catch(() => { /* silently ignore offline */ })
+    return () => { cancelled = true }
   }, [countriesKey])
 
   // ── Evaluate alerts on each position change ───────────────────────────────

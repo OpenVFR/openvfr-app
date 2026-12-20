@@ -12,9 +12,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import type { AlertPosition } from './useAirspaceWarnings'
 import { DEFAULT_AIRSPACE_LEVELS, noticeWanted, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
+import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
-import { useActiveCountries } from '../utils/countryData'
+import { useSafetyCountries } from '../utils/countryData'
 import { altitudeForLimit, effectiveLimitFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 
@@ -107,10 +107,14 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
   const initializedRef = useRef(false)
 
   // ── Load airspace GeoJSON once ────────────────────────────────────────────
-  const { key: countriesKey } = useActiveCountries()
+  // The safety set (route + position + home), not the countries in view: the alert concerns the aircraft, and panning
+  // the map must not reload and re-parse the data. A load for an earlier set that answers late is dropped.
+  const { key: countriesKey } = useSafetyCountries()
   useEffect(() => {
-    loadCountryGeojson('airspace')
+    let cancelled = false
+    loadSafetyCountryGeojson('airspace')
       .then((fc: GeoJSON.FeatureCollection) => {
+        if (cancelled) return
         const arr: AirspaceFeature[] = []
         for (const f of fc.features) {
           const g = f.geometry
@@ -135,6 +139,7 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
         setFeatures(arr)
       })
       .catch(() => { /* offline-safe */ })
+    return () => { cancelled = true }
   }, [countriesKey])
 
   // ── Prune expired notifications every second ──────────────────────────────

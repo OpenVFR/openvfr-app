@@ -187,7 +187,9 @@ countries to load (`packages/shared/src/countryScope.ts`):
   (`loadTileGeoJson`, `tileDataSource`) and `hooks/useTileData.ts` for the map sources.
 - **Safety set** = the active set without the view (route + position + home). Native readers about the flight -- alerts,
   vertical profile, MSA, pre-flight, nearest aerodrome, route weather, live PLOG -- read this set
-  (`loadSafetyGeoJson`, `createSafetyTileDerived`), so panning the map never rebuilds their derived data; the map layers
+  (`loadSafetyGeoJson`, `createSafetyTileDerived`), so panning the map never rebuilds their derived data. On web the
+  position alerts (airspace, aerodrome proximity, obstacles), the vertical profile, MSA and the pre-flight check read it
+  too (`loadSafetyCountryGeojson`, `useSafetyCountries`). The map layers
   and tap lookups read the active set -- except the heavy point layers (obstacles, landmarks, taxiways: Germany alone
   24 MB), which the map also reads for the safety set only: a view touching a large country pulled its whole files and
   froze the JS thread on a device. On native the map draws these three from their display tiles for EVERY country that

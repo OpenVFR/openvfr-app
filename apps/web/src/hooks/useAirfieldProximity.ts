@@ -20,8 +20,8 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { filterDismissed } from '@open-vfr/shared/alertDismiss'
 import type { RouteWaypoint } from '../utils/routeCalc'
-import { loadCountryGeojson } from '@open-vfr/shared/countryData'
-import { useActiveCountries } from '../utils/countryData'
+import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
+import { useSafetyCountries } from '../utils/countryData'
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const LATERAL_NM   = 1.0
@@ -82,10 +82,14 @@ export function useAirfieldProximity(
   const lastSigRef = useRef<string>('')
 
   // ── Load aerodromes GeoJSON once ──────────────────────────────────────────
-  const { key: countriesKey } = useActiveCountries()
+  // The safety set (route + position + home), not the countries in view: the alert concerns the aircraft, and panning
+  // the map must not reload and re-parse the data. A load for an earlier set that answers late is dropped.
+  const { key: countriesKey } = useSafetyCountries()
   useEffect(() => {
-    loadCountryGeojson('aerodromes')
+    let cancelled = false
+    loadSafetyCountryGeojson('aerodromes')
       .then((fc: GeoJSON.FeatureCollection) => {
+        if (cancelled) return
         const arr: AerodromeFeature[] = []
         for (const f of fc.features) {
           if (f.geometry.type !== 'Point') continue
@@ -126,6 +130,7 @@ export function useAirfieldProximity(
         setAerodromes(arr)
       })
       .catch(() => { /* offline-safe */ })
+    return () => { cancelled = true }
   }, [countriesKey])
 
   // ── Evaluate on each position + route change ───────────────────────────────
