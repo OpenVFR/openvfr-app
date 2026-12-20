@@ -91,7 +91,12 @@ let _loader: DailyUsePlanLoader | null = null
 let _cache: { at: number; plans: DailyUsePlan[] } | null = null
 let _inFlight: Promise<DailyUsePlan[]> | null = null
 let _gen = 0
-/** A plan changes up to 6-7 times a day; the file's URL is versioned by the tile manifest, so a re-read is cheap. */
+/**
+ * A plan changes up to 6-7 times a day, so it is re-read at most this often. The pipeline deliberately leaves
+ * `<cc>-activation.json` out of manifest.json, so its URL is the bare,
+ * unversioned one: each re-read is a plain request whose freshness depends on the tile host's cache lifetime for that
+ * file, and a tile-manifest update says nothing about the plan (it only triggers an early re-read).
+ */
 export const PLAN_CACHE_MS = 10 * 60 * 1000
 
 /** Drops the cached plans (active-country switch or tile-manifest update), so the next call loads fresh data. */
