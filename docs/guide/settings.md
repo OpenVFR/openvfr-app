@@ -106,6 +106,7 @@ See [Virtual Radar and vertical profile](./virtual-radar.md).
 | Show QNH on the pressure altitude gauge | off | |
 | Show local time | off | Instead of UTC |
 | BlueFly vario auto-connect | none | |
+| Attitude indicator: instrument | Attitude | GPS turn for a device on a knee or lap (or without a gyroscope). |
 | Attitude indicator: show in flying mode | off | Supplementary only. See [Flying mode and alerts](./flying-and-alerts.md#attitude-indicator-native). |
 | Attitude indicator: level | not set | Set by tapping the instrument; *Forget level* clears it. Includes the aircraft-symbol adjustment and any mount-angle correction. Kept on this device only. |
 

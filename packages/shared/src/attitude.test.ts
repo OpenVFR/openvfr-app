@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  mountYawFromRun, YAW_RUN_SECONDS,
+  mountYawFromRun, YAW_RUN_SECONDS, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
   ALIGN_SECONDS, G0, attitudeHealth, attitudeStep, coordinatedBankDeg, healthDrawsAttitude, levelErrorDeg,
   mountFromGravity, newAttitudeState, newMiscompare, parseXatt, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   type AttitudeMount, type AttitudeState, type HealthInputs,
@@ -291,8 +291,9 @@ describe('attitudeHealth', () => {
     expect(attitudeHealth({ ...base, implausible: true })).toEqual({ state: 'fail', reason: 'implausible' })
     expect(attitudeHealth({ ...base, mountTurned: true })).toEqual({ state: 'fail', reason: 'mount-turned' })
   })
-  it('a fresh start without data yet is aligning, not a failure, for a few seconds', () => {
-    expect(attitudeHealth({ ...base, lastSampleMs: 0, startedMs: 99_000 })).toEqual({ state: 'aligning' })
+  it('a fresh start without data yet is "starting" (no picture, no red cross) for a few seconds', () => {
+    expect(attitudeHealth({ ...base, lastSampleMs: 0, startedMs: 95_000 })).toEqual({ state: 'starting' })
+    expect(healthDrawsAttitude({ state: 'starting' })).toBe(false)
     expect(attitudeHealth({ ...base, lastSampleMs: 0, startedMs: 90_000 })).toEqual({ state: 'fail', reason: 'sensor-stale' })
   })
   it('GPS aiding: amber after 5 s, removed after a minute, but not when parked', () => {
@@ -371,5 +372,32 @@ describe('mount yaw from the takeoff run', () => {
     const ad = toDevice(truth.mount, upB.map((v) => v * G0) as V3)
     expect(levelErrorDeg(fixed.mount, ad[0], ad[1], ad[2])!.roll).toBeCloseTo(10, 5)
     expect(Math.abs(levelErrorDeg(wrong.mount, ad[0], ad[1], ad[2])!.pitch)).toBeCloseTo(10, 5)
+  })
+})
+
+describe('kneeboard and lap angles', () => {
+  it('refuses a screen less than 40 degrees above horizontal (knee, lap), accepts a reclined cradle', () => {
+    const at = (tiltFromVertical: number) => mountFromGravity(0, Math.cos(tiltFromVertical * RAD) * G0, Math.sin(tiltFromVertical * RAD) * G0)
+    expect(at(30).ok).toBe(true)
+    expect(at(50).ok).toBe(true)
+    expect(at(60)).toEqual({ ok: false, reason: 'flat' })  // screen 30 degrees above horizontal: on a knee
+    expect(at(75)).toEqual({ ok: false, reason: 'flat' })
+  })
+})
+
+describe('GPS turn indicator', () => {
+  it('standard rate on the marks, proportional, capped', () => {
+    expect(turnIndicatorAngleDeg(3)).toBe(TURN_MARK_DEG)
+    expect(turnIndicatorAngleDeg(-1.5)).toBe(-TURN_MARK_DEG / 2)
+    expect(turnIndicatorAngleDeg(0)).toBe(0)
+    expect(turnIndicatorAngleDeg(20)).toBe(TURN_MAX_DEG)
+  })
+  it('health: no data, slow, waiting, ok', () => {
+    const b = { nowMs: 10_000, lastFixMs: 9_500, speedKts: 90, rateKnown: true }
+    expect(turnHealth(b)).toBe('ok')
+    expect(turnHealth({ ...b, lastFixMs: 0 })).toBe('no-data')
+    expect(turnHealth({ ...b, lastFixMs: 3_000 })).toBe('no-data')
+    expect(turnHealth({ ...b, speedKts: 12 })).toBe('slow')
+    expect(turnHealth({ ...b, rateKnown: false })).toBe('waiting')
   })
 })

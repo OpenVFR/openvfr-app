@@ -95,6 +95,8 @@ type Props = {
   aidPosition: GpsPosition | null
   gpsFlight: boolean
   onHide: () => void
+  /** Switch the slot to the GPS turn indicator (device on a knee or lap). */
+  onUseTurn: () => void
 }
 
 export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
@@ -176,7 +178,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
     return r.ok ? r.mount : null
   }, [p.mount])
   const [sensorsAvailable, setSensorsAvailable] = useState(true)
-  const [health, setHealth] = useState<AttitudeHealth>({ state: 'aligning' })
+  const [health, setHealth] = useState<AttitudeHealth>({ state: 'starting' })
   const [mountMoved, setMountMoved] = useState(false)
   /** Mount yaw measured on the last ground run with the current mount, degrees (null = no verdict yet). */
   const [runYaw, setRunYaw] = useState<number | null>(null)
@@ -266,7 +268,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
     const r = mountFromGravity(snap.lpx, snap.lpy, snap.lpz)
     if (!r.ok) {
       setLevelMsg(r.reason === 'flat'
-        ? 'The device lies too flat. Mount it more upright, screen facing you, then try again.'
+        ? 'The device lies too flat for a fixed mount (screen less than 40° above horizontal). On a knee or lap it moves with your leg, and the attitude would follow your leg, not the aircraft: use the GPS turn indicator there. In a cradle, mount it more upright.'
         : 'The motion sensor reading is not steady. Try again.')
       return
     }
@@ -292,7 +294,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
   const label = healthLabel(health)
   const tone: 'none' | 'amber' | 'red' | 'grey' = health.state === 'ok' ? 'none'
     : health.state === 'fail' ? 'red'
-    : health.state === 'not-leveled' ? 'grey'
+    : health.state === 'not-leveled' || health.state === 'starting' ? 'grey'
     : 'amber'
 
   return (
@@ -327,6 +329,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
         onTrim={adjustTrim}
         runYaw={runYaw}
         onApplyYaw={applyYaw}
+        onUseTurn={() => { setSheetOpen(false); p.onUseTurn() }}
         onHide={() => { setSheetOpen(false); p.onHide() }}
       />
     </>
@@ -635,13 +638,14 @@ function FailCross({ size }: { size: number }) {
 
 // ── Sheet: level, trim, hide, and what the instrument is (and is not) ────
 
-function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLevel, onTrim, runYaw, onApplyYaw, onHide }: {
+function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLevel, onTrim, runYaw, onApplyYaw, onUseTurn, onHide }: {
   open: boolean; onClose: () => void
   health: AttitudeHealth; source: 'device' | 'sim'
   mount: StoredAttitudeMount | null
   levelMsg: string | null
   onSetLevel: () => void; onTrim: (d: number) => void
   runYaw: number | null; onApplyYaw: () => void
+  onUseTurn: () => void
   onHide: () => void
 }) {
   const styles = useThemedStyles(makeStyles)
@@ -684,9 +688,9 @@ function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLe
             </TouchableOpacity>
             {levelMsg != null && <Text style={styles.note} testID="attitude-level-msg">{levelMsg}</Text>}
             <Text style={styles.hint}>
-              With the device fixed in its mount, screen facing you, and the aircraft level: parked on level ground
-              (nosewheel aircraft) or in steady straight-and-level cruise (tailwheel aircraft, which sit nose-high on
-              the ground).
+              Only for a device fixed to the aircraft (a cradle or panel mount, not a knee or lap), screen facing you,
+              with the aircraft level: parked on level ground (nosewheel aircraft) or in steady straight-and-level
+              cruise (tailwheel aircraft, which sit nose-high on the ground).
             </Text>
             {mount && (
               <View style={styles.trimRow}>
@@ -711,6 +715,11 @@ function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLe
             the aircraft's own instruments.
           </Text>
         </View>
+        {source === 'device' && (
+          <TouchableOpacity style={styles.secondaryBtn} onPress={onUseTurn} accessibilityRole="button" testID="attitude-use-turn">
+            <Text style={styles.secondaryBtnTxt}>On a knee or lap? Use the GPS turn indicator</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity style={styles.secondaryBtn} onPress={onHide} accessibilityRole="button">
           <Text style={styles.secondaryBtnTxt}>Hide the attitude indicator</Text>
         </TouchableOpacity>
@@ -735,8 +744,8 @@ const makeStyles = (t: typeof theme) => ({
   note: { color: t.textPrimary, fontSize: t.textSm, fontWeight: '600' as const },
   primaryBtn: { backgroundColor: t.accentBlue, borderRadius: t.radiusMd, paddingVertical: t.space3, alignItems: 'center' as const },
   primaryBtnTxt: { color: '#fff', fontSize: t.textMd, fontWeight: '700' as const },
-  secondaryBtn: { borderWidth: 1, borderColor: t.borderStrong, borderRadius: t.radiusMd, paddingVertical: t.space3, alignItems: 'center' as const },
-  secondaryBtnTxt: { color: t.textPrimary, fontSize: t.textMd, fontWeight: '600' as const },
+  secondaryBtn: { borderWidth: 1, borderColor: t.borderStrong, borderRadius: t.radiusMd, paddingVertical: t.space3, paddingHorizontal: t.space3, alignItems: 'center' as const },
+  secondaryBtnTxt: { color: t.textPrimary, fontSize: t.textMd, fontWeight: '600' as const, textAlign: 'center' as const },
   trimRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: t.space3 },
   trimLabel: { color: t.textSecondary, fontSize: t.textMd, flex: 1 },
   trimBtn: { width: 40, height: 36, borderRadius: t.radiusMd, borderWidth: 1, borderColor: t.borderStrong, alignItems: 'center' as const, justifyContent: 'center' as const },
@@ -763,8 +772,9 @@ export function AttitudeIntroSheet({ open, onCancel, onAccept }: { open: boolean
         </View>
         <Text style={styles.text}>For a usable picture:</Text>
         <Text style={styles.hint}>
-          {'\u2022'} Mount the device firmly, screen facing you and roughly upright (not lying flat), facing straight
-          back from the nose.{'\n'}
+          {'\u2022'} Fix the device to the aircraft (a cradle or panel mount), screen facing you and roughly upright,
+          facing straight back from the nose. On a knee or lap it moves with your leg: choose the GPS turn indicator
+          there (tap the instrument), which no movement of the device can affect.{'\n'}
           {'\u2022'} Tap the instrument and Set level with the aircraft level: parked on level ground, or in steady
           straight-and-level cruise for a tailwheel aircraft.{'\n'}
           {'\u2022'} A red cross or SET LEVEL means no attitude is shown; an amber note means check it against the

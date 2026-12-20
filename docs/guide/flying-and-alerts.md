@@ -197,8 +197,13 @@ Where the picture comes from (the word at the bottom of the instrument):
 
 For a usable DEVICE picture:
 
-1. Mount the device firmly, screen facing you, roughly upright and facing
-   straight back from the nose (not lying flat, not on a side panel).
+1. Fix the device to the aircraft (a cradle or panel mount), screen facing
+   you, roughly upright and facing straight back from the nose. **Not on a
+   knee or lap:** there it moves with your leg, and every leg movement shows
+   as bank or pitch. A leg rolled a few degrees and held there reads as a
+   steady bank that nothing can tell from a real one. OpenVFR refuses to set
+   level with the screen less than 40° above horizontal; use the GPS turn
+   indicator (below) on a knee or lap.
 2. Tap the instrument and **Set level now** with the aircraft level: parked
    on level ground for a nosewheel aircraft, or in steady straight-and-level
    cruise for a tailwheel aircraft (it sits nose-high on the ground). Hold
@@ -215,8 +220,23 @@ For a usable DEVICE picture:
 
 The DEVICE picture needs a gyroscope. Many low-cost tablets have none (their
 "rotation" sensors are estimates from the accelerometer and compass, which
-cannot follow a turn): there the instrument is only offered while a flight
-simulator is connected, and Settings → Attitude indicator says so.
+cannot follow a turn): there the slot shows the GPS turn indicator, and the
+attitude only while a flight simulator sends it. Settings → Attitude indicator
+says so.
+
+#### GPS turn indicator
+
+For a device on a knee or lap, or without a gyroscope: tap the instrument and
+choose **On a knee or lap? Use the GPS turn indicator** (or Settings →
+Attitude indicator → Instrument → GPS turn). A miniature aircraft seen from
+behind tilts with how fast your track turns; on the **2 MIN** marks it is a
+standard-rate turn (a full circle in two minutes), and the bank that turn
+needs at your ground speed is written underneath (**WINGS LEVEL**,
+**15° R BANK**). It uses only the positions (GPS, or the simulator's), so no
+movement of the device can affect it. It lags your aircraft by a second or
+two, shows no pitch, and shows nothing below 30 kt (**TOO SLOW**); a lost
+position shows a red cross (**TURN · NO GPS**).
+
 
 While X-Plane or MSFS drives your position, the instrument shows only the
 simulator's attitude, never this device's (it sits on a desk). A simulator

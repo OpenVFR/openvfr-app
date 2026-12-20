@@ -672,8 +672,21 @@ export function SettingsScreen() {
             }}
           />
         </View>
+        {/* Attitude needs a device fixed to the aircraft; on a knee or lap (or without a gyroscope) the GPS turn
+            indicator, which no movement of the device can affect. */}
+        <RowToggle
+          label="Instrument"
+          left="Attitude"
+          right="GPS turn"
+          value={settings.attitudeInstrument === 'turn'}
+          onToggle={(v) => update({ attitudeInstrument: v ? 'turn' : 'attitude' })}
+        />
+        <Text style={styles.sectionHint}>
+          Attitude only with the device fixed to the aircraft (cradle or panel mount). On a knee or lap use GPS turn:
+          the device moves with your leg.
+        </Text>
         {gyroAvailable === false && (
-          <InfoRow label="This device" value="No gyroscope: simulator only" />
+          <InfoRow label="This device" value="No gyroscope: GPS turn (attitude from a simulator only)" />
         )}
         {showAttitudeWarning && (
           <View style={styles.warningBox}>
@@ -1655,6 +1668,12 @@ function makeStyles(theme: ScaledTheme) {
   dropdownItemText: {
     color:    theme.textPrimary,
     fontSize: theme.textSm,
+  },
+  sectionHint: {
+    color: theme.textMuted,
+    fontSize: theme.textXs,
+    paddingHorizontal: theme.space4,
+    paddingBottom: theme.space2,
   },
   rowLabel: {
     color:    theme.textSecondary,

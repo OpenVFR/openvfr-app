@@ -81,8 +81,14 @@ export type MountResult =
   | { ok: true; mount: AttitudeMount }
   | { ok: false; reason: 'no-gravity' | 'flat' }
 
-/** How far the screen may lean back (or forward) from vertical and still be leveled: beyond this, "forward" is ill-defined. */
-export const MAX_MOUNT_TILT_DEG = 60
+/**
+ * How far the screen may lean back (or forward) from vertical and still be leveled. The maths would work much
+ * flatter, but a screen less than 40 degrees above horizontal is almost always on a knee, a lap or a seat: not
+ * fixed to the aircraft. There every leg movement shows as bank or pitch, and a leg rolled 8 degrees and held
+ * there reads as a steady 8 degree bank that nothing can tell from a real one (the GPS cross-check only sees
+ * disagreements above 20 degrees). Such devices get the GPS turn indicator instead (turnIndicatorAngleDeg).
+ */
+export const MAX_MOUNT_TILT_DEG = 50
 
 /**
  * Body axes from a still gravity (specific-force) sample in device coordinates.
@@ -419,6 +425,39 @@ export function yawRunValid(x: number, y: number, dv: number, t: number): boolea
   return ratio >= 0.6 && ratio <= 1.6
 }
 
+// ── GPS turn indicator ────────────────────────────────────────────────────
+// For a device that is not fixed to the aircraft (knee, lap) or has no gyroscope: how fast the track turns,
+// from the position fixes alone. It lags the aircraft by a second or two and shows no pitch, but no movement of
+// the device can affect it.
+
+/** Standard-rate turn (a full circle in two minutes), deg/s. */
+export const STANDARD_RATE_DEG_S = 3
+/** The symbol's tilt at standard rate, degrees: where the "2 MIN" marks are drawn. */
+export const TURN_MARK_DEG = 20
+/** The symbol never tilts further than this (beyond about twice standard rate). */
+export const TURN_MAX_DEG = 45
+/** Below this ground speed the GPS track is too noisy to show a turn. */
+export const TURN_MIN_SPEED_KTS = 30
+
+/** Symbol tilt for a track rate (deg/s, right positive): proportional, standard rate at TURN_MARK_DEG. */
+export function turnIndicatorAngleDeg(rateDegS: number): number {
+  const a = (rateDegS / STANDARD_RATE_DEG_S) * TURN_MARK_DEG
+  return Math.max(-TURN_MAX_DEG, Math.min(TURN_MAX_DEG, a))
+}
+
+/**
+ * What the turn indicator may show: `ok`; `waiting` (moving fast enough, but not yet the 2 s of fixes a rate
+ * needs); `slow` (taxiing, parked: no turn shown); `no-data` (no position for GPS_AID_STALE_MS: red cross).
+ */
+export type TurnHealth = 'ok' | 'waiting' | 'slow' | 'no-data'
+
+export function turnHealth(i: { nowMs: number; lastFixMs: number; speedKts: number; rateKnown: boolean }): TurnHealth {
+  if (i.lastFixMs === 0 || i.nowMs - i.lastFixMs > GPS_AID_STALE_MS) return 'no-data'
+  if (i.speedKts < TURN_MIN_SPEED_KTS) return 'slow'
+  if (!i.rateKnown) return 'waiting'
+  return 'ok'
+}
+
 // ── Simulator attitude ────────────────────────────────────────────────────
 
 export type SimAttitude = { pitchDeg: number; rollDeg: number; headingDeg: number }
@@ -453,15 +492,17 @@ export function parseXatt(line: string): SimAttitude | null {
  *  - mount-moved: drawn, amber: on the ground the device no longer sits where it was leveled
  *  - mount-angled: drawn, amber: the takeoff run shows the device not facing straight back (YAW_REPORT_DEG)
  *  - not-leveled: no picture: the mount has never been leveled
+ *  - starting:    no picture (grey): sensors just started, no sample yet (START_GRACE_MS; a red cross there
+ *                 would be a false alarm, and a level horizon would be a picture without data)
  *  - fail:        no picture (red cross): sensors silent, implausible, the device turned in its mount (portrait to
  *                 landscape, flipped), or GPS aiding gone too long
  */
 export type AttitudeHealth =
   | { state: 'ok' | 'aligning' | 'no-gps' | 'miscompare' | 'mount-moved' | 'mount-angled' }
-  | { state: 'not-leveled' }
+  | { state: 'not-leveled' | 'starting' }
   | { state: 'fail'; reason: 'no-sensor' | 'sensor-stale' | 'gps-lost' | 'feed-stale' | 'implausible' | 'mount-turned' }
 
-export const healthDrawsAttitude = (h: AttitudeHealth): boolean => h.state !== 'not-leveled' && h.state !== 'fail'
+export const healthDrawsAttitude = (h: AttitudeHealth): boolean => h.state !== 'not-leveled' && h.state !== 'starting' && h.state !== 'fail'
 
 /**
  * No sensor data for this long: the picture is removed. Measured where the health is judged (the JS thread, which
@@ -471,8 +512,9 @@ export const healthDrawsAttitude = (h: AttitudeHealth): boolean => h.state !== '
 export const SENSOR_STALE_MS = 2_000
 /** The filter reports to the JS side this often. */
 export const SNAPSHOT_MS = 500
-/** After the sensors start, this long without data is still "aligning", not a failure. */
-export const START_GRACE_MS = 3_000
+/** After the sensors start, this long without data is "starting" (no picture, no red cross): a flight start keeps
+ *  a slow device's JS thread busy for several seconds. */
+export const START_GRACE_MS = 8_000
 /** A simulator attitude older than this is not shown. */
 export const SIM_ATTITUDE_STALE_MS = 2_000
 /** In flight, no GPS fix for this long: amber "no GPS aiding". */
@@ -582,7 +624,7 @@ export function attitudeHealth(i: HealthInputs): AttitudeHealth {
   }
   if (!i.sensorsAvailable) return { state: 'fail', reason: 'no-sensor' }
   if (!i.leveled) return { state: 'not-leveled' }
-  if (i.lastSampleMs === 0 && i.nowMs - i.startedMs < START_GRACE_MS) return { state: 'aligning' }
+  if (i.lastSampleMs === 0 && i.nowMs - i.startedMs < START_GRACE_MS) return { state: 'starting' }
   if (i.lastSampleMs === 0 || i.nowMs - i.lastSampleMs > SENSOR_STALE_MS) return { state: 'fail', reason: 'sensor-stale' }
   if (i.implausible) return { state: 'fail', reason: 'implausible' }
   if (i.mountTurned) return { state: 'fail', reason: 'mount-turned' }
@@ -610,6 +652,7 @@ export function healthLabel(h: AttitudeHealth): string {
     case 'mount-moved': return 'MOUNT MOVED'
     case 'mount-angled': return 'MOUNT ANGLED'
     case 'not-leveled': return 'SET LEVEL'
+    case 'starting': return 'STARTING'
     case 'fail':
       return h.reason === 'gps-lost' ? 'ATT FAIL · NO GPS'
         : h.reason === 'feed-stale' ? 'ATT FAIL · NO SIM DATA'
@@ -628,7 +671,8 @@ export function healthExplanation(h: AttitudeHealth): string {
     case 'miscompare': return 'The bank shown does not match the bank your GPS turn rate implies. The device may have moved in its mount, or you are slipping. Do not rely on it until it clears.'
     case 'mount-moved': return 'The device is no longer where it was leveled. Set level again before relying on pitch and bank.'
     case 'mount-angled': return 'The takeoff run shows the device does not face straight back from the nose, so pitch and bank mix. Correct for the measured angle, or turn the device to face straight back and set level again.'
-    case 'not-leveled': return 'Mount the device firmly, screen facing you, then set level with the aircraft level.'
+    case 'starting': return 'Waiting for the motion sensors.'
+    case 'not-leveled': return 'Fix the device to the aircraft, screen facing you, then set level with the aircraft level. On a knee or lap use the GPS turn indicator instead.'
     case 'fail':
       return h.reason === 'gps-lost' ? 'No GPS for over a minute in flight: the attitude can no longer be corrected and is removed.'
         : h.reason === 'feed-stale' ? 'No attitude from the simulator: it stopped, or it sends only its position (X-Plane sends attitude with "Broadcast to all mapping apps"; some MSFS bridges do not).'

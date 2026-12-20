@@ -182,6 +182,7 @@ import { Notepad, useNotepadHasNotes } from '../components/Notepad'
 import IconPlaneTilt from '@tabler/icons-react-native/IconPlaneTilt'
 import { AttitudeIndicator, AttitudeIntroSheet } from '../components/AttitudeIndicator'
 import { useGyroAvailable } from '../hooks/useGyroAvailable'
+import { TurnIndicator } from '../components/TurnIndicator'
 import type { StoredAttitudeMount } from '@open-vfr/shared/attitude'
 import { MapToolbar, type ToolGroupDef } from '../components/MapToolbar'
 import { StatusScrim } from '../components/StatusScrim'
@@ -1888,6 +1889,11 @@ function MapScreenForCountry() {
   // (still checking) counts as possible, so the instrument does not flicker in.
   const gyroAvailable = useGyroAvailable()
   const attitudePossible = gyroAvailable !== false || extConnected
+  // The slot shows the attitude indicator when chosen and possible, otherwise the GPS turn indicator (a device on a
+  // knee or lap, or one without a gyroscope): the turn indicator needs no motion sensor, so it is always possible.
+  const slotInstrument: 'attitude' | 'turn' = settings.attitudeInstrument === 'attitude' && attitudePossible ? 'attitude' : 'turn'
+  const useTurnInstrument = useCallback(() => { void update({ attitudeInstrument: 'turn' }) }, [update])
+  const useAttitudeInstrument = useCallback(() => { void update({ attitudeInstrument: 'attitude' }) }, [update])
   // Aiding comes from the real GPS only: a simulator's position says nothing about how this device moves.
   const gpsFlightActive = flying && !simFlight.active && !simPosition
   // Above the alert-history pill ("n recent"), which sits in the map's bottom-left corner.
@@ -1897,7 +1903,7 @@ function MapScreenForCountry() {
   const ATTITUDE_MIN_SIZE = 96
   const attitudeRoom = (mapAreaH ?? windowHeight) - ATTITUDE_BOTTOM_CLEARANCE - scaledTheme.space2 * 2
   const attitudeSize = Math.round(Math.min(attitudeRoom, Math.max(110, Math.min(200, Math.min(windowWidth, mapAreaH ?? windowHeight) * 0.34))))
-  const attitudeShown = settings.attitudeIndicator && flightModeStatus !== 'off' && attitudePossible && attitudeSize >= ATTITUDE_MIN_SIZE
+  const attitudeShown = settings.attitudeIndicator && flightModeStatus !== 'off' && attitudeSize >= ATTITUDE_MIN_SIZE
   const attitudeBottom = scaledTheme.space2 + ATTITUDE_BOTTOM_CLEARANCE
   // The followed aircraft never sits under the instrument (north up puts it in a corner when flying north-east).
   const attitudeBox = useMemo(
@@ -1919,13 +1925,13 @@ function MapScreenForCountry() {
         icon: toolIcon(IconZoomScan), active: settings.autoZoom && !autoZoomPaused, keepOpen: true,
         onSelect: () => { if (settings.autoZoom && autoZoomPaused) setAutoZoomResumeNonce((n) => n + 1); else update({ autoZoom: !settings.autoZoom }) } }] : []),
       ...(toolFlying ? [{ id: 'attitude', label: 'Attitude',
-        description: !attitudePossible
-          ? 'This device has no gyroscope, so it cannot show attitude itself. The attitude indicator works here only with a connected flight simulator that sends attitude.'
-          : settings.attitudeIndicator
-            ? 'Hide the attitude indicator.'
-            : 'Show an attitude indicator (artificial horizon) from this device\'s motion sensors, or from the connected simulator. Supplementary only, not for flight in cloud.',
-        icon: toolIcon(IconPlaneTilt), active: settings.attitudeIndicator && attitudePossible, dim: !attitudePossible, keepOpen: true,
-        onSelect: () => { if (attitudePossible) toggleAttitude() } }] : []),
+        description: settings.attitudeIndicator
+          ? (slotInstrument === 'turn' ? 'Hide the GPS turn indicator.' : 'Hide the attitude indicator.')
+          : !attitudePossible
+            ? 'Show a GPS turn indicator (this device has no gyroscope, so no attitude of its own). Supplementary only, not for flight in cloud.'
+            : 'Show an attitude indicator from this device\'s motion sensors or the connected simulator, or a GPS turn indicator for a device on a knee or lap. Supplementary only, not for flight in cloud.',
+        icon: toolIcon(IconPlaneTilt), active: settings.attitudeIndicator, keepOpen: true,
+        onSelect: toggleAttitude }] : []),
       ...(toolFlying ? [{ id: 'direct', label: 'Direct to',
         description: 'Fly direct to an aerodrome, place or coordinate from your present position. Legs already flown are kept; a point further along the route is a shortcut.',
         icon: toolIcon(IconNavigation),
@@ -2537,15 +2543,26 @@ function MapScreenForCountry() {
             gestures never reach it. */}
         {attitudeShown && (
           <View style={{ position: 'absolute', left: edgeLeft, bottom: attitudeBottom }} pointerEvents="box-none">
-            <AttitudeIndicator
-              size={attitudeSize}
-              simAttitude={extConnected ? simAttitude : null}
-              mount={settings.attitudeMount}
-              onMountChange={setAttitudeMount}
-              aidPosition={gpsFlightActive ? position : null}
-              gpsFlight={gpsFlightActive}
-              onHide={hideAttitude}
-            />
+            {slotInstrument === 'attitude' ? (
+              <AttitudeIndicator
+                size={attitudeSize}
+                simAttitude={extConnected ? simAttitude : null}
+                mount={settings.attitudeMount}
+                onMountChange={setAttitudeMount}
+                aidPosition={gpsFlightActive ? position : null}
+                gpsFlight={gpsFlightActive}
+                onHide={hideAttitude}
+                onUseTurn={useTurnInstrument}
+              />
+            ) : (
+              <TurnIndicator
+                size={attitudeSize}
+                position={activePosition}
+                sourceLabel={gpsFlightActive ? 'GPS' : 'SIM'}
+                onUseAttitude={attitudePossible ? useAttitudeInstrument : undefined}
+                onHide={hideAttitude}
+              />
+            )}
           </View>
         )}
       </View>

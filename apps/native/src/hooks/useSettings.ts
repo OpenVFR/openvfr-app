@@ -115,6 +115,10 @@ export type AppSettings = {
   /** Where the device sat when it was last leveled (the mount), plus the aircraft-symbol trim; null = never leveled.
    *  Device-specific and never synced: another phone or cradle needs its own level. */
   attitudeMount: StoredAttitudeMount | null
+  /** Which instrument the attitude-indicator slot shows: the attitude indicator (device fixed to the aircraft, or a
+   *  simulator) or the GPS turn indicator (device on a knee or lap). A device without a gyroscope always gets the
+   *  turn indicator unless a simulator sends attitude. */
+  attitudeInstrument: 'attitude' | 'turn'
 }
 
 const DEFAULTS: AppSettings = {
@@ -159,6 +163,7 @@ const DEFAULTS: AppSettings = {
   attitudeIndicator:        false,
   attitudeAcknowledged:     false,
   attitudeMount:            null,
+  attitudeInstrument:       'attitude',
 }
 
 export function useSettings() {
