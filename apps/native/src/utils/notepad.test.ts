@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() } }))
 
 import {
-  MIN_POINT_GAP, emptyPage, fitPage, parseNotepad, pruneEmptyPages, pushPoint, serializeNotepad, startedLabel, strokeExtent, strokePath,
+  ageLabel, strokesHit, MIN_POINT_GAP, emptyPage, fitPage, parseNotepad, pruneEmptyPages, pushPoint, serializeNotepad, startedLabel, strokeExtent, strokePath,
   type NotePage, type NotepadDoc,
 } from './notepad'
 
@@ -30,6 +30,7 @@ describe('strokePath', () => {
     expect(strokePath([0, 0, 10, 0, 10, 10])).toBe('M0 0Q10 0 10 5L10 10')
   })
   it('is empty for no points', () => { expect(strokePath([])).toBe('') })
+  it('applies scale and offset', () => { expect(strokePath([10, 20, 30, 40], 2, 5, 10)).toBe('M15 30L55 70') })
 })
 
 describe('fitPage', () => {
@@ -40,6 +41,28 @@ describe('fitPage', () => {
 
 describe('strokeExtent', () => {
   it('is the furthest point plus half the pen', () => { expect(strokeExtent({ w: 4, p: [10, 50, 300, 20] })).toEqual({ x: 302, y: 52 }) })
+})
+
+describe('strokesHit', () => {
+  const strokes = [
+    { w: 2, p: [0, 0, 10, 0] },          // short line at the top left
+    { w: 2, p: [0, 100, 400, 100] },     // long line: no points in its middle
+    { w: 2, p: [300, 300] },             // a dot
+  ]
+  it('finds a stroke whose points the eraser passes', () => { expect(strokesHit(strokes, 5, -20, 5, 20, 5)).toEqual([0]) })
+  it('finds a long line crossed between its points', () => { expect(strokesHit(strokes, 200, 90, 200, 110, 4)).toEqual([1]) })
+  it('finds a dot under the eraser', () => { expect(strokesHit(strokes, 305, 300, 305, 300, 6)).toEqual([2]) })
+  it('misses what is out of reach', () => { expect(strokesHit(strokes, 200, 200, 210, 200, 10)).toEqual([]) })
+})
+
+describe('ageLabel', () => {
+  const t0 = Date.UTC(2026, 0, 1, 10, 0)
+  it('reads in minutes, then hours', () => {
+    expect(ageLabel(t0, t0 + 20_000)).toBe('<1m')
+    expect(ageLabel(t0, t0 + 25 * 60_000)).toBe('25m')
+    expect(ageLabel(t0, t0 + 125 * 60_000)).toBe('2h05')
+  })
+  it('is null without a start', () => { expect(ageLabel(null)).toBeNull() })
 })
 
 describe('startedLabel', () => {
@@ -84,6 +107,10 @@ describe('parseNotepad', () => {
     ] }] }))
     expect(d.current).toBe(0)
     expect(d.pages[0].strokes).toEqual([{ w: 3, p: [1, 2, 3, 4] }])
+  })
+  it('keeps a known background and falls back to lines', () => {
+    const d = parseNotepad(JSON.stringify({ pages: [{ id: 'a', tpl: 'atis', strokes: [] }, { id: 'b', tpl: 'nonsense', strokes: [] }] }))
+    expect(d.pages.map(p => p.tpl)).toEqual(['atis', 'lines'])
   })
   it('clears the start time of a page without strokes', () => {
     const d = parseNotepad(JSON.stringify({ pages: [{ id: 'x', startedAt: 5, strokes: [] }] }))

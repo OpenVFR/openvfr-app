@@ -1,57 +1,85 @@
 /**
  * Notepad: a full-screen page to scribble on with a finger or stylus, for
- * clearances, ATIS, QNH, squawk and frequencies in flight. Several pages,
- * undo (a cleared page can be undone too, so nothing needs a confirmation
- * dialog mid-flight), the UTC time a page was started (how old is that
- * ATIS?), and the screen stays on while it is open. Notes are kept on this
- * device until cleared (utils/notepad.ts).
+ * clearances, ATIS, QNH, squawk and frequencies in flight.
  *
- * Input: only the first finger writes. A second touch (palm, two-finger
- * gesture) drops the stroke being drawn, so resting a hand on the screen
- * does not leave marks.
+ *  - Pages with a faint background: writing lines, blank, or an ATIS or
+ *    clearance form. The page menu (tap the title) lists every page, deletes
+ *    one, switches the background, the ink colour (red for night) and finger
+ *    input.
+ *  - Pen and stroke eraser. Undo takes back the last change of any kind:
+ *    a line, an erase, a cleared or deleted page, so nothing asks for a
+ *    confirmation mid-flight (only "clear all pages" does).
+ *  - The header shows when the page was started and how old it is (how old
+ *    is that ATIS?). The screen stays on while the pad is open.
+ *  - Notes are kept on this device until cleared (utils/notepad.ts).
+ *
+ * Input: only one finger writes. A second touch (palm, two-finger gesture)
+ * drops the stroke being drawn. Once a stylus is used, finger touches stop
+ * writing (palm rejection) until switched back on in the page menu. On
+ * Android the writing area keeps clear of the screen edges, where the system
+ * back gesture would otherwise take strokes that start there.
  *
  * Drawing: the pen runs on the UI thread (a pan gesture worklet collects the
  * points and drives an animated path), so a busy JS thread in flight (GPS,
- * map, alerts) never merges touch moves into straight segments. Finished
- * strokes are one memoized Svg that only redraws when a stroke is added,
- * undone or cleared; only a finished stroke crosses to JS. Nothing runs
- * while the pad is idle or closed.
+ * map, alerts) never merges touch moves into straight segments. The stroke
+ * under the finger is drawn in a small box around itself, not a full-screen
+ * Svg (react-native-svg re-rasterises a whole Svg per change on Android).
+ * Finished strokes are one memoized Svg that only redraws when they change;
+ * only a finished stroke crosses to JS. Nothing runs while the pad is idle
+ * or closed.
  */
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Modal, Text, TouchableOpacity, View, type LayoutChangeEvent } from 'react-native'
-import Svg, { Line, Path } from 'react-native-svg'
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
+import Svg, { Line, Path, Text as SvgText } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as KeepAwake from 'expo-keep-awake'
+import { GestureDetector, GestureHandlerRootView, PointerType, usePanGesture } from 'react-native-gesture-handler'
+import Animated, { useAnimatedProps, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import IconChevronLeft from '@tabler/icons-react-native/IconChevronLeft'
 import IconChevronRight from '@tabler/icons-react-native/IconChevronRight'
+import IconChevronDown from '@tabler/icons-react-native/IconChevronDown'
 import IconPlus from '@tabler/icons-react-native/IconPlus'
 import IconArrowBackUp from '@tabler/icons-react-native/IconArrowBackUp'
 import IconTrash from '@tabler/icons-react-native/IconTrash'
 import IconX from '@tabler/icons-react-native/IconX'
+import IconPencil from '@tabler/icons-react-native/IconPencil'
+import IconEraser from '@tabler/icons-react-native/IconEraser'
+import IconNotes from '@tabler/icons-react-native/IconNotes'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
-import Animated, { useAnimatedProps, useSharedValue, type SharedValue } from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
+import { useStoreValue } from '../utils/valueStore'
+import { usePersistedFlag } from '../utils/usePersistedFlag'
 import {
-  emptyDoc, emptyPage, fitPage, loadNotepad, pageHasInk, pruneEmptyPages, pushPoint, saveNotepad, startedLabel, strokeExtent, strokePath,
-  MAX_PAGES, MAX_STROKES_PER_PAGE, type NotePage, type NotepadDoc, type NoteStroke,
+  ageLabel, emptyDoc, emptyPage, fitPage, loadNotepad, notepadHasNotes, notepadState, pageHasInk, pruneEmptyPages, pushPoint,
+  saveNotepad, startedLabel, strokeExtent, strokePath, strokesHit,
+  MAX_PAGES, MAX_STROKES_PER_PAGE, NOTE_TEMPLATES, TEMPLATE_LABEL, TEMPLATE_ROWS,
+  type NotePage, type NotepadDoc, type NoteStroke, type NoteTemplate,
 } from '../utils/notepad'
 
 const KEEP_AWAKE_TAG = 'notepad'
 /** Pen width in page units (~dp): bold enough to read at a glance. */
 const PEN_W = 3
-/** Spacing of the faint writing lines, page units. */
+/** Eraser radius, page units: about a fingertip. */
+const ERASER_R = 14
+/** Spacing of the writing lines and form rows (dp / page units). */
 const RULE_GAP = 56
+/** Android: margin kept clear at the left and right screen edges, where the
+ *  system back gesture starts (its default inset is about 20-24 dp). */
+const EDGE_MARGIN = Platform.OS === 'android' ? 24 : 0
+/** Below this fit scale a page written in another orientation gets a hint. */
+const SHRUNK_HINT_SCALE = 0.8
+/** The live stroke's box grows in steps of this many dp, so it rarely resizes. */
+const LIVE_BOX_STEP = 96
 const SAVE_DELAY_MS = 600
+const NOTICE_MS = 3500
 const UNDO_DEPTH = 100
-const ICON = 26
+const ICON = 24
+/** Night ink: a dim red that keeps dark adaptation. */
+const NIGHT_INK = '#c8483c'
+const STYLUS = PointerType.STYLUS
 
-/** The document stays in memory once loaded, so reopening is instant. */
-let cachedDoc: NotepadDoc | null = null
-/** Undo history for this app run; survives closing and reopening the pad. */
-const undoStack: UndoEntry[] = []
-
-interface UndoEntry { pageId: string; prev: NotePage }
+/** Finger input off after a stylus was used: for this app run. */
+let fingerOffForStylus = false
 
 interface Props {
   open: boolean
@@ -63,22 +91,44 @@ export const Notepad = memo(function Notepad({ open, onClose }: Props) {
   return <NotepadModal onClose={onClose} />
 })
 
+/** The map's notepad button, with a dot while there are notes. */
+export const NotepadButton = memo(function NotepadButton({ onPress, style }: { onPress: () => void; style: StyleProp<ViewStyle> }) {
+  const has = useStoreValue(notepadHasNotes)
+  useEffect(() => { void loadNotepad() }, [])
+  return (
+    <TouchableOpacity
+      style={style} activeOpacity={0.85} onPress={onPress}
+      accessibilityRole="button" accessibilityLabel={has ? 'Notepad, has notes' : 'Notepad'}
+      accessibilityHint="Scribble clearances, ATIS or frequencies" testID="notepad-open"
+    >
+      <IconNotes size={20} strokeWidth={2} color={theme.textPrimary} />
+      {has && <View style={[dotStyle, { backgroundColor: theme.accentBlue }]} pointerEvents="none" />}
+    </TouchableOpacity>
+  )
+})
+const dotStyle = { position: 'absolute' as const, top: 5, right: 5, width: 8, height: 8, borderRadius: 4 }
+
 function NotepadModal({ onClose }: { onClose: () => void }) {
   const styles = useThemedStyles(makeStyles)
   const insets = useSafeAreaInsets()
-  const [doc, setDoc] = useState<NotepadDoc | null>(cachedDoc)
+  const [doc, setDoc] = useState<NotepadDoc | null>(notepadState.doc)
   const [canvas, setCanvas] = useState<{ w: number; h: number } | null>(null)
-  const undo = useRef<UndoEntry[]>(undoStack)
-  const [undoCount, setUndoCount] = useState(undoStack.length)
+  const [undoCount, setUndoCount] = useState(notepadState.undo.length)
+  const [mode, setMode] = useState<'pen' | 'erase'>('pen')
+  const [fingerOff, setFingerOff] = useState(fingerOffForStylus)
+  const [nightInk, setNightInk] = usePersistedFlag('ovfr:notepadNightInk', false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const docRef = useRef(doc)
   docRef.current = doc
+  const ink = nightInk ? NIGHT_INK : theme.textPrimary
 
-  // Load once per app run; afterwards the in-memory copy is the truth.
   useEffect(() => {
-    if (cachedDoc) return
+    if (notepadState.doc) return
     let alive = true
-    loadNotepad().then(d => { if (alive) { cachedDoc = d; setDoc(d) } }).catch(() => { if (alive) { cachedDoc = emptyDoc(); setDoc(cachedDoc) } })
+    loadNotepad().then(d => { if (alive) setDoc(d) }).catch(() => { if (alive) { notepadState.doc = emptyDoc(); setDoc(notepadState.doc) } })
     return () => { alive = false }
   }, [])
 
@@ -86,46 +136,57 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     KeepAwake.activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {})
     return () => {
       KeepAwake.deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {})
+      if (noticeTimer.current) clearTimeout(noticeTimer.current)
       // Unmounted some other way than Close (screen left): write a pending change now.
-      if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; if (cachedDoc) void saveNotepad(cachedDoc) }
+      if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; if (notepadState.doc) void saveNotepad(notepadState.doc) }
     }
   }, [])
 
+  const say = useCallback((text: string) => {
+    setNotice(text)
+    if (noticeTimer.current) clearTimeout(noticeTimer.current)
+    noticeTimer.current = setTimeout(() => { noticeTimer.current = null; setNotice(null) }, NOTICE_MS)
+  }, [])
+
   const commit = useCallback((next: NotepadDoc) => {
-    cachedDoc = next
+    notepadState.doc = next
     docRef.current = next             // two strokes can arrive before the next render
     setDoc(next)
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => { saveTimer.current = null; void saveNotepad(next) }, SAVE_DELAY_MS)
   }, [])
 
+  const pushUndo = useCallback((entry: (typeof notepadState.undo)[number]) => {
+    const u = notepadState.undo
+    u.push(entry)
+    if (u.length > UNDO_DEPTH) u.shift()
+    setUndoCount(u.length)
+  }, [])
+
   // Closing: drop blank pages and write at once.
   const close = useCallback(() => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null }
     const d = docRef.current
-    if (d) { const pruned = pruneEmptyPages(d); cachedDoc = pruned; void saveNotepad(pruned) }
+    if (d) { const pruned = pruneEmptyPages(d); notepadState.doc = pruned; void saveNotepad(pruned) }
     onClose()
   }, [onClose])
 
   const page = doc ? doc.pages[doc.current] : null
   const pageCount = doc?.pages.length ?? 1
 
-  const replacePage = useCallback((d: NotepadDoc, idx: number, next: NotePage, recordUndo: boolean): NotepadDoc => {
-    if (recordUndo) {
-      undo.current.push({ pageId: d.pages[idx].id, prev: d.pages[idx] })
-      if (undo.current.length > UNDO_DEPTH) undo.current.shift()
-      setUndoCount(undo.current.length)
-    }
+  /** Replaces page idx, recording the old one for undo when asked. */
+  const setPage = useCallback((d: NotepadDoc, idx: number, next: NotePage, recordUndo: boolean): NotepadDoc => {
+    if (recordUndo) pushUndo({ prev: d.pages[idx], index: idx, kind: 'page' })
     const pages = d.pages.slice()
     pages[idx] = next
     return { ...d, pages }
-  }, [])
+  }, [pushUndo])
 
   const addStroke = useCallback((stroke: NoteStroke, size: { w: number; h: number } | null) => {
     const d = docRef.current
     if (!d) return
     const pg = d.pages[d.current]
-    if (pg.strokes.length >= MAX_STROKES_PER_PAGE) return
+    if (pg.strokes.length >= MAX_STROKES_PER_PAGE) { say('This page is full: start a new page (+).'); return }
     // A blank page takes the size of the writing area it is first written in;
     // writing past its edge later (e.g. after rotating) grows it, so the whole
     // page is always fitted on screen and nothing is cut off.
@@ -137,26 +198,67 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
       startedAt: pg.startedAt ?? Date.now(),
       strokes: [...pg.strokes, stroke],
     }
-    commit(replacePage(d, d.current, next, true))
-  }, [commit, replacePage])
+    commit(setPage(d, d.current, next, true))
+  }, [commit, setPage, say])
+
+  // ── Eraser: strokes touched along the eraser's path go; one undo per wipe ──
+  const erase = useRef<{ before: NotePage; idx: number; x: number; y: number } | null>(null)
+  const eraseStart = useCallback((x: number, y: number) => {
+    const d = docRef.current
+    if (!d) return
+    erase.current = { before: d.pages[d.current], idx: d.current, x, y }
+    eraseMove(x, y)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const eraseMove = useCallback((x: number, y: number) => {
+    const d = docRef.current, e = erase.current
+    if (!d || !e || d.current !== e.idx) return
+    const pg = d.pages[e.idx]
+    const hits = strokesHit(pg.strokes, e.x, e.y, x, y, ERASER_R)
+    e.x = x; e.y = y
+    if (!hits.length) return
+    const drop = new Set(hits)
+    const strokes = pg.strokes.filter((_, i) => !drop.has(i))
+    commit(setPage(d, e.idx, { ...pg, strokes, startedAt: strokes.length ? pg.startedAt : null }, false))
+  }, [commit, setPage])
+  const eraseEnd = useCallback(() => {
+    const d = docRef.current, e = erase.current
+    erase.current = null
+    if (d && e && d.pages[e.idx] !== e.before) pushUndo({ prev: e.before, index: e.idx, kind: 'page' })
+  }, [pushUndo])
+
+  const onStylus = useCallback(() => {
+    if (fingerOffForStylus) return
+    fingerOffForStylus = true
+    setFingerOff(true)
+    say('Stylus in use: finger touches no longer write. Page menu to change.')
+  }, [say])
 
   const onUndo = useCallback(() => {
     const d = docRef.current
-    const e = undo.current.pop()
-    setUndoCount(undo.current.length)
+    const e = notepadState.undo.pop()
+    setUndoCount(notepadState.undo.length)
     if (!d || !e) return
-    const idx = d.pages.findIndex(p => p.id === e.pageId)
-    if (idx < 0) return
-    const next = replacePage(d, idx, e.prev, false)
-    commit({ ...next, current: idx })                 // show the page that changed
-  }, [commit, replacePage])
+    if (e.kind === 'delete') {
+      const pages = d.pages.slice()
+      const at = Math.min(e.index, pages.length)
+      // A lone blank page left after deleting the last one is replaced, not kept beside it.
+      if (pages.length === 1 && !pageHasInk(pages[0])) pages.splice(0, 1)
+      pages.splice(Math.min(at, pages.length), 0, e.prev)
+      commit({ pages, current: pages.indexOf(e.prev) })
+      return
+    }
+    let idx = d.pages.findIndex(p => p.id === e.prev.id)
+    if (idx < 0) idx = Math.min(e.index, d.pages.length - 1)
+    commit({ ...setPage(d, idx, e.prev, false), current: idx })   // show the page that changed
+  }, [commit, setPage])
 
   const onClear = useCallback(() => {
     const d = docRef.current
     if (!d || !pageHasInk(d.pages[d.current])) return
     const pg = d.pages[d.current]
-    commit(replacePage(d, d.current, { ...pg, w: 0, h: 0, startedAt: null, strokes: [] }, true))
-  }, [commit, replacePage])
+    commit(setPage(d, d.current, { ...pg, w: 0, h: 0, startedAt: null, strokes: [] }, true))
+  }, [commit, setPage])
 
   const onClearAll = useCallback(() => {
     const d = docRef.current
@@ -164,25 +266,50 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     Alert.alert('Clear all pages?', 'Every page of the notepad is erased. This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Clear all', style: 'destructive', onPress: () => {
-        undo.current.length = 0; setUndoCount(0)
+        notepadState.undo.length = 0; setUndoCount(0)
+        setMenuOpen(false)
         commit({ pages: [emptyPage()], current: 0 })
       } },
     ])
   }, [commit])
 
-  const onPrev = useCallback(() => {
+  const goTo = useCallback((i: number) => {
     const d = docRef.current
-    if (d && d.current > 0) commit({ ...d, current: d.current - 1 })
+    if (d && i >= 0 && i < d.pages.length && i !== d.current) commit({ ...d, current: i })
   }, [commit])
+
+  const newPage = useCallback(() => {
+    const d = docRef.current
+    if (!d) return
+    if (d.pages.length >= MAX_PAGES) { say(`${MAX_PAGES} pages is the most: clear or delete a page first.`); return }
+    // Same background as the page you are on: a run of ATIS pages stays one.
+    commit({ pages: [...d.pages, emptyPage(Date.now(), d.pages[d.current].tpl)], current: d.pages.length })
+  }, [commit, say])
 
   const onNext = useCallback(() => {
     const d = docRef.current
     if (!d) return
-    if (d.current < d.pages.length - 1) { commit({ ...d, current: d.current + 1 }); return }
-    // On the last page: start a new one, but only after something was written here.
-    if (!pageHasInk(d.pages[d.current]) || d.pages.length >= MAX_PAGES) return
-    commit({ pages: [...d.pages, emptyPage()], current: d.pages.length })
-  }, [commit])
+    if (d.current < d.pages.length - 1) { goTo(d.current + 1); return }
+    if (!pageHasInk(d.pages[d.current])) { say('Write on this page first, then + adds a new one.'); return }
+    newPage()
+  }, [goTo, newPage, say])
+
+  const deletePage = useCallback((i: number) => {
+    const d = docRef.current
+    if (!d) return
+    const pg = d.pages[i]
+    pushUndo({ prev: pg, index: i, kind: 'delete' })
+    const pages = d.pages.filter((_, k) => k !== i)
+    if (!pages.length) pages.push(emptyPage(Date.now(), pg.tpl))
+    const current = d.current > i ? d.current - 1 : Math.min(d.current, pages.length - 1)
+    commit({ pages, current })
+  }, [commit, pushUndo])
+
+  const setTemplate = useCallback((tpl: NoteTemplate) => {
+    const d = docRef.current
+    if (!d || d.pages[d.current].tpl === tpl) return
+    commit(setPage(d, d.current, { ...d.pages[d.current], tpl }, true))
+  }, [commit, setPage])
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout
@@ -192,9 +319,12 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
   const atLast = !doc || doc.current >= pageCount - 1
   const canNext = !!doc && (!atLast || (!!page && pageHasInk(page) && pageCount < MAX_PAGES))
   const started = startedLabel(page?.startedAt ?? null)
+  const age = ageLabel(page?.startedAt ?? null)
+  const fit = page && canvas ? fitPage(page.w || canvas.w, page.h || canvas.h, canvas.w, canvas.h) : null
+  const shrunk = !!page && pageHasInk(page) && !!fit && fit.scale < SHRUNK_HINT_SCALE
 
   return (
-    <Modal visible animationType="fade" onRequestClose={close} statusBarTranslucent supportedOrientations={['portrait', 'landscape']}>
+    <Modal visible animationType="fade" onRequestClose={menuOpen ? () => setMenuOpen(false) : close} statusBarTranslucent supportedOrientations={['portrait', 'landscape']}>
       {/* A Modal is its own window on Android: gestures inside need their own root. */}
       <GestureHandlerRootView style={styles.fill}>
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]} testID="notepad">
@@ -202,35 +332,93 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
           <BarButton label="Close notepad" onPress={close} testID="notepad-close">
             <IconX size={ICON} color={theme.textPrimary} />
           </BarButton>
-          {/* Short title and start time: the bar must fit a phone in portrait. */}
-          <View style={styles.titleCol} accessibilityRole="header">
-            <Text style={styles.title} numberOfLines={1} testID="notepad-page">
-              {pageCount > 1 ? `Page ${(doc?.current ?? 0) + 1}/${pageCount}` : 'Notepad'}
-            </Text>
+          <TouchableOpacity
+            style={styles.titleCol} onPress={() => setMenuOpen(o => !o)}
+            accessibilityRole="button" accessibilityLabel={`${pageCount > 1 ? `Page ${(doc?.current ?? 0) + 1} of ${pageCount}` : 'Notepad'}${started ? `, started ${started}, ${age} ago` : ''}. Page menu`}
+            accessibilityState={{ expanded: menuOpen }} testID="notepad-menu"
+          >
+            <View style={styles.titleRow}>
+              <Text style={styles.title} numberOfLines={1} testID="notepad-page">
+                {pageCount > 1 ? `Page ${(doc?.current ?? 0) + 1}/${pageCount}` : 'Notepad'}
+              </Text>
+              <IconChevronDown size={16} color={theme.textMuted} />
+            </View>
             <Text style={styles.sub} numberOfLines={1} testID="notepad-started">
-              {started ? `from ${started}` : 'empty'}
+              {started ? `${started} · ${age}` : 'empty'}
             </Text>
-          </View>
+          </TouchableOpacity>
+          <BarButton
+            label={mode === 'pen' ? 'Pen. Tap for the eraser' : 'Eraser. Tap for the pen'}
+            onPress={() => setMode(m => (m === 'pen' ? 'erase' : 'pen'))} active={mode === 'erase'} testID="notepad-mode"
+          >
+            {mode === 'pen' ? <IconPencil size={ICON} color={ink} /> : <IconEraser size={ICON} color={theme.accentBlue} />}
+          </BarButton>
           <BarButton label="Undo" onPress={onUndo} disabled={undoCount === 0} testID="notepad-undo">
             <IconArrowBackUp size={ICON} color={undoCount ? theme.textPrimary : theme.textFaint} />
           </BarButton>
           <BarButton
             label="Clear page" hint="Erases this page; Undo brings it back. Long-press to clear all pages."
-            onPress={onClear} onLongPress={onClearAll} disabled={!page || !pageHasInk(page)} testID="notepad-clear"
+            onPress={onClear} onLongPress={onClearAll} testID="notepad-clear"
           >
             <IconTrash size={ICON} color={page && pageHasInk(page) ? theme.statusDanger : theme.textFaint} />
           </BarButton>
-          <BarButton label="Previous page" onPress={onPrev} disabled={!doc || doc.current === 0} testID="notepad-prev">
+          <BarButton label="Previous page" onPress={() => goTo((docRef.current?.current ?? 0) - 1)} disabled={!doc || doc.current === 0} testID="notepad-prev">
             <IconChevronLeft size={ICON} color={doc && doc.current > 0 ? theme.textPrimary : theme.textFaint} />
           </BarButton>
-          <BarButton label={atLast ? 'New page' : 'Next page'} onPress={onNext} disabled={!canNext} testID="notepad-next">
+          <BarButton label={atLast ? 'New page' : 'Next page'} onPress={onNext} testID="notepad-next">
             {atLast
               ? <IconPlus size={ICON} color={canNext ? theme.accentBlue : theme.textFaint} />
               : <IconChevronRight size={ICON} color={theme.textPrimary} />}
           </BarButton>
         </View>
+
         <View style={styles.canvas} onLayout={onLayout}>
-          {canvas && page && <WritingArea key={page.id} page={page} canvas={canvas} onStroke={addStroke} />}
+          {canvas && page && fit && (
+            <WritingArea
+              key={page.id} page={page} canvas={canvas} scale={fit.scale} ink={ink}
+              erasing={mode === 'erase'} fingerOff={fingerOff}
+              onStroke={addStroke} onEraseStart={eraseStart} onEraseMove={eraseMove} onEraseEnd={eraseEnd} onStylus={onStylus}
+            />
+          )}
+          {/* Over the writing area but outside its gesture: these must stay tappable. */}
+          {page && !pageHasInk(page) && (
+            <View style={styles.emptyHint} pointerEvents="box-none">
+              {/* box-none: only the chips take touches, writing still works around them. */}
+              <View style={styles.emptyCard} pointerEvents="box-none">
+                <Text style={styles.emptyText}>Write here with your {fingerOff ? 'stylus' : 'finger'}</Text>
+                <Text style={styles.emptySub}>Kept until you clear the page. Background:</Text>
+                <TemplateChips value={page.tpl} onChange={setTemplate} />
+              </View>
+            </View>
+          )}
+          {shrunk && (
+            <View style={styles.bottomHint} pointerEvents="box-none">
+              <View style={styles.hintPill}>
+                <Text style={styles.hintText} numberOfLines={2}>Shown smaller to fit this screen</Text>
+                <TouchableOpacity onPress={newPage} style={styles.hintBtn} accessibilityRole="button" testID="notepad-shrunk-new">
+                  <Text style={styles.hintBtnText}>New page</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          {notice && (
+            <View style={styles.noticeWrap} pointerEvents="none">
+              <Text style={styles.notice} testID="notepad-notice">{notice}</Text>
+            </View>
+          )}
+          {menuOpen && doc && (
+            <PageMenu
+              doc={doc} ink={ink} nightInk={nightInk} fingerOff={fingerOff}
+              onClose={() => setMenuOpen(false)}
+              onGo={(i) => { goTo(i); setMenuOpen(false) }}
+              onDelete={deletePage}
+              onNew={() => { newPage(); setMenuOpen(false) }}
+              onTemplate={setTemplate}
+              onNightInk={setNightInk}
+              onFingerOff={(v) => { fingerOffForStylus = v; setFingerOff(v) }}
+              onClearAll={onClearAll}
+            />
+          )}
         </View>
       </View>
       </GestureHandlerRootView>
@@ -238,41 +426,148 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
   )
 }
 
-function BarButton({ label, hint, onPress, onLongPress, disabled, testID, children }: {
-  label: string; hint?: string; onPress: () => void; onLongPress?: () => void; disabled?: boolean; testID?: string; children: React.ReactNode
+function BarButton({ label, hint, onPress, onLongPress, disabled, active, testID, children }: {
+  label: string; hint?: string; onPress: () => void; onLongPress?: () => void; disabled?: boolean; active?: boolean; testID?: string; children: React.ReactNode
 }) {
   const styles = useThemedStyles(makeStyles)
   return (
     <TouchableOpacity
-      style={styles.btn} onPress={onPress} onLongPress={onLongPress} disabled={disabled && !onLongPress}
-      accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ disabled: !!disabled }}
-      hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }} testID={testID}
+      style={[styles.btn, active && styles.btnActive]} onPress={onPress} onLongPress={onLongPress} disabled={disabled}
+      accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ disabled: !!disabled, selected: !!active }}
+      hitSlop={{ top: 6, bottom: 6, left: 1, right: 1 }} testID={testID}
     >
       {children}
     </TouchableOpacity>
   )
 }
 
-/** One page: the touch surface plus its two drawing layers. Remounted per page.
- *  The pen runs on the UI thread (gesture worklets + an animated path): touch
- *  moves never wait for a busy JS thread, which would merge them and turn
- *  handwriting into straight segments. Only the finished stroke crosses to JS. */
-function WritingArea({ page, canvas, onStroke }: {
+function Chip({ label, selected, onPress, testID }: { label: string; selected: boolean; onPress: () => void; testID?: string }) {
+  const styles = useThemedStyles(makeStyles)
+  return (
+    <TouchableOpacity
+      style={[styles.chip, selected && styles.chipOn]} onPress={onPress}
+      accessibilityRole="radio" accessibilityState={{ selected }} testID={testID}
+    >
+      <Text style={[styles.chipText, selected && styles.chipTextOn]}>{label}</Text>
+    </TouchableOpacity>
+  )
+}
+
+function TemplateChips({ value, onChange, start }: { value: NoteTemplate; onChange: (t: NoteTemplate) => void; start?: boolean }) {
+  const styles = useThemedStyles(makeStyles)
+  return (
+    <View style={[styles.chips, start && styles.chipsStart]} accessibilityRole="radiogroup">
+      {NOTE_TEMPLATES.map(t => <Chip key={t} label={TEMPLATE_LABEL[t]} selected={value === t} onPress={() => onChange(t)} testID={`notepad-tpl-${t}`} />)}
+    </View>
+  )
+}
+
+/** Page list and settings, dropped down from the title. */
+function PageMenu({ doc, ink, nightInk, fingerOff, onClose, onGo, onDelete, onNew, onTemplate, onNightInk, onFingerOff, onClearAll }: {
+  doc: NotepadDoc; ink: string; nightInk: boolean; fingerOff: boolean
+  onClose: () => void; onGo: (i: number) => void; onDelete: (i: number) => void; onNew: () => void
+  onTemplate: (t: NoteTemplate) => void; onNightInk: (v: boolean) => void; onFingerOff: (v: boolean) => void; onClearAll: () => void
+}) {
+  const styles = useThemedStyles(makeStyles)
+  const now = Date.now()
+  return (
+    <>
+      <Pressable style={styles.menuBackdrop} onPress={onClose} accessibilityLabel="Close page menu" />
+      <View style={styles.menu} testID="notepad-menu-panel">
+        <ScrollView contentContainerStyle={styles.menuBody} showsVerticalScrollIndicator={false}>
+          <Text style={styles.menuHeading}>Pages</Text>
+          <View style={styles.thumbs}>
+            {doc.pages.map((pg, i) => (
+              <View key={pg.id} style={[styles.thumb, i === doc.current && styles.thumbOn]}>
+                <TouchableOpacity onPress={() => onGo(i)} accessibilityRole="button" accessibilityLabel={`Go to page ${i + 1}`} testID={`notepad-thumb-${i}`}>
+                  <PageThumb page={pg} ink={ink} />
+                  <Text style={styles.thumbLabel} numberOfLines={1}>
+                    {i + 1}{pg.startedAt ? ` · ${ageLabel(pg.startedAt, now)}` : ''}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.thumbDel} onPress={() => onDelete(i)} hitSlop={8}
+                  accessibilityRole="button" accessibilityLabel={`Delete page ${i + 1}`} accessibilityHint="Undo brings it back" testID={`notepad-thumb-del-${i}`}
+                >
+                  <IconX size={14} color={theme.textPrimary} />
+                </TouchableOpacity>
+              </View>
+            ))}
+            {doc.pages.length < MAX_PAGES && (
+              <TouchableOpacity style={[styles.thumb, styles.thumbNew]} onPress={onNew} accessibilityRole="button" accessibilityLabel="New page" testID="notepad-thumb-new">
+                <IconPlus size={22} color={theme.accentBlue} />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <Text style={styles.menuHeading}>Background of this page</Text>
+          <TemplateChips value={doc.pages[doc.current].tpl} onChange={onTemplate} start />
+
+          <Text style={styles.menuHeading}>Ink</Text>
+          <View style={[styles.chips, styles.chipsStart]}>
+            <Chip label="Bright" selected={!nightInk} onPress={() => onNightInk(false)} testID="notepad-ink-bright" />
+            <Chip label="Night red" selected={nightInk} onPress={() => onNightInk(true)} testID="notepad-ink-night" />
+          </View>
+
+          <Text style={styles.menuHeading}>Finger</Text>
+          <View style={[styles.chips, styles.chipsStart]}>
+            <Chip label="Writes" selected={!fingerOff} onPress={() => onFingerOff(false)} testID="notepad-finger-on" />
+            <Chip label="Stylus only" selected={fingerOff} onPress={() => onFingerOff(true)} testID="notepad-finger-off" />
+          </View>
+          <Text style={styles.menuNote}>Switches to stylus only by itself the first time a stylus writes, so a resting hand leaves no marks.</Text>
+
+          <TouchableOpacity style={styles.dangerBtn} onPress={onClearAll} accessibilityRole="button" testID="notepad-clear-all">
+            <IconTrash size={18} color={theme.statusDanger} />
+            <Text style={styles.dangerText}>Clear all pages</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </View>
+    </>
+  )
+}
+
+const THUMB_W = 84, THUMB_H = 108
+const PageThumb = memo(function PageThumb({ page, ink }: { page: NotePage; ink: string }) {
+  const w = page.w || 400, h = page.h || 600
+  return (
+    <Svg width={THUMB_W} height={THUMB_H} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMin meet">
+      <TemplateArt tpl={page.tpl} vw={w} vh={h} labels={false} />
+      {page.strokes.map((s, i) => (
+        <Path key={i} d={strokePath(s.p)} stroke={ink} strokeWidth={Math.max(s.w, w / 120)} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      ))}
+    </Svg>
+  )
+})
+
+/** One page: the touch surface plus its drawing layers. Remounted per page. */
+function WritingArea({ page, canvas, scale, ink, erasing, fingerOff, onStroke, onEraseStart, onEraseMove, onEraseEnd, onStylus }: {
   page: NotePage
   canvas: { w: number; h: number }
+  scale: number
+  ink: string
+  erasing: boolean
+  fingerOff: boolean
   onStroke: (s: NoteStroke, size: { w: number; h: number } | null) => void
+  onEraseStart: (x: number, y: number) => void
+  onEraseMove: (x: number, y: number) => void
+  onEraseEnd: () => void
+  onStylus: () => void
 }) {
   const styles = useThemedStyles(makeStyles)
   // Page units -> screen: fitted, top-left aligned, never enlarged.
-  const pw = page.w || canvas.w, ph = page.h || canvas.h
-  const { scale } = fitPage(pw, ph, canvas.w, canvas.h)
   const vw = canvas.w / scale, vh = canvas.h / scale
 
-  const geom = useSharedValue({ scale, vw, vh })
-  useEffect(() => { geom.value = { scale, vw, vh } }, [geom, scale, vw, vh])
+  const geom = useSharedValue({ scale, vw, vh, cw: canvas.w, ch: canvas.h })
+  useEffect(() => { geom.value = { scale, vw, vh, cw: canvas.w, ch: canvas.h } }, [geom, scale, vw, vh, canvas.w, canvas.h])
+  const erasingSV = useSharedValue(erasing)
+  useEffect(() => { erasingSV.value = erasing }, [erasingSV, erasing])
+  const fingerOffSV = useSharedValue(fingerOff)
+  useEffect(() => { fingerOffSV.value = fingerOff }, [fingerOffSV, fingerOff])
+
   const pts = useSharedValue<number[]>([])
-  const drawing = useSharedValue(false)
-  const liveD = useSharedValue(NO_PATH)
+  const drawing = useSharedValue(0)               // 0 idle, 1 pen, 2 eraser
+  const live = useSharedValue({ d: '', l: 0, t: 0, w: 0, h: 0 })
+  const cursor = useSharedValue({ x: -100, y: -100, on: false })
 
   const finish = useCallback((p: number[]) => {
     onStroke({ w: PEN_W, p }, page.w ? null : { w: vw, h: vh })
@@ -282,110 +577,245 @@ function WritingArea({ page, canvas, onStroke }: {
     minDistance: 0,
     onBegin: (e) => {
       'worklet'
-      if (e.numberOfPointers > 1) { drawing.value = false; liveD.value = NO_PATH; return }
+      if (e.pointerType === STYLUS) { if (!fingerOffSV.value) scheduleOnRN(onStylus) }
+      else if (fingerOffSV.value) { drawing.value = 0; return }          // palm or finger beside the stylus
+      if (e.numberOfPointers > 1) { drawing.value = 0; return }
       const g = geom.value
+      const x = clampW(e.x / g.scale, g.vw), y = clampW(e.y / g.scale, g.vh)
+      if (erasingSV.value) {
+        drawing.value = 2
+        cursor.value = { x: e.x, y: e.y, on: true }
+        scheduleOnRN(onEraseStart, x, y)
+        return
+      }
       const p: number[] = []
-      pushPoint(p, clampW(e.x / g.scale, g.vw), clampW(e.y / g.scale, g.vh))
+      pushPoint(p, x, y)
       pts.value = p
-      drawing.value = true
-      liveD.value = strokePath(p)
+      drawing.value = 1
+      live.value = liveBox(p, g.scale, g.cw, g.ch)
     },
     onUpdate: (e) => {
       'worklet'
       if (!drawing.value) return
       // A second finger or a resting palm: drop the stroke being drawn.
-      if (e.numberOfPointers > 1) { drawing.value = false; pts.value = []; liveD.value = NO_PATH; return }
+      if (e.numberOfPointers > 1) {
+        if (drawing.value === 1) { pts.value = []; live.value = { d: '', l: 0, t: 0, w: 0, h: 0 } }
+        drawing.value = 0
+        return
+      }
       const g = geom.value
+      const x = clampW(e.x / g.scale, g.vw), y = clampW(e.y / g.scale, g.vh)
+      if (drawing.value === 2) {
+        cursor.value = { x: e.x, y: e.y, on: true }
+        scheduleOnRN(onEraseMove, x, y)
+        return
+      }
       const p = pts.value.slice()
-      if (pushPoint(p, clampW(e.x / g.scale, g.vw), clampW(e.y / g.scale, g.vh))) {
+      if (pushPoint(p, x, y)) {
         pts.value = p
-        liveD.value = strokePath(p)
+        live.value = liveBox(p, g.scale, g.cw, g.ch)
       }
     },
     onFinalize: () => {
       'worklet'
+      if (drawing.value === 2) { scheduleOnRN(onEraseEnd); cursor.value = { x: -100, y: -100, on: false } }
       // A tap leaves a dot (one point), handy for decimals and the i.
-      if (drawing.value && pts.value.length >= 2) scheduleOnRN(finish, pts.value.slice())
-      drawing.value = false
+      else if (drawing.value === 1 && pts.value.length >= 2) scheduleOnRN(finish, pts.value.slice())
+      drawing.value = 0
       pts.value = []
     },
   })
-  // The live path is cleared once the committed copy is drawn (same frame
-  // or the next), so the stroke never blinks off between finger-up and commit.
-  useEffect(() => { liveD.value = NO_PATH }, [page.strokes, liveD])
+  // The live stroke is cleared once the committed copy is drawn, so it never
+  // blinks off between finger-up and commit.
+  useEffect(() => { live.value = { d: '', l: 0, t: 0, w: 0, h: 0 } }, [page.strokes, live])
 
   return (
     <GestureDetector gesture={pan}>
       <View style={styles.fill} accessibilityLabel="Writing area" testID="notepad-canvas" collapsable={false}>
-        <InkLayer strokes={page.strokes} vw={vw} vh={vh} w={canvas.w} h={canvas.h} />
-        <LiveLayer d={liveD} vw={vw} vh={vh} w={canvas.w} h={canvas.h} />
-        {!pageHasInk(page) && (
-          <View style={styles.emptyHint} pointerEvents="none">
-            <Text style={styles.emptyText}>Write here with your finger</Text>
-            <Text style={styles.emptySub}>Clearances, ATIS, QNH, squawk… kept until you clear the page</Text>
-          </View>
-        )}
+        {page.tpl === 'lines' && <RulesLayer w={canvas.w} h={canvas.h} />}
+        <InkLayer strokes={page.strokes} tpl={page.tpl} ink={ink} vw={vw} vh={vh} w={canvas.w} h={canvas.h} />
+        <LiveLayer live={live} ink={ink} strokeW={PEN_W * scale} />
+        <EraserCursor cursor={cursor} r={ERASER_R * scale} />
       </View>
     </GestureDetector>
   )
 }
 
-const NO_PATH = 'M-10 -10'
 function clampW(v: number, max: number): number {
   'worklet'
   return v < 0 ? 0 : v > max ? max : v
 }
 
-/** Writing lines and finished strokes; redraws only when the strokes change. */
-const InkLayer = memo(function InkLayer({ strokes, vw, vh, w, h }: { strokes: NoteStroke[]; vw: number; vh: number; w: number; h: number }) {
-  const rules: number[] = []
-  for (let y = RULE_GAP; y < vh; y += RULE_GAP) rules.push(y)
+/** Screen box around the stroke (grown in LIVE_BOX_STEP steps) and its path
+ *  relative to that box. */
+function liveBox(p: number[], k: number, cw: number, ch: number): { d: string; l: number; t: number; w: number; h: number } {
+  'worklet'
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (let i = 0; i + 1 < p.length; i += 2) {
+    const x = p[i] * k, y = p[i + 1] * k
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  const S = LIVE_BOX_STEP
+  const l = Math.max(0, Math.floor((minX - S / 2) / S) * S)
+  const t = Math.max(0, Math.floor((minY - S / 2) / S) * S)
+  const r = Math.min(cw, Math.ceil((maxX + S / 2) / S) * S)
+  const b = Math.min(ch, Math.ceil((maxY + S / 2) / S) * S)
+  return { d: strokePath(p, k, l, t), l, t, w: Math.max(1, r - l), h: Math.max(1, b - t) }
+}
+
+/** Writing lines in screen space: the same spacing however a page is fitted. */
+const RulesLayer = memo(function RulesLayer({ w, h }: { w: number; h: number }) {
+  const ys: number[] = []
+  for (let y = RULE_GAP; y < h; y += RULE_GAP) ys.push(y)
+  return (
+    <Svg width={w} height={h} style={absFill} pointerEvents="none">
+      {ys.map(y => <Line key={y} x1={0} y1={y} x2={w} y2={y} stroke={theme.borderStrong} strokeWidth={1} />)}
+    </Svg>
+  )
+})
+
+/** The rows of a form template, in page units (they belong to the page). */
+function TemplateArt({ tpl, vw, vh, labels = true }: { tpl: NoteTemplate; vw: number; vh: number; labels?: boolean }) {
+  const rows = TEMPLATE_ROWS[tpl]
+  if (!rows.length) return null
+  const out: React.ReactElement[] = []
+  rows.forEach((label, i) => {
+    const y = (i + 1) * RULE_GAP
+    if (y > vh) return
+    out.push(<Line key={`l${i}`} x1={0} y1={y} x2={vw} y2={y} stroke={theme.borderStrong} strokeWidth={1} />)
+    if (labels) out.push(<SvgText key={`t${i}`} x={6} y={y - RULE_GAP + 15} fill={theme.textFaint} fontSize={11} fontWeight="700">{label}</SvgText>)
+  })
+  return <>{out}</>
+}
+
+/** Template and finished strokes; redraws only when they change. */
+const InkLayer = memo(function InkLayer({ strokes, tpl, ink, vw, vh, w, h }: {
+  strokes: NoteStroke[]; tpl: NoteTemplate; ink: string; vw: number; vh: number; w: number; h: number
+}) {
+  const paths = useMemo(() => strokes.map(s => strokePath(s.p)), [strokes])
   return (
     <Svg width={w} height={h} viewBox={`0 0 ${vw} ${vh}`} preserveAspectRatio="xMinYMin meet" style={absFill} pointerEvents="none">
-      {rules.map(y => <Line key={y} x1={0} y1={y} x2={vw} y2={y} stroke={theme.borderStrong} strokeWidth={1} />)}
-      {strokes.map((s, i) => (
-        <Path key={i} d={strokePath(s.p)} stroke={theme.textPrimary} strokeWidth={s.w} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <TemplateArt tpl={tpl} vw={vw} vh={vh} />
+      {paths.map((d, i) => (
+        <Path key={i} d={d} stroke={ink} strokeWidth={strokes[i].w} strokeLinecap="round" strokeLinejoin="round" fill="none" />
       ))}
     </Svg>
   )
 })
 
-/** The stroke under the finger, driven on the UI thread. */
-function LiveLayer({ d, vw, vh, w, h }: { d: SharedValue<string>; vw: number; vh: number; w: number; h: number }) {
-  const props = useAnimatedProps(() => ({ d: d.value }))
+/** The stroke under the finger, driven on the UI thread, in a box around itself. */
+function LiveLayer({ live, ink, strokeW }: { live: SharedValue<{ d: string; l: number; t: number; w: number; h: number }>; ink: string; strokeW: number }) {
+  const box = useAnimatedStyle(() => ({ left: live.value.l, top: live.value.t, width: live.value.w, height: live.value.h, opacity: live.value.d ? 1 : 0 }))
+  const props = useAnimatedProps(() => ({ d: live.value.d || 'M-10 -10' }))
   return (
-    <Svg width={w} height={h} viewBox={`0 0 ${vw} ${vh}`} preserveAspectRatio="xMinYMin meet" style={absFill} pointerEvents="none">
-      <AnimatedPath animatedProps={props} stroke={theme.textPrimary} strokeWidth={PEN_W} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-    </Svg>
+    <Animated.View style={[absFill, box]} pointerEvents="none">
+      <Svg width="100%" height="100%">
+        <AnimatedPath animatedProps={props} stroke={ink} strokeWidth={strokeW} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      </Svg>
+    </Animated.View>
+  )
+}
+
+/** Ring showing what the eraser covers while it is down. A plain view, no Svg. */
+function EraserCursor({ cursor, r }: { cursor: SharedValue<{ x: number; y: number; on: boolean }>; r: number }) {
+  const style = useAnimatedStyle(() => ({
+    opacity: cursor.value.on ? 1 : 0,
+    transform: [{ translateX: cursor.value.x - r }, { translateY: cursor.value.y - r }],
+  }))
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[absFill, { width: r * 2, height: r * 2, borderRadius: r, borderWidth: 1.5, borderColor: theme.accentBlue }, style]}
+    />
   )
 }
 
 const AnimatedPath = Animated.createAnimatedComponent(Path)
-
 const absFill = { position: 'absolute' as const, left: 0, top: 0 }
 
 function makeStyles(t: ScaledTheme) {
   return {
-    root: { flex: 1, backgroundColor: t.surfaceSheet },
+    // The frame around the writing area is the bar colour; the page is lighter.
+    root: { flex: 1, backgroundColor: t.surfaceMenu },
     bar: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
-      gap: t.space1,
-      paddingHorizontal: t.space2,
+      gap: t.space0,
+      paddingHorizontal: t.space1,
       paddingVertical: t.space1,
       borderBottomWidth: 1,
       borderBottomColor: t.borderDefault,
       backgroundColor: t.surfaceMenu,
     },
-    titleCol: { flex: 1, minWidth: 0, paddingHorizontal: t.space1 },
-    title: { color: t.textPrimary, fontSize: t.textLg, fontWeight: '700' as const },
+    titleCol: { flex: 1, minWidth: 0, paddingHorizontal: t.space1, paddingVertical: t.space1 },
+    titleRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: t.space0 },
+    title: { flexShrink: 1, color: t.textPrimary, fontSize: t.textLg, fontWeight: '700' as const },
     sub: { color: t.textMuted, fontSize: t.textSm },
     // Big targets: used with a gloved hand in turbulence.
-    btn: { width: 48, height: 52, borderRadius: t.radiusMd, alignItems: 'center' as const, justifyContent: 'center' as const },
-    canvas: { flex: 1, overflow: 'hidden' as const },
+    btn: { width: 44, height: 52, borderRadius: t.radiusMd, alignItems: 'center' as const, justifyContent: 'center' as const },
+    btnActive: { backgroundColor: t.tintBlueMid },
+    canvas: { flex: 1, overflow: 'hidden' as const, marginHorizontal: EDGE_MARGIN, backgroundColor: t.surfaceSheet },
     fill: { flex: 1 },
-    emptyHint: { position: 'absolute' as const, left: 0, right: 0, top: '38%' as const, alignItems: 'center' as const, paddingHorizontal: t.space4 },
-    emptyText: { color: t.textFaint, fontSize: t.textXl, fontWeight: '600' as const, textAlign: 'center' as const },
-    emptySub: { color: t.textFaint, fontSize: t.textSm, marginTop: t.space1, textAlign: 'center' as const },
+    emptyHint: { position: 'absolute' as const, left: 0, right: 0, top: '30%' as const, alignItems: 'center' as const, paddingHorizontal: t.space4 },
+    emptyCard: {
+      alignItems: 'center' as const, gap: t.space2, padding: t.space3, borderRadius: t.radiusLg,
+      backgroundColor: t.surfaceSheet, borderWidth: 1, borderColor: t.borderDefault, maxWidth: 420,
+    },
+    emptyText: { color: t.textMuted, fontSize: t.textLg, fontWeight: '600' as const, textAlign: 'center' as const },
+    emptySub: { color: t.textFaint, fontSize: t.textSm, textAlign: 'center' as const },
+    chips: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: t.space1, justifyContent: 'center' as const },
+    chipsStart: { justifyContent: 'flex-start' as const },
+    chip: {
+      minHeight: 40, paddingHorizontal: t.space3, borderRadius: t.radiusFull, justifyContent: 'center' as const,
+      borderWidth: 1, borderColor: t.borderStrong, backgroundColor: t.surfaceOverlay,
+    },
+    chipOn: { borderColor: t.accentBlue, backgroundColor: t.tintBlueMid },
+    chipText: { color: t.textSecondary, fontSize: t.textSm, fontWeight: '600' as const },
+    chipTextOn: { color: t.accentBlue },
+    bottomHint: { position: 'absolute' as const, left: 0, right: 0, bottom: t.space3, alignItems: 'center' as const },
+    hintPill: {
+      flexDirection: 'row' as const, alignItems: 'center' as const, gap: t.space2, paddingLeft: t.space3, paddingRight: t.space1,
+      paddingVertical: t.space1, borderRadius: t.radiusFull, backgroundColor: t.surfaceMenu, borderWidth: 1, borderColor: t.borderStrong,
+    },
+    hintText: { color: t.textSecondary, fontSize: t.textSm, flexShrink: 1 },
+    hintBtn: { minHeight: 36, paddingHorizontal: t.space3, borderRadius: t.radiusFull, justifyContent: 'center' as const, backgroundColor: t.tintBlueMid },
+    hintBtnText: { color: t.accentBlue, fontSize: t.textSm, fontWeight: '700' as const },
+    noticeWrap: { position: 'absolute' as const, left: 0, right: 0, top: t.space3, alignItems: 'center' as const, paddingHorizontal: t.space4 },
+    notice: {
+      color: t.textPrimary, fontSize: t.textSm, fontWeight: '600' as const, textAlign: 'center' as const, overflow: 'hidden' as const,
+      paddingHorizontal: t.space3, paddingVertical: t.space2, borderRadius: t.radiusMd, backgroundColor: t.surfaceMenu,
+      borderWidth: 1, borderColor: t.borderStrong,
+    },
+    menuBackdrop: { position: 'absolute' as const, left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.35)' },
+    menu: {
+      position: 'absolute' as const, left: 0, right: 0, top: 0, maxHeight: '85%' as const,
+      backgroundColor: t.surfaceMenu, borderBottomLeftRadius: t.radiusLg, borderBottomRightRadius: t.radiusLg,
+      borderWidth: 1, borderTopWidth: 0, borderColor: t.borderStrong, elevation: 12,
+    },
+    menuBody: { padding: t.space3, gap: t.space2 },
+    menuHeading: {
+      color: t.textFaint, fontSize: t.textXs, fontWeight: '700' as const, letterSpacing: 0.6, textTransform: 'uppercase' as const, marginTop: t.space1,
+    },
+    menuNote: { color: t.textFaint, fontSize: t.textXs },
+    thumbs: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: t.space2 },
+    thumb: {
+      width: THUMB_W + 2, borderRadius: t.radiusSm, borderWidth: 1, borderColor: t.borderDefault,
+      backgroundColor: t.surfaceSheet, overflow: 'hidden' as const,
+    },
+    thumbOn: { borderColor: t.accentBlue, borderWidth: 2 },
+    thumbNew: { height: THUMB_H + 20, alignItems: 'center' as const, justifyContent: 'center' as const, borderStyle: 'dashed' as const },
+    thumbLabel: { color: t.textMuted, fontSize: t.textXs, textAlign: 'center' as const, paddingVertical: 2 },
+    thumbDel: {
+      position: 'absolute' as const, top: 2, right: 2, width: 22, height: 22, borderRadius: 11,
+      alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: t.surfaceOverlay,
+    },
+    dangerBtn: {
+      flexDirection: 'row' as const, alignItems: 'center' as const, gap: t.space2, alignSelf: 'flex-start' as const,
+      minHeight: 44, paddingHorizontal: t.space3, marginTop: t.space2, borderRadius: t.radiusMd, borderWidth: 1, borderColor: t.statusBoxDangerBorder,
+    },
+    dangerText: { color: t.statusDanger, fontSize: t.textSm, fontWeight: '700' as const },
   }
 }

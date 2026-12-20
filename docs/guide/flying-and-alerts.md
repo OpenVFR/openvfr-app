@@ -74,20 +74,34 @@ While flying mode is on:
 
 A full-screen page to write on with your finger or a stylus: a clearance,
 the ATIS, QNH, a squawk or a frequency. Open it with the notepad button
-under the map tools button, or **Map tools → Notepad**. It works on the
-ground and in flight, and the screen stays on while it is open.
+under the map tools button (a dot on it means there are notes), or
+**Map tools → Notepad**. It works on the ground and in flight, and the
+screen stays on while it is open.
 
 - **Write** anywhere on the page. Only one finger writes: a second touch,
-  such as a hand resting on the screen, cancels the line being drawn.
-- **Undo** takes back the last line, and also a cleared page.
+  such as a hand resting on the screen, cancels the line being drawn. Once
+  you write with a stylus, finger touches stop writing so your hand leaves
+  no marks (switch back under the page menu, **Finger**). On Android the
+  page keeps clear of the screen edges, where a swipe means "back".
+- **Pen / eraser:** the pencil button switches to the eraser, which removes
+  every line you wipe over.
+- **Undo** takes back the last change: a line, an erase, a cleared or a
+  deleted page.
 - **Clear** (bin) erases the page. Long-press it to clear all pages.
 - **Pages:** the arrows move between pages; on the last page **+** starts
-  a new one. The header shows the page and the UTC time it was started, so
-  you can tell how old a note is. Empty pages are dropped when you close
-  the notepad.
+  a new one. The header shows the UTC time the page was started and how
+  old it is (for example `10:22Z · 25m`), so you can tell how old an ATIS
+  is. Empty pages are dropped when you close the notepad.
+- **Page menu** (tap the title): every page with its age, tap one to open
+  it or **×** to delete it; the background of the page (writing lines,
+  blank, an **ATIS** form or a **Clearance** form, also offered on every
+  empty page); **Night red** ink for night flying; finger or stylus input;
+  clear all pages.
 - Notes are kept on this device only (not synced) until you clear them,
-  also after the app restarts. A page written in portrait is shown shrunk
-  to fit in landscape, never cut off.
+  also after the app restarts. Signing out, or signing in with another
+  account, erases them. A page written in portrait is shown shrunk to fit
+  in landscape (and the other way round), never cut off; **New page**
+  starts one that uses the whole screen.
 
 ### Altitude
 
