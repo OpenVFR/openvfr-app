@@ -100,7 +100,8 @@ export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMa
     const floors = legCorridorMsaFt(waypoints, grids, margins, obstacles)
     return {
       legMsa: legMsaList(spans, msaPts, getMsaLookup(msaPts), floors), spans, totalNm: profile.totalNm,
-      msaPts, terrain, terrainFailed: failed, waypoints, ready: doneKey === routeKey, obstaclesFailed,
+      // The samples with their gaps settled by the grid (resolveTerrainGaps), as the MSA saw them.
+      msaPts, terrain: t.fromGridOnly ? terrain : t.pts, terrainFailed: failed, waypoints, ready: doneKey === routeKey, obstaclesFailed,
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile, terrain, failed, grids, margins, routeKey, doneKey, obstaclesFailed])

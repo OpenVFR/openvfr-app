@@ -40,7 +40,7 @@
  */
 
 import { resolveMsaMargins, type MsaMargins } from './msaMargins'
-import { mefFtAt, segmentStripMaxFt, waypointCapMaxFt, type MefGrid } from './mefGrid'
+import { MEF_NODATA, mefFtAt, segmentStripMaxFt, waypointCapMaxFt, type MefGrid } from './mefGrid'
 import along from '@turf/along'
 import length from '@turf/length'
 import booleanIntersects from '@turf/boolean-intersects'
@@ -143,8 +143,9 @@ export type LandmarkMarker = {
 export type TerrainPoint = {
   distNm: number
   elevFt: number
-  /** No elevation known here (offline DEM without coverage, e.g. a country whose terrain is not downloaded): `elevFt`
-   *  carries the last known value forward, so the profile must say the ground line is incomplete. */
+  /** No elevation known here (no value from the elevation API, offline DEM without coverage, e.g. a country whose
+   *  terrain is not downloaded): `elevFt` is a conservative stand-in -- the higher known neighbour (fillTerrainGaps)
+   *  or the terrain grid's cell maximum (resolveTerrainGaps) -- so the profile must say the ground line is incomplete. */
   noData?: true
 }
 
@@ -999,9 +1000,14 @@ export async function fetchTerrainProfile(
     }
     if (data.status !== 'OK') throw new Error(`OpenTopoData: ${data.status}`)
 
-    return data.results.map((r, i) => ({
-      distNm: Math.round(samples[i]!.distNm * 100) / 100,
-      elevFt: Math.round((r.elevation ?? 0) * 3.28084),
+    // A sample without a value is unknown ground, never 0 ft: it becomes a gap (noData) at the higher known
+    // neighbour (fillTerrainGaps). Over the sea the API has no value either: resolveTerrainGaps turns a gap the
+    // terrain grid confirms as sea back into 0 ft (and no gap), and gives a land gap the grid's cell maximum.
+    // (The DEM is not asked per gap: on the web it is remote, and every coastal route would fetch tiles for its sea.)
+    return fillTerrainGaps(samples.map((s, i): TerrainPoint => {
+      const distNm = Math.round(s.distNm * 100) / 100
+      const m = data.results[i]?.elevation
+      return typeof m === 'number' && Number.isFinite(m) ? { distNm, elevFt: Math.round(m * 3.28084) } : { distNm, elevFt: 0, noData: true }
     }))
   } catch (err) {
     if ((err as { name?: string })?.name === 'AbortError' || !fallback) throw err
@@ -1026,19 +1032,82 @@ export async function terrainProfileFromLookup(
   opts?: { requireFull?: boolean },
 ): Promise<TerrainPoint[]> {
   const out: TerrainPoint[] = []
-  let lastFt: number | null = null
   let hits = 0
   for (const s of samples) {
     if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
     const ft = await lookup.elevationFt(s.lat, s.lng)
-    if (ft != null) { lastFt = ft; hits++ }
-    // Gaps (water mask, edge of coverage) carry the last known value forward.
+    if (ft != null) hits++
     const distNm = Math.round(s.distNm * 100) / 100
-    out.push(ft != null ? { distNm, elevFt: ft } : { distNm, elevFt: lastFt ?? 0, noData: true })
+    out.push(ft != null ? { distNm, elevFt: ft } : { distNm, elevFt: 0, noData: true })
   }
   if (hits === 0) throw new Error('terrain: no DEM coverage along route')
   if (opts?.requireFull && hits < samples.length) throw new Error('terrain: DEM covers only part of the route')
+  // Gaps (no tile, edge of coverage) take the higher known neighbour.
+  return fillTerrainGaps(out)
+}
+
+/**
+ * Give every gap (`noData` sample) the HIGHER of the nearest known samples before and after it (0 when there is none),
+ * so the MSA and terrain clearance built on the samples err high over unknown ground. Known samples are unchanged.
+ */
+export function fillTerrainGaps(pts: readonly TerrainPoint[]): TerrainPoint[] {
+  if (!pts.some((p) => p.noData)) return pts as TerrainPoint[]
+  const before: (number | null)[] = []
+  let last: number | null = null
+  for (const p of pts) { before.push(last); if (!p.noData) last = p.elevFt }
+  const out = pts.map((p) => ({ ...p }))
+  let next: number | null = null
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i]!
+    if (!p.noData) { next = p.elevFt; continue }
+    out[i]!.elevFt = Math.max(before[i] ?? 0, next ?? 0)
+  }
   return out
+}
+
+/**
+ * Settle terrain gaps (`noData` samples) with the maximum-elevation grid (mefGrid.ts), which knows land from sea:
+ *  - a grid cell with land in it: the gap takes the cell's highest terrain (an upper bound for the ground there) and
+ *    stays a gap (the ground line there is still not measured);
+ *  - a cell the grid holds as sea (no data inside the grid, or the 0 ft code) and no grid with land there: real sea
+ *    level, 0 ft, and NOT a gap -- a sea crossing is not "missing terrain";
+ *  - outside every grid: unchanged (the higher-neighbour fill of fillTerrainGaps).
+ * Returns the input itself when nothing changed (stable for memoised callers). Idempotent.
+ */
+export function resolveTerrainGaps(
+  waypoints: readonly RouteWaypoint[],
+  pts: readonly TerrainPoint[],
+  grids: readonly MefGrid[],
+): TerrainPoint[] {
+  if (grids.length === 0 || waypoints.length < 2 || !pts.some((p) => p.noData)) return pts as TerrainPoint[]
+  const line = lineString(waypoints.map((w) => [w.lng, w.lat]))
+  const totalKm = length(line, { units: 'kilometers' })
+  let changed = false
+  const out = pts.map((p) => {
+    if (!p.noData) return p
+    const c = along(line, Math.max(0, Math.min(totalKm, p.distNm / 0.539957)), { units: 'kilometers' }).geometry.coordinates
+    const lng = c[0]!, lat = c[1]!
+    let land: number | null = null
+    let sea = false
+    for (const g of grids) {
+      const col = Math.floor((lng - g.west) / g.cellLon), row = Math.floor((g.north - lat) / g.cellLat)
+      if (row < 0 || col < 0 || row >= g.rows || col >= g.cols) continue
+      const code = g.codes[row * g.cols + col]!
+      if (code === MEF_NODATA || code === 0) sea = true
+      else land = Math.max(land ?? 0, code * g.unitFt)
+    }
+    if (land != null) {
+      if (p.elevFt === land) return p
+      changed = true
+      return { distNm: p.distNm, elevFt: land, noData: true as const }
+    }
+    if (sea) {
+      changed = true
+      return { distNm: p.distNm, elevFt: 0 }
+    }
+    return p
+  })
+  return changed ? out : (pts as TerrainPoint[])
 }
 
 /** Route distance (NM) whose terrain is unknown (`noData` samples, each counted for the half-gaps to its neighbours). */
@@ -1348,7 +1417,8 @@ export function terrainForMsa(
   allowGridOnly: boolean,
 ): { pts: TerrainPoint[]; corridorFt: (number | null)[]; fromGridOnly: boolean } {
   if (terrainPts.length > 0) {
-    return { pts: [...terrainPts], corridorFt: corridorTerrainAlongRoute(waypoints, terrainPts, grids, margins), fromGridOnly: false }
+    // Gaps: the grid's cell maximum over land, 0 ft where it confirms sea (resolveTerrainGaps).
+    return { pts: [...resolveTerrainGaps(waypoints, terrainPts, grids)], corridorFt: corridorTerrainAlongRoute(waypoints, terrainPts, grids, margins), fromGridOnly: false }
   }
   if (!allowGridOnly || grids.length === 0 || waypoints.length < 2) return { pts: [], corridorFt: [], fromGridOnly: false }
   const totalNm = length(lineString(waypoints.map((w) => [w.lng, w.lat])), { units: 'kilometers' }) * 0.539957
@@ -1399,7 +1469,10 @@ export function applyTerrainToBands<T extends {
     let lo = Infinity, hi = -Infinity
     for (const p of terrainPts) {
       if (p.distNm < b.entryNm || p.distNm > b.exitNm) continue
-      if (p.elevFt < lo) lo = p.elevFt
+      // A gap's value is an upper bound (higher neighbour / grid cell maximum): the ground may be anywhere below it,
+      // so for the floor it counts as sea level.
+      const low = p.noData ? 0 : p.elevFt
+      if (low < lo) lo = low
       if (p.elevFt > hi) hi = p.elevFt
     }
     if (!Number.isFinite(lo)) {

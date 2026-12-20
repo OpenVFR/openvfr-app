@@ -107,6 +107,12 @@ clearance 1,000 ft. You can change all three in Settings (corridor 1 to 10
 NM, clearances 300 to 2,000 ft). Both the chart, the pre-flight check and
 the automatic cruise level for new legs use the same numbers.
 
+Where the terrain service has no height for a point on the route, that
+point counts as unknown ground, never as sea level: the MSA there uses the
+higher of the known heights either side of it, or the highest terrain the
+minimum-altitude grid has for that spot when it is loaded. Where the grid
+shows open sea, the point is sea level and is not reported as missing.
+
 ## How accurate is it?
 
 Airspace limits are published as flight levels or heights above a

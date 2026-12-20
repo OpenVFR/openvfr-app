@@ -50,12 +50,13 @@ export function carryLookaheadTerrain(
   if (along < 0 || cross > CARRY_MAX_OFFSET_NM) return null
   const i = prevPts.findIndex((p) => p.distNm >= along)
   if (i < 0) return null
-  const kept = prevPts.slice(i).map((p) => ({ distNm: Math.round((p.distNm - along) * 100) / 100, elevFt: p.elevFt }))
+  // A gap stays a gap (noData): shifted, it is still ground nobody measured.
+  const kept: TerrainPoint[] = prevPts.slice(i).map((p) => ({ distNm: Math.round((p.distNm - along) * 100) / 100, elevFt: p.elevFt, ...(p.noData ? { noData: true as const } : {}) }))
   // Ground under the new start, interpolated between the samples either side of it.
   if (i > 0 && kept[0]!.distNm > 0) {
     const p0 = prevPts[i - 1]!, p1 = prevPts[i]!
     const f = (along - p0.distNm) / Math.max(1e-9, p1.distNm - p0.distNm)
-    kept.unshift({ distNm: 0, elevFt: Math.round(p0.elevFt + f * (p1.elevFt - p0.elevFt)) })
+    kept.unshift({ distNm: 0, elevFt: Math.round(p0.elevFt + f * (p1.elevFt - p0.elevFt)), ...(p0.noData || p1.noData ? { noData: true as const } : {}) })
   }
   // A sliver at the start is not worth showing as "the ground ahead".
   if (kept.length < 2 || kept[kept.length - 1]!.distNm < 0.5 * distanceNm(c, d)) return null

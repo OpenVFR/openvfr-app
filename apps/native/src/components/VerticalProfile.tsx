@@ -46,6 +46,7 @@ import {
   terrainForMsa,
   terrainAt,
   terrainGapNm,
+  resolveTerrainGaps,
   getMsaLookup,
   computeTrajectoryTicks,
   computeTrajectoryEndTick,
@@ -1357,7 +1358,10 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   const chartShownOnceRef = useRef(false)
   // Aerodromes, reporting points and navaids along the route (own distances per kind).
   const [poiSets, setPoiSets] = useState<{ aerodromes: GeoJSON.FeatureCollection | null; reporting: GeoJSON.FeatureCollection | null; navaids: GeoJSON.FeatureCollection | null }>({ aerodromes: null, reporting: null, navaids: null })
-  const [terrainPts, setTerrainPts]   = useState<TerrainPoint[]>([])
+  const [fetchedTerrainPts, setTerrainPts] = useState<TerrainPoint[]>([])
+  // Terrain gaps settled by the terrain grid: its cell maximum over land, 0 ft (and no gap) where it confirms sea.
+  const mefGrids = useMefGrids()
+  const terrainPts = useMemo(() => resolveTerrainGaps(waypoints, fetchedTerrainPts, mefGrids), [waypoints, fetchedTerrainPts, mefGrids])
   // True when neither the elevation API nor the offline DEM could supply
   // terrain for this route: the chart then has no ground, MSA or AGL lift.
   const [terrainFailed, setTerrainFailed] = useState(false)
@@ -1523,7 +1527,6 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // byte-for-byte duplicate independently maintained in both files.
   // Highest terrain within the abeam corridor, from the offline grid file.
   // No grid (not built yet / not fetched) = centreline samples only.
-  const mefGrids = useMefGrids()
   const corridorFt = useMemo(
     () => corridorTerrainAlongRoute(waypoints, terrainPts, mefGrids, msaMargins),
     [waypoints, terrainPts, mefGrids, msaMargins],

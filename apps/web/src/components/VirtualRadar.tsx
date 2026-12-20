@@ -41,7 +41,7 @@ import type { LegOverride } from '../db/index'
 import { type Units, DEFAULT_UNITS, nmToDisplay, distLabel } from '../utils/units'
 import {
   buildVirtualRadarProfile, applyTerrainToBands, projectFlightPath, DEFAULT_PERF_MODEL, computeMsaProfile, terrainAt,
-  getMsaLookup, corridorTerrainAlongRoute, legCorridorMsaFt, terrainForMsa, computeTrajectoryTicks, computeTrajectoryEndTick, computeVspeedTrajectory, trajectoryPitchDeg, projectWeatherMarks,
+  getMsaLookup, corridorTerrainAlongRoute, resolveTerrainGaps, legCorridorMsaFt, terrainForMsa, computeTrajectoryTicks, computeTrajectoryEndTick, computeVspeedTrajectory, trajectoryPitchDeg, projectWeatherMarks,
   type TerrainPoint, type MsaPoint, type AircraftPerfModel,
   profileLandingsNm,
 } from '@open-vfr/shared/virtualRadarCalc'
@@ -990,7 +990,10 @@ function VirtualRadar({
   const [landmarkGeo, setLandmarkGeo] = useState<GeoJSON.FeatureCollection | null>(null)
   // Aerodromes, reporting points and navaids along the route (own distances per kind).
   const [poiSets, setPoiSets] = useState<{ aerodromes: GeoJSON.FeatureCollection | null; reporting: GeoJSON.FeatureCollection | null; navaids: GeoJSON.FeatureCollection | null }>({ aerodromes: null, reporting: null, navaids: null })
-  const [terrainPts, setTerrainPts] = useState<TerrainPoint[]>([])
+  const [fetchedTerrainPts, setTerrainPts] = useState<TerrainPoint[]>([])
+  // Terrain gaps settled by the terrain grid: its cell maximum over land, 0 ft where it confirms sea.
+  const mefGrids = useMefGrids()
+  const terrainPts = useMemo(() => resolveTerrainGaps(waypoints, fetchedTerrainPts, mefGrids), [waypoints, fetchedTerrainPts, mefGrids])
   // Neither the elevation API nor the hillshade DEM could supply terrain:
   // no ground line, no MSA, AGL bands at raw height. Said on the chart.
   const [terrainFailed, setTerrainFailed] = useState(false)
@@ -1149,7 +1152,6 @@ function VirtualRadar({
   // MSA lookup at a given distNm — shared with native (getMsaLookup).
   // Highest terrain within the abeam corridor, from the offline grid file.
   // No grid (not built yet / not fetched) = centreline samples only.
-  const mefGrids = useMefGrids()
   const corridorFt = useMemo(
     () => corridorTerrainAlongRoute(waypoints, terrainPts, mefGrids, msaMargins),
     [waypoints, terrainPts, mefGrids, msaMargins],

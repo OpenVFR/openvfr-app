@@ -145,9 +145,10 @@ map, for use without any connection.
   screen says so; tap to add it.
 - Offline terrain needs the terrain data of each country the route
   crosses; without it, terrain along the route and the height above ground
-  fall back to the online service. Offline, the vertical profile warns
+  fall back to the online service. On native, the vertical profile warns
   when part of the route has no terrain data (*No terrain for ... NM:
-  ground line is a guess*).
+  ground line is a guess*); open sea that the minimum-altitude grid
+  confirms does not count as missing.
 
 ### Is the stored data current?
 

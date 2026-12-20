@@ -310,6 +310,13 @@ Terrain on native: the offline DEM is one `CompositeDem` (`@open-vfr/shared/terr
 country's hillshade archive (home first; a null from one falls through to the next, archives overlap at borders), and
 the minimum-altitude grids (MEF) are those of the active countries; the MEF file is part of the automatically saved set.
 
+Terrain gaps (both apps, `@open-vfr/shared/virtualRadarCalc`): a route sample with no elevation (the elevation API's
+`null`, a DEM without the tile) is unknown ground, never 0 ft. `fetchTerrainProfile` marks it `noData` with the higher
+known neighbour (`fillTerrainGaps`); `resolveTerrainGaps` (applied by the
+profile hosts and inside `terrainForMsa`) gives it the MEF cell maximum over land, or 0 ft without `noData` where the
+grid holds open sea (no data inside the grid, or the 0 ft code), so a sea crossing is not reported as missing terrain.
+`applyTerrainToBands` puts an AGL floor over a gap on sea level (the gap value is only an upper bound).
+
 ### Protomaps POI Limitation
 
 The `pois` layer in Protomaps v4 (wind turbines, churches, towers…) starts at minzoom=16. Our basemap is extracted at `--maxzoom=12`. **Point POIs do not exist in our tiles at all.** Never attempt to style Protomaps `pois` — use OpenAIP for obstacle data instead.
