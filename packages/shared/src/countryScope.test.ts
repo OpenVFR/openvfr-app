@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { countriesInScope, countriesNearView, routeOfflineGaps, retainRecentCountries, capMapCountries, approxViewBounds, trackCountries, groundSourcesWanted } from './countryScope'
+import { countriesInScope, countriesForPoint, countriesNearView, routeOfflineGaps, retainRecentCountries, capMapCountries, approxViewBounds, trackCountries, groundSourcesWanted } from './countryScope'
 
 const served = ['se', 'dk', 'de', 'at']
 
@@ -44,6 +44,14 @@ test('a route leg crossing a third country adds it (legs are sampled)', () => {
   const route = [{ lat: 55.6, lng: 13.0 }, { lat: 53.6, lng: 10.0 }]
   const got = countriesInScope({ served, route })
   expect(got).toEqual(expect.arrayContaining(['se', 'de', 'dk']))
+})
+
+test('over the sea, an unserved coast nearby does not shadow the nearest served country', () => {
+  // East of Bornholm: within POINT_MARGIN_KM of Denmark only. With Denmark not served, Sweden (the nearest served) counts.
+  expect(countriesInScope({ served: ['se'], position: { lat: 55.0, lng: 15.45 } })).toEqual(['se'])
+  expect(countriesForPoint(55.0, 15.45, ['se'])).toEqual(['dk', 'se'])
+  // On land abroad nothing is added: the served neighbour is too far away to matter.
+  expect(countriesForPoint(55.5, 11.8, ['de'])).not.toContain('de')
 })
 
 test('only served countries are returned, sorted, without duplicates', () => {

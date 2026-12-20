@@ -14,7 +14,7 @@
  * Pure: the caller passes everything, nothing global is read.
  */
 import { EUROPEAN_REGIONS } from './regions'
-import { countriesWithin, countryPartBounds, nearestCountry, type LonLatBounds } from './countryShapes'
+import { countriesWithin, countryAt, countryPartBounds, nearestCountry, type LonLatBounds } from './countryShapes'
 import { samplesAlongRoute } from './routeSamples'
 
 export type { LonLatBounds }
@@ -70,9 +70,13 @@ function boundsOf(code: string): readonly LonLatBounds[] {
  *  (of `served` when given, so an unserved coast never shadows a served neighbour). */
 export function countriesForPoint(lat: number, lng: number, served?: readonly string[]): string[] {
   const near = countriesWithin(lat, lng, POINT_MARGIN_KM)
-  if (near.length > 0) return near
+  if (near.length > 0 && (!served || near.some((c) => served.includes(c)))) return near
+  // On land (inside an outline) only the countries around count: a point abroad must not pull in a served country
+  // up to OFFSHORE_NEAREST_KM away.
+  if (near.length > 0 && countryAt(lat, lng) !== null) return near
   const nearest = nearestCountry(lat, lng, OFFSHORE_NEAREST_KM, served)
-  return nearest ? [nearest] : []
+  if (!nearest) return near
+  return near.includes(nearest) ? near : [...near, nearest].sort()
 }
 
 function intersectsView(code: string, v: LonLatBounds, margin: number): boolean {
