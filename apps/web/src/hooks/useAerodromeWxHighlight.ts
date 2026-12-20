@@ -16,10 +16,14 @@
  * (not a continuous refresh loop -- METAR conditions changing mid-flight
  * past this aerodrome, or after a manual re-open of its popup, is an
  * accepted staleness tradeoff for a passive convenience overlay). Successful
- * results are cached per-ICAO for the lifetime of the map session so
- * re-approaching the same aerodrome, or handing control back from an
- * AerodromePopup that was open over it, re-asserts instantly without a
- * redundant network round-trip.
+ * results are cached per-ICAO for WX_CACHE_MS so re-approaching the same
+ * aerodrome, or handing control back from an AerodromePopup that was open
+ * over it, re-asserts instantly without a redundant network round-trip.
+ * The cache is not kept for the whole map session: a tab left open (an
+ * installed PWA stays open for days) would otherwise highlight a runway end
+ * from a report hours or days old, which the wind-age rule (staleWindInfo:
+ * never recommend a runway on stale wind) forbids. An expired entry is
+ * fetched again; if that fails the highlight goes away.
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -44,6 +48,18 @@ const WX_DEST_TRIGGER_NM = 25   // route destination
 const ROUTE_MATCH_NM     = 0.5  // aerodrome is "the destination" if within this of the active waypoint
 const RETRY_DELAY_MS     = 5000
 const WX_FALLBACK_MAX_NM = 100  // same station-fallback search radius as AerodromePopup
+/** How long a fetched highlight is reused before the weather is fetched again (well inside METAR/model wind max ages). */
+export const WX_CACHE_MS = 20 * 60_000
+
+export type WxHighlightCacheEntry = { ends: RunwayWindEnd[]; at: number }
+
+/** The cached entry for `icao` if it is younger than WX_CACHE_MS; an expired one is removed. */
+export function freshCachedEnds(cache: Map<string, WxHighlightCacheEntry>, icao: string, nowMs: number): WxHighlightCacheEntry | null {
+  const e = cache.get(icao)
+  if (!e) return null
+  if (nowMs - e.at >= WX_CACHE_MS || nowMs < e.at) { cache.delete(icao); return null }
+  return e
+}
 
 export interface AerodromeWxHighlight {
   icao: string
@@ -63,8 +79,10 @@ export function useAerodromeWxHighlight(
   const [highlight, setHighlight]   = useState<AerodromeWxHighlight | null>(null)
   const [targetIcao, setTargetIcao] = useState<string | null>(null)
   const targetRef      = useRef<FullAerodrome | null>(null)
-  const cacheRef        = useRef<Map<string, RunwayWindEnd[]>>(new Map())
+  const cacheRef        = useRef<Map<string, WxHighlightCacheEntry>>(new Map())
   const inFlightIcaoRef = useRef<string | null>(null)
+  /** Bumped when the cached entry in use expires, so the fetch effect runs again. */
+  const [expiryTick, setExpiryTick] = useState(0)
 
   // Load aerodrome data once (shared cache with useAirfieldBrief).
   const { key: countriesKey } = useActiveCountries()
@@ -116,14 +134,19 @@ export function useAerodromeWxHighlight(
     if (!enabled) return
     if (!targetIcao) { setHighlight(null); return }
 
-    const cached = cacheRef.current.get(targetIcao)
-    if (cached) { setHighlight({ icao: targetIcao, ends: cached }); return }
+    const cached = freshCachedEnds(cacheRef.current, targetIcao, Date.now())
+    if (cached) {
+      setHighlight({ icao: targetIcao, ends: cached.ends })
+      const t = setTimeout(() => setExpiryTick(n => n + 1), Math.max(0, cached.at + WX_CACHE_MS - Date.now()))
+      return () => clearTimeout(t)
+    }
 
     const ad = targetRef.current
     if (!ad || inFlightIcaoRef.current === targetIcao) return
     inFlightIcaoRef.current = targetIcao
 
     const ac = new AbortController()
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined
     const candidates = aerodromes
       .filter((a) => (a.props.icao || a.key) !== targetIcao && a.props.icao)
       .map((a) => ({ icao: a.props.icao, distNm: distanceNm({ lat: ad.lat, lng: ad.lng }, { lat: a.lat, lng: a.lng }) }))
@@ -144,9 +167,10 @@ export function useAerodromeWxHighlight(
           .flatMap((rwy) => computeRunwayWind(rwy.thresholds, effectiveWind))
           .filter((e) => e.headwindKt != null)
 
-        cacheRef.current.set(targetIcao!, ends)
+        cacheRef.current.set(targetIcao!, { ends, at: Date.now() })
         inFlightIcaoRef.current = null
         setHighlight(ends.length > 0 ? { icao: targetIcao!, ends } : null)
+        expiryTimer = setTimeout(() => setExpiryTick(n => n + 1), WX_CACHE_MS)
       } catch (err) {
         if ((err as Error).name === 'AbortError') return
         inFlightIcaoRef.current = null
@@ -154,13 +178,15 @@ export function useAerodromeWxHighlight(
           setTimeout(() => { if (!ac.signal.aborted) attempt(retriesLeft - 1) }, RETRY_DELAY_MS)
         } else {
           console.warn('[useAerodromeWxHighlight] weather fetch failed for', targetIcao, err)
+          // A refresh after expiry failed: the highlight shown is from an expired fetch, drop it.
+          setHighlight(h => (h?.icao === targetIcao ? null : h))
         }
       }
     }
     attempt(1) // one retry, per product decision -- not a continuous refresh loop
 
-    return () => { ac.abort(); if (inFlightIcaoRef.current === targetIcao) inFlightIcaoRef.current = null }
-  }, [targetIcao, enabled, aerodromes])
+    return () => { ac.abort(); clearTimeout(expiryTimer); if (inFlightIcaoRef.current === targetIcao) inFlightIcaoRef.current = null }
+  }, [targetIcao, enabled, aerodromes, expiryTick])
 
   return highlight
 }
