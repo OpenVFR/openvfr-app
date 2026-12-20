@@ -108,8 +108,9 @@ Legend: **Yes** = available, **Partial** = available with differences
 |---|---|---|---|
 | Passkey sign-in | Yes | Yes | |
 | Email one-time code sign-in | Yes | Yes | |
-| Local data kept on the device | Yes | Yes | Routes, aircraft and settings are stored locally and synced. |
-| Sync of routes, aircraft, places, logs, settings | Yes | Yes | |
+| Local data kept on the device | Yes | Yes | Routes, aircraft and settings are stored locally; routes and aircraft are synced (settings only on the web). |
+| Sync of routes, aircraft, places, logs | Yes | Yes | |
+| Sync of settings | Yes | No | Native keeps its settings on the device. |
 
 ## Where the platforms differ in how they work
 

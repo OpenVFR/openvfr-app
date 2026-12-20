@@ -7,14 +7,17 @@ sidebar:
 
 ## METAR and flight category
 
-Weather for aerodromes uses these colours:
+Weather for aerodromes uses these colours (the ceiling is the lowest
+broken or overcast layer; CAVOK is VFR):
 
 | Category | Colour | Condition |
 |---|---|---|
-| VFR | green | Ceiling at or above 3,000 ft and visibility at least 5 nm |
-| MVFR | blue | Ceiling 1,000 to 3,000 ft, or visibility 3 to 5 nm |
-| IFR / LIFR | red | Ceiling below 1,000 ft, or visibility below 3 nm |
-| Unknown | magenta | No data, or data older than 2 hours |
+| VFR | green | Ceiling 3,000 ft or higher and visibility 8 km or more |
+| MVFR | blue | Ceiling 1,000 to below 3,000 ft, or visibility 4.8 to below 8 km |
+| IFR | red | Ceiling 500 to below 1,000 ft, or visibility 1.6 to below 4.8 km |
+| LIFR | purple | Ceiling below 500 ft, or visibility below 1.6 km |
+
+Without a METAR no category is shown.
 
 The category is a quick reading, not a weather minimum. Apply your own
 limits and the regulations that apply to you.
@@ -109,7 +112,6 @@ source: it is not a substitute for official national NOTAM and AIP sources.
   shows again) and only change the list: the NOTAM still counts in
   briefings, the pre-flight check and alerts. NOTAMs that close the
   aerodrome and warnings or restrictions on airspace cannot be hidden.
-- A banner appears when the NOTAM data is more than 1 hour old.
 - **NOTAMs unavailable:** when the NOTAM service cannot be reached (it is
   down, or you have no connection), the aerodrome card, the NOTAM lists and
   the vicinity brief say "NOTAMs unavailable, try again" with a **Try

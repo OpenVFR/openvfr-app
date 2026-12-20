@@ -231,7 +231,8 @@ designed to stay quiet:
   the obstacle and the card suggests an altitude that clears it. There are
   no obstacle alerts below 30 kt ground speed. All obstacles are one
   merged card.
-- **Airspace** warnings look ahead (2, 5, 10 or 15 minutes; default 5)
+- **Airspace** warnings look ahead (web: 2, 5, 10 or 15 minutes; native:
+  1, 2, 3, 5, 8 or 10 minutes; default 5)
   and use a vertical buffer (default 500 ft; set 0 to warn only on
   climb/descent projections). Each category has a level: **Alert** (a red or
   yellow card), **Info** (a quiet blue chip) or **Ignore**. Defaults:

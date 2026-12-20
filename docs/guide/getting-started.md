@@ -34,5 +34,6 @@ have already loaded.
 On first start you sign in with a passkey (your device's fingerprint, face
 or PIN) or with a one-time code sent to your email. You also give a display
 name. There is no password and no payment. Your routes, aircraft, places,
-logs and settings are kept on your device and synced between your devices.
+logs and settings are kept on your device; routes, aircraft, places and logs
+are synced between your devices (settings only between web browsers).
 See [Account and sync](./account-and-sync.md).

@@ -6,14 +6,16 @@ sidebar:
 ---
 
 Settings are on the web app's Settings panel and on native's Settings
-screen. Both sync with your account. Where the platforms differ, it is
-noted.
+screen. Where the platforms differ, it is noted. The web app's settings
+sync with your account, so every browser you sign in on gets them; the
+native app keeps its settings on the device and does not sync them.
 
 On the web app the Settings panel is grouped under fold-away titles:
 **Warnings & margins** (airspace warnings, alert banners, vertical buffer,
 MSA margins), **Flying**, **Data** and **App**. Native uses
 sections named Units, Display, Flying mode, Airspace Warnings, Alert
-banners, Navigation, Vario, Simulator, Country, Offline Data and About.
+banners, Voice alerts, Navigation, Vario, Simulator, Country, Offline Data,
+About and Account.
 
 ![Web app: the Settings panel](./images/web-settings-panel.png)
 
@@ -42,14 +44,14 @@ Altitudes, speeds and other flying numbers always show the same way on every dev
 | Log split timeout | Per leg, 1, 2, 5, 10, 30 min | 5 min | How long a log stays open after landing. See [Flight logs](./flight-logs.md) |
 | Log simulated flights | on, off | off | See [Simulators and devices](./simulators-and-devices.md) |
 | Trajectory mode | Time, Distance | Time | Forward ticks on the map and profile |
-| Trajectory lookahead | 2, 5, 10 (min or NM) | | |
+| Trajectory lookahead | Web: fixed ticks at 2, 5 and 10 (min or NM). Native: ticks at 1 and 3, the last one set here: 2, 3, 5, 8, 10, 15, 20 (min or NM) | Native: 5 | |
 | Flown trail | Off, On | On | Line behind the aircraft in flying mode (the flight log's track) |
 
 ## Airspace warnings
 
 | Setting | Options | Default |
 |---|---|---|
-| Horizontal lookahead | 2, 5, 10, 15 min | 5 min |
+| Horizontal lookahead | Web: 2, 5, 10, 15 min. Native: 1, 2, 3, 5, 8, 10 min | 5 min |
 | Vertical buffer | ft (0 = only warn from climb/descent projection) | 500 ft |
 
 ## Alert banners

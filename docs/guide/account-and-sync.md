@@ -37,8 +37,9 @@ delete.
 
 ## What syncs
 
-Routes, aircraft profiles, saved places, flight logs and settings sync
-between your devices. Rules worth knowing:
+Routes, aircraft profiles, saved places and flight logs sync between your
+devices. Settings sync between the browsers where you use the web app; the
+native app keeps its settings on the device. Rules worth knowing:
 
 - Everything is saved on the device first and uploaded when possible. A
   failed upload stays local and is retried.

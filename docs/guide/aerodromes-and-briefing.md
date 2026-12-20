@@ -236,5 +236,5 @@ without hunting on the map.
 ## Home airfield
 
 Set a home airfield from its card, or in Settings (**Home airfield**: search by ICAO code or name). Setting it also makes its country your home country. It is used first in Direct to, as a
-fallback for briefings, and has a quick button in the map tools. It syncs
-with your account. See [Account and sync](./account-and-sync.md).
+fallback for briefings, and has a quick button in the map tools. On the web app it syncs
+with your account; the native app keeps it on the device. See [Account and sync](./account-and-sync.md).

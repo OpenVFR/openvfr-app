@@ -31,8 +31,8 @@ the vertical profile, the alerts and the flight log never disagree.
 6. **Flight logs.** Recorded during flying mode, reviewed on the same
    profile. See [Flight logs](./flight-logs.md).
 7. **Account and sync.** You sign in once. Weather, NOTAMs and traffic come
-   through your account, and routes, aircraft, places, logs and settings
-   stay the same across your devices. See
+   through your account, and routes, aircraft, places and logs stay the
+   same across your devices (settings too, between web browsers). See
    [Account and sync](./account-and-sync.md).
 
 ## Ideas that apply everywhere

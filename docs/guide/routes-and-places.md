@@ -68,7 +68,12 @@ a field you want to remember.
 
 ## Route legs and editing in flight
 
-On the ground, you can drag any waypoint and any leg midpoint to reshape
-the route (undo is always there). In flight, editing is locked so that a
-knock on a touch screen cannot move a leg. Tap a leg to unlock it for a few
-seconds, and any route change locks it again.
+On the ground, on the web app with a mouse, you can drag any waypoint and
+any leg midpoint to reshape the route (undo is always there). On a touch
+screen, and in the native app, tap a leg or a route point first: only
+that leg (with its two end points) or that point gets drag handles, so an
+ordinary pan near the route never moves it. In the native app every point
+and leg can be dragged once you have made a first change, until you tap
+**Apply changes** or **Cancel changes** on the edit banner. In flight, editing is
+locked so that a knock on a touch screen cannot move a leg. Tap a leg to
+unlock it for 10 seconds, and any route change locks it again.
