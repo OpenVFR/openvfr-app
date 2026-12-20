@@ -487,8 +487,8 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
                           </Text>
                         )}
                         {/* One line per end when the data has per-end values ("09: TORA 600 · LDA 625 m · THR displaced 75 m"), else the strip line. */}
-                        {runwayDeclaredLines(r).map((l) => (
-                          <Text key={l.designator ?? 'strip'} style={styles.muted}>{l.text}</Text>
+                        {runwayDeclaredLines(r).map((l, i) => (
+                          <Text key={`${i}:${l.designator ?? 'strip'}`} style={styles.muted}>{l.text}</Text>
                         ))}
                       </View>
                     )

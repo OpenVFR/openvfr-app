@@ -94,10 +94,13 @@ export function deriveWxDisplay(
 
   const primaryRunwayHeading: RunwayHeading | null = (() => {
     if (!compassRunway?.thresholds || compassRunway.thresholds.length === 0) return null
-    const [t0, t1] = compassRunway.thresholds
+    // the first end with a bearing (an end may carry only its designator and declared distances)
+    const ths = compassRunway.thresholds
+    const t0 = ths.find((t) => effectiveMagBrg(t.mag_brg, t.true_brg) != null)
     if (!t0) return null
     const brg = effectiveMagBrg(t0.mag_brg, t0.true_brg)
     if (brg == null) return null
+    const t1 = ths.find((t) => t !== t0)
     return { designators: [t0.designator, t1?.designator ?? '—'], headingDeg: brg }
   })()
 

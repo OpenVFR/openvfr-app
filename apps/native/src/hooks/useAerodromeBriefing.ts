@@ -128,11 +128,12 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
     authHeaders()
       .then((headers) => fetchAerodromeNotamsState(icao, API_BASE, ac.signal, headers))
       .then((st) => {
+        if (ac.signal.aborted) return          // an answer for the previous aerodrome must never be listed under this one
         setNotams(st.notams); setNotamFetchFailed(st.unavailable); setNotamFetchedAt(st.fetchedAt)
         setNotamLoading(false)
       })
       .catch((err) => {
-        if ((err as Error).name === 'AbortError') return
+        if (ac.signal.aborted || (err as Error).name === 'AbortError') return
         if (err instanceof NotamNoIcaoError) setNotamNoIcao(true)
         else setNotamFetchFailed(true)  // a failure before the request (auth headers): nothing loaded
         setNotamLoading(false)
