@@ -21,9 +21,9 @@ import { pool } from './db.js'
  */
 export const PIPELINE_JOBS = {
   ofmx:         { label: 'Aviation data (AIRAC)',     when: 'ready' },
-  // AIP supplement areas added to the airspace file; only Sweden has a source so far (LFV DAIM), keep in sync
-  // with the pipeline's sup_airspace_ext.py FETCHERS.
-  sup_airspace: { label: 'Temporary areas (AIP SUP)', when: 'ready', countries: ['se'] },
+  // AIP supplement areas added to the airspace file; the pipeline has a source for Sweden (LFV DAIM), Germany,
+  // Denmark and Austria. Keep in sync with the pipeline's sup_airspace_ext.py FETCHERS.
+  sup_airspace: { label: 'Temporary areas (AIP SUP)', when: 'ready', countries: ['se', 'de', 'dk', 'at'] },
   // Soaring sectors added to the airspace file as class GLDR; keep in sync with the pipeline's gliding_sectors_ext.py FETCHERS.
   // Sweden: Svenska Segelflygförbundet (OpenAir). Denmark: soaringweb.org's AY GSEC blocks (unofficial, volunteer-maintained).
   gliding_sectors: { label: 'Gliding sectors', when: 'ready', countries: ['se', 'dk', 'de'] },
