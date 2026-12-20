@@ -168,6 +168,61 @@ What each way of flying shows:
 | **X-Plane / MSFS** (native) | The simulator's position is used like GPS. A barometer or vario that is switched on still takes priority for altitude, so switch them off when flying a simulator. |
 | **Web app** | The instrument bar shows ground speed, true track, **GPS ALT**, wind with headwind or tailwind and crosswind, and the next waypoint. The web app has no barometer, vario, QNH or **VS** gauge. |
 
+### Attitude indicator (native)
+
+An optional, classic attitude indicator (artificial horizon) in the bottom
+left corner of the map in flying mode: blue sky over brown ground, pitch
+lines every 5°, a bank scale at 10, 20, 30, 45 and 60° read against the
+pointer on the horizon card, a slip/skid bar under that pointer and a fixed
+aircraft symbol.
+
+**Supplementary only, not for flight in cloud.** It is not a certified
+instrument. Use it to cross-check, and as a last aid to keep the wings level
+and turn back toward clear weather, never instead of outside references or
+the aircraft's own instruments.
+
+Turn it on with **Attitude** in the tools menu while flying (or Settings →
+Attitude indicator). The first time, OpenVFR explains what it is and is not.
+
+Where the picture comes from (the word at the bottom of the instrument):
+
+- **SIM:** a connected X-Plane or MSFS sends its attitude with its position;
+  it is shown as sent.
+- **DEVICE:** this phone's or tablet's gyroscope and accelerometer,
+  corrected with GPS. The phone's own "which way is down" cannot be used: in
+  a coordinated turn it feels straight down through the seat, just like
+  level flight, and slowly shows wings level in a bank. OpenVFR integrates
+  the gyroscope and removes the turn and speed changes your GPS shows before
+  it trusts the accelerometer.
+
+For a usable DEVICE picture:
+
+1. Mount the device firmly, screen facing you, roughly upright and facing
+   straight back from the nose (not lying flat, not on a side panel).
+2. Tap the instrument and **Set level now** with the aircraft level: parked
+   on level ground for a nosewheel aircraft, or in steady straight-and-level
+   cruise for a tailwheel aircraft (it sits nose-high on the ground). Hold
+   still for two seconds. The level is kept on this device until you set it
+   again or forget it in Settings.
+3. **Aircraft symbol − / +** moves the pitch reference by a degree, like the
+   adjustment knob on a real instrument.
+
+What it shows when something is wrong:
+
+| On the instrument | Meaning |
+|---|---|
+| **SET LEVEL** (grey, no picture) | The mount was never leveled on this device. |
+| Red cross, **ATT FAIL** | No picture: the motion sensors stopped, the device was turned faster than an aircraft turns (handled or dropped), or the simulator stopped sending attitude (**NO SIM DATA**). |
+| Red cross, **TURNED · SET LEVEL** | The device is held far from where it was leveled: turned between portrait and landscape, flipped or re-mounted. Set level again. |
+| Red cross, **ATT FAIL · NO GPS** | In flight with no GPS for over a minute: turns can no longer be corrected. |
+| **ALIGNING** (amber) | Settling for a few seconds after a start, a new level or a return to the app. |
+| **NO GPS AID** (amber) | In flight without a GPS fix for a few seconds: turns slowly read too level. |
+| **ROLL ≠ GPS TURN** (amber) | The bank shown has disagreed with the bank your GPS turn rate implies for about 12 seconds. The device may have moved in its mount (or you are slipping). Do not rely on it until it clears. |
+| **MOUNT MOVED** (amber) | Parked in a GPS flight, the device no longer sits where it was leveled. Set level again. |
+
+The sensors only run while the instrument is shown and the app is in front;
+the picture is drawn on the display thread, so it does not slow the map.
+
 ## Auto start and stop
 
 Flying mode can start and stop itself from takeoff and landing. Under

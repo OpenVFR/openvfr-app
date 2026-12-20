@@ -207,6 +207,7 @@ export function SettingsScreen() {
   const internalBaro = useInternalBarometer(settings.useInternalBarometer)
   const vario = useVarioContext()
   const [showBaroWarning, setShowBaroWarning] = useState(false)
+  const [showAttitudeWarning, setShowAttitudeWarning] = useState(false)
   const [showBleScan, setShowBleScan] = useState(false)
   // Raw pressure for manual QNH calibration: BlueFly if connected, else the phone barometer.
   const calibratePressurePa: number | null =
@@ -653,6 +654,54 @@ export function SettingsScreen() {
               QNH settings appear once an internal barometer or BlueFly Vario is enabled/connected
             </Text>
           </View>
+        )}
+      </Section>
+
+      {/* ── Attitude indicator ─────────────────────────────────── */}
+      <Section title="Attitude indicator" collapsible>
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>Show in flying mode</Text>
+          <Switch
+            value={settings.attitudeIndicator}
+            onValueChange={(v) => {
+              if (!v) { update({ attitudeIndicator: false }); return }
+              if (settings.attitudeAcknowledged) update({ attitudeIndicator: true })
+              else setShowAttitudeWarning(true)
+            }}
+          />
+        </View>
+        {showAttitudeWarning && (
+          <View style={styles.warningBox}>
+            <Text style={styles.warningTitle}>⚠️ Supplementary only, not for flight in cloud</Text>
+            <Text style={styles.warningText}>
+              Not a certified instrument. It shows pitch and bank from this device's gyroscope and accelerometer,
+              corrected with GPS, or the attitude a connected flight simulator sends. If the device is knocked,
+              moved in its mount, gets hot or loses GPS, it is wrong. Mount it firmly, screen facing you, and set
+              level (tap the instrument) with the aircraft level before relying on it.
+            </Text>
+            <View style={styles.warningActions}>
+              <TouchableOpacity style={styles.warningBtn} onPress={() => setShowAttitudeWarning(false)}>
+                <Text style={styles.warningBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.warningBtn, styles.warningBtnPrimary]}
+                onPress={() => { update({ attitudeIndicator: true, attitudeAcknowledged: true }); setShowAttitudeWarning(false) }}
+              >
+                <Text style={[styles.warningBtnText, styles.warningBtnPrimaryText]}>I understand</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+        <InfoRow
+          label="Level"
+          value={settings.attitudeMount
+            ? `Set ${new Date(settings.attitudeMount.at).toISOString().slice(0, 10)}${settings.attitudeMount.pitchTrimDeg ? `, symbol ${settings.attitudeMount.pitchTrimDeg > 0 ? '+' : ''}${settings.attitudeMount.pitchTrimDeg}°` : ''}`
+            : 'Not set (tap the instrument in flight)'}
+        />
+        {settings.attitudeMount && (
+          <TouchableOpacity onPress={() => update({ attitudeMount: null })} accessibilityRole="button" accessibilityLabel="Forget the level">
+            <InfoRow label="" value="Forget level ›" />
+          </TouchableOpacity>
         )}
       </Section>
 

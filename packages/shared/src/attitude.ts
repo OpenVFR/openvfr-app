@@ -1,0 +1,536 @@
+/**
+ * Attitude (pitch and bank) for the native attitude indicator: a GPS-aided
+ * complementary filter over the device's gyroscope and accelerometer, the
+ * mount calibration ("set level"), the parser for a simulator's attitude
+ * packet, and the integrity monitor that decides when the instrument must
+ * show a failure flag instead of a picture.
+ *
+ * ── Why the phone's own orientation is not used ──────────────────────────
+ * The OS orientation outputs (rotation vector, gravity, "game" rotation)
+ * level themselves on the accelerometer. In a coordinated turn the
+ * accelerometer feels the sum of gravity and the centripetal acceleration,
+ * which points straight down through the cabin floor -- exactly like in
+ * level flight. An instrument built on them slowly rights itself during a
+ * sustained turn and reads wings level in a 30 degree bank: the same illusion
+ * that makes a pilot's inner ear useless without outside references, so it
+ * fails precisely when the instrument would matter. This filter integrates
+ * the raw gyroscope and corrects it with the accelerometer only after the
+ * kinematic acceleration the GPS explains has been removed:
+ *   - centripetal: (bias-corrected body rate) x (ground speed along the nose)
+ *   - longitudinal: d(ground speed)/dt along the nose
+ * and it trusts the accelerometer less the further the remaining specific
+ * force is from 1 g (turbulence, uncoordinated flight).
+ * Ground speed stands in for true airspeed in the centripetal term; with a
+ * 20 kt wind at 100 kt that is a ~20 % error of a correction that is itself
+ * applied slowly (time constant ~10 s), well inside what the miscompare
+ * monitor (below) catches.
+ *
+ * ── Frames ───────────────────────────────────────────────────────────────
+ * Device frame: the platform's sensor axes (x right, y up the screen, z out
+ * of the screen toward the viewer, portrait-natural; they do not rotate with
+ * the UI). Accelerometer input is SPECIFIC FORCE: a device lying still,
+ * screen up, reads (0, 0, +1 g). Gyroscope input is rad/s, right-handed
+ * about the same axes.
+ * Body frame (aircraft): x forward (nose), y right wing, z down.
+ * The mount is found from one still gravity sample ("set level"): that gives
+ * the aircraft's up axis in device coordinates. Its forward axis is assumed
+ * to be out of the BACK of the device (the screen faces the pilot), made
+ * orthogonal to up -- so portrait, landscape and any screen tilt work, but
+ * a device mounted turned sideways (screen facing a side window) does not,
+ * and one lying near flat cannot be leveled at all (forward would be
+ * undefined). Both are told to the pilot at "set level".
+ *
+ * ── Worklets ─────────────────────────────────────────────────────────────
+ * The step functions run on the native UI thread (react-native-reanimated
+ * worklets) so 50 samples a second never touch the JS thread. They are
+ * plain functions over plain objects and numbers, each marked 'worklet';
+ * the directive is an inert string everywhere else (web, tests).
+ */
+
+/** Standard gravity, m/s^2. */
+export const G0 = 9.80665
+const RAD = Math.PI / 180
+
+/** Device-to-body basis: the body axes expressed in device coordinates (unit vectors). */
+export type AttitudeMount = {
+  /** Aircraft nose direction in device coordinates. */
+  fx: number; fy: number; fz: number
+  /** Aircraft right wing direction in device coordinates. */
+  rx: number; ry: number; rz: number
+  /** Aircraft up (opposite of body z) in device coordinates. */
+  ux: number; uy: number; uz: number
+  /** Accelerometer reading of 1 g in the sensor's own units (m/s^2 on Android, g on iOS): measured, not assumed. */
+  gUnits: number
+}
+
+/** What is stored in settings: the leveled gravity sample, the pitch trim and when it was taken. */
+export type StoredAttitudeMount = {
+  /** Still accelerometer sample (device frame, sensor units) taken at "set level". */
+  gx: number; gy: number; gz: number
+  /** Miniature-aircraft adjustment, degrees (positive raises the drawn horizon reference: shows more nose-down). */
+  pitchTrimDeg: number
+  /** Epoch ms of the level capture. */
+  at: number
+}
+
+export type MountResult =
+  | { ok: true; mount: AttitudeMount }
+  | { ok: false; reason: 'no-gravity' | 'flat' }
+
+/** How far the screen may lean back (or forward) from vertical and still be leveled: beyond this, "forward" is ill-defined. */
+export const MAX_MOUNT_TILT_DEG = 60
+
+/**
+ * Body axes from a still gravity (specific-force) sample in device coordinates.
+ * Fails when the sample is not near 1 g in any plausible unit, or when the
+ * device lies too flat to tell which way the nose points.
+ */
+export function mountFromGravity(gx: number, gy: number, gz: number): MountResult {
+  const n = Math.hypot(gx, gy, gz)
+  // Android reports m/s^2 (~9.8), iOS g (~1.0). Anything else is not a still device.
+  const plausible = (n > 0.85 && n < 1.15) || (n > 0.85 * G0 && n < 1.15 * G0)
+  if (!Number.isFinite(n) || !plausible) return { ok: false, reason: 'no-gravity' }
+  const ux = gx / n, uy = gy / n, uz = gz / n
+  // Nose = out of the back of the device (-z), with the up component removed.
+  const d = -uz  // (0,0,-1) . u
+  let fx = 0 - d * ux, fy = 0 - d * uy, fz = -1 - d * uz
+  const fn = Math.hypot(fx, fy, fz)
+  // |(0,0,-1).u| = cos(angle between the screen normal and up) = sin(tilt of the screen from vertical).
+  if (Math.abs(d) > Math.sin(MAX_MOUNT_TILT_DEG * RAD) || fn < 1e-6) return { ok: false, reason: 'flat' }
+  fx /= fn; fy /= fn; fz /= fn
+  // Right = nose x up (x forward, z up, y left => x cross z = -y = right).
+  const rx = fy * uz - fz * uy
+  const ry = fz * ux - fx * uz
+  const rz = fx * uy - fy * ux
+  return { ok: true, mount: { fx, fy, fz, rx, ry, rz, ux, uy, uz, gUnits: n } }
+}
+
+/** Filter state, mutated in place by attitudeStep (one object per instrument). */
+export type AttitudeState = {
+  /** World up expressed in the body frame (unit vector). Level: (0, 0, -1). */
+  ux: number; uy: number; uz: number
+  /** Estimated gyro bias, body frame, rad/s. */
+  bx: number; by: number; bz: number
+  /** Seconds of accelerometer correction applied with full trust since (re)start: alignment progress. */
+  aligned: number
+  /** Low-passed slip/skid ball offset: lateral specific force over vertical (tan of the ball angle); + = ball right. */
+  ball: number
+  /** Accelerometer trust of the last step, 0..1. */
+  trust: number
+  /** Low-passed accelerometer (device frame, sensor units, ~1 s): the level sample for "set level". */
+  lpx: number; lpy: number; lpz: number
+  /** Seconds the device has been still (small rate, steady accelerometer). */
+  still: number
+  /** Largest absolute body rate seen recently (rad/s, decays), for gyro-saturation and stillness checks. */
+  peakRate: number
+  /** Low-passed GPS track rate minus gyro vertical rate (rad/s): the turn-rate correction for the centripetal term. */
+  dTurn: number
+  /** Samples processed (0 = never run). */
+  n: number
+}
+
+export function newAttitudeState(): AttitudeState {
+  'worklet'
+  return {
+    ux: 0, uy: 0, uz: -1, bx: 0, by: 0, bz: 0, aligned: 0, ball: 0, trust: 0,
+    lpx: 0, lpy: 0, lpz: 0, still: 0, peakRate: 0, dTurn: 0, n: 0,
+  }
+}
+
+/** Restart alignment (app back in the foreground, new mount) but keep the learned gyro bias. */
+export function resetAttitude(s: AttitudeState): void {
+  'worklet'
+  s.ux = 0; s.uy = 0; s.uz = -1; s.aligned = 0; s.ball = 0; s.trust = 0; s.still = 0; s.peakRate = 0; s.dTurn = 0; s.n = 0
+}
+
+/**
+ * GPS aiding: ground speed, its rate of change and the track rate. Zero speed and acceleration and NaN turn rate
+ * when there is no real GPS (simulators, lost fix).
+ */
+export type AttitudeAid = {
+  speedMps: number
+  accelMps2: number
+  /** GPS track rate, rad/s, right positive; NaN = unknown. Lets the filter learn the gyro bias about the vertical,
+   *  which gravity cannot show but which, times the speed, fakes a sideways acceleration (a bank error). */
+  turnRateRadS: number
+}
+
+/** Proportional gain while aligning (fast: converge in a few seconds) and afterwards (slow: ~10 s time constant). */
+export const KP_ALIGN = 2.0
+export const KP_RUN = 0.1
+/** Integral gain for the gyro bias. */
+export const KI = 0.004
+/** Gain of the vertical-axis bias against the GPS track rate (slow: GPS track lags and wind bends it). */
+const K_YAW = 0.02
+/** Above this ground speed (m/s, ~30 kt) the GPS track rate is a usable reference. */
+const YAW_AID_MIN_MPS = 15
+/** Bias is never estimated beyond this (rad/s, 2 deg/s): a bigger "bias" is a real rotation the accelerometer disagrees with. */
+export const MAX_BIAS = 2 * RAD
+/** Seconds of full-trust correction before the attitude counts as aligned. */
+export const ALIGN_SECONDS = 4
+/** Accelerometer trust falls linearly to zero this far (fraction of g) from 1 g. */
+const TRUST_BAND = 0.15
+/** Body rate (rad/s) above which the sensor may be saturated or the device is being handled, not flown. */
+export const MAX_PLAUSIBLE_RATE = 200 * RAD
+
+/**
+ * One filter step. `gx..gz` gyro (rad/s), `ax..az` accelerometer (specific
+ * force, sensor units), both device frame; `dt` seconds since the previous
+ * sample (clamped here). Mutates `s`.
+ */
+export function attitudeStep(
+  s: AttitudeState, m: AttitudeMount,
+  gx: number, gy: number, gz: number,
+  ax: number, ay: number, az: number,
+  dt: number, aid: AttitudeAid,
+): void {
+  'worklet'
+  if (!(dt > 0)) return
+  if (dt > 0.25) dt = 0.25  // a long gap (UI thread stalled): integrate no more than this at once
+  // x - x is NaN for NaN and +-Infinity: one check per sample without building an array (runs ~50 times a second).
+  if ((gx - gx + gy - gy + gz - gz + ax - ax + ay - ay + az - az) !== 0) return
+  // Device -> body. Body z is down = -up.
+  const wx = m.fx * gx + m.fy * gy + m.fz * gz - s.bx
+  const wy = m.rx * gx + m.ry * gy + m.rz * gz - s.by
+  const wz = -(m.ux * gx + m.uy * gy + m.uz * gz) - s.bz
+  const k = G0 / m.gUnits  // sensor units -> m/s^2
+  const fxb = (m.fx * ax + m.fy * ay + m.fz * az) * k
+  const fyb = (m.rx * ax + m.ry * ay + m.rz * az) * k
+  const fzb = -(m.ux * ax + m.uy * ay + m.uz * az) * k
+
+  // Level-capture helpers (device frame): ~1 s low-pass and a stillness timer.
+  const lpA = s.n === 0 ? 1 : Math.min(1, dt / 1.0)
+  s.lpx += (ax - s.lpx) * lpA; s.lpy += (ay - s.lpy) * lpA; s.lpz += (az - s.lpz) * lpA
+  const rate = Math.hypot(gx, gy, gz)
+  s.peakRate = Math.max(rate, s.peakRate * Math.exp(-dt / 2))
+  const dev = Math.hypot(ax - s.lpx, ay - s.lpy, az - s.lpz) / m.gUnits
+  s.still = rate < 3 * RAD && dev < 0.03 ? s.still + dt : 0
+
+  const v = aid.speedMps > 0 && Number.isFinite(aid.speedMps) ? aid.speedMps : 0
+  // Standing still (device quiet, GPS not moving): the true rate is zero, so the gyro output is all bias.
+  if (s.still > 1 && v < 0.5) {
+    // w = raw - bias, so moving the bias toward the raw rate is bias += w * k.
+    const kb = Math.min(1, dt / 10)
+    s.bx += wx * kb; s.by += wy * kb; s.bz += wz * kb
+  }
+  // Flying: the gyro's rate about the world vertical must match the GPS track rate on average.
+  const tr = aid.turnRateRadS
+  if (v > YAW_AID_MIN_MPS && tr - tr === 0) {
+    // World down in body = -u. Rate about it (right turn positive).
+    const yawRate = -(wx * s.ux + wy * s.uy + wz * s.uz)
+    const e = (yawRate - tr) * K_YAW * dt
+    s.bx -= e * s.ux; s.by -= e * s.uy; s.bz -= e * s.uz
+  }
+  if (s.bx > MAX_BIAS) s.bx = MAX_BIAS; if (s.bx < -MAX_BIAS) s.bx = -MAX_BIAS
+  if (s.by > MAX_BIAS) s.by = MAX_BIAS; if (s.by < -MAX_BIAS) s.by = -MAX_BIAS
+  if (s.bz > MAX_BIAS) s.bz = MAX_BIAS; if (s.bz < -MAX_BIAS) s.bz = -MAX_BIAS
+
+  // Remove what GPS explains (the aircraft's own acceleration over the ground):
+  //  - along the nose: d(ground speed)/dt
+  //  - turning: ground speed x turn rate, horizontal, toward the inside of the turn. The turn rate is the gyro's
+  //    rate about the vertical (immediate) pulled toward the GPS track rate over a few seconds: ground speed times
+  //    TRACK rate is the exact horizontal acceleration in any steady wind, which ground speed times the HEADING
+  //    rate is not (it would need the unknown airspeed).
+  //  - pulling up / pushing over: ground speed x flight-path rate, along world up.
+  const dv = Number.isFinite(aid.accelMps2) ? aid.accelMps2 : 0
+  const yawGyro = -(wx * s.ux + wy * s.uy + wz * s.uz)
+  const kTurn = Math.min(1, dt / 3)
+  if (v > YAW_AID_MIN_MPS && tr - tr === 0) s.dTurn += (tr - yawGyro - s.dTurn) * kTurn
+  else s.dTurn -= s.dTurn * kTurn
+  const turn = yawGyro + s.dTurn
+  // Bank from the current estimate (world up in body is (sin t, -sin p cos t, -cos p cos t)).
+  const hyz = Math.hypot(s.uy, s.uz)
+  const sinP = hyz > 1e-6 ? -s.uy / hyz : 0
+  const cosP = hyz > 1e-6 ? -s.uz / hyz : 1
+  // Horizontal right in body: body y with its up component removed.
+  let hx = -s.uy * s.ux, hy = 1 - s.uy * s.uy, hz = -s.uy * s.uz
+  const hn = Math.hypot(hx, hy, hz)
+  if (hn > 1e-6) { hx /= hn; hy /= hn; hz /= hn } else { hx = 0; hy = 1; hz = 0 }
+  const aTurn = v * turn
+  const aUp = v * (wy * cosP - wz * sinP)  // flight-path rate x speed
+  const cx = fxb - dv - aTurn * hx - aUp * s.ux
+  const cy = fyb - aTurn * hy - aUp * s.uy
+  const cz = fzb - aTurn * hz - aUp * s.uz
+  const cn = Math.hypot(cx, cy, cz)
+  let trust = 0
+  if (cn > 0) {
+    trust = 1 - Math.abs(cn / G0 - 1) / TRUST_BAND
+    if (trust < 0) trust = 0
+    if (trust > 1) trust = 1
+    if (rate > MAX_PLAUSIBLE_RATE) trust = 0
+  }
+  // Faster than an aircraft turns: the device is being handled (or the sensor saturated). Whatever the gyro
+  // integrated now is not the aircraft; re-align fast from the accelerometer once it settles.
+  if (rate > MAX_PLAUSIBLE_RATE) s.aligned = 0
+  s.trust = trust
+
+  // Mahony on one reference vector: error = measured-up x estimated-up.
+  let ex = 0, ey = 0, ez = 0
+  if (trust > 0) {
+    const mx = cx / cn, my = cy / cn, mz = cz / cn
+    ex = my * s.uz - mz * s.uy
+    ey = mz * s.ux - mx * s.uz
+    ez = mx * s.uy - my * s.ux
+  }
+  const aligning = s.aligned < ALIGN_SECONDS
+  const kp = (aligning ? KP_ALIGN : KP_RUN) * trust
+  if (!aligning && trust > 0) {
+    s.bx -= KI * trust * ex * dt
+    s.by -= KI * trust * ey * dt
+    s.bz -= KI * trust * ez * dt
+    if (s.bx > MAX_BIAS) s.bx = MAX_BIAS; if (s.bx < -MAX_BIAS) s.bx = -MAX_BIAS
+    if (s.by > MAX_BIAS) s.by = MAX_BIAS; if (s.by < -MAX_BIAS) s.by = -MAX_BIAS
+    if (s.bz > MAX_BIAS) s.bz = MAX_BIAS; if (s.bz < -MAX_BIAS) s.bz = -MAX_BIAS
+  }
+  const ox = wx + kp * ex, oy = wy + kp * ey, oz = wz + kp * ez
+  // A world-fixed vector seen from the rotating body: du/dt = u x omega.
+  let nx = s.ux + (s.uy * oz - s.uz * oy) * dt
+  let ny = s.uy + (s.uz * ox - s.ux * oz) * dt
+  let nz = s.uz + (s.ux * oy - s.uy * ox) * dt
+  const nn = Math.hypot(nx, ny, nz)
+  if (nn > 0) { nx /= nn; ny /= nn; nz /= nn; s.ux = nx; s.uy = ny; s.uz = nz }
+  s.aligned += trust * dt
+
+  // Slip/skid ball: lateral specific force against the vertical one. The ball rolls opposite the lateral force.
+  const vert = -fzb
+  const ballNow = vert > 0.3 * G0 ? -fyb / vert : 0
+  s.ball += (ballNow - s.ball) * Math.min(1, dt / 0.8)
+  s.n += 1
+}
+
+/** Pitch, degrees, nose up positive. */
+export function pitchOf(s: { ux: number }): number {
+  'worklet'
+  const x = s.ux > 1 ? 1 : s.ux < -1 ? -1 : s.ux
+  return Math.asin(x) / RAD
+}
+
+/** Bank, degrees, right wing down positive (-180..180). */
+export function rollOf(s: { uy: number; uz: number }): number {
+  'worklet'
+  return Math.atan2(-s.uy, -s.uz) / RAD
+}
+
+/** Pitch and roll of a still device-frame gravity sample in a mount's body frame (for the "mount moved" check). */
+export function levelErrorDeg(m: AttitudeMount, gx: number, gy: number, gz: number): { pitch: number; roll: number } | null {
+  const n = Math.hypot(gx, gy, gz)
+  if (!(n > 0)) return null
+  const ux = (m.fx * gx + m.fy * gy + m.fz * gz) / n
+  const uy = (m.rx * gx + m.ry * gy + m.rz * gz) / n
+  const uz = -(m.ux * gx + m.uy * gy + m.uz * gz) / n
+  return { pitch: pitchOf({ ux }), roll: rollOf({ uy, uz }) }
+}
+
+// ── Simulator attitude ────────────────────────────────────────────────────
+
+export type SimAttitude = { pitchDeg: number; rollDeg: number; headingDeg: number }
+
+/**
+ * The attitude line of the simulator UDP broadcast that also carries the XGPS
+ * position: `XATT<name>,<true heading>,<pitch>,<roll>[,...]`, degrees, pitch
+ * nose up and roll right wing down positive. Further fields (rates, loads)
+ * vary between senders and are ignored. Null for anything else or any
+ * out-of-range number.
+ */
+export function parseXatt(line: string): SimAttitude | null {
+  if (!line.startsWith('XATT')) return null
+  const f = line.replace(/\0+$/, '').split(',')
+  if (f.length < 4) return null
+  const headingDeg = parseFloat(f[1])
+  const pitchDeg = parseFloat(f[2])
+  const rollDeg = parseFloat(f[3])
+  if (![headingDeg, pitchDeg, rollDeg].every(Number.isFinite)) return null
+  if (Math.abs(pitchDeg) > 90 || Math.abs(rollDeg) > 180) return null
+  return { pitchDeg, rollDeg, headingDeg: ((headingDeg % 360) + 360) % 360 }
+}
+
+// ── Integrity ─────────────────────────────────────────────────────────────
+
+/**
+ * What the instrument may show.
+ *  - ok:          attitude drawn normally
+ *  - aligning:    drawn, with an amber ALIGN note (first seconds, after a gap)
+ *  - no-gps:      drawn, amber: flying without fresh GPS aiding (turns will slowly read too level)
+ *  - miscompare:  drawn, amber: bank disagrees with the bank the GPS turn rate implies
+ *  - mount-moved: drawn, amber: on the ground the device no longer sits where it was leveled
+ *  - not-leveled: no picture: the mount has never been leveled
+ *  - fail:        no picture (red cross): sensors silent, implausible, the device turned in its mount (portrait to
+ *                 landscape, flipped), or GPS aiding gone too long
+ */
+export type AttitudeHealth =
+  | { state: 'ok' | 'aligning' | 'no-gps' | 'miscompare' | 'mount-moved' }
+  | { state: 'not-leveled' }
+  | { state: 'fail'; reason: 'no-sensor' | 'sensor-stale' | 'gps-lost' | 'feed-stale' | 'implausible' | 'mount-turned' }
+
+export const healthDrawsAttitude = (h: AttitudeHealth): boolean => h.state !== 'not-leveled' && h.state !== 'fail'
+
+/**
+ * No sensor data for this long: the picture is removed. Measured where the health is judged (the JS thread, which
+ * receives the filter's snapshots every SNAPSHOT_MS): a JS thread busy for a few seconds (flight start builds the
+ * profile) must not read as a sensor failure, and a snapshot can be up to one period old when it is looked at.
+ */
+export const SENSOR_STALE_MS = 2_000
+/** The filter reports to the JS side this often. */
+export const SNAPSHOT_MS = 500
+/** After the sensors start, this long without data is still "aligning", not a failure. */
+export const START_GRACE_MS = 3_000
+/** A simulator attitude older than this is not shown. */
+export const SIM_ATTITUDE_STALE_MS = 2_000
+/** In flight, no GPS fix for this long: amber "no GPS aiding". */
+export const GPS_AID_STALE_MS = 5_000
+/** ... and for this long: the picture is removed (an unaided phone gyro in a turn cannot be trusted for minutes). */
+export const GPS_AID_LOST_MS = 60_000
+/** Below this ground speed the aircraft is taxiing or parked: no turn-rate comparison, no aiding needed. */
+export const AIRBORNE_SPEED_KTS = 40
+
+/** One GPS fix as the integrity monitor needs it. */
+export type AidFix = { tMs: number; speedKts: number; trackDeg: number }
+
+/**
+ * Bank a coordinated turn at this ground speed and track rate needs, degrees
+ * (right positive). tan(bank) = V * omega / g.
+ */
+export function coordinatedBankDeg(speedKts: number, trackRateDegS: number): number {
+  const v = speedKts * 0.514444
+  return Math.atan((v * trackRateDegS * RAD) / G0) / RAD
+}
+
+/** Track rate (deg/s, right positive) over the fixes, oldest first; null when they do not span 2-6 s. */
+export function trackRateDegS(fixes: readonly AidFix[]): number | null {
+  if (fixes.length < 2) return null
+  const a = fixes[0], b = fixes[fixes.length - 1]
+  const dtS = (b.tMs - a.tMs) / 1000
+  if (dtS < 2 || dtS > 6) return null
+  const d = ((b.trackDeg - a.trackDeg + 540) % 360) - 180
+  return d / dtS
+}
+
+/** Bank differences larger than this count toward a miscompare... */
+export const MISCOMPARE_DEG = 20
+/** ...after this long (seconds, sustained). Forward slips (bank without turning) rarely last this long. */
+export const MISCOMPARE_SECONDS = 12
+/** A miscompare clears once the difference has been below this for CLEAR seconds. */
+const MISCOMPARE_CLEAR_DEG = 10
+const MISCOMPARE_CLEAR_S = 5
+
+export type MiscompareState = { badS: number; goodS: number; active: boolean }
+export const newMiscompare = (): MiscompareState => ({ badS: 0, goodS: 0, active: false })
+
+/**
+ * Feed once per GPS fix: drawn bank against the bank the GPS turn rate implies
+ * (only while airborne). Returns the updated state; `active` is the amber
+ * miscompare annunciation. A wrong-but-confident instrument is the dangerous
+ * failure, so this compares with an independent source the whole flight.
+ */
+export function updateMiscompare(
+  st: MiscompareState, drawnRollDeg: number, gpsBankDeg: number | null, speedKts: number, dtS: number,
+): MiscompareState {
+  if (gpsBankDeg == null || speedKts < AIRBORNE_SPEED_KTS || !Number.isFinite(drawnRollDeg)) {
+    return { badS: 0, goodS: st.goodS + dtS, active: st.active && st.goodS + dtS < MISCOMPARE_CLEAR_S }
+  }
+  const diff = Math.abs(drawnRollDeg - gpsBankDeg)
+  const badS = diff > MISCOMPARE_DEG ? st.badS + dtS : Math.max(0, st.badS - dtS)
+  const goodS = diff < MISCOMPARE_CLEAR_DEG ? st.goodS + dtS : 0
+  let active = st.active
+  if (!active && badS >= MISCOMPARE_SECONDS) active = true
+  if (active && goodS >= MISCOMPARE_CLEAR_S) active = false
+  return { badS, goodS, active }
+}
+
+/** On the ground and still, the device more than this far (roll / pitch) from its leveled position: "mount moved". */
+export const MOUNT_MOVED_ROLL_DEG = 6
+/** Pitch is looser: ramps slope, and a tailwheel aircraft leveled in cruise sits ~10 degrees nose up on the ground. */
+export const MOUNT_MOVED_PITCH_DEG = 16
+/** Held still this far from its level (any phase of flight), the device has been turned in its mount, not the
+ *  aircraft banked or pitched: no aircraft holds such an attitude steadily while the device is still. */
+export const MOUNT_TURNED_ROLL_DEG = 60
+export const MOUNT_TURNED_PITCH_DEG = 45
+
+export type HealthInputs = {
+  nowMs: number
+  /** Source of the picture. */
+  source: 'device' | 'sim'
+  /** Device: sensors present on this device. */
+  sensorsAvailable: boolean
+  /** Device: the mount has been leveled. */
+  leveled: boolean
+  /** When the last sensor snapshot (device) or attitude packet (sim) was received, epoch ms; 0 = none yet. */
+  lastSampleMs: number
+  /** Device: when the sensors were (re)started, epoch ms (start grace). */
+  startedMs: number
+  /** Device: still aligning (filter). */
+  aligning: boolean
+  /** Device: body rate looked implausible (saturated sensor or handled device). */
+  implausible: boolean
+  /** A real-GPS flight is on (only then does missing aiding matter). */
+  gpsFlight: boolean
+  /** Last real GPS fix time, epoch ms (0 = none), and its ground speed. */
+  lastFixMs: number
+  lastFixSpeedKts: number
+  miscompare: boolean
+  mountMoved: boolean
+  /** Device held still far from where it was leveled (MOUNT_TURNED_*): the level no longer describes the mount. */
+  mountTurned: boolean
+}
+
+/** The instrument's health from everything above; failures first, then the amber notes by importance. */
+export function attitudeHealth(i: HealthInputs): AttitudeHealth {
+  if (i.source === 'sim') {
+    if (i.lastSampleMs === 0 || i.nowMs - i.lastSampleMs > SIM_ATTITUDE_STALE_MS) return { state: 'fail', reason: 'feed-stale' }
+    return { state: 'ok' }
+  }
+  if (!i.sensorsAvailable) return { state: 'fail', reason: 'no-sensor' }
+  if (!i.leveled) return { state: 'not-leveled' }
+  if (i.lastSampleMs === 0 && i.nowMs - i.startedMs < START_GRACE_MS) return { state: 'aligning' }
+  if (i.lastSampleMs === 0 || i.nowMs - i.lastSampleMs > SENSOR_STALE_MS) return { state: 'fail', reason: 'sensor-stale' }
+  if (i.implausible) return { state: 'fail', reason: 'implausible' }
+  if (i.mountTurned) return { state: 'fail', reason: 'mount-turned' }
+  if (i.gpsFlight) {
+    const age = i.lastFixMs > 0 ? i.nowMs - i.lastFixMs : Infinity
+    // Moving at the last fix (or no fix at all): the aiding is gone while it is needed.
+    const wasMoving = i.lastFixMs === 0 || i.lastFixSpeedKts >= AIRBORNE_SPEED_KTS
+    if (wasMoving && age > GPS_AID_LOST_MS) return { state: 'fail', reason: 'gps-lost' }
+    if (wasMoving && age > GPS_AID_STALE_MS) return { state: 'no-gps' }
+  }
+  if (i.aligning) return { state: 'aligning' }
+  if (i.miscompare) return { state: 'miscompare' }
+  if (i.mountMoved) return { state: 'mount-moved' }
+  return { state: 'ok' }
+}
+
+/** Short annunciation text for the instrument face (empty for ok). */
+export function healthLabel(h: AttitudeHealth): string {
+  switch (h.state) {
+    case 'ok': return ''
+    case 'aligning': return 'ALIGNING'
+    case 'no-gps': return 'NO GPS AID'
+    case 'miscompare': return 'ROLL ≠ GPS TURN'
+    case 'mount-moved': return 'MOUNT MOVED'
+    case 'not-leveled': return 'SET LEVEL'
+    case 'fail':
+      return h.reason === 'gps-lost' ? 'ATT FAIL · NO GPS'
+        : h.reason === 'feed-stale' ? 'ATT FAIL · NO SIM DATA'
+        : h.reason === 'no-sensor' ? 'NO GYRO'
+        : h.reason === 'mount-turned' ? 'TURNED · SET LEVEL'
+        : 'ATT FAIL'
+  }
+}
+
+/** Longer explanation for the instrument's sheet. */
+export function healthExplanation(h: AttitudeHealth): string {
+  switch (h.state) {
+    case 'ok': return 'Attitude from this device\'s gyroscope and accelerometer, corrected with GPS.'
+    case 'aligning': return 'The attitude is settling after a start or a pause. Keep the device where it is.'
+    case 'no-gps': return 'No recent GPS fix. Without it the attitude cannot be corrected in turns and slowly reads too level.'
+    case 'miscompare': return 'The bank shown does not match the bank your GPS turn rate implies. The device may have moved in its mount, or you are slipping. Do not rely on it until it clears.'
+    case 'mount-moved': return 'The device is no longer where it was leveled. Set level again before relying on pitch and bank.'
+    case 'not-leveled': return 'Mount the device firmly, screen facing you, then set level with the aircraft level.'
+    case 'fail':
+      return h.reason === 'gps-lost' ? 'No GPS for over a minute in flight: the attitude can no longer be corrected and is removed.'
+        : h.reason === 'feed-stale' ? 'The simulator stopped sending attitude.'
+        : h.reason === 'no-sensor' ? 'This device has no gyroscope or accelerometer the app can use.'
+        : h.reason === 'implausible' ? 'The device turned faster than an aircraft does: it was moved or the sensor saturated. Wait for it to settle.'
+        : h.reason === 'mount-turned' ? 'The device sits far from where it was leveled (turned between portrait and landscape, or re-mounted). Set level again.'
+        : 'The motion sensors stopped delivering data.'
+  }
+}

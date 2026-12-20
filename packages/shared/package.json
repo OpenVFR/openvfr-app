@@ -140,6 +140,7 @@
     "./cloudGlyph": "./src/cloudGlyph.ts",
     "./aircraftSilhouette": "./src/aircraftSilhouette.ts",
     "./simFlightEngine": "./src/simFlightEngine.ts",
+    "./attitude": "./src/attitude.ts",
     "./baroAltitude": "./src/baroAltitude.ts",
     "./baroKalman": "./src/baroKalman.ts",
     "./phoneVario": "./src/phoneVario.ts",

@@ -441,6 +441,16 @@ Altitude source priority (`src/hooks/useAltitudeSource.ts`, pure logic in
 - Android: no runtime permission is needed. `expo-sensors` also declares
   `ACTIVITY_RECOGNITION` (pedometer only); `app.json` blocks it.
 
+**Attitude indicator** (opt-in, `components/AttitudeIndicator.tsx`, math in
+`packages/shared/src/attitude.ts`, see docs/architecture.md "Attitude indicator"):
+gyroscope + accelerometer through Reanimated's sensor API at 50 Hz, filtered on
+the UI thread, only while the instrument is shown and the app is in front. No
+permission on Android (50 Hz is under the 200 Hz cap that would need
+`HIGH_SAMPLING_RATE_SENSORS`). On iOS Core Motion's device motion needs no
+prompt; the iOS path has not been run on a device yet (axes and units are
+Reanimated's, the same convention as Android, and the mount calibration
+measures the accelerometer's 1 g in whatever unit it reports).
+
 **QNH** (`packages/shared/src/qnhResolve.ts`), in auto mode:
 
 1. Interpolated METAR QNH of nearby aerodromes (`useNearestQnh`). Values outside

@@ -179,6 +179,9 @@ import IconVolumeOff from '@tabler/icons-react-native/IconVolumeOff'
 import IconListDetails from '@tabler/icons-react-native/IconListDetails'
 import IconNotes from '@tabler/icons-react-native/IconNotes'
 import { Notepad, useNotepadHasNotes } from '../components/Notepad'
+import IconPlaneTilt from '@tabler/icons-react-native/IconPlaneTilt'
+import { AttitudeIndicator, AttitudeIntroSheet } from '../components/AttitudeIndicator'
+import type { StoredAttitudeMount } from '@open-vfr/shared/attitude'
 import { MapToolbar, type ToolGroupDef } from '../components/MapToolbar'
 import { StatusScrim } from '../components/StatusScrim'
 import { ReservedRegionsProvider, useReservedRegions } from 'react-native-reserved-regions'
@@ -313,7 +316,7 @@ function MapScreenForCountry() {
   const styles = useThemedStyles(makeStyles)
   const insets                                = useContentInsets()
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
-  const { simStatus, simPosition, startUdp, startWs, stopSim } = useSimContext()
+  const { simStatus, simPosition, simAttitude, startUdp, startWs, stopSim } = useSimContext()
   // Internal touch-controlled flight simulation (useSimFlight) — distinct
   // from useSimContext above, which is an EXTERNAL simulator connection
   // (X-Plane/MSFS via UDP or WebSocket, configured in Settings). Precedence:
@@ -1867,6 +1870,24 @@ function MapScreenForCountry() {
   const toolIcon = (Icon: import("@tabler/icons-react-native").Icon) => (color: string) => <Icon size={22} strokeWidth={2} color={color} />
   const navigation = useNavigation()
   const voiceMute = useVoiceMuted()
+  // Attitude indicator: opt-in; the first time it is turned on the pilot reads what it is and is not.
+  const [attitudeIntro, setAttitudeIntro] = useState(false)
+  const toggleAttitude = useCallback(() => {
+    if (settings.attitudeIndicator) { void update({ attitudeIndicator: false }); return }
+    if (!settings.attitudeAcknowledged) { setAttitudeIntro(true); return }
+    void update({ attitudeIndicator: true })
+  }, [settings.attitudeIndicator, settings.attitudeAcknowledged, update])
+  const acceptAttitudeIntro = useCallback(() => {
+    setAttitudeIntro(false)
+    void update({ attitudeIndicator: true, attitudeAcknowledged: true })
+  }, [update])
+  const setAttitudeMount = useCallback((m: StoredAttitudeMount | null) => { void update({ attitudeMount: m }) }, [update])
+  const hideAttitude = useCallback(() => { void update({ attitudeIndicator: false }) }, [update])
+  // Aiding comes from the real GPS only: a simulator's position says nothing about how this device moves.
+  const gpsFlightActive = flying && !simFlight.active && !simPosition
+  // Above the alert-history pill ("n recent"), which sits in the map's bottom-left corner.
+  const ATTITUDE_BOTTOM_CLEARANCE = 34
+  const attitudeSize = Math.round(Math.max(110, Math.min(200, Math.min(windowWidth, mapAreaH ?? windowHeight) * 0.34)))
   const toolGroups: ToolGroupDef[] = [
     { id: 'fly', label: 'Flying', items: [toolFlying
       ? { id: 'stop', label: 'Stop flying', description: 'End flying mode and close the flight log', icon: toolIcon(IconPlaneArrival),
@@ -1881,6 +1902,12 @@ function MapScreenForCountry() {
             : 'The map keeps your zoom level while following you. Tap to zoom automatically, keeping your departure or destination in view.',
         icon: toolIcon(IconZoomScan), active: settings.autoZoom && !autoZoomPaused, keepOpen: true,
         onSelect: () => { if (settings.autoZoom && autoZoomPaused) setAutoZoomResumeNonce((n) => n + 1); else update({ autoZoom: !settings.autoZoom }) } }] : []),
+      ...(toolFlying ? [{ id: 'attitude', label: 'Attitude',
+        description: settings.attitudeIndicator
+          ? 'Hide the attitude indicator.'
+          : 'Show an attitude indicator (artificial horizon) from this device\'s motion sensors, or from the connected simulator. Supplementary only, not for flight in cloud.',
+        icon: toolIcon(IconPlaneTilt), active: settings.attitudeIndicator, keepOpen: true,
+        onSelect: toggleAttitude }] : []),
       ...(toolFlying ? [{ id: 'direct', label: 'Direct to',
         description: 'Fly direct to an aerodrome, place or coordinate from your present position. Legs already flown are kept; a point further along the route is a shortcut.',
         icon: toolIcon(IconNavigation),
@@ -2485,6 +2512,23 @@ function MapScreenForCountry() {
             </TouchableOpacity>
           </View>
         )}
+
+        {/* Attitude indicator (opt-in, flying modes): bottom left of the map, above the alert-history pill, clear
+            of the info pill and the compass (bottom right) and of the button column (top right). Outside the MapLibre view, so map
+            gestures never reach it. */}
+        {settings.attitudeIndicator && flightModeStatus !== 'off' && (
+          <View style={{ position: 'absolute', left: edgeLeft, bottom: scaledTheme.space2 + ATTITUDE_BOTTOM_CLEARANCE }} pointerEvents="box-none">
+            <AttitudeIndicator
+              size={attitudeSize}
+              simAttitude={extConnected ? simAttitude : null}
+              mount={settings.attitudeMount}
+              onMountChange={setAttitudeMount}
+              aidPosition={gpsFlightActive ? position : null}
+              gpsFlight={gpsFlightActive}
+              onHide={hideAttitude}
+            />
+          </View>
+        )}
       </View>
 
       {/* Map controls — lower right, outside MapLibre GL surface. Offset above
@@ -2833,6 +2877,8 @@ function MapScreenForCountry() {
           baroExpected={settings.useInternalBarometer || vario.status === 'connected' || vario.status === 'connecting'}
         />
       )}
+
+      <AttitudeIntroSheet open={attitudeIntro} onCancel={() => setAttitudeIntro(false)} onAccept={acceptAttitudeIntro} />
 
       <AerodromePopup
         feature={aerodromeFeature}

@@ -13,6 +13,9 @@
  *   MSFS 2024:       Install a free XGPS-broadcast bridge add-on.
  *                    Broadcasts XGPS on UDP 49002 automatically.
  *   Packet format:   XGPSXPlane,<lon>,<lat>,<alt_m_msl>,<track_true_deg>,<speed_mps>
+ *   The same broadcast carries the attitude, XATT<name>,<heading>,<pitch>,<roll>,...
+ *   (@open-vfr/shared/attitude parseXatt), published as `simAttitude` for the
+ *   attitude indicator.
  *   Just start the sim and tap "Connect via UDP" — no IP, no config.
  *
  * Mode B — WebSocket bridge (FALLBACK, for TCP NMEA sources):
@@ -51,6 +54,11 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import UdpSockets from 'react-native-udp'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { createNmeaParser, parseXgps } from '../utils/simSentences'
+import { parseXatt } from '@open-vfr/shared/attitude'
+import { createValueStore, type ValueStore } from '../utils/valueStore'
+
+/** Latest attitude from the simulator (null until it sends one, and again once the feed stops). */
+export type SimAttitudeSample = { pitchDeg: number; rollDeg: number; atMs: number }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -65,6 +73,8 @@ export type SimStatus =
 export type UseSimInputResult = {
   simStatus:   SimStatus
   simPosition: GpsPosition | null
+  /** Simulator attitude, updated up to SIM_ATTITUDE_MAX_HZ without a React render (only the instrument reads it). */
+  simAttitude: ValueStore<SimAttitudeSample | null>
   /** Listen on UDP 49002 for X-Plane / MSFS XGPS broadcast. */
   startUdp:    () => void
   /** Connect to nmea-ws-bridge WebSocket. */
@@ -77,12 +87,16 @@ const UDP_PORT = 49002
 const SIM_SILENCE_MS = 5_000
 /** At most one published position per this many ms (bridges can send 10-20 Hz; a real fix is 1 Hz). */
 const SIM_PUBLISH_MIN_MS = 500
+/** Attitude packets are passed on at most this often (simulators send them at frame rate). */
+const SIM_ATTITUDE_MIN_MS = 50
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
 export function useSimInput(): UseSimInputResult {
   const [simStatus,   setSimStatus]   = useState<SimStatus>({ mode: 'off' })
   const [simPosition, setSimPosition] = useState<GpsPosition | null>(null)
+  const [simAttitude] = useState(() => createValueStore<SimAttitudeSample | null>(null))
+  const lastAttitudeAtRef = useRef(0)
 
   const udpRef = useRef<ReturnType<typeof UdpSockets.createSocket> | null>(null)
   const wsRef  = useRef<WebSocket | null>(null)
@@ -112,10 +126,11 @@ export function useSimInput(): UseSimInputResult {
       lastPacketAtRef.current = 0
       udpSenderRef.current = null
       setSimPosition(null)
+      simAttitude.set(null)
       setSimStatus(prev => (prev.mode === 'udp' && prev.receiving) ? { ...prev, receiving: false } : prev)
     }, 1000)
     return () => clearInterval(t)
-  }, [feedOn])
+  }, [feedOn, simAttitude])
 
   // ── Cleanup ────────────────────────────────────────────────────────────────
   const stopSim = useCallback(() => {
@@ -135,13 +150,25 @@ export function useSimInput(): UseSimInputResult {
 
     setSimStatus({ mode: 'off' })
     setSimPosition(null)
-  }, [])
+    simAttitude.set(null)
+  }, [simAttitude])
 
   useEffect(() => () => { stopSim() }, [stopSim])
 
   // ── Sentence parsers (utils/simSentences): XGPS is stateless, NMEA keeps state per connection ──
   const parseNmeaRef = useRef(createNmeaParser())
   const parseNmea = useCallback((line: string) => parseNmeaRef.current(line), [])
+
+  /** XATT line: true when it was one (handled, even if throttled). */
+  const handleAttitude = useCallback((line: string): boolean => {
+    const att = parseXatt(line)
+    if (!att) return false
+    const now = Date.now()
+    if (now - lastAttitudeAtRef.current < SIM_ATTITUDE_MIN_MS) return true
+    lastAttitudeAtRef.current = now
+    simAttitude.set({ pitchDeg: att.pitchDeg, rollDeg: att.rollDeg, atMs: now })
+    return true
+  }, [simAttitude])
 
   // ── Mode A: UDP broadcast ─────────────────────────────────────────────────
   const startUdp = useCallback(() => {
@@ -176,6 +203,8 @@ export function useSimInput(): UseSimInputResult {
       for (const line of text.split('\n')) {
         const trimmed = line.trim()
         if (!trimmed) continue
+        // Attitude only from the pinned simulator (the first sender of a position).
+        if (udpSenderRef.current === from && handleAttitude(trimmed)) continue
 
         const pos = parseXgps(trimmed) ?? parseNmea(trimmed)
         if (pos) {
@@ -212,7 +241,7 @@ export function useSimInput(): UseSimInputResult {
       console.log('[sim/udp] bound on 0.0.0.0:' + UDP_PORT)
       setSimStatus({ mode: 'udp', port: UDP_PORT, receiving: false })
     })
-  }, [stopSim, parseNmea, publish])
+  }, [stopSim, parseNmea, publish, handleAttitude])
 
   // ── Mode B: WebSocket bridge ──────────────────────────────────────────────
   const startWs = useCallback((url: string) => {
@@ -236,6 +265,7 @@ export function useSimInput(): UseSimInputResult {
       for (const line of text.split('\n')) {
         const trimmed = line.trim()
         if (!trimmed) continue
+        if (handleAttitude(trimmed)) continue
         const pos = parseXgps(trimmed) ?? parseNmea(trimmed)
         if (pos) publish(pos)
       }
@@ -252,7 +282,7 @@ export function useSimInput(): UseSimInputResult {
       stopSim()
       setSimStatus({ mode: 'error', message: `Disconnected from ${url}` })
     }
-  }, [stopSim, parseNmea, publish])
+  }, [stopSim, parseNmea, publish, handleAttitude])
 
-  return { simStatus, simPosition, startUdp, startWs, stopSim }
+  return { simStatus, simPosition, simAttitude, startUdp, startWs, stopSim }
 }

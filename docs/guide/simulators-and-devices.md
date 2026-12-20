@@ -43,7 +43,9 @@ Settings → Simulator, choose one of:
   `openvfr-app` repository (`apps/native/scripts`).
 
 The app listens to the first sender it hears and ignores packets from any
-other computer on the network. If the packets stop for 5 seconds the
+other computer on the network. When the simulator also sends its attitude
+(X-Plane's broadcast does), the optional attitude indicator shows it (marked
+**SIM**); see [Flying mode and alerts](./flying-and-alerts.md#attitude-indicator-native). If the packets stop for 5 seconds the
 simulator position is dropped and your own GPS is used again.
 
 Connecting is not flying: the simulator's aircraft shows as your position,

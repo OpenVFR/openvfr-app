@@ -13,6 +13,7 @@ import { AUTO_FLY_DEFAULT, type AutoFlyMode } from '@open-vfr/shared/autoFlyDete
 import { PARK_TIMEOUT_DEFAULT, type ParkTimeoutOption } from '@open-vfr/shared/parkTimeout'
 import { DEFAULT_MSA_MARGINS, type MsaMargins } from '@open-vfr/shared/msaMargins'
 import type { VoiceLevel } from '@open-vfr/shared/voiceAlerts'
+import type { StoredAttitudeMount } from '@open-vfr/shared/attitude'
 
 /** Hide traffic more than N ft above/below own altitude (flying mode only); 0 = show all. Same options as web. */
 export const TRAFFIC_VERT_FILTER_OPTIONS: readonly number[] = [
@@ -107,6 +108,13 @@ export type AppSettings = {
    *  Off (default): in flight the map shows only what is on the device, so a dropped connection changes nothing on
    *  screen (@open-vfr/shared/offlineReadiness). Airspace and obstacles are not affected (kept on the device). */
   onlineMapInFlight: boolean
+  /** Show the attitude indicator over the map in flying mode (opt-in, behind attitudeAcknowledged). */
+  attitudeIndicator: boolean
+  /** The pilot has read what the attitude indicator is and is not (shown once before it is first turned on). */
+  attitudeAcknowledged: boolean
+  /** Where the device sat when it was last leveled (the mount), plus the aircraft-symbol trim; null = never leveled.
+   *  Device-specific and never synced: another phone or cradle needs its own level. */
+  attitudeMount: StoredAttitudeMount | null
 }
 
 const DEFAULTS: AppSettings = {
@@ -148,6 +156,9 @@ const DEFAULTS: AppSettings = {
   theme:                    'dark',
   terrainColorRefAltFt:     2000,
   onlineMapInFlight:        false,
+  attitudeIndicator:        false,
+  attitudeAcknowledged:     false,
+  attitudeMount:            null,
 }
 
 export function useSettings() {
