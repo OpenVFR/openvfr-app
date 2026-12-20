@@ -43,7 +43,7 @@ import { useRouteContext } from '../context/RouteContext'
 import { SnapPicker, type SnapCandidate } from '../components/SnapPicker'
 import { useTraffic }        from '../hooks/useTraffic'
 import { useAppActive }      from '../hooks/useAppActive'
-import { useRegionalNotams } from '../hooks/useRegionalNotams'
+import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
 import { useNotamAirspaceMatch } from '../hooks/useNotamAirspaceMatch'
 import { useDailyUsePlanAreas } from '../hooks/useDailyUsePlanAreas'
 import { notamMapFeatures, matchedAirspaceFeatures, notamsInWindow, NOTAM_MAP_HORIZON_MS } from '@open-vfr/shared/notamMapLayers'
@@ -924,7 +924,8 @@ function MapScreenForCountry() {
     cells:    trafficCellList,
   })
 
-  const regionalNotamsAll = useRegionalNotams(authenticated && mapReady && appActive, notamRegions)
+  const regionalNotamsState = useRegionalNotamsState(authenticated && mapReady && appActive, notamRegions)
+  const regionalNotamsAll = regionalNotamsState.notams
   const { vfrOnly: notamVfrOnly } = useNotamPrefs()
   const regionalNotams = React.useMemo(
     () => (notamVfrOnly ? regionalNotamsAll.filter(n => !isIfrOnly(n)) : regionalNotamsAll),
@@ -2530,6 +2531,7 @@ function MapScreenForCountry() {
           <VicinityBriefSheet
             nearby={nearbyFreqs}
             regionalNotams={regionalNotamsAll}
+            regionalStatus={regionalNotamsState}
             waypoints={waypoints}
             position={activePosition}
             homeIcao={settings.homeAirfield || undefined}
@@ -2837,6 +2839,7 @@ function MapScreenForCountry() {
         onClose={() => setAerodromeFeature(null)}
         onRunwayWind={handleRunwayWind}
         regionalNotams={regionalNotamsAll}
+        regionalStatus={regionalNotamsState}
         routeWaypoints={waypoints}
         routeAction={aerodromeFeature?.lat == null || aerodromeFeature.lng == null ? undefined
           : routeActionFor({ lat: aerodromeFeature.lat, lng: aerodromeFeature.lng, name: aerodromeFeature.icao || aerodromeFeature.name }, false)}

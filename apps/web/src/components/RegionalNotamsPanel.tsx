@@ -26,6 +26,8 @@ import { IconChevronDown, IconChevronUp } from '@tabler/icons-react'
 
 interface Props {
   notams: NotamItem[]
+  /** The latest request failed: an empty list then means "not loaded", and the "no NOTAMs" line is not shown. */
+  unavailable?: boolean
   /** True when `notams` has already been filtered to proximity of the
    *  planned route (see VicinityBriefPanel.tsx) -- shown as a small note so
    *  it's clear the list isn't "everything active" but a narrowed-down
@@ -59,7 +61,7 @@ function previewText(text: string): string {
   return flat.length > PREVIEW_LEN ? `${flat.slice(0, PREVIEW_LEN)}\u2026` : flat
 }
 
-export default function RegionalNotamsPanel({ notams, routeFiltered, bufferNm, routeWaypoints, onShowOnMap }: Props) {
+export default function RegionalNotamsPanel({ notams, routeFiltered, bufferNm, routeWaypoints, onShowOnMap, unavailable = false }: Props) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
   const { textView } = useNotamPrefs()
 
@@ -89,6 +91,8 @@ export default function RegionalNotamsPanel({ notams, routeFiltered, bufferNm, r
   const triaged = useTriagedList(sortedNotams)
 
   if (notams.length === 0) {
+    // Not loaded is not "none": the caller shows "NOTAMs unavailable, try again" instead.
+    if (unavailable) return null
     return (
       <div className={css.empty}>
         No active regional NOTAMs{routeFiltered ? ` within ${bufferNm}nm of route` : ''}

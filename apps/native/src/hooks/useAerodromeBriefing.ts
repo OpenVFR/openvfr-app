@@ -10,12 +10,13 @@
  * component and parameterised.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   fetchWxResolved, type WxResolved, type WxStationCandidate,
 } from '@open-vfr/shared/fetchWx'
 import { fetchAmbientWx, type AmbientWx } from '@open-vfr/shared/fetchWind'
-import { fetchNotams, type NotamItem } from '@open-vfr/shared/fetchNotam'
+import { NotamNoIcaoError, type NotamItem } from '@open-vfr/shared/fetchNotam'
+import { fetchAerodromeNotamsState } from '@open-vfr/shared/notamAvailability'
 import { distanceNm } from '@open-vfr/shared/routeCalc'
 import { loadStations, type StationRecord } from '@open-vfr/shared/wxStations'
 import { API_BASE } from '../config'
@@ -39,11 +40,18 @@ export interface AerodromeBriefing {
    *  availability, so the Weather station tab is ready the instant it's
    *  selected. Null while loading, no coordinates, or on fetch failure. */
   ambientWx:    AmbientWx | null
+  /** Fresh list, or after a failed request the last good list for this aerodrome (see notamFetchedAt). */
   notams:       NotamItem[]
   notamLoading: boolean
   /** The weather / NOTAM request itself failed (no connection, server down) -- distinct from "nothing to report". */
   wxFetchFailed:    boolean
   notamFetchFailed: boolean
+  /** When the NOTAM list shown was fetched (ms epoch); null when none has arrived. */
+  notamFetchedAt:   number | null
+  /** Asks for the NOTAMs again ("try again"); the list on screen stays meanwhile. */
+  retryNotams:      () => void
+  /** The aerodrome has no ICAO code: the NOTAM lookup does not apply (not an outage). */
+  notamNoIcao:      boolean
 }
 
 export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: number): AerodromeBriefing {
@@ -55,13 +63,15 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
   const [notamLoading, setNotamLoading] = useState(true)
   const [wxFetchFailed, setWxFetchFailed] = useState(false)
   const [notamFetchFailed, setNotamFetchFailed] = useState(false)
+  const [notamFetchedAt, setNotamFetchedAt] = useState<number | null>(null)
+  const [notamRetry, setNotamRetry] = useState(0)
+  const [notamNoIcao, setNotamNoIcao] = useState(false)
 
   useEffect(() => {
     if (!icao) return
     const ac = new AbortController()
     setWx(null); setWxLoading(true); setWxSourceName(null); setAmbientWx(null)
-    setNotams([]); setNotamLoading(true)
-    setWxFetchFailed(false); setNotamFetchFailed(false)
+    setWxFetchFailed(false)
 
     // Weather station (Open-Meteo) tier -- proxied directly at the nginx
     // level (see AGENTS.md's Server API Security Baseline note), no auth
@@ -99,14 +109,37 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
       wxPromise
         .catch((err) => { if ((err as Error).name !== 'AbortError') { /* leave wx null -- "no data" state */ } })
         .finally(() => setWxLoading(false))
-
-      fetchNotams(icao, API_BASE, ac.signal, headers)
-        .then((d) => { setNotams(d.notams); setNotamLoading(false) })
-        .catch((err) => { if ((err as Error).name !== 'AbortError') setNotamFetchFailed(true); setNotamLoading(false) })
     })
 
     return () => ac.abort()
   }, [icao, lat, lng])
 
-  return { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed }
+  // NOTAMs: own effect so "Try again" asks for them alone. A failure is never an empty list: it is marked failed and
+  // keeps the last good list for this aerodrome with its time (fetchAerodromeNotamsState).
+  const notamIcaoRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!icao) return
+    if (notamIcaoRef.current !== icao) {
+      notamIcaoRef.current = icao
+      setNotams([]); setNotamFetchFailed(false); setNotamFetchedAt(null); setNotamNoIcao(false)
+    }
+    const ac = new AbortController()
+    setNotamLoading(true)
+    authHeaders()
+      .then((headers) => fetchAerodromeNotamsState(icao, API_BASE, ac.signal, headers))
+      .then((st) => {
+        setNotams(st.notams); setNotamFetchFailed(st.unavailable); setNotamFetchedAt(st.fetchedAt)
+        setNotamLoading(false)
+      })
+      .catch((err) => {
+        if ((err as Error).name === 'AbortError') return
+        if (err instanceof NotamNoIcaoError) setNotamNoIcao(true)
+        else setNotamFetchFailed(true)  // a failure before the request (auth headers): nothing loaded
+        setNotamLoading(false)
+      })
+    return () => ac.abort()
+  }, [icao, notamRetry])
+  const retryNotams = useCallback(() => setNotamRetry((n) => n + 1), [])
+
+  return { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed, notamFetchedAt, retryNotams, notamNoIcao }
 }

@@ -1,7 +1,7 @@
 import { pprBadge, pprExplain, pprModeOf } from '@open-vfr/shared/pprMode'
 import { aerodromeActivityBadges, isOsmStrip, OSM_STRIP_NOTE } from '@open-vfr/shared/aerodromeSymbol'
 import { aerodromeFuelLabel } from '@open-vfr/shared/fuelTypes'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import css from './AerodromePopup.module.css'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
@@ -19,7 +19,9 @@ import { WindCompassGauge, WindSpeedGauge, type RunwayHeading } from './WindGaug
 import { visTone, ceilingTone, windTone, fmtVis, fmtWind, fmtObsAge, staleWindInfo, metarNarrative } from '@open-vfr/shared/wxFormat'
 import TafTimeline from './TafTimeline'
 import CloudProfile from './CloudProfile'
-import { fetchNotams, fmtNotamDate, NotamNoIcaoError, type NotamItem } from '../utils/fetchNotam'
+import { fmtNotamDate, NotamNoIcaoError, type NotamItem } from '../utils/fetchNotam'
+import { fetchAerodromeNotamsState, fmtListAge, type NotamAvailability } from '@open-vfr/shared/notamAvailability'
+import NotamUnavailableNote from './NotamUnavailableNote'
 import { filterNotamsNearRoute, filterAndSortNotamsNearRoute, DEFAULT_ROUTE_NOTAM_BUFFER_NM, DEFAULT_VICINITY_NOTAM_NM, type RoutePoint } from '@open-vfr/shared/notamRouteFilter'
 import { printBriefingDoc } from '../utils/printBriefing'
 import { notamText } from '@open-vfr/shared/notamIcaoFormat'
@@ -183,6 +185,10 @@ interface Props {
    * pre-existing behaviour.
    */
   regionalNotams?: NotamItem[]
+  /** The latest regional NOTAM request failed: `regionalNotams` is the last good list, fetched at regionalNotamsFetchedAt. */
+  regionalNotamsUnavailable?: boolean
+  regionalNotamsFetchedAt?: number | null
+  onRetryRegionalNotams?: () => void
   routeWaypoints?: RoutePoint[]
   onShowNotamOnMap?: (notam: NotamItem) => void
 }
@@ -308,6 +314,7 @@ function uniqueContacts(contacts: Contact[]): Contact[] {
 export default function AerodromePopup({
   props: p, lng, lat, isHome, authed, onSetHome, onClose, onRunwayWind, forcedTab, routeAction,
   regionalNotams, routeWaypoints, onShowNotamOnMap, maxCrosswindKts,
+  regionalNotamsUnavailable = false, regionalNotamsFetchedAt = null, onRetryRegionalNotams,
 }: Props) {
   const fuelList = p.fuel ?? []
   const hasFuel = fuelList.length > 0
@@ -411,6 +418,9 @@ export default function AerodromePopup({
   const [notams, setNotams] = useState<NotamItem[]>([])
   const [notamLoading, setNotamLoading] = useState(true)
   const [notamError, setNotamError] = useState<string | null>(null)
+  // The latest NOTAM request failed (service down, no connection): `notams` is then the last good list, if any.
+  const [notamAvail, setNotamAvail] = useState<NotamAvailability>({ unavailable: false, fetchedAt: null })
+  const [notamRetry, setNotamRetry] = useState(0)
   const [expandedNotams, setExpandedNotams] = useState<Set<string>>(new Set())
 
   // ── ATC status (towered airports only) ───────────────────────────────────
@@ -438,7 +448,6 @@ export default function AerodromePopup({
     const ac = new AbortController()
     setWx(null); setWxLoading(true); setWxError(null); setWxFetchFailed(false); setWxSourceName(null)
     setAmbientWx(null); setWxSource('metar')
-    setNotams([]); setNotamLoading(true); setNotamError(null)
     setTafExpanded(true); setExpandedNotams(new Set())
 
     // Weather station (Open-Meteo) tier -- always fetched, independent of
@@ -451,7 +460,7 @@ export default function AerodromePopup({
     if (!authed) {
       // Not signed in — server requires auth for METAR/NOTAM, skip the
       // guaranteed 401 (Weather station above doesn't need auth).
-      setWxLoading(false); setNotamLoading(false)
+      setWxLoading(false)
       return () => ac.abort()
     }
 
@@ -490,20 +499,40 @@ export default function AerodromePopup({
         })
     })
 
-    fetchNotams(p.icao, API_BASE_URL, ac.signal)
-      // Same guard: the previous aerodrome's NOTAMs must never be listed under this one.
-      .then((data) => { if (ac.signal.aborted) return; setNotams(data.notams); setNotamLoading(false) })
-      .catch((err) => {
-        if (!ac.signal.aborted && (err as Error).name !== 'AbortError') {
-          setNotamError(err instanceof NotamNoIcaoError
-            ? 'NOTAMs are not available for this aerodrome (no ICAO code)'
-            : "Couldn't load NOTAMs — no internet connection (or the NOTAM service is down). Any list shown may be incomplete or out of date.")
-          setNotamLoading(false)
-        }
-      })
-
     return () => ac.abort()
   }, [p.icao, authed, lat, lng])
+
+  // NOTAMs: own effect so "Try again" asks for them alone. A failure is never an empty list: it is marked
+  // unavailable and keeps the last good list for this aerodrome (fetchAerodromeNotamsState).
+  const notamIcaoRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (notamIcaoRef.current !== p.icao) {
+      notamIcaoRef.current = p.icao
+      setNotams([]); setNotamAvail({ unavailable: false, fetchedAt: null })
+    }
+    setNotamError(null)
+    if (!authed) { setNotamLoading(false); return }
+    const ac = new AbortController()
+    setNotamLoading(true)
+    fetchAerodromeNotamsState(p.icao, API_BASE_URL, ac.signal)
+      .then((st) => {
+        if (ac.signal.aborted) return          // an answer for the previous aerodrome must never be listed under this one
+        setNotams(st.notams)
+        setNotamAvail({ unavailable: st.unavailable, fetchedAt: st.fetchedAt })
+        setNotamLoading(false)
+      })
+      .catch((err) => {
+        if (ac.signal.aborted || (err as Error).name === 'AbortError') return
+        setNotamError(err instanceof NotamNoIcaoError
+          ? 'NOTAMs are not available for this aerodrome (no ICAO code)'
+          : 'NOTAMs unavailable, try again.')
+        setNotamLoading(false)
+      })
+    return () => ac.abort()
+  }, [p.icao, authed, notamRetry])
+  const retryNotams = useCallback(() => setNotamRetry((n) => n + 1), [])
+  // The list on screen is a stale copy (or there is none): no "no NOTAMs", and the print says how old it is.
+  const notamsUnavailable = notamAvail.unavailable
 
   // Selected tab's decoded METAR -- everything metar-tile-grid/TAF/cloud-
   // profile-related below derives from this, null when the Weather station
@@ -1363,7 +1392,7 @@ export default function AerodromePopup({
           <div className={css.section}>
             <div className={`${css.sectionTitle} ${css.sectionTitleRow}`}>
               <span>NOTAMs</span>
-              {!notamLoading && !notamError && (
+              {!notamLoading && !notamError && !(notamsUnavailable && notamAvail.fetchedAt == null) && (
                 <button
                   type="button"
                   className={css.printBtn}
@@ -1375,6 +1404,10 @@ export default function AerodromePopup({
                       title: `${p.icao} ${p.name}`.trim(),
                       textView,
                       note: [
+                        ...(notamsUnavailable && notamAvail.fetchedAt != null
+                          ? [`NOTAM service unavailable: aerodrome list from ${fmtListAge(notamAvail.fetchedAt)}.`] : []),
+                        ...(regionalNotamsUnavailable && regionalNotamsFetchedAt != null
+                          ? [`NOTAM service unavailable: other NOTAMs from ${fmtListAge(regionalNotamsFetchedAt)}.`] : []),
                         vfrOnly ? 'Filter: VFR-relevant NOTAMs only.' : 'Filter: all NOTAMs including IFR-only.',
                         'NOTAMs without a position are limited to the FIRs this briefing covers.',
                         ...hiddenNotes,
@@ -1407,7 +1440,8 @@ export default function AerodromePopup({
             <div style={{ margin: '0 0 6px' }}><NotamViewControls /></div>
             {notamLoading && <div className={css.wxState}>Loading…</div>}
             {notamError && <div className={css.wxState}>{notamError}</div>}
-            {!notamLoading && !notamError && ownRel.kept.length === 0 && (
+            <NotamUnavailableNote {...notamAvail} onRetry={retryNotams} retrying={notamLoading} />
+            {!notamLoading && !notamError && !notamsUnavailable && ownRel.kept.length === 0 && (
               <div className={css.wxState}>No active NOTAMs</div>
             )}
             {triaged.rows.map((r) => {
@@ -1457,8 +1491,10 @@ export default function AerodromePopup({
             {!hasRegionalNotamRoute && (
               <div className={ctlCss.hiddenNote}>Within {DEFAULT_VICINITY_NOTAM_NM} NM of {p.icao || 'this aerodrome'} (no route loaded)</div>
             )}
+            <NotamUnavailableNote unavailable={regionalNotamsUnavailable} fetchedAt={regionalNotamsFetchedAt} onRetry={onRetryRegionalNotams} />
             <RegionalNotamsPanel
               notams={regRel?.kept ?? displayedRegionalNotams}
+              unavailable={regionalNotamsUnavailable}
               routeFiltered={hasRegionalNotamRoute}
               bufferNm={DEFAULT_ROUTE_NOTAM_BUFFER_NM}
               routeWaypoints={routeWaypoints}

@@ -16,9 +16,10 @@
  * Pre-flight Check panel do not poll twice.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchRegionalNotams, type NotamItem } from '@open-vfr/shared/fetchNotam'
-import { subscribePoll } from '@open-vfr/shared/sharedPoll'
+import { subscribePoll, pollNow } from '@open-vfr/shared/sharedPoll'
+import type { NotamAvailability } from '@open-vfr/shared/notamAvailability'
 import { API_BASE_URL } from '../utils/env'
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000 // 5 min -- server refreshes ~every 3.3 min
@@ -28,26 +29,39 @@ export function useRegionalNotams(enabled: boolean, regions: string[]): NotamIte
   return useRegionalNotamsState(enabled, regions).notams
 }
 
-/** Like useRegionalNotams, plus `failed`: no list has arrived yet and the request failed. A list that
- *  arrived earlier stays in use, so a later failed refresh is not a failure. */
-export function useRegionalNotamsState(enabled: boolean, regions: string[]): { notams: NotamItem[]; failed: boolean } {
+export interface RegionalNotamsState extends NotamAvailability {
+  notams: NotamItem[]
+  /** No list has arrived yet and the request failed (nothing was checked). A list that arrived earlier stays in use,
+   *  so a later failed refresh is not `failed`, but it is `unavailable` (the list shown is the last good one). */
+  failed: boolean
+  /** Asks again at once ("try again"). */
+  retry: () => void
+}
+
+/** Like useRegionalNotams, plus whether the list could be loaded, its age and a retry. */
+export function useRegionalNotamsState(enabled: boolean, regions: string[]): RegionalNotamsState {
   // Stable key: a new array with the same codes must not restart polling.
   const regionsKey = [...new Set(regions)].sort().join(',')
   const [notams, setNotams] = useState<NotamItem[]>(NO_NOTAMS)
   const [failed, setFailed] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null)
+  const pollKey = `web-notam:${regionsKey}`
 
   useEffect(() => {
-    setFailed(false)
-    if (!enabled) { setNotams((prev) => (prev.length ? NO_NOTAMS : prev)); return }
+    setFailed(false); setUnavailable(false)
+    if (!enabled) { setNotams((prev) => (prev.length ? NO_NOTAMS : prev)); setFetchedAt(null); return }
     let got = false
     return subscribePoll(
-      `web-notam:${regionsKey}`,
+      pollKey,
       async () => (await fetchRegionalNotams(API_BASE_URL, undefined, undefined, regionsKey ? regionsKey.split(',') : undefined)).notams,
       POLL_INTERVAL_MS,
-      (d) => { got = true; setNotams(d); setFailed(false) },
-      () => { if (!got) setFailed(true) },
+      (d, at) => { got = true; setNotams(d); setFetchedAt(at); setFailed(false); setUnavailable(false) },
+      // Not loaded is not empty: the last list stays, marked unavailable with its age.
+      () => { if (!got) setFailed(true); setUnavailable(true) },
     )
-  }, [enabled, regionsKey])
+  }, [enabled, regionsKey, pollKey])
 
-  return { notams, failed }
+  const retry = useCallback(() => { void pollNow(pollKey) }, [pollKey])
+  return useMemo(() => ({ notams, failed, unavailable, fetchedAt, retry }), [notams, failed, unavailable, fetchedAt, retry])
 }

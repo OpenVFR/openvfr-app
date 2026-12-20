@@ -41,7 +41,7 @@ import { useVicinityAerodromes } from '../hooks/useVicinityAerodromes'
 import { useAerodromeBriefing } from '../hooks/useAerodromeBriefing'
 import { FR_COLOR } from './AerodromeBriefShared'
 import AerodromeWxSection from './AerodromeWxSection'
-import AerodromeNotamSection, { useNotamLists } from './AerodromeNotamSection'
+import AerodromeNotamSection, { useNotamLists, type RegionalNotamStatus } from './AerodromeNotamSection'
 import { NativeSheet } from './NativeSheet'
 import { decodeMetar } from '@open-vfr/shared/fetchWx'
 import { distanceNm } from '../utils/routeCalc'
@@ -61,6 +61,8 @@ const CLOSED_VICINITY = { waypoints: [] as RouteWaypoint[], position: null, home
 interface Props {
   nearby:         NearbyAerodrome[]
   regionalNotams: NotamItem[]
+  /** Whether the latest regional NOTAM request failed (the list is then the last good one), its age, and a retry. */
+  regionalStatus?: RegionalNotamStatus
   waypoints:      RouteWaypoint[]
   position:       GpsPosition | null
   /** Settings-page home airfield ICAO -- last-resort picker fallback. */
@@ -70,7 +72,7 @@ interface Props {
   onOpenChange?:  (open: boolean) => void
 }
 
-export function VicinityBriefSheet({ nearby, regionalNotams, waypoints, position, homeIcao, open: openProp, onOpenChange }: Props) {
+export function VicinityBriefSheet({ nearby, regionalNotams, regionalStatus, waypoints, position, homeIcao, open: openProp, onOpenChange }: Props) {
   const scaledTheme = useScaledTheme()
   const styles = useThemedStyles(makeStyles)
   const [openState, setOpenState] = useState(false)
@@ -91,7 +93,7 @@ export function VicinityBriefSheet({ nearby, regionalNotams, waypoints, position
   // Falls back to the closest aerodrome while the pick is absent or out of range.
   const effectiveIcao = vicinity.some((a) => a.icao === selectedIcao) ? selectedIcao : (vicinity[0]?.icao ?? null)
   const selected = vicinity.find((a) => a.icao === effectiveIcao) ?? null
-  const { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed } =
+  const { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed, notamFetchedAt, retryNotams, notamNoIcao } =
     useAerodromeBriefing(open ? (selected?.icao ?? null) : null, selected?.lat, selected?.lng)
 
   // Which wx tab is displayed -- see AerodromeWxSection.tsx's doc comment.
@@ -243,7 +245,11 @@ export function VicinityBriefSheet({ nearby, regionalNotams, waypoints, position
                 notams={notams}
                 notamLoading={notamLoading}
               notamFetchFailed={notamFetchFailed}
+                notamFetchedAt={notamFetchedAt}
+                onRetryNotams={retryNotams}
+                notamNoIcao={notamNoIcao}
                 regionalNotams={regionalNotams}
+                regionalStatus={regionalStatus}
                 routeWaypoints={waypoints}
                 centre={selected ? { lat: selected.lat, lng: selected.lng } : undefined}
                 icao={selected?.icao}

@@ -28,6 +28,7 @@ import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { AppIcon } from './AppIcon'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
+import { notamUnavailableText, type NotamAvailability } from '@open-vfr/shared/notamAvailability'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
 import { notamStatus } from '@open-vfr/shared/notamValidity'
 import { filterAndSortNotamsNearRoute, DEFAULT_ROUTE_NOTAM_BUFFER_NM, DEFAULT_VICINITY_NOTAM_NM, type RoutePoint } from '@open-vfr/shared/notamRouteFilter'
@@ -40,11 +41,22 @@ import { isNewNotam, sortNewestFirst } from '@open-vfr/shared/notamAge'
 import NotamViewControls from './NotamViewControls'
 import NotamBody from './NotamBody'
 
+/** Regional NOTAM feed state (useRegionalNotamsState): the latest request failed, the list's age, a retry. */
+export interface RegionalNotamStatus extends NotamAvailability { retry?: () => void }
+
 interface Props {
+  /** Fresh list, or after a failed request the last good one (fetched at notamFetchedAt). */
   notams:       NotamItem[]
   notamLoading: boolean
-  /** The NOTAM request failed (offline / server unreachable) -- show that instead of "No NOTAMs". */
+  /** The latest NOTAM request failed (service down, offline) -- show "NOTAMs unavailable" instead of "No NOTAMs". */
   notamFetchFailed?: boolean
+  /** When the list shown was fetched (ms epoch); null when none has arrived. */
+  notamFetchedAt?:   number | null
+  onRetryNotams?:    () => void
+  /** The aerodrome has no ICAO code: the lookup does not apply (not an outage). */
+  notamNoIcao?:      boolean
+  /** Regional feed state: when its latest request failed, "Other NOTAMs" says so instead of "none". */
+  regionalStatus?:   RegionalNotamStatus
   /** FIR-wide NOTAMs (unfiltered) + the route to filter/sort them against --
    *  see this file's own doc comment. Omit both to skip the section. */
   regionalNotams?:  NotamItem[]
@@ -101,7 +113,23 @@ function HiddenNotamsNote({ list }: { list: Pick<ReturnType<typeof useTriagedLis
   )
 }
 
-export default function AerodromeNotamSection({ notams: allNotams, notamLoading, notamFetchFailed, regionalNotams, routeWaypoints, centre, icao }: Props) {
+/** "NOTAMs unavailable, try again" with the age of the list still shown, and a Try again link. */
+function UnavailableNote({ unavailable, fetchedAt, onRetry }: NotamAvailability & { onRetry?: () => void }) {
+  const styles = useThemedStyles(makeStyles)
+  const text = notamUnavailableText({ unavailable, fetchedAt })
+  if (!text) return null
+  return (
+    <Text style={styles.unavailable} accessibilityRole="alert">
+      {text}
+      {onRetry && <Text style={styles.link} accessibilityRole="button" onPress={onRetry}>  Try again</Text>}
+    </Text>
+  )
+}
+
+export default function AerodromeNotamSection({
+  notams: allNotams, notamLoading, notamFetchFailed, notamFetchedAt = null, onRetryNotams, notamNoIcao, regionalStatus,
+  regionalNotams, routeWaypoints, centre, icao,
+}: Props) {
   const styles = useThemedStyles(makeStyles)
   const [expandedNotams, setExpandedNotams] = useState<Set<string>>(new Set())
 
@@ -135,10 +163,12 @@ export default function AerodromeNotamSection({ notams: allNotams, notamLoading,
       <Section title={`NOTAMs${notams.length > 0 ? ` (${notams.length})` : ''}`}>
         <NotamViewControls />
         {notamLoading && <ActivityIndicator size="small" color={theme.accentBlue} />}
-        {!notamLoading && notamFetchFailed && (
-          <Text style={styles.muted}>Couldn't load NOTAMs — no internet connection. Any list shown may be incomplete or out of date.</Text>
+        {!notamLoading && notamNoIcao && (
+          <Text style={styles.muted}>NOTAMs are not available for this aerodrome (no ICAO code)</Text>
         )}
-        {!notamLoading && !notamFetchFailed && notams.length === 0 && (
+        {/* Not loaded is not "none": keeps the last good list (if any) with its age, and offers a retry. */}
+        {!notamLoading && <UnavailableNote unavailable={!!notamFetchFailed} fetchedAt={notamFetchedAt} onRetry={onRetryNotams} />}
+        {!notamLoading && !notamFetchFailed && !notamNoIcao && notams.length === 0 && (
           <Text style={styles.muted}>No NOTAMs</Text>
         )}
         {ownList.rows.map((r) => {
@@ -183,7 +213,8 @@ export default function AerodromeNotamSection({ notams: allNotams, notamLoading,
               Within {DEFAULT_VICINITY_NOTAM_NM} NM{icao ? ` of ${icao}` : ''} (no route loaded)
             </Text>
           )}
-          {otherNotams.length === 0 && !notamFetchFailed && (
+          {regionalStatus && <UnavailableNote unavailable={regionalStatus.unavailable} fetchedAt={regionalStatus.fetchedAt} onRetry={regionalStatus.retry} />}
+          {otherNotams.length === 0 && !notamFetchFailed && !regionalStatus?.unavailable && (
             <Text style={styles.muted}>No other active regional NOTAMs</Text>
           )}
           {otherList.rows.map((r) => {
@@ -252,6 +283,16 @@ function makeStyles(theme: ScaledTheme) {
   },
   notamRowRead: { opacity: 0.55 },
   link: { color: theme.accentBlue },
+  unavailable: {
+    color:    theme.statusBoxWarnText,
+    backgroundColor: theme.statusBoxWarnBg,
+    borderColor: theme.statusBoxWarnBorder,
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: theme.space2,
+    paddingVertical: theme.space1,
+    fontSize: theme.textSm,
+  },
   hideLink: {
     color:    theme.accentBlue,
     fontSize: theme.textXs,

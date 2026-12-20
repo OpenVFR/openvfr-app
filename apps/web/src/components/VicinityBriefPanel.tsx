@@ -69,6 +69,10 @@ interface Props {
   // context with no regional-NOTAM feed wired up) -- the tab just shows an
   // empty list rather than never rendering.
   regionalNotams?: NotamItem[]
+  /** The latest regional NOTAM request failed: the list is the last good one (fetched at regionalNotamsFetchedAt). */
+  regionalNotamsUnavailable?: boolean
+  regionalNotamsFetchedAt?: number | null
+  onRetryRegionalNotams?: () => void
   routeWaypoints?: RouteWaypoint[]
   onShowNotamOnMap?: (notam: NotamItem) => void
   onClose:     () => void
@@ -79,6 +83,7 @@ interface Props {
 export default function VicinityBriefPanel({
   nearbyFreqs, aerodromes, isHome, authed, onSetHome, onRunwayWind, position,
   regionalNotams = [], routeWaypoints = [], onShowNotamOnMap,
+  regionalNotamsUnavailable, regionalNotamsFetchedAt, onRetryRegionalNotams,
   onClose,
 }: Props) {
   const [tab, setTab] = useState<Tab>('freq')
@@ -212,6 +217,9 @@ export default function VicinityBriefPanel({
                     onClose={onClose}
                     forcedTab="notam"
                     regionalNotams={regionalNotams}
+                    regionalNotamsUnavailable={regionalNotamsUnavailable}
+                    regionalNotamsFetchedAt={regionalNotamsFetchedAt}
+                    onRetryRegionalNotams={onRetryRegionalNotams}
                     routeWaypoints={routeWaypoints}
                     onShowNotamOnMap={onShowNotamOnMap}
                   />

@@ -1,0 +1,20 @@
+/* The NOTAM list could not be loaded: a warning, never the quiet "no NOTAMs" line. */
+.note {
+  font-size: 11px;
+  padding: 4px 8px;
+  margin: 2px 0 6px;
+  border: 1px solid var(--status-box-warn-border);
+  border-radius: 4px;
+  background: var(--status-box-warn-bg);
+  color: var(--status-box-warn-text);
+}
+
+.retry {
+  font: inherit;
+  font-weight: 600;
+  background: none;
+  border: none;
+  color: var(--accent-blue);
+  cursor: pointer;
+  padding: 0 0 0 6px;
+}

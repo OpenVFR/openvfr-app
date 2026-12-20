@@ -110,6 +110,13 @@ source: it is not a substitute for official national NOTAM and AIP sources.
   briefings, the pre-flight check and alerts. NOTAMs that close the
   aerodrome and warnings or restrictions on airspace cannot be hidden.
 - A banner appears when the NOTAM data is more than 1 hour old.
+- **NOTAMs unavailable:** when the NOTAM service cannot be reached (it is
+  down, or you have no connection), the aerodrome card, the NOTAM lists and
+  the vicinity brief say "NOTAMs unavailable, try again" with a **Try
+  again** button, never "No NOTAMs". If a list was loaded earlier in the
+  session, it stays on screen with its age ("Showing the list from 14 min
+  ago"); it may be out of date. A printed briefing made from such a list
+  says so.
 
 In flying mode, NOTAM circles that you are about to enter can raise alerts.
 See [Flying mode and alerts](./flying-and-alerts.md).

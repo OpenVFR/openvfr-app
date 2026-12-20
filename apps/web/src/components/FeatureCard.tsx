@@ -24,6 +24,10 @@ interface Props {
   onSetHome: (icao: string, name: string, lng: number, lat: number) => void
   onRunwayWind?: (icao: string, ends: RunwayWindEnd[]) => void
   regionalNotams?: NotamItem[]
+  /** The latest regional NOTAM request failed (the list is the last good one, fetched at regionalNotamsFetchedAt). */
+  regionalNotamsUnavailable?: boolean
+  regionalNotamsFetchedAt?: number | null
+  onRetryRegionalNotams?: () => void
   routeWaypoints: RouteWaypoint[]
   /** Selected aircraft's maximum demonstrated crosswind (kt), for the aerodrome runway wind panel. */
   maxCrosswindKts?: number
@@ -52,7 +56,7 @@ interface Props {
  */
 function FeatureCard({
   info, onClose, isHome, authed, onSetHome, onRunwayWind, regionalNotams, routeWaypoints, maxCrosswindKts,
-  onShowNotamOnMap, routeActionFor, onSaveHereUserWaypoint, onTrackPoint,
+  regionalNotamsUnavailable, regionalNotamsFetchedAt, onRetryRegionalNotams, onShowNotamOnMap, routeActionFor, onSaveHereUserWaypoint, onTrackPoint,
 }: Props) {
   // Keyboard / screen reader: the card takes focus when it opens from the
   // map (so it is found), and gives it back when it closes. Not when opened
@@ -83,6 +87,9 @@ function FeatureCard({
             onClose={onClose}
             onRunwayWind={onRunwayWind}
             regionalNotams={regionalNotams}
+            regionalNotamsUnavailable={regionalNotamsUnavailable}
+            regionalNotamsFetchedAt={regionalNotamsFetchedAt}
+            onRetryRegionalNotams={onRetryRegionalNotams}
             routeWaypoints={routeWaypoints}
             maxCrosswindKts={maxCrosswindKts}
             onShowNotamOnMap={onShowNotamOnMap}

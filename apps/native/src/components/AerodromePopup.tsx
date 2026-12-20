@@ -47,7 +47,7 @@ import { useSettingsContext } from '../context/SettingsContext'
 import { deriveWxDisplay } from '../utils/deriveWxDisplay'
 import { Section, FR_COLOR } from './AerodromeBriefShared'
 import AerodromeWxSection from './AerodromeWxSection'
-import AerodromeNotamSection, { useNotamLists } from './AerodromeNotamSection'
+import AerodromeNotamSection, { useNotamLists, type RegionalNotamStatus } from './AerodromeNotamSection'
 import { NativeSheet } from './NativeSheet'
 import LocalInfoSection from './LocalInfoSection'
 import ChartsSection from './ChartsSection'
@@ -186,6 +186,8 @@ interface Props {
    *  comment). Undefined = section omitted, same as before this capability
    *  existed. */
   regionalNotams?: NotamItem[]
+  /** Whether the latest regional NOTAM request failed (the list is then the last good one), its age, and a retry. */
+  regionalStatus?: RegionalNotamStatus
   routeWaypoints?: RoutePoint[]
   /** Route action in the header: on the ground add to / start the route,
    *  in flight Direct To / Take shortcut. `short` is the pill text, `label`
@@ -193,7 +195,7 @@ interface Props {
   routeAction?: { short: string; label: string; icon: 'add' | 'planeFilled'; onPress: () => void }
 }
 
-export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind, regionalNotams, routeWaypoints, routeAction }: Props) {
+export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind, regionalNotams, regionalStatus, routeWaypoints, routeAction }: Props) {
   const scaledTheme = useScaledTheme()
   const styles = useThemedStyles(makeStyles)
   const runwayStyles = useThemedStyles(makeRunwayStyles)
@@ -207,7 +209,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
   // reused across selections, not remounted).
   const [wxSource, setWxSource] = useState<'metar' | 'station'>('metar')
 
-  const { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed } =
+  const { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed, notamFetchedAt, retryNotams, notamNoIcao } =
     useAerodromeBriefing(feature?.icao ?? null, feature?.lat, feature?.lng)
   // Badge counts what the NOTAMs tab lists (after the VFR-only filter).
   const ownNotamCount = useNotamLists({ notams }).notams.length
@@ -563,7 +565,11 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
               notams={notams}
               notamLoading={notamLoading}
               notamFetchFailed={notamFetchFailed}
+              notamFetchedAt={notamFetchedAt}
+              onRetryNotams={retryNotams}
+              notamNoIcao={notamNoIcao}
               regionalNotams={regionalNotams}
+              regionalStatus={regionalStatus}
               routeWaypoints={routeWaypoints}
               centre={feature.lat !== undefined && feature.lng !== undefined ? { lat: feature.lat, lng: feature.lng } : undefined}
               icao={feature.icao}

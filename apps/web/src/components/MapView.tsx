@@ -148,7 +148,7 @@ import { useObstructionWarnings } from '../hooks/useObstructionWarnings'
 import { useAirfieldProximity } from '../hooks/useAirfieldProximity'
 import { useFlightLog } from '../hooks/useFlightLog'
 import { useTraffic } from '../hooks/useTraffic'
-import { useRegionalNotams } from '../hooks/useRegionalNotams'
+import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
 import { useCountries } from '../hooks/useCountries'
 import { usePassivePosition, readLastPosition, geolocationAlreadyGranted } from '../hooks/usePassivePosition'
 import { useNotamVfrOnly } from '../hooks/useNotamPrefs'
@@ -1646,7 +1646,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
   const trafficTargetsRef = useRef(trafficTargets)
   useEffect(() => { trafficTargetsRef.current = trafficTargets }, [trafficTargets])
 
-  const regionalNotamsAll = useRegionalNotams(regionalNotamsEnabled && mapReady, notamRegions)
+  const regionalNotamsState = useRegionalNotamsState(regionalNotamsEnabled && mapReady, notamRegions)
+  const regionalNotamsAll = regionalNotamsState.notams
   const notamVfrOnly = useNotamVfrOnly()
   const regionalNotams = useMemo(
     () => (notamVfrOnly ? regionalNotamsAll.filter(n => !isIfrOnly(n)) : regionalNotamsAll),
@@ -5378,6 +5379,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
       setHomeAirfield(homeAirfield?.icao === icao ? null : { icao, name, lng, lat }),
     onRunwayWind: handleRunwayWind,
     regionalNotams: regionalNotamsAll,
+    regionalNotamsUnavailable: regionalNotamsState.unavailable,
+    regionalNotamsFetchedAt: regionalNotamsState.fetchedAt,
+    onRetryRegionalNotams: regionalNotamsState.retry,
     routeWaypoints,
     maxCrosswindKts: selectedAircraftProfile?.maxCrosswindKts,
     onShowNotamOnMap: handleShowNotamOnMap,
@@ -5750,6 +5754,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
           }
           onRunwayWind={handleRunwayWind}
           regionalNotams={regionalNotamsAll}
+          regionalNotamsUnavailable={regionalNotamsState.unavailable}
+          regionalNotamsFetchedAt={regionalNotamsState.fetchedAt}
+          onRetryRegionalNotams={regionalNotamsState.retry}
           routeWaypoints={routeWaypoints}
           onShowNotamOnMap={handleShowNotamOnMap}
           onClose={() => setShowVicinityBrief(false)}
