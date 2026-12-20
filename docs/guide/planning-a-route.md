@@ -103,11 +103,14 @@ MSA in red in the route table:
 ![Native app: the Pre-flight check card on the Plan screen, with restricted-area, Class C and RMZ findings](./images/native-plan-preflight.png)
 
 - **Airspace:** the planned level enters a controlled or restricted
-  airspace (class C, D, restricted and TRA).
+  airspace (class C, D, restricted and TRA). A CTR, TMA or CTA whose class
+  the data does not give is listed as "unknown class" and treated as
+  needing a clearance.
 - **Below MSA:** a leg is below its minimum safe altitude (not counted near
   the departure and destination).
 - **Equipment:** the route enters a TMZ and the aircraft profile says it
-  has no transponder, or an RMZ or controlled airspace (class A to D) and
+  has no transponder, or an RMZ or controlled airspace (class A to D, or of
+  unknown class) and
   the profile says it has no radio. Shown as a hard stop; with the
   equipment fitted or not set, the normal airspace reminder appears.
 - **Fuel:** the minimum fuel exceeds the aircraft's capacity, per hop when

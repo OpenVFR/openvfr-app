@@ -235,7 +235,7 @@ designed to stay quiet:
   and use a vertical buffer (default 500 ft; set 0 to warn only on
   climb/descent projections). Each category has a level: **Alert** (a red or
   yellow card), **Info** (a quiet blue chip) or **Ignore**. Defaults:
-  restricted, class A, B/C/D and parachute drop zones Alert; E/F Ignore; zones, glider areas, model
+  restricted, class A, B/C/D (and a CTR / TMA / CTA whose class is unknown) and parachute drop zones Alert; E/F Ignore; zones, glider areas, model
   flying areas and nature reserves / low-flying / other areas Info; **gliding sectors** (the federation's large
   soaring sectors) Ignore, so they neither warn nor give entered/left notices
   unless you raise them. The route profile and the route check never include

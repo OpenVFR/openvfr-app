@@ -11,7 +11,7 @@ sidebar:
 | **AIRAC** | The 28-day cycle on which aeronautical data is updated. |
 | **AMSL / MSL** | Above (mean) sea level. |
 | **ATZ, CTR, TMA, CTA, RMZ, TMZ** | Types of airspace: aerodrome traffic zone, control zone, terminal and control areas, radio mandatory zone, transponder mandatory zone. |
-| **Class A to G** | Airspace classes. OpenVFR shows C, D, E/F, G as the display class, with the type separately (for example CTR). |
+| **Class A to G** | Airspace classes. OpenVFR shows C, D, E/F, G as the display class, with the type separately (for example CTR). A CTR, TMA or CTA without a published class shows "unknown class" and is treated as needing a clearance. |
 | **Contingency** | Extra fuel as a percentage of en-route fuel. |
 | **ETA / ETE** | Estimated time of arrival / en route. |
 | **FIR** | Flight information region. |

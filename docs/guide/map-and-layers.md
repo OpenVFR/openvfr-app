@@ -95,6 +95,11 @@ On native the same switches are in the **Map display** sheet:
 
 - Coloured by class, with a shaded band along the inside of the boundary so
   you can tell which side is the airspace.
+- A CTR, TMA or CTA whose published data gives no airspace class is still
+  drawn, under the CTR or TMA / CTA switch, in a neutral grey with the
+  label "unknown class" (for example "CTR unknown class SFC-2000"). Treat it
+  as controlled airspace that needs a clearance until you have checked the
+  class in the AIP; alerts, the route profile and the pre-flight check do.
 - Limits are shown as published. A limit given as AGL or GND is a height
   above ground, not an altitude, so compare it with your height above
   ground, not your altitude above sea level.

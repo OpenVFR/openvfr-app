@@ -40,8 +40,9 @@ altitude above mean sea level, in feet.
   (within 5 NM of an aerodrome) being low is normal, so the warning is
   suppressed there. The margins are set in Settings. See [MSA](#msa-and-margins).
 - **Airspace.** Boxes and chips for each airspace the route crosses, with
-  its name and limits, coloured by class. Floors and ceilings are as
-  published; AGL limits are converted using the terrain.
+  its name and limits, coloured by class. A CTR, TMA or CTA whose class the
+  data does not give is grey with the chip "CTR?" ("TMA?", "CTA?").
+  Floors and ceilings are as published; AGL limits are converted using the terrain.
 - **Obstacles.** Masts, towers and similar, drawn at their position along
   the route and at their height. Those that limit your level are shown
   more strongly. A toggle shows height labels for the obstacles near your
