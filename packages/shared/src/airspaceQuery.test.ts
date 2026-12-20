@@ -19,4 +19,31 @@ describe('queryAirspaceAtPoint', () => {
     expect((await queryAirspaceAtPoint(13.5, 55.5, src)).map(a => a.name)).toEqual(['MALMÖ A'])
     expect(calls).toBe(2)
   })
+
+  it('a slow load of an earlier country set never answers for the current one', async () => {
+    let releaseOld!: (fc: typeof area) => void
+    const empty = { type: 'FeatureCollection' as const, features: [] }
+    const oldSrc = { key: 'race-old', load: () => new Promise<typeof area>((r) => { releaseOld = r }) }
+    const newSrc = { key: 'race-new', load: async () => area }
+    const oldTap = queryAirspaceAtPoint(13.5, 55.5, oldSrc)
+    expect((await queryAirspaceAtPoint(13.5, 55.5, newSrc)).map(a => a.name)).toEqual(['MALMÖ A'])
+    releaseOld(empty as unknown as typeof area)
+    expect(await oldTap).toEqual([])
+    // The current set's data is still what a tap with it sees.
+    expect((await queryAirspaceAtPoint(13.5, 55.5, newSrc)).map(a => a.name)).toEqual(['MALMÖ A'])
+  })
+
+  it('a failed load of an earlier set does not blank the current one', async () => {
+    let failOld!: (e: Error) => void
+    const oldSrc = { key: 'fail-old', load: () => new Promise<typeof area>((_, rej) => { failOld = rej }) }
+    let newCalls = 0
+    const newSrc = { key: 'fail-new', load: async () => { newCalls++; return area } }
+    const oldTap = queryAirspaceAtPoint(13.5, 55.5, oldSrc)
+    const newTap = queryAirspaceAtPoint(13.5, 55.5, newSrc)
+    failOld(new Error('offline'))
+    expect(await oldTap).toEqual([])
+    expect((await newTap).map(a => a.name)).toEqual(['MALMÖ A'])
+    expect((await queryAirspaceAtPoint(13.5, 55.5, newSrc)).map(a => a.name)).toEqual(['MALMÖ A'])
+    expect(newCalls).toBe(1)
+  })
 })
