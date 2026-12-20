@@ -14,7 +14,7 @@ see [Web app and native app](./platforms.md).
 - Aerodromes, runways, navaids, reporting points, VFR waypoints, obstacles, landmarks, your places.
 - Terrain: land use, hillshade, contour lines, terrain colour.
 - Wind arrows. Air traffic. [Air traffic](./air-traffic.md)
-- 3D view: terrain, airspace volumes, your route at its levels, obstacles, buildings, peaks and traffic; route preview and an in-flight follow camera. [3D view](./3d-view.md)
+- 3D view (web): terrain, airspace volumes, your route at its levels, obstacles, buildings, peaks and traffic; route preview and an in-flight follow camera. [3D view](./3d-view.md)
 - Search by name, coordinate or bearing and distance, and open links that point at an aerodrome or position.
 - Ruler, compass and orientation, map info bar and credits.
 - What's here (web) and the tap popover (native).

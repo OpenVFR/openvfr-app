@@ -173,9 +173,6 @@ import IconSettings from '@tabler/icons-react-native/IconSettings'
 import IconSearch from '@tabler/icons-react-native/IconSearch'
 import IconHome from '@tabler/icons-react-native/IconHome'
 import IconRulerMeasure from '@tabler/icons-react-native/IconRulerMeasure'
-import IconBadge3d from '@tabler/icons-react-native/IconBadge3d'
-import Scene3dScreen from '../map3d/Scene3dScreen'
-import { getCameraView } from '../utils/cameraView'
 import IconNavigation from '@tabler/icons-react-native/IconNavigation'
 import IconMapPinPlus from '@tabler/icons-react-native/IconMapPinPlus'
 import IconPlaneDeparture from '@tabler/icons-react-native/IconPlaneDeparture'
@@ -364,9 +361,6 @@ function MapScreenForCountry() {
   // handleMapPress, this screen just owns the resulting state. Declared
   // before showRulerProfile below, which reads it.
   const [rulerMode, setRulerMode] = useState(false)
-  // 3D view (map3d/Scene3dScreen): a full-screen WebView scene, mounted only while open
-  const [show3d, setShow3d] = useState(false)
-  const close3d = React.useCallback(() => setShow3d(false), [])
   const [rulerPoints, setRulerPoints] = useState<RouteWaypoint[]>([])
 
   const [flying, setFlying]           = useState(false)
@@ -1973,8 +1967,6 @@ function MapScreenForCountry() {
     { id: 'tools', label: 'Map tools', items: [
       { id: 'notepad', label: 'Notepad', description: 'Scribble clearances, ATIS, QNH or frequencies with your finger. Kept on this device until you clear it.',
         icon: toolIcon(IconNotes), badge: hasNotes, onSelect: openNotepad },
-      { id: 'view3d', label: '3D view', description: 'Terrain and airspace in 3D, the route at its levels; follows you in flight. Not for navigation. Needs a connection.',
-        icon: toolIcon(IconBadge3d), active: show3d, onSelect: () => setShow3d(true) },
       { id: 'ruler', label: 'Ruler', description: 'Measure distance and bearing: tap two points on the map. Tap again to switch off and clear.',
         icon: toolIcon(IconRulerMeasure), active: rulerMode, onSelect: () => { if (!rulerMode) finishExtending(); setRulerMode(!rulerMode); setRulerPoints([]) } },
       ...(toolFlying ? [{ id: 'drop', label: 'Drop point', description: 'Save your current position as a place in the "Dropped in Flight" folder',
@@ -2619,23 +2611,6 @@ function MapScreenForCountry() {
             homeIcao={settings.homeAirfield || undefined}
           />
         </View>
-        {show3d && (
-          <Scene3dScreen
-            visible
-            onClose={close3d}
-            start={activePosition ? { lng: activePosition.lng, lat: activePosition.lat } : (() => { const c = getCameraView(); return c ? { lng: c.lon, lat: c.lat } : { lng: 15, lat: 59 } })()}
-            waypoints={waypoints}
-            legOverrides={legOverrides}
-            defaultAltFt={aircraftProfile?.cruiseAltFt || 3500}
-            cruiseKts={aircraftProfile?.cruiseIas || 100}
-            flying={flyingActive}
-            position={activePosition ?? null}
-            alerts={airspaceAlerts}
-            qnhHpa={altitudeSource.qnhHpa ?? null}
-            ceilingFt={settings.airspaceCeilingFt}
-            trafficStore={trafficStore}
-          />
-        )}
         <FindDestinationSheet
           center={activePosition ? { lat: activePosition.lat, lng: activePosition.lng, altFt: activePosition.altFt } : mapCentreForFindDest}
           homeIcao={settings.homeAirfield || null}

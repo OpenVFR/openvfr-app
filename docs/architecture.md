@@ -358,18 +358,12 @@ Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre glue
   → `jumpTo`, once per position update. Smooth motion adds `SMOOTH_FPS` frames until the next fix, never a free-running
   loop. A gesture by hand pauses following for `FOLLOW_PAUSE_MS`. The 2D follow in `MapView` is skipped while 3D is on.
   In flight the map renders at a pixel ratio of at most 1.5.
-- **Native** (`apps/native/src/map3d/`): MapLibre Native has no 3D terrain in a release (`feature/terrain-3d`) and the
-  React Native wrapper has no custom layers, so the 3D screen (`Scene3dScreen`, a full-screen modal opened from the map
-  tools menu, mounted only while open) hosts an Expo DOM component (`Scene3dDom.tsx`, `'use dom'`, rendered by
-  `@expo/dom-webview`) that runs MapLibre GL JS with the same shared `scene3d` modules as web. Its style is the shared
-  `basemapStack` per served country plus aerodromes and the obstacle / landmark display tiles. All tile reads go
-  through the app (`readRange` / `readText` props): the tile host serves the app by its key, and a WebView request
-  carries a page Origin. `readRange` only accepts a 206 answer (never a whole archive into the JS heap) and caps the
-  range; `readText` caps a file. MapLibre's worker cannot be shipped as a separate file in the DOM bundle: it is loaded
-  from jsDelivr, pinned to the bundled version and checked against a SHA-256 before it runs (`WORKER_URL` /
-  `WORKER_SHA256`: update both with maplibre-gl). Native drives the route preview (4 steps a second) and passes the
-  own position once per fix, the airspace alerts, QNH (`useAltitudeSource`) and live traffic. Online only for now
-  (stored archives are not read yet).
+- **Native:** not built. MapLibre Native has no 3D terrain in a release (`feature/terrain-3d`, tracked in
+  maplibre-native #5036) and the React Native wrapper has no custom layers. A WebView screen running this same scene
+  (an Expo DOM component, tile reads through the app) was built and tested on a tablet, then removed: a second map
+  engine (~450 MB), a new native module and online-only data were not worth it before native terrain exists (it is in
+  the git history, `feat(native): 3D view in the mobile app`). The `scene3d` modules, including the MapLibre glue
+  (`gl*.ts`, the DEM service takes any range source), are shared so a native renderer can reuse them.
 
 ---
 
