@@ -92,6 +92,7 @@ import { overlayGeometry } from '@open-vfr/shared/chartsIndex'
 import { cornersBounds } from '@open-vfr/shared/chartDocument'
 import { getChartUiState, useChartFitToken } from '../utils/charts'
 import { pointInRing } from '../utils/pointInPolygon'
+import { OBSTACLE_ICON_IMAGE } from '../utils/obstacleIconImage'
 import { DETAILS_MIN_ZOOM, DETAIL_TAP_EDGE_LAYERS, DETAIL_TAP_FILL_LAYERS, NSA_HATCH_IMAGE, buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { getCircuitFocus, setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { useRelevantAerodromes } from '../utils/relevantAerodrome'
@@ -1737,9 +1738,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       id: 'obstacles-circle', type: 'symbol', minzoom: 9,
       layout: {
         visibility: showObstacles ? 'visible' : 'none',
-        'icon-image': ['match', ['get', 'kind'],
-          'wind_turbine', 'obs-wind-turbine', 'tower', 'obs-tower', 'chimney', 'obs-chimney', 'building', 'obs-building',
-          'obs-other'],
+        'icon-image': OBSTACLE_ICON_IMAGE,
         'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.22, 11, 0.35, 14, 0.5],
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
