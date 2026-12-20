@@ -26,7 +26,12 @@ longest runway's surface and size; both are listed in full below.
   small line under a row gives the condition the AIP attaches to it
   (for example "When Såtenäs APP open"). The same frequencies, with the
   same conditions, are listed when you tap the airspace on the map.
-- Runways: designators, length, width and surface.
+- Runways: designators, length, width and surface, and the declared
+  distances when the source publishes them (TORA, TODA, ASDA and LDA, in
+  metres). Where they differ per runway end, each end has its own line,
+  for example "09: TORA 600 · LDA 625 m · THR displaced 75 m" (a displaced
+  threshold shortens the landing distance from that end). Otherwise one
+  line gives the shortest value of the two ends.
 - Hours of operation, and whether the tower is open now, worked out from
   the published schedule. A hint appears if an active NOTAM might affect
   ATC or opening hours: check the NOTAM tab. The hint comes from keywords
@@ -161,7 +166,9 @@ aerodromes by:
 - name or ICAO code,
 - fuel type: any, AVGAS or JET A1,
 - surface: any, hard (asphalt and concrete) or grass (grass and sand),
-- minimum runway length.
+- minimum runway length. Where declared distances are published, the
+  filter uses the distance available for both take-off and landing
+  (TORA and LDA) rather than the full runway length.
 
 Results are sorted by distance from your position, or from the map centre
 when there is no GPS fix, with the bearing and distance shown. Tap a row to
@@ -184,7 +191,8 @@ direct to it.
 - Your **home airfield** is always listed first.
 - If the aircraft has glide data, aerodromes within glide range are
   highlighted in green.
-- You can filter by name or ICAO code and minimum runway length.
+- You can filter by name or ICAO code and minimum runway length (declared
+  distances when published, as in Find a destination).
 
 Direct to **replaces** your route. Undo restores it.
 

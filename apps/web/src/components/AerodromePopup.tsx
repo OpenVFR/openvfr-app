@@ -38,6 +38,7 @@ import { aerodromeClosure, closureLabel } from '@open-vfr/shared/aerodromeClosur
 import { computeAtcStatus, anyNotamAtcRelated, anyNotamHoursChangeRelated } from '@open-vfr/shared/atcStatus'
 import { API_BASE_URL } from '../utils/env'
 import ChartsSection from './ChartsSection'
+import { runwayDeclaredLines, type DeclaredDistances, type RunwayThreshold } from '@open-vfr/shared/runwayDistances'
 import RouteActionButton, { type RouteActionProps } from './RouteActionButton'
 import LocalInfoSection from './LocalInfoSection'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
@@ -76,21 +77,8 @@ interface Frequency {
   callsign: string
 }
 
-interface Threshold {
-  designator: string
-  lat: number
-  lon: number
-  true_brg: number | null
-  mag_brg: number | null
-}
-
-interface Runway {
-  designator: string
-  length_m: number | null
-  width_m: number | null
-  surface: string
-  thresholds: Threshold[]
-}
+/** One runway end (`runways[].thresholds[]`): an end without a surveyed threshold has only its designator. See @open-vfr/shared/runwayDistances. */
+type Threshold = RunwayThreshold
 
 interface Runway {
   designator: string
@@ -100,7 +88,8 @@ interface Runway {
   thresholds: Threshold[]
   lighting?: string[]
   visual_approach_aids?: string[]
-  declared_distances?: { tora?: number; toda?: number; asda?: number; lda?: number } | null
+  /** Strip level (the shortest over both ends); per-end values are on the thresholds. */
+  declared_distances?: DeclaredDistances | null
 }
 
 interface Contact {
@@ -292,16 +281,6 @@ function fmtHoursEntry(h: HoursEntry): string {
   else if (h.start && h.end) time = `${h.start}–${h.end}`
   else time = '—'
   return `${day}  ${time}`
-}
-
-function fmtDeclaredDistances(dd: Runway['declared_distances']): string {
-  if (!dd) return ''
-  const parts: string[] = []
-  if (dd.tora != null) parts.push(`TORA ${dd.tora}`)
-  if (dd.toda != null) parts.push(`TODA ${dd.toda}`)
-  if (dd.asda != null) parts.push(`ASDA ${dd.asda}`)
-  if (dd.lda  != null) parts.push(`LDA ${dd.lda}`)
-  return parts.join(' · ')
 }
 
 /** The club a website belongs to, to show beside its address (an airfield can have several clubs). Nothing for other contact
@@ -846,7 +825,8 @@ export default function AerodromePopup({
                       : ''
                   const lighting = rwy.lighting ?? []
                   const vasi = rwy.visual_approach_aids ?? []
-                  const declared = fmtDeclaredDistances(rwy.declared_distances)
+                  // One line per end when the data has per-end values ("09: TORA 600 · LDA 625 m · THR displaced 75 m"), else the strip line.
+                  const declared = runwayDeclaredLines(rwy)
                   const windEnds = computeRunwayWind(rwy.thresholds, effectiveWind)
                   const hasWind = windEnds.some((e) => e.headwindKt != null)
                   return (
@@ -891,9 +871,9 @@ export default function AerodromePopup({
                           ))}
                         </div>
                       )}
-                      {declared && (
-                        <div className={css.rwyDeclared}>{declared} m</div>
-                      )}
+                      {declared.map((l) => (
+                        <div key={l.designator ?? 'strip'} className={css.rwyDeclared}>{l.text}</div>
+                      ))}
                     </div>
                   )
                 })}

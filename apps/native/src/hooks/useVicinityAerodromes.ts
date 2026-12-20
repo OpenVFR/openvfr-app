@@ -36,18 +36,14 @@ import { distanceNm } from '@open-vfr/shared/routeCalc'
 import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
 import { parseFreqs, type NearbyFreq } from './useNearbyFrequencies'
 import type { GpsPosition } from '../utils/gpsTypes'
+import type { RunwayThreshold } from '@open-vfr/shared/runwayDistances'
 
 const RADIUS_NM      = 25   // matches useNearbyFrequencies.ts
 const ROUTE_BUFFER_NM = 15  // matches useWeatherAlongRoute.ts
 const MAX_AERODROMES = 15
 
-interface Threshold {
-  designator: string
-  lat: number
-  lon: number
-  true_brg: number | null
-  mag_brg: number | null
-}
+/** One runway end; an end without a surveyed threshold has only its designator (no position, no bearing). */
+type Threshold = RunwayThreshold
 
 export interface VicinityRunway {
   designator: string

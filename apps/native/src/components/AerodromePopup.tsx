@@ -36,6 +36,7 @@ import {
 } from 'react-native'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { computeRunwayWind, fmtRunwayWindShort, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
+import { runwayDeclaredLines, type DeclaredDistances, type RunwayThreshold } from '@open-vfr/shared/runwayDistances'
 import { sunriseSunset, fmtSunTime } from '@open-vfr/shared/sunCalc'
 import { aerodromeClosure, closureLabel } from '@open-vfr/shared/aerodromeClosure'
 import { computeAtcStatus, anyNotamAtcRelated, anyNotamHoursChangeRelated } from '@open-vfr/shared/atcStatus'
@@ -61,13 +62,8 @@ interface Frequency {
   callsign: string
 }
 
-interface Threshold {
-  designator: string
-  lat: number
-  lon: number
-  true_brg: number | null
-  mag_brg: number | null
-}
+/** One runway end (`runways[].thresholds[]`): an end without a surveyed threshold has only its designator. See @open-vfr/shared/runwayDistances. */
+type Threshold = RunwayThreshold
 
 interface Runway {
   designator: string
@@ -76,7 +72,8 @@ interface Runway {
   thresholds?: Threshold[]
   lighting?: string[]
   visual_approach_aids?: string[]
-  declared_distances?: { tora?: number; toda?: number; asda?: number; lda?: number } | null
+  /** Strip level (the shortest over both ends); per-end values are on the thresholds. */
+  declared_distances?: DeclaredDistances | null
 }
 
 interface HoursEntry {
@@ -133,16 +130,6 @@ function xwindColor(sev: RunwayWindEnd['crosswindSeverity']): string {
   if (sev === 'moderate') return theme.statusWarn
   if (sev === 'calm') return theme.statusOk
   return theme.textFaint
-}
-
-function fmtDeclaredDistances(dd: Runway['declared_distances']): string {
-  if (!dd) return ''
-  const parts: string[] = []
-  if (dd.tora != null) parts.push(`TORA ${dd.tora}`)
-  if (dd.toda != null) parts.push(`TODA ${dd.toda}`)
-  if (dd.asda != null) parts.push(`ASDA ${dd.asda}`)
-  if (dd.lda  != null) parts.push(`LDA ${dd.lda}`)
-  return parts.length > 0 ? `${parts.join(' · ')} m` : ''
 }
 
 export interface AerodromeFeatureProps {
@@ -497,9 +484,10 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
                               ...(r.lighting ?? []).map(l => LIGHTING_LABEL[l] ?? l)].join(', ')}
                           </Text>
                         )}
-                        {fmtDeclaredDistances(r.declared_distances) && (
-                          <Text style={styles.muted}>{fmtDeclaredDistances(r.declared_distances)}</Text>
-                        )}
+                        {/* One line per end when the data has per-end values ("09: TORA 600 · LDA 625 m · THR displaced 75 m"), else the strip line. */}
+                        {runwayDeclaredLines(r).map((l) => (
+                          <Text key={l.designator ?? 'strip'} style={styles.muted}>{l.text}</Text>
+                        ))}
                       </View>
                     )
                   })}

@@ -21,6 +21,8 @@ import { loadCountryGeojson } from '@open-vfr/shared/countryData'
 import { FUEL_TAGS } from '@open-vfr/shared/fuelTypes'
 import { IconX } from '@tabler/icons-react'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
+import { runwayMeetsMin } from '@open-vfr/shared/findDestination'
+import { runwayInfoFromProps, runwayUsableM } from '@open-vfr/shared/runwayDistances'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -31,6 +33,8 @@ interface AerodromeEntry {
   lng:          number
   elevationFt:  number
   maxRunwayM:   number   // 0 = unknown
+  /** Distance usable for take-off and landing (declared distances when published); the min-runway filter uses it. */
+  usableRunwayM: number
   fuel:         string[]
   type:         string   // 'AD' | 'HP' | 'AH'
 }
@@ -83,9 +87,12 @@ export default function DirectToPanel({
 
           const runways = parseMaybeJsonArray<Record<string, unknown>>(p.runways)
           let maxRunwayM = 0
+          let usableRunwayM = 0
           for (const rwy of runways) {
-            const len = Number(rwy.length_m ?? 0)
-            if (len > maxRunwayM) maxRunwayM = len
+            if (!rwy || typeof rwy !== 'object') continue
+            const info = runwayInfoFromProps(rwy)
+            if (info.lengthM > maxRunwayM) maxRunwayM = info.lengthM
+            usableRunwayM = Math.max(usableRunwayM, runwayUsableM(info))
           }
 
           entries.push({
@@ -95,6 +102,7 @@ export default function DirectToPanel({
             lng:         g.coordinates[0],
             elevationFt: Number(p.elevation_ft ?? 0),
             maxRunwayM,
+            usableRunwayM,
             fuel:        parseMaybeJsonArray<string>(p.fuel),
             type:        String(p.type  ?? 'AD'),
           })
@@ -122,7 +130,7 @@ export default function DirectToPanel({
     const q = foldForSearch(search.trim())
     return aerodromes
       .filter(a => {
-        if (minRunwayM > 0 && a.maxRunwayM > 0 && a.maxRunwayM < minRunwayM) return false
+        if (!runwayMeetsMin(a, minRunwayM)) return false
         if (q && !a.icao.includes(q) && !foldForSearch(a.name).includes(q)) return false
         return true
       })

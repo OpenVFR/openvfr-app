@@ -31,6 +31,7 @@ import { parseMetarClouds } from '@open-vfr/shared/fetchWx'
 import { tafChangeSoon } from '@open-vfr/shared/parseTaf'
 import { deriveWxDisplay } from '../utils/deriveWxDisplay'
 import { computeRunwayWind } from '@open-vfr/shared/runwayWind'
+import type { RunwayThreshold } from '@open-vfr/shared/runwayDistances'
 import { RunwayWindPanel } from './RunwayWindPanel'
 import { Section, FR_BADGE } from './AerodromeBriefShared'
 import { WindCompassGauge, WindSpeedGauge } from './WindGauges'
@@ -56,7 +57,7 @@ function fmtTafClouds(clouds: { cover: string; baseFt: number }[]): string {
 interface RunwayLite {
   designator: string
   length_m?: number
-  thresholds?: { designator: string; lat: number; lon: number; true_brg: number | null; mag_brg: number | null }[]
+  thresholds?: RunwayThreshold[]
 }
 
 interface Props {

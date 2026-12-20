@@ -32,14 +32,10 @@ import type { AmbientWx } from '@open-vfr/shared/fetchWind'
 import { computeRunwayWind, effectiveMagBrg, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
 import { parseTaf, type TafPeriod } from '@open-vfr/shared/parseTaf'
 import type { RunwayHeading } from '../components/WindGauges'
+import type { RunwayThreshold } from '@open-vfr/shared/runwayDistances'
 
-interface Threshold {
-  designator: string
-  lat: number
-  lon: number
-  true_brg: number | null
-  mag_brg: number | null
-}
+/** One runway end; an end without a surveyed threshold has only its designator (no position, no bearing). */
+type Threshold = RunwayThreshold
 
 interface Runway {
   designator: string
