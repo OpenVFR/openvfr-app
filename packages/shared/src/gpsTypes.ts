@@ -26,6 +26,10 @@ export type GpsPosition = {
   trackDeg: number
   /** Horizontal accuracy in metres (0 for simulation). */
   accuracy: number
+  /** Real GPS only: when the receiver took the fix (platform timestamp, epoch ms). Rates derived from fixes
+   *  (speed change, track rate) use it, not the arrival time: a busy JS thread delivers fixes late and React keeps
+   *  only the newest of a batch. */
+  fixTimeMs?: number
 }
 
 export type FlyingMode = 'off' | 'gps' | 'sim'

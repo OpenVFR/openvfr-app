@@ -197,6 +197,7 @@ export function useGps(opts: { paused?: boolean } = {}): UseGpsResult {
         ...(loc.speed != null ? {} : { noSpeed: true as const }),
         trackDeg: lastStableTrackRef.current,
         accuracy: loc.horizontalAccuracy ?? 0,
+        ...(loc.timestamp ? { fixTimeMs: loc.timestamp } : {}),
       }
       setPosition((prev) => (prev && sameFix(prev, next) ? prev : next))
     })

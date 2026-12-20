@@ -136,11 +136,14 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
       aid.value = { speedMps: 0, accelMps2: 0, turnRateRadS: NaN }
       return
     }
-    const now = Date.now()
+    // Rates from the receiver's own fix times (arrival times bunch up when the JS thread is busy); freshness from
+    // the arrival time, on the same clock as the health check.
+    const now = pos.fixTimeMs ?? Date.now()
     const prev = fixesRef.current[fixesRef.current.length - 1]
+    if (prev && now <= prev.tMs) return  // the same fix again, or an older one
     const fix: AidFix = { tMs: now, speedKts: pos.noSpeed ? 0 : pos.speedKts, trackDeg: pos.trackDeg }
     fixesRef.current = [...fixesRef.current.filter((f) => now - f.tMs <= 4_000), fix]
-    lastFixRef.current = { tMs: now, speedKts: fix.speedKts }
+    lastFixRef.current = { tMs: Date.now(), speedKts: fix.speedKts }
     const dtS = prev ? (now - prev.tMs) / 1000 : 0
     const accel = prev && dtS > 0.5 && dtS < 3 ? ((fix.speedKts - prev.speedKts) * 0.514444) / dtS : 0
     const rate = fix.speedKts >= AIRBORNE_SPEED_KTS / 2 ? trackRateDegS(fixesRef.current) : null
@@ -195,7 +198,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
       const e = levelErrorDeg(leveled, snap.lpx, snap.lpy, snap.lpz)
       turned = e != null && (Math.abs(e.roll) > MOUNT_TURNED_ROLL_DEG || Math.abs(e.pitch) > MOUNT_TURNED_PITCH_DEG)
     }
-    if (source === 'device' && snap) {
+    if (source === "device" && snap) {
       const y = mountYawFromRun(snap)
       if (y != null) {
         const r = Math.round(y)
