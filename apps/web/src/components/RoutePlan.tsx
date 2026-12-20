@@ -248,6 +248,13 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
   // Local string inputs for WND row (display-unit)
   const [wndDir, setWndDir] = useState(globalWind ? String(globalWind.dirDeg) : '')
   const [wndSpd, setWndSpd] = useState(globalWind ? String(Math.round(ktsToDisplay(globalWind.speedKts, units.speed))) : '')
+  // Follow the stored wind: it is read asynchronously (null on the first render, so the fields
+  // stayed blank while the saved wind was applied to every leg), and a change of speed unit
+  // must show it in the new unit (a blur would otherwise re-read the old number in the new unit).
+  useEffect(() => {
+    setWndDir(globalWind ? String(globalWind.dirDeg) : '')
+    setWndSpd(globalWind ? String(Math.round(ktsToDisplay(globalWind.speedKts, units.speed))) : '')
+  }, [globalWind?.dirDeg, globalWind?.speedKts, units.speed]) // eslint-disable-line react-hooks/exhaustive-deps
   const [altInput, setAltInput] = useState('')
   const [altError, setAltError] = useState('')
   const [altLoading, setAltLoading] = useState(false)
