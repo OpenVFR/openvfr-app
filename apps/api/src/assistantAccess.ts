@@ -16,6 +16,7 @@
  *    marks and emails (it is chosen by whoever registered the client).
  */
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
+import { stripInvisible } from './untrusted.js'
 
 export type Query = (sql: string, params: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>
 
@@ -91,7 +92,9 @@ export function createAssistantAccess(query: Query, ttlMs = 10_000, now: () => n
 
 /** The assistant's registered name as plain, short text (it is chosen by the client itself). */
 export function cleanClientName(name: string | null | undefined, fallback = 'an AI assistant'): string {
-  const n = (name ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029«»]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
+  // Shown in the app's review marks and in an email subject: no bidi overrides or invisible characters,
+  // which would let a self-registered client make its name read as something else.
+  const n = stripInvisible(name ?? '').replace(/[«»]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
   return n || fallback
 }
 

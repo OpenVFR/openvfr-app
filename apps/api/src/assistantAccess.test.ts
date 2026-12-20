@@ -26,3 +26,11 @@ test('a narrowed consent is seen once the cache entry has expired, and a failing
   const broken = createAssistantAccess(async () => { throw new Error('db down') }, 0)
   await assert.rejects(() => broken.check('u', 'c'), /db down/)
 })
+
+test('an assistant name keeps no bidi overrides or hidden characters', async () => {
+  const { cleanClientName } = await import('./assistantAccess.js')
+  assert.equal(cleanClientName('Good\u202eemaN'), 'Good emaN')
+  assert.equal(cleanClientName('Ass\u200bistant\u{E0041}'), 'Ass istant')
+  assert.equal(cleanClientName('\u2066\u2069'), 'an AI assistant')
+  assert.equal(cleanClientName('«quoted»'), 'quoted')
+})
