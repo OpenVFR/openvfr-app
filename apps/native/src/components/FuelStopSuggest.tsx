@@ -15,15 +15,12 @@ import type { LegOverride } from '@open-vfr/shared/types'
 import type { AircraftProfileDocType } from '../db'
 import { createSafetyTileDerived } from '../utils/tileDerived'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
+import { formatDurationShort } from '../utils/timeFormat'
 
 // One parse of the aerodrome file per file version, shared by every mount (utils/tileDerived).
 const loadAerodromes: () => Promise<AerodromeEntry[]> = createSafetyTileDerived('aerodromes', fc => parseAerodromesGeoJson(fc as unknown as Parameters<typeof parseAerodromesGeoJson>[0]))
 
-function fmtTime(mins: number): string {
-  const h = Math.floor(mins / 60)
-  const m = Math.round(mins % 60)
-  return h > 0 ? `${h}h ${m.toString().padStart(2, '0')}` : `${m} min`
-}
+const fmtTime = formatDurationShort
 
 interface Props {
   waypoints:    RouteWaypoint[]

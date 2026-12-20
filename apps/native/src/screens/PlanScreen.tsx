@@ -106,19 +106,10 @@ import * as Sharing from 'expo-sharing'
 import * as DocumentPicker from 'expo-document-picker'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
+import { formatDurationHm, formatEtaZ } from '../utils/timeFormat'
 
-function fmtTime(totalMins: number): string {
-  const h = Math.floor(totalMins / 60)
-  const m = Math.round(totalMins % 60)
-  return h > 0 ? `${h}h ${m}m` : `${m}m`
-}
-
-function fmtEta(baseMins: number, offsetMins: number): string {
-  const total = baseMins + offsetMins
-  const h = Math.floor((total % (24 * 60)) / 60)
-  const m = Math.round(total % 60)
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}Z`
-}
+const fmtTime = formatDurationHm
+const fmtEta = formatEtaZ
 
 // ── Component ─────────────────────────────────────────────────────────────
 const LOG_STATS_THR = { takeoffKts: 30, landedKts: 20 }
