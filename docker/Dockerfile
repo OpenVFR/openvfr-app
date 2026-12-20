@@ -35,7 +35,9 @@ COPY patches ./patches
 COPY patches-build ./patches-build
 # pnpm (v10+) blocks all install scripts by default; --ignore-scripts bypasses the
 # check, then we rebuild only esbuild so its platform binary is downloaded.
-RUN pnpm install --frozen-lockfile --ignore-scripts || pnpm install --ignore-scripts
+# Frozen only (as in Dockerfile.server): a lockfile/manifest mismatch must fail
+# the build, not silently re-resolve to whatever versions are current today.
+RUN pnpm install --frozen-lockfile --ignore-scripts
 RUN pnpm rebuild esbuild
 
 COPY . .
