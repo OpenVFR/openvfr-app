@@ -27,6 +27,7 @@ import { takeoffRun, fillLogHole } from '@open-vfr/shared/flightLogPreroll'
 import type { GpsPosition } from '../utils/gpsTypes'
 import type { FlyingMode } from '../utils/gpsTypes'
 import { quickDistNm } from '@open-vfr/shared/quickDist'
+import { holdFlightLogLock, liveFlightLogIds, orphanedLogAction } from '../utils/flightLogLock'
 
 // ── Config ──────────────────────────────────────────────────────────────────
 const TAKEOFF_SPD_KTS        = 30      // GS threshold for takeoff detection
@@ -81,6 +82,8 @@ export function useFlightLog(
   // Close out logs left in progress by a previous session (tab/app closed
   // mid-flight, so finishLog never ran). Runs once, before recording can start.
   useEffect(() => { void recoverOrphanedLogs() }, [])
+  // Mark the log this tab records as live, so another tab's startup recovery leaves it alone.
+  useEffect(() => (activeLogId ? holdFlightLogLock(activeLogId) : undefined), [activeLogId])
 
   // Mutable refs — avoid re-creating the interval/effect on every position tick.
   const stateRef = useRef<{
@@ -471,17 +474,23 @@ async function finishLog(
 /**
  * Finalize logs with endedAt === 0 from a previous session: end each at its
  * last track point; remove ones with no track. Sync then uploads them like any
- * completed log.
+ * completed log. Logs another open tab is still recording are left alone
+ * (utils/flightLogLock).
  */
 async function recoverOrphanedLogs(): Promise<void> {
   try {
     const db   = await getDb()
     const docs = await db.flight_logs.find({ selector: { endedAt: 0 } }).exec()
+    if (docs.length === 0) return
+    const live = await liveFlightLogIds()
+    const now  = Date.now()
     for (const doc of docs) {
       let track: TrackPoint[] = []
       try { track = JSON.parse(doc.trackJson || '[]') } catch { /* corrupt → empty */ }
-      if (track.length === 0) { await doc.remove(); continue }
-      await doc.patch({
+      const action = orphanedLogAction({ id: doc.id, updatedAt: doc.updatedAt, trackLength: track.length }, live, now)
+      if (action === 'keep') continue
+      if (action === 'remove') { await doc.remove(); continue }
+      await doc.incrementalPatch({
         endedAt:   Math.max(track[track.length - 1].ts || 0, doc.startedAt + 1),
         updatedAt: Date.now(),
       })
