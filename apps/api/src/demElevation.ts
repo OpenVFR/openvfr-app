@@ -22,7 +22,10 @@
  *
  * Sources (env ELEVATION_DEM_SOURCES):
  *  - unset: `${TILES_BASE_URL}/<cc>-hillshade.pmtiles` for every country the
- *    registry lists as available (none when TILES_BASE_URL is unset);
+ *    registry lists as available (none when TILES_BASE_URL is unset), or its
+ *    `next-<cc>-hillshade.pmtiles` twin when the tile manifest lists one
+ *    (countryArchiveFile, the apps' rule; plain names while no manifest
+ *    could be loaded);
  *  - `off`: disabled;
  *  - otherwise a comma-separated list of archive URLs (http/https) and/or
  *    absolute file paths.
@@ -221,6 +224,8 @@ export function createDemElevation(opts: {
   sources: 'auto' | 'off' | string[]
   tilesBaseUrl: string
   countries: () => Promise<string[] | null>
+  /** Resolves once the tile manifest is loaded or given up (auto mode, before archive names are chosen). Never rejects. */
+  manifestReady?: () => Promise<void>
   /** Archive factory (tests). */
   archive?: (location: string) => Archive
   now?: () => number
@@ -243,6 +248,7 @@ export function createDemElevation(opts: {
         nextBuildAt = now() + RETRY_MS
         return
       }
+      await opts.manifestReady?.().catch(() => {})
       locations = codes.map((c) => `${opts.tilesBaseUrl}/${countryArchiveFile(c, 'hillshade')}`)
     } else {
       locations = opts.sources as string[]

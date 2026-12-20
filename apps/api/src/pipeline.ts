@@ -8,8 +8,10 @@
  * Read-only except for queueing a run; the pipeline itself does the work.
  */
 import { TILE_FETCH_HEADERS } from './tileFetch.js'
-import { countryArchiveFile, countryCuratedFiles, countryDatasetFile, countryMefFile } from '@open-vfr/shared/countryData'
+import { countryArchiveFile, countryCuratedFiles, countryDatasetFile, countryMefFile, type CountryArchive } from '@open-vfr/shared/countryData'
+import { ARCHIVE_TWIN_PREFIX, getCachedTileManifest } from '@open-vfr/shared/tileManifest'
 import { pool } from './db.js'
+import { tileManifestReady } from './tileManifestSync.js'
 
 /**
  * Jobs an operator may request. Ids are the `job` values the pipeline
@@ -57,7 +59,7 @@ export function isPipelineJob(v: unknown): v is PipelineJob {
  * refreshes it (null = only produced by a full build: terrain). The `airspace` file is also changed by
  * `sup_airspace` (AIP supplement areas added after each OFMX build); `job` names the one that builds it.
  */
-const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | null }[] = [
+const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | null; archive?: CountryArchive }[] = [
   { id: 'airspace',          file: cc => countryDatasetFile(cc, 'airspace'),         job: 'ofmx' },
   { id: 'aerodromes',        file: cc => countryDatasetFile(cc, 'aerodromes'),       job: 'ofmx' },
   { id: 'navaids',           file: cc => countryDatasetFile(cc, 'navaids'),          job: 'ofmx' },
@@ -70,10 +72,10 @@ const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | n
   // Large lakes taken from the water polygons by the same job; the glide check reads this file, not the water file.
   { id: 'lakes',             file: cc => countryDatasetFile(cc, 'lakes'),            job: 'water' },
   { id: 'aeroways',          file: cc => countryDatasetFile(cc, 'aeroways'),         job: 'aeroways' },
-  { id: 'landuse',           file: cc => countryArchiveFile(cc, 'landuse'),          job: 'landuse' },
-  { id: 'basemap',           file: cc => countryArchiveFile(cc, 'basemap'),          job: 'basemap' },
-  { id: 'hillshade',         file: cc => countryArchiveFile(cc, 'hillshade'),        job: 'hillshade' },
-  { id: 'contours',          file: cc => countryArchiveFile(cc, 'contours'),         job: null },
+  { id: 'landuse',           file: cc => countryArchiveFile(cc, 'landuse'),          job: 'landuse', archive: 'landuse' },
+  { id: 'basemap',           file: cc => countryArchiveFile(cc, 'basemap'),          job: 'basemap', archive: 'basemap' },
+  { id: 'hillshade',         file: cc => countryArchiveFile(cc, 'hillshade'),        job: 'hillshade', archive: 'hillshade' },
+  { id: 'contours',          file: cc => countryArchiveFile(cc, 'contours'),         job: null, archive: 'contours' },
 ]
 
 // Where the apps download tiles from (manifest.json + per-country files).
@@ -147,7 +149,8 @@ async function tileHostFiles(cc: string, expected: string[]) {
     manifestError = `manifest.json: ${(e as Error).name === 'AbortError' ? 'timeout' : 'unreachable'}`
   }
 
-  const listed = Object.keys(manifest?.files ?? {}).filter(n => n.startsWith(`${cc}-`))
+  // The country's files, including the next- archive twins (see NEXT_ARCHIVE_PREFIX in @open-vfr/shared/tileManifest).
+  const listed = Object.keys(manifest?.files ?? {}).filter(n => n.startsWith(`${cc}-`) || n.startsWith(`${ARCHIVE_TWIN_PREFIX}${cc}-`))
   const names = [...new Set([...expected, ...listed])].filter(n => SAFE_FILE.test(n)).sort()
   const stamp = Date.now()
 
@@ -194,11 +197,28 @@ interface RunRow {
   started_at: Date | null; finished_at: Date | null; status: string; message: string | null; log_tail: string | null
 }
 
-/** Everything the admin UI shows for one country. */
-export async function countryPipelineDetail(cc: string, registry: { enabled: boolean; ready: boolean }) {
+/**
+ * The files the tile host should serve for one country. Archive names follow the loaded tile manifest like in the apps
+ * (`next-<cc>-<kind>.pmtiles` when listed, see countryArchiveFile); a plain archive the manifest still lists next to
+ * its next- twin is expected too (the release before the switch reads it). `listed` = the manifest's file names.
+ * Exported for tests.
+ */
+export function expectedTileFiles(cc: string, listed: ReadonlySet<string>): string[] {
+  const out = DATASETS.map(d => d.file(cc))
+  for (const d of DATASETS) {
+    const plain = d.archive ? `${cc}-${d.archive}.pmtiles` : null
+    if (plain && d.file(cc) !== plain && listed.has(plain)) out.push(plain)
+  }
   // Files with no data_loads row and no refresh job: the grid maximum elevation file is built once with the
   // country (prepare-tiles) and listed as required by cron_backfill, so it is expected, not "unexpected".
-  const expected = [...DATASETS.map(d => d.file(cc)), countryMefFile(cc), ...countryCuratedFiles(cc)]
+  return [...out, countryMefFile(cc), ...countryCuratedFiles(cc)]
+}
+
+/** Everything the admin UI shows for one country. */
+export async function countryPipelineDetail(cc: string, registry: { enabled: boolean; ready: boolean }) {
+  // Archive names depend on the manifest; unreachable = the last one known, or plain names.
+  await tileManifestReady()
+  const expected = expectedTileFiles(cc, new Set(Object.keys(getCachedTileManifest()?.files ?? {})))
   const [loads, runs, latest, files] = await Promise.all([
     pool.query<LoadRow>(
       `SELECT dataset, airac_cycle, loaded_at, row_count FROM data_loads WHERE country = $1`, [cc]),

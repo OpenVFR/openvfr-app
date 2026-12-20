@@ -13,3 +13,26 @@ test('AIP SUP refresh applies to every country the pipeline has a SUP source for
 test('jobs without a country list apply everywhere', () => {
   assert.equal(jobAppliesTo('obstacles', 'no'), true)
 })
+
+test('expected tile files: plain archive names without a next- twin', async () => {
+  const { expectedTileFiles } = await import('./pipeline.js')
+  const files = expectedTileFiles('se', new Set())
+  assert.ok(files.includes('se-hillshade.pmtiles'))
+  assert.ok(files.includes('se-airspace.geojson'))
+  assert.ok(!files.some(f => f.startsWith('next-')))
+})
+
+test('expected tile files: the next- twin the manifest lists, and the plain archive still listed beside it', async () => {
+  const { expectedTileFiles } = await import('./pipeline.js')
+  const { setTileManifestFetch, loadTileManifest } = await import('@open-vfr/shared/tileManifest')
+  const names = ['next-se-hillshade.pmtiles', 'se-hillshade.pmtiles', 'next-se-basemap.pmtiles', 'se-airspace.geojson']
+  setTileManifestFetch((async () => Response.json({ generated_at: 'x', countries: {},
+    files: Object.fromEntries(names.map(n => [n, { sha256: 'a'.repeat(64), bytes: 1 }])) })) as unknown as typeof fetch)
+  await loadTileManifest('https://t')
+  const files = expectedTileFiles('se', new Set(names))
+  assert.ok(files.includes('next-se-hillshade.pmtiles'))
+  assert.ok(files.includes('se-hillshade.pmtiles'))        // still published for the release before the switch
+  assert.ok(files.includes('next-se-basemap.pmtiles'))
+  assert.ok(!files.includes('se-basemap.pmtiles'))         // not listed: not expected
+  assert.ok(files.includes('se-landuse.pmtiles'))          // no twin: plain
+})

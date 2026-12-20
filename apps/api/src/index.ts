@@ -51,6 +51,7 @@ import { pool as dbPool } from './db'
 import { effectiveMinBuilds, isAppPlatform, minBuildRows, MIN_VERSION, parseBuild, parseVersionName, recordLaunch } from './appVersion'
 import { mountExternalProxies, proxyForUser } from './externalProxy'
 import { createDemElevation, parseDemSources } from './demElevation'
+import { tileManifestReady } from './tileManifestSync'
 import { createWxGrid, parseWxGridSources } from './wxGrid'
 import { RateLimiter, limitFromEnv } from './rateLimiter'
 import { pohUsageLine } from './pohUsage'
@@ -686,14 +687,16 @@ app.get('/api/traffic/stream', async (c) => {
 // ---------------------------------------------------------------------------
 // Terrain also comes from this deployment's own terrain archives whenever
 // OpenTopoData can't answer at once (see ./demElevation.ts):
-// ELEVATION_DEM_SOURCES unset = <TILES_BASE_URL>/<cc>-hillshade.pmtiles for
-// the available countries, `off`, or a list of archive URLs / file paths.
+// ELEVATION_DEM_SOURCES unset = <TILES_BASE_URL>/<cc>-hillshade.pmtiles (or
+// its next- twin the tile manifest lists) for the available countries, `off`,
+// or a list of archive URLs / file paths.
 const tilesBaseUrl = (process.env['TILES_BASE_URL'] ?? '').trim().replace(/\/+$/, '')
 const availableCountryCodes = async () => (await getAvailableCountries())?.map((c) => c.code) ?? null
 const demElevation = createDemElevation({
   sources: parseDemSources(process.env['ELEVATION_DEM_SOURCES']),
   tilesBaseUrl,
   countries: availableCountryCodes,
+  manifestReady: tileManifestReady,
 })
 // Model wind/weather comes from this deployment's precomputed per-country
 // weather grids wherever they cover the request (see ./wxGrid.ts):

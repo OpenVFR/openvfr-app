@@ -125,6 +125,16 @@ const state = {
   store: null as TileManifestStore | null,
   /** The stored manifest read once per tile host (cleared when a new one is written). */
   storedRead: null as { base: string; p: Promise<TileManifest | null> } | null,
+  /** The fetch used for manifest.json (setTileManifestFetch); null = the global fetch. */
+  fetchImpl: null as typeof fetch | null,
+}
+
+/**
+ * Replaces the fetch used for manifest.json (null = the global one). For a runtime whose tile host requests need
+ * their own headers or limits, e.g. the api server (user agent, size cap). The apps use the global fetch.
+ */
+export function setTileManifestFetch(fetchImpl: typeof fetch | null): void {
+  state.fetchImpl = fetchImpl
 }
 
 /**
@@ -321,7 +331,7 @@ export function loadTileManifest(tilesBaseUrl: string): Promise<void> {
   if (state.load) return state.load
   const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
   const timer = ac ? setTimeout(() => ac.abort(), MANIFEST_FETCH_TIMEOUT_MS) : null
-  const p: Promise<void> = fetch(`${tilesBaseUrl}/manifest.json`, { cache: 'no-store', ...(ac ? { signal: ac.signal } : {}) })
+  const p: Promise<void> = (state.fetchImpl ?? fetch)(`${tilesBaseUrl}/manifest.json`, { cache: 'no-store', ...(ac ? { signal: ac.signal } : {}) })
     .then(res => (res.ok ? res.json() as Promise<unknown> : null))
     .catch(() => null)
     .then((raw) => {

@@ -217,7 +217,10 @@ countries to load (`packages/shared/src/countryScope.ts`):
   `countryArchiveFile` returns the `next-` name when the manifest lists it, else the plain one (self-hosters without
   `next-` files are unaffected). At the release the prefix becomes '' and the tile host publishes those files under the
   plain names. A copy stored on a device under either name is found and the other one deleted on the next download or
-  removal (native `offlineCache` `storedName`, `ARCHIVE_TWIN_PREFIX`).
+  removal (native `offlineCache` `storedName`, `ARCHIVE_TWIN_PREFIX`). The API server loads the same manifest
+  (`apps/api/src/tileManifestSync.ts`, checked at most every 5 minutes when a name is needed; plain names while none
+  could be loaded), so its terrain DEM and the admin tile-file table use the same names, and the table lists a
+  country's `next-` files too.
 - **Search index** (`search-index.json`, `@open-vfr/shared/searchIndex`): every served country's aerodromes, navaids and
   reporting points without their details; web search and flight-log place names, and the native aerodrome link (which
   then loads only that country's file). Without it the apps fall back to the per-country files.
