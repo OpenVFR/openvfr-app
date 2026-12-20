@@ -172,7 +172,7 @@ describe('ownshipUpdateNeeded', () => {
   it('ignores jitter in track below 2 degrees', () => expect(ownshipUpdateNeeded(a, { ...a, trackDeg: 91 }, 11)).toBe(false))
 })
 
-import { followOffset, zoomForScale, FOLLOW_EDGE_DP } from './followZoom'
+import { followOffset, zoomForScale, FOLLOW_EDGE_DP, AVOID_MARGIN_DP } from './followZoom'
 import { computeMapScale } from './mapScale'
 
 describe('follow offset', () => {
@@ -240,5 +240,25 @@ describe('stop tracker', () => {
     const p = { lat: 55.6, lng: 13.2 }
     expect(nearAnyPoint(p, [{ lat: 55.62, lng: 13.2 }], 1.5)).toBe(true)
     expect(nearAnyPoint(p, [{ lat: 55.65, lng: 13.2 }], 1.5)).toBe(false)
+  })
+})
+
+describe('followOffset avoid box', () => {
+  // The map area of a 10" tablet in flight (profile and gauges below it), dp.
+  const view = { viewW: 600, viewH: 650 }
+  // An instrument 200 dp square in the bottom-left corner, 8 dp from the edges.
+  const box = { x0: -300 + 8, y0: 325 - 8 - 200, x1: -300 + 8 + 200, y1: 325 - 8 }
+  it('north up, flying north-east: the aircraft would sit under the box, so it moves just above it', () => {
+    const free = followOffset({ ...view, orientation: 'north', trackDeg: 45, airborne: true })
+    expect(free.x).toBeGreaterThan(box.x0); expect(free.x).toBeLessThan(box.x1)
+    expect(free.y).toBeGreaterThan(box.y0); expect(free.y).toBeLessThan(box.y1)
+    const moved = followOffset({ ...view, orientation: 'north', trackDeg: 45, airborne: true, avoid: box })
+    expect(moved).toEqual({ x: free.x, y: box.y0 - AVOID_MARGIN_DP })
+  })
+  it('leaves spots clear of the box alone (track up, north up flying west)', () => {
+    expect(followOffset({ ...view, orientation: 'track', trackDeg: 45, airborne: true, avoid: box }))
+      .toEqual(followOffset({ ...view, orientation: 'track', trackDeg: 45, airborne: true }))
+    expect(followOffset({ ...view, orientation: 'north', trackDeg: 270, airborne: true, avoid: box }))
+      .toEqual(followOffset({ ...view, orientation: 'north', trackDeg: 270, airborne: true }))
   })
 })

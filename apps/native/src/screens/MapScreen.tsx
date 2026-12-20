@@ -1897,6 +1897,13 @@ function MapScreenForCountry() {
   const ATTITUDE_MIN_SIZE = 96
   const attitudeRoom = (mapAreaH ?? windowHeight) - ATTITUDE_BOTTOM_CLEARANCE - scaledTheme.space2 * 2
   const attitudeSize = Math.round(Math.min(attitudeRoom, Math.max(110, Math.min(200, Math.min(windowWidth, mapAreaH ?? windowHeight) * 0.34))))
+  const attitudeShown = settings.attitudeIndicator && flightModeStatus !== 'off' && attitudePossible && attitudeSize >= ATTITUDE_MIN_SIZE
+  const attitudeBottom = scaledTheme.space2 + ATTITUDE_BOTTOM_CLEARANCE
+  // The followed aircraft never sits under the instrument (north up puts it in a corner when flying north-east).
+  const attitudeBox = useMemo(
+    () => (attitudeShown ? { left: edgeLeft, bottom: attitudeBottom, width: attitudeSize, height: attitudeSize } : null),
+    [attitudeShown, edgeLeft, attitudeBottom, attitudeSize],
+  )
   const toolGroups: ToolGroupDef[] = [
     { id: 'fly', label: 'Flying', items: [toolFlying
       ? { id: 'stop', label: 'Stop flying', description: 'End flying mode and close the flight log', icon: toolIcon(IconPlaneArrival),
@@ -2330,6 +2337,7 @@ function MapScreenForCountry() {
           onViewportChange={handleViewportChange}
           bleedTop={insets.top}
           bleedBottom={bottomStackPresent ? 0 : insets.bottom}
+          followAvoid={attitudeBox}
           overlayRight={insets.railRight}
         />
 
@@ -2527,8 +2535,8 @@ function MapScreenForCountry() {
         {/* Attitude indicator (opt-in, flying modes): bottom left of the map, above the alert-history pill, clear
             of the info pill and the compass (bottom right) and of the button column (top right). Outside the MapLibre view, so map
             gestures never reach it. */}
-        {settings.attitudeIndicator && flightModeStatus !== 'off' && attitudePossible && attitudeSize >= ATTITUDE_MIN_SIZE && (
-          <View style={{ position: 'absolute', left: edgeLeft, bottom: scaledTheme.space2 + ATTITUDE_BOTTOM_CLEARANCE }} pointerEvents="box-none">
+        {attitudeShown && (
+          <View style={{ position: 'absolute', left: edgeLeft, bottom: attitudeBottom }} pointerEvents="box-none">
             <AttitudeIndicator
               size={attitudeSize}
               simAttitude={extConnected ? simAttitude : null}

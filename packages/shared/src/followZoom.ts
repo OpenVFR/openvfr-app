@@ -254,6 +254,10 @@ export function createFocusTracker(): FocusTracker {
  *  - north up: opposite its track on an ellipse at 75% of the way from the
  *    centre to the edge (flying east: near the left edge).
  * Only while airborne (`airborne` false: centred).
+ *
+ * `avoid`: a box over the map (same offset coordinates, dp) the aircraft must
+ * never sit under, such as an instrument drawn over a corner. A spot inside
+ * it (with a symbol-sized margin) moves straight up to just above it.
  */
 export function followOffset(opts: {
   orientation: 'north' | 'track' | 'course'
@@ -261,15 +265,30 @@ export function followOffset(opts: {
   viewW: number
   viewH: number
   airborne: boolean
+  avoid?: FollowAvoidBox | null
 }): { x: number; y: number } {
   const { viewW, viewH } = opts
-  if (!opts.airborne) return { x: 0, y: 0 }
-  if (opts.orientation !== 'north') return { x: 0, y: Math.max(0, Math.round(viewH / 2 - FOLLOW_EDGE_DP)) }
-  const t = (opts.trackDeg * Math.PI) / 180
-  const x = -Math.sin(t) * NORTH_UP_OFFSET * (viewW / 2)
-  const y = Math.cos(t) * NORTH_UP_OFFSET * (viewH / 2)
-  return { x: Math.round(x) + 0, y: Math.round(y) + 0 }
+  let x = 0, y = 0
+  if (opts.airborne) {
+    if (opts.orientation !== 'north') y = Math.max(0, Math.round(viewH / 2 - FOLLOW_EDGE_DP))
+    else {
+      const t = (opts.trackDeg * Math.PI) / 180
+      x = Math.round(-Math.sin(t) * NORTH_UP_OFFSET * (viewW / 2))
+      y = Math.round(Math.cos(t) * NORTH_UP_OFFSET * (viewH / 2))
+    }
+  }
+  const a = opts.avoid
+  if (a) {
+    const m = AVOID_MARGIN_DP
+    if (x > a.x0 - m && x < a.x1 + m && y > a.y0 - m && y < a.y1 + m) y = Math.round(a.y0 - m)
+  }
+  return { x: x + 0, y: y + 0 }
 }
+
+/** Box the followed aircraft keeps clear of: offsets (dp) from the centre of the usable map area, x right, y down. */
+export type FollowAvoidBox = { x0: number; y0: number; x1: number; y1: number }
+/** Clearance between the aircraft symbol's centre and an avoided box (about one symbol size). */
+export const AVOID_MARGIN_DP = 28
 
 /** Zoom level showing the map at representative-fraction scale 1:`ratio`
  *  (same convention as the map's own 1:N label, see mapScale.ts). */

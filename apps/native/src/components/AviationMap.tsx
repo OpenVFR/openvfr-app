@@ -440,6 +440,9 @@ export type AviationMapProps = {
    *  (compass, info bar) are moved clear of those areas. */
   bleedTop?: number
   bleedBottom?: number
+  /** A box drawn over the map that the followed aircraft must not sit under (dp from the map container's
+   *  bottom-left corner), e.g. the attitude indicator. Pass a memoized object. */
+  followAvoid?: { left: number; bottom: number; width: number; height: number } | null
   /** Keeps the info bar and compass this far from the right edge (the iPhone
    *  Duo cover's rail, which the map itself runs under). */
   overlayRight?: number
@@ -2603,6 +2606,7 @@ export const AviationMap = React.memo(function AviationMap({
   onViewportChange,
   bleedTop = 0,
   bleedBottom = 0,
+  followAvoid = null,
   overlayRight = 0,
   flyToTarget,
 }: AviationMapProps) {
@@ -3772,7 +3776,15 @@ export const AviationMap = React.memo(function AviationMap({
     // gesture bar). The aircraft sits relative to that area's centre.
     const usableH = Math.max(1, viewH - bleedTop - bleedBottom)
     const usableShiftY = (bleedTop - bleedBottom) / 2
-    const offset = followOffset({ orientation: mapOrientation, trackDeg: gpsPosition.trackDeg, viewW, viewH: usableH, airborne: airborneRef.current })
+    // A box drawn over the map (the attitude indicator) is given from the view's bottom-left corner; in offset
+    // coordinates (from the usable area's centre) the aircraft keeps clear of it.
+    const av = followAvoid
+    // (The usable area ends at the container's bottom edge, which `bottom` is measured from.)
+    const avoid = av ? {
+      x0: -viewW / 2 + av.left, x1: -viewW / 2 + av.left + av.width,
+      y0: usableH / 2 - av.bottom - av.height, y1: usableH / 2 - av.bottom,
+    } : null
+    const offset = followOffset({ orientation: mapOrientation, trackDeg: gpsPosition.trackDeg, viewW, viewH: usableH, airborne: airborneRef.current, avoid })
 
     // Auto-zoom: from the cruise scale, zoom in as far
     // as the departure / destination still fits. Once it no longer fits, back to
@@ -3845,7 +3857,7 @@ export const AviationMap = React.memo(function AviationMap({
       padding:  pad,
       duration: zoomChange ? 1200 : 450,
     })
-  }, [followGps, gpsPosition, mapOrientation, activeWpIdx, autoZoom, cruiseMapScale, viewW, viewH, bleedTop, bleedBottom, clearAutoZoomPause])
+  }, [followGps, gpsPosition, mapOrientation, activeWpIdx, autoZoom, cruiseMapScale, viewW, viewH, bleedTop, bleedBottom, clearAutoZoomPause, followAvoid])
 
   // Compass button: send the map back to north.
   useEffect(() => {
