@@ -59,7 +59,10 @@ export function loadAerodromes(): Promise<FullAerodrome[]> {
   }
   if (cachedAerodromes) return Promise.resolve(cachedAerodromes)
   if (loadPromise) return loadPromise
-  loadPromise = loadCountryGeojson('aerodromes')
+  // The country set this load is for: a load for an earlier set that finishes after the set changed must neither
+  // become the cache of the new set nor clear the new set's load when it fails.
+  const key = cacheKey
+  const p: Promise<FullAerodrome[]> = loadCountryGeojson('aerodromes')
     .then((fc: GeoJSON.FeatureCollection) => {
       const arr: FullAerodrome[] = []
       for (const f of fc.features) {
@@ -91,11 +94,12 @@ export function loadAerodromes(): Promise<FullAerodrome[]> {
         }
         arr.push({ key: icao || name, lat, lng, props })
       }
-      cachedAerodromes = arr
+      if (cacheKey === key) cachedAerodromes = arr
       return arr
     })
-    .catch(() => { loadPromise = null; return [] })
-  return loadPromise
+    .catch(() => { if (loadPromise === p) loadPromise = null; return [] })
+  loadPromise = p
+  return p
 }
 
 function approxDistNm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -117,9 +121,11 @@ export function useAirfieldBrief(
   // Load aerodrome data (again when the selected countries change)
   const { key: countriesKey } = useActiveCountries()
   useEffect(() => {
+    let cancelled = false
     loadAerodromes().then(arr => {
-      if (arr.length > 0) setAerodromes(arr)
+      if (!cancelled && arr.length > 0) setAerodromes(arr)
     })
+    return () => { cancelled = true }
   }, [countriesKey])
 
   useEffect(() => {

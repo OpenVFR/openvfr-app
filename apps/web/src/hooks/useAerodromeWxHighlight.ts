@@ -87,7 +87,9 @@ export function useAerodromeWxHighlight(
   // Load aerodrome data once (shared cache with useAirfieldBrief).
   const { key: countriesKey } = useActiveCountries()
   useEffect(() => {
-    loadAerodromes().then((arr) => { if (arr.length > 0) setAerodromes(arr) })
+    let cancelled = false
+    loadAerodromes().then((arr) => { if (!cancelled && arr.length > 0) setAerodromes(arr) })
+    return () => { cancelled = true }
   }, [countriesKey])
 
   // Which aerodrome currently qualifies -- same nearest/destination pattern
