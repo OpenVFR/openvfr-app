@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  mountYawFromRun, YAW_RUN_SECONDS, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
+  mountYawFromRun, YAW_RUN_SECONDS, gravityAngleDeg, MOUNT_TURNED_DEG, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
   ALIGN_SECONDS, G0, attitudeHealth, attitudeStep, coordinatedBankDeg, healthDrawsAttitude, levelErrorDeg,
   mountFromGravity, newAttitudeState, newMiscompare, parseXatt, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   type AttitudeMount, type AttitudeState, type HealthInputs,
@@ -399,5 +399,17 @@ describe('GPS turn indicator', () => {
     expect(turnHealth({ ...b, lastFixMs: 3_000 })).toBe('no-data')
     expect(turnHealth({ ...b, speedKts: 12 })).toBe('slow')
     expect(turnHealth({ ...b, rateKnown: false })).toBe('waiting')
+  })
+})
+
+describe('mount turned (total angle)', () => {
+  it('a device moved from a cradle to a knee is caught whatever the mount yaw', () => {
+    const cradle: V3 = [0, Math.cos(5 * RAD) * G0, Math.sin(5 * RAD) * G0]
+    const knee: V3 = [0, Math.cos(60 * RAD) * G0, Math.sin(60 * RAD) * G0]
+    expect(gravityAngleDeg(...cradle, ...knee)!).toBeCloseTo(55, 5)
+    expect(gravityAngleDeg(...cradle, ...knee)!).toBeGreaterThan(MOUNT_TURNED_DEG)
+    // A ground slope of 8 degrees is not "turned".
+    const slope: V3 = [Math.sin(8 * RAD) * G0, Math.cos(8 * RAD) * Math.cos(5 * RAD) * G0, Math.cos(8 * RAD) * Math.sin(5 * RAD) * G0]
+    expect(gravityAngleDeg(...cradle, ...slope)!).toBeLessThan(MOUNT_TURNED_DEG)
   })
 })

@@ -36,7 +36,7 @@ import {
   attitudeHealth, attitudeStep, coordinatedBankDeg, mountYawFromRun, YAW_REPORT_DEG, healthDrawsAttitude, healthExplanation, healthLabel,
   levelErrorDeg, mountFromGravity, newAttitudeState, newMiscompare, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   AIRBORNE_SPEED_KTS, ALIGN_SECONDS, MAX_PLAUSIBLE_RATE, SNAPSHOT_MS, MOUNT_MOVED_PITCH_DEG, MOUNT_MOVED_ROLL_DEG,
-  MOUNT_TURNED_PITCH_DEG, MOUNT_TURNED_ROLL_DEG,
+  MOUNT_TURNED_DEG, gravityAngleDeg,
   type AidFix, type AttitudeAid, type AttitudeHealth, type AttitudeMount, type MiscompareState, type StoredAttitudeMount,
 } from '@open-vfr/shared/attitude'
 import type { GpsPosition } from '../utils/gpsTypes'
@@ -205,9 +205,9 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
     }
     // Held still far from its level at any time: turned in the mount (portrait <-> landscape, flipped, re-seated).
     let turned = false
-    if (leveled && snap && snap.still > 2) {
-      const e = levelErrorDeg(leveled, snap.lpx, snap.lpy, snap.lpz)
-      turned = e != null && (Math.abs(e.roll) > MOUNT_TURNED_ROLL_DEG || Math.abs(e.pitch) > MOUNT_TURNED_PITCH_DEG)
+    if (leveled && p.mount && snap && snap.still > 2) {
+      const a = gravityAngleDeg(snap.lpx, snap.lpy, snap.lpz, p.mount.gx, p.mount.gy, p.mount.gz)
+      turned = a != null && a > MOUNT_TURNED_DEG
     }
     if (source === 'device' && snap) {
       const y = mountYawFromRun(snap)

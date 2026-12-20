@@ -582,10 +582,22 @@ export function updateMiscompare(
 export const MOUNT_MOVED_ROLL_DEG = 6
 /** Pitch is looser: ramps slope, and a tailwheel aircraft leveled in cruise sits ~10 degrees nose up on the ground. */
 export const MOUNT_MOVED_PITCH_DEG = 16
-/** Held still this far from its level (any phase of flight), the device has been turned in its mount, not the
- *  aircraft banked or pitched: no aircraft holds such an attitude steadily while the device is still. */
-export const MOUNT_TURNED_ROLL_DEG = 60
-export const MOUNT_TURNED_PITCH_DEG = 45
+/**
+ * Held still with its gravity this far from the leveled gravity (any phase of flight), the device has been turned in
+ * its mount, not the aircraft banked or pitched. Total angle, not pitch and roll apart: a mount-yaw correction
+ * splits one tilt over both axes (a device moved from a cradle to a knee read 42 deg pitch + 35 deg roll, under
+ * separate limits of 45 / 60). A steady coordinated turn reads gravity straight down through the floor (0 deg),
+ * ground slopes and a tailwheel attitude stay well under it.
+ */
+export const MOUNT_TURNED_DEG = 35
+
+/** Angle between two gravity (specific-force) vectors, degrees; null when either is zero. */
+export function gravityAngleDeg(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number | null {
+  const na = Math.hypot(ax, ay, az), nb = Math.hypot(bx, by, bz)
+  if (!(na > 0) || !(nb > 0)) return null
+  const c = (ax * bx + ay * by + az * bz) / (na * nb)
+  return Math.acos(Math.max(-1, Math.min(1, c))) / RAD
+}
 
 export type HealthInputs = {
   nowMs: number
@@ -610,7 +622,7 @@ export type HealthInputs = {
   lastFixSpeedKts: number
   miscompare: boolean
   mountMoved: boolean
-  /** Device held still far from where it was leveled (MOUNT_TURNED_*): the level no longer describes the mount. */
+  /** Device held still far from where it was leveled (MOUNT_TURNED_DEG): the level no longer describes the mount. */
   mountTurned: boolean
   /** The last ground run measured a mount yaw of YAW_REPORT_DEG or more that has not been corrected. */
   mountAngled?: boolean
