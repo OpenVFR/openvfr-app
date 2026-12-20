@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() } }))
 
 import {
-  ageLabel, strokesHit, MIN_POINT_GAP, emptyPage, fitPage, parseNotepad, pruneEmptyPages, pushPoint, serializeNotepad, startedLabel, strokeExtent, strokePath,
+  NOTEPAD_KEY, ageLabel, strokesHit, MIN_POINT_GAP, emptyPage, fitPage, docFromStorage, pageKey, parseNotepad, planSave, pruneEmptyPages, pushPoint, startedLabel, strokeExtent, strokePath,
   type NotePage, type NotepadDoc,
 } from './notepad'
 
@@ -91,10 +91,36 @@ describe('pruneEmptyPages', () => {
   })
 })
 
+describe('per-page storage', () => {
+  const a = inked('a'), b = inked('b')
+  it('writes every page and the index the first time, then only what changed', () => {
+    const first = planSave({ index: null, pages: new Map() }, { pages: [a, b], current: 0 })
+    expect(Object.keys(first.set).sort()).toEqual([NOTEPAD_KEY, pageKey('a'), pageKey('b')].sort())
+    const b2 = { ...b, strokes: [...b.strokes, { w: 3, p: [1, 1] }] }
+    const second = planSave(first.next, { pages: [a, b2], current: 0 })
+    expect(Object.keys(second.set)).toEqual([pageKey('b')])     // page a untouched, index unchanged
+    expect(second.remove).toEqual([])
+  })
+  it('removes deleted pages and rewrites the index', () => {
+    const first = planSave({ index: null, pages: new Map() }, { pages: [a, b], current: 1 })
+    const next = planSave(first.next, { pages: [a], current: 0 })
+    expect(next.remove).toEqual([pageKey('b')])
+    expect(Object.keys(next.set)).toEqual([NOTEPAD_KEY])
+  })
+  it('round-trips through storage and skips a missing page', () => {
+    const plan = planSave({ index: null, pages: new Map() }, { pages: [a, b], current: 1 })
+    const back = docFromStorage(plan.set[NOTEPAD_KEY], plan.set)
+    expect(back.pages.map(p => p.id)).toEqual(['a', 'b'])
+    expect(back.current).toBe(1)
+    const { [pageKey('a')]: _gone, ...rest } = plan.set
+    expect(docFromStorage(plan.set[NOTEPAD_KEY], rest).pages.map(p => p.id)).toEqual(['b'])
+  })
+})
+
 describe('parseNotepad', () => {
-  it('round-trips a document', () => {
-    const doc: NotepadDoc = { pages: [inked('a'), inked('b')], current: 1 }
-    const back = parseNotepad(serializeNotepad(doc))
+  it('reads the first storage format (one value for the whole pad)', () => {
+    const raw = JSON.stringify({ v: 1, current: 1, pages: [inked('a'), inked('b')] })
+    const back = parseNotepad(raw)
     expect(back.current).toBe(1)
     expect(back.pages.map(p => p.id)).toEqual(['a', 'b'])
     expect(back.pages[0].strokes[0].p).toEqual([0, 0, 10, 10])

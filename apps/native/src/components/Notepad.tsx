@@ -537,9 +537,14 @@ const PageThumb = memo(function PageThumb({ page, ink }: { page: NotePage; ink: 
   const w = page.w || 400, h = page.h || 600
   return (
     <Svg width={THUMB_W} height={THUMB_H} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMin meet">
-      <TemplateArt tpl={page.tpl} vw={w} vh={h} labels={false} />
+      {page.tpl === 'lines'
+        ? Array.from({ length: Math.floor(h / RULE_GAP) }, (_, i) => (
+            <Line key={`r${i}`} x1={0} y1={(i + 1) * RULE_GAP} x2={w} y2={(i + 1) * RULE_GAP} stroke={theme.borderStrong} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          ))
+        : <TemplateArt tpl={page.tpl} vw={w} vh={h} labels={false} />}
+      {/* Same on-screen width for every page, however large it grew. */}
       {page.strokes.map((s, i) => (
-        <Path key={i} d={strokePath(s.p)} stroke={ink} strokeWidth={Math.max(s.w, w / 120)} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        <Path key={i} d={strokePath(s.p)} stroke={ink} strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" fill="none" />
       ))}
     </Svg>
   )
@@ -573,12 +578,24 @@ function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStr
 
   const pts = useSharedValue<number[]>([])
   const drawing = useSharedValue(0)               // 0 idle, 1 pen, 2 eraser
-  const live = useSharedValue({ d: '', l: 0, t: 0, w: 0, h: 0 })
+  // Path and box apart: the path changes on every move, the box (a layout
+  // change, which costs a layout pass) only when the stroke outgrows it.
+  const liveD = useSharedValue('')
+  const liveBoxSV = useSharedValue({ l: 0, t: 0, w: 0, h: 0 })
   const cursor = useSharedValue({ x: -100, y: -100, on: false })
 
   const finish = useCallback((p: number[]) => {
     onStroke({ w: penW, p }, page.w ? null : { w: vw, h: vh })
   }, [onStroke, page.w, vw, vh, penW])
+
+  // Defined before the gesture: its worklets capture this when they are created.
+  const setLive = (p: number[], k: number, cw: number, ch: number) => {
+    'worklet'
+    const b = liveBox(p, k, cw, ch)
+    const cur = liveBoxSV.value
+    if (b.l !== cur.l || b.t !== cur.t || b.w !== cur.w || b.h !== cur.h) liveBoxSV.value = { l: b.l, t: b.t, w: b.w, h: b.h }
+    liveD.value = b.d
+  }
 
   const pan = usePanGesture({
     minDistance: 0,
@@ -599,14 +616,14 @@ function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStr
       pushPoint(p, x, y)
       pts.value = p
       drawing.value = 1
-      live.value = liveBox(p, g.scale, g.cw, g.ch)
+      setLive(p, g.scale, g.cw, g.ch)
     },
     onUpdate: (e) => {
       'worklet'
       if (!drawing.value) return
       // A second finger or a resting palm: drop the stroke being drawn.
       if (e.numberOfPointers > 1) {
-        if (drawing.value === 1) { pts.value = []; live.value = { d: '', l: 0, t: 0, w: 0, h: 0 } }
+        if (drawing.value === 1) { pts.value = []; liveD.value = '' }
         drawing.value = 0
         return
       }
@@ -620,7 +637,7 @@ function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStr
       const p = pts.value.slice()
       if (pushPoint(p, x, y)) {
         pts.value = p
-        live.value = liveBox(p, g.scale, g.cw, g.ch)
+        setLive(p, g.scale, g.cw, g.ch)
       }
     },
     onFinalize: () => {
@@ -634,14 +651,14 @@ function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStr
   })
   // The live stroke is cleared once the committed copy is drawn, so it never
   // blinks off between finger-up and commit.
-  useEffect(() => { live.value = { d: '', l: 0, t: 0, w: 0, h: 0 } }, [page.strokes, live])
+  useEffect(() => { liveD.value = '' }, [page.strokes, liveD])
 
   return (
     <GestureDetector gesture={pan}>
       <View style={styles.fill} accessibilityLabel="Writing area" testID="notepad-canvas" collapsable={false}>
         {page.tpl === 'lines' && <RulesLayer w={canvas.w} h={canvas.h} />}
         <InkLayer strokes={page.strokes} tpl={page.tpl} ink={ink} vw={vw} vh={vh} w={canvas.w} h={canvas.h} />
-        <LiveLayer live={live} ink={ink} strokeW={penW * scale} />
+        <LiveLayer d={liveD} box={liveBoxSV} ink={ink} strokeW={penW * scale} />
         <EraserCursor cursor={cursor} r={ERASER_R * scale} />
       </View>
     </GestureDetector>
@@ -714,9 +731,9 @@ const InkLayer = memo(function InkLayer({ strokes, tpl, ink, vw, vh, w, h }: {
 })
 
 /** The stroke under the finger, driven on the UI thread, in a box around itself. */
-function LiveLayer({ live, ink, strokeW }: { live: SharedValue<{ d: string; l: number; t: number; w: number; h: number }>; ink: string; strokeW: number }) {
-  const box = useAnimatedStyle(() => ({ left: live.value.l, top: live.value.t, width: live.value.w, height: live.value.h, opacity: live.value.d ? 1 : 0 }))
-  const props = useAnimatedProps(() => ({ d: live.value.d || 'M-10 -10' }))
+function LiveLayer({ d, box: boxSV, ink, strokeW }: { d: SharedValue<string>; box: SharedValue<{ l: number; t: number; w: number; h: number }>; ink: string; strokeW: number }) {
+  const box = useAnimatedStyle(() => ({ left: boxSV.value.l, top: boxSV.value.t, width: boxSV.value.w, height: boxSV.value.h }))
+  const props = useAnimatedProps(() => ({ d: d.value || 'M-10 -10' }))
   return (
     <Animated.View style={[absFill, box]} pointerEvents="none">
       <Svg width="100%" height="100%">

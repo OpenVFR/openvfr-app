@@ -58,6 +58,8 @@ export interface NotepadDoc {
 }
 
 export const NOTEPAD_KEY = 'ovfr:notepad'
+/** Each page under its own key: `ovfr:notepad:p:<page id>`. */
+export const NOTEPAD_PAGE_PREFIX = 'ovfr:notepad:p:'
 /** Points closer than this (page units, ~dp) to the previous one are dropped:
  *  touch screens report many sub-pixel moves that only bloat the path. */
 export const MIN_POINT_GAP = 1.5
@@ -231,8 +233,33 @@ export function pruneEmptyPages(doc: NotepadDoc): NotepadDoc {
 
 function finite(v: unknown): v is number { return typeof v === 'number' && Number.isFinite(v) }
 
-/** Reads a stored document defensively: anything malformed is dropped rather
- *  than thrown, so a bad write can never stop the notepad from opening. */
+/** One stored page, read defensively (null when it is not a page at all). */
+export function parsePage(rp: unknown): NotePage | null {
+  if (!rp || typeof rp !== 'object') return null
+  const o = rp as Record<string, unknown>
+  const strokes: NoteStroke[] = []
+  if (Array.isArray(o.strokes)) {
+    for (const rs of o.strokes.slice(0, MAX_STROKES_PER_PAGE)) {
+      const s = rs as Record<string, unknown> | null
+      if (!s || !Array.isArray(s.p) || !finite(s.w) || s.w <= 0) continue
+      const p = s.p.slice(0, MAX_POINTS_PER_STROKE * 2)
+      if (p.length < 2 || p.length % 2 !== 0 || !p.every(finite)) continue
+      strokes.push({ w: s.w, p: p as number[] })
+    }
+  }
+  return {
+    id: typeof o.id === 'string' && o.id ? o.id : newPageId(),
+    tpl: NOTE_TEMPLATES.includes(o.tpl as NoteTemplate) ? o.tpl as NoteTemplate : 'lines',
+    w: finite(o.w) && o.w > 0 ? o.w : 0,
+    h: finite(o.h) && o.h > 0 ? o.h : 0,
+    startedAt: finite(o.startedAt) && strokes.length ? o.startedAt : null,
+    strokes,
+  }
+}
+
+/** Reads a whole document in one string (the first storage format, still read
+ *  once to migrate) defensively: anything malformed is dropped rather than
+ *  thrown, so a bad write can never stop the notepad from opening. */
 export function parseNotepad(raw: string | null | undefined): NotepadDoc {
   if (!raw) return emptyDoc()
   let data: unknown
@@ -240,26 +267,8 @@ export function parseNotepad(raw: string | null | undefined): NotepadDoc {
   if (!data || typeof data !== 'object' || !Array.isArray((data as { pages?: unknown }).pages)) return emptyDoc()
   const pages: NotePage[] = []
   for (const rp of (data as { pages: unknown[] }).pages.slice(0, MAX_PAGES)) {
-    if (!rp || typeof rp !== 'object') continue
-    const o = rp as Record<string, unknown>
-    const strokes: NoteStroke[] = []
-    if (Array.isArray(o.strokes)) {
-      for (const rs of o.strokes.slice(0, MAX_STROKES_PER_PAGE)) {
-        const s = rs as Record<string, unknown> | null
-        if (!s || !Array.isArray(s.p) || !finite(s.w) || s.w <= 0) continue
-        const p = s.p.slice(0, MAX_POINTS_PER_STROKE * 2)
-        if (p.length < 2 || p.length % 2 !== 0 || !p.every(finite)) continue
-        strokes.push({ w: s.w, p: p as number[] })
-      }
-    }
-    pages.push({
-      id: typeof o.id === 'string' && o.id ? o.id : newPageId(),
-      tpl: NOTE_TEMPLATES.includes(o.tpl as NoteTemplate) ? o.tpl as NoteTemplate : 'lines',
-      w: finite(o.w) && o.w > 0 ? o.w : 0,
-      h: finite(o.h) && o.h > 0 ? o.h : 0,
-      startedAt: finite(o.startedAt) && strokes.length ? o.startedAt : null,
-      strokes,
-    })
+    const pg = parsePage(rp)
+    if (pg) pages.push(pg)
   }
   if (!pages.length) return emptyDoc()
   const cur = (data as { current?: unknown }).current
@@ -267,16 +276,63 @@ export function parseNotepad(raw: string | null | undefined): NotepadDoc {
   return { pages, current }
 }
 
-/** Compact JSON: coordinates rounded to 0.1 page units. */
-export function serializeNotepad(doc: NotepadDoc): string {
+/** Compact JSON of one page: coordinates rounded to 0.1 page units. */
+export function serializePage(pg: NotePage): string {
   return JSON.stringify({
-    v: 1,
-    current: doc.current,
-    pages: doc.pages.map(pg => ({
-      id: pg.id, tpl: pg.tpl, w: r1(pg.w), h: r1(pg.h), startedAt: pg.startedAt,
-      strokes: pg.strokes.map(s => ({ w: s.w, p: s.p.map(r1) })),
-    })),
+    id: pg.id, tpl: pg.tpl, w: r1(pg.w), h: r1(pg.h), startedAt: pg.startedAt,
+    strokes: pg.strokes.map(s => ({ w: s.w, p: s.p.map(r1) })),
   })
+}
+
+// ── Storage: an index plus one key per page ──────────────────────────────────
+// A stroke rewrites only its own page (a few KB), not every page of the pad.
+
+export const pageKey = (id: string) => `${NOTEPAD_PAGE_PREFIX}${id}`
+
+/** The index: page order and the page shown on opening. */
+export function serializeIndex(doc: NotepadDoc): string {
+  return JSON.stringify({ v: 2, current: doc.current, pages: doc.pages.map(p => p.id) })
+}
+
+export interface SavedState { index: string | null; pages: Map<string, NotePage> }
+
+/**
+ * What a save must write: pages whose object changed since the last save,
+ * removal of pages no longer in the document, and the index when it changed.
+ * Pages are immutable (every edit makes a new object), so identity says
+ * whether a page changed.
+ */
+export function planSave(prev: SavedState, doc: NotepadDoc): { set: Record<string, string>; remove: string[]; next: SavedState } {
+  const set: Record<string, string> = {}
+  const pages = new Map<string, NotePage>()
+  for (const pg of doc.pages) {
+    pages.set(pg.id, pg)
+    if (prev.pages.get(pg.id) !== pg) set[pageKey(pg.id)] = serializePage(pg)
+  }
+  const remove = [...prev.pages.keys()].filter(id => !pages.has(id)).map(pageKey)
+  const index = serializeIndex(doc)
+  if (index !== prev.index) set[NOTEPAD_KEY] = index
+  return { set, remove, next: { index, pages } }
+}
+
+/** Builds the document from a stored index and its pages; a missing or
+ *  corrupt page is skipped. */
+export function docFromStorage(indexRaw: string, pageRaws: Record<string, string | null | undefined>): NotepadDoc {
+  let idx: { current?: unknown; pages?: unknown }
+  try { idx = JSON.parse(indexRaw) } catch { return emptyDoc() }
+  const ids = Array.isArray(idx?.pages) ? (idx.pages as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, MAX_PAGES) : []
+  const pages: NotePage[] = []
+  for (const id of ids) {
+    const raw = pageRaws[pageKey(id)]
+    if (!raw) continue
+    let data: unknown
+    try { data = JSON.parse(raw) } catch { continue }
+    const pg = parsePage(data)
+    if (pg) pages.push({ ...pg, id })
+  }
+  if (!pages.length) return emptyDoc()
+  const cur = idx.current
+  return { pages, current: finite(cur) ? Math.max(0, Math.min(pages.length - 1, Math.floor(cur))) : 0 }
 }
 
 // ── In-memory state for this app run ─────────────────────────────────────────
@@ -302,8 +358,7 @@ let loading: Promise<NotepadDoc> | null = null
 export function loadNotepad(): Promise<NotepadDoc> {
   if (notepadState.doc) return Promise.resolve(notepadState.doc)
   if (!loading) {
-    loading = AsyncStorage.getItem(NOTEPAD_KEY)
-      .then(parseNotepad, () => emptyDoc())
+    loading = readStored()
       .then(d => {
         if (!notepadState.doc) notepadState.doc = d
         notepadHasNotes.set(notepadState.doc.pages.some(pageHasInk))
@@ -315,6 +370,31 @@ export function loadNotepad(): Promise<NotepadDoc> {
 }
 
 let writeChain: Promise<void> = Promise.resolve()
+/** What storage holds, as far as this app run knows (set on load and save). */
+let saved: SavedState = { index: null, pages: new Map() }
+
+async function readStored(): Promise<NotepadDoc> {
+  try {
+    const raw = await AsyncStorage.getItem(NOTEPAD_KEY)
+    if (!raw) return emptyDoc()
+    let v: unknown = null
+    try { v = (JSON.parse(raw) as { v?: unknown })?.v } catch { /* parsed below */ }
+    if (v !== 2) {
+      // First format: the whole pad in one value. Move it to per-page keys.
+      const doc = parseNotepad(raw)
+      saved = { index: null, pages: new Map() }
+      void saveNotepad(doc)
+      return doc
+    }
+    const ids = (JSON.parse(raw) as { pages?: unknown }).pages
+    const keys = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string').map(pageKey) : []
+    const doc = docFromStorage(raw, keys.length ? await AsyncStorage.getMany(keys) : {})
+    saved = { index: raw, pages: new Map(doc.pages.map(p => [p.id, p])) }
+    return doc
+  } catch {
+    return emptyDoc()
+  }
+}
 
 /**
  * Saves the document; a failed write keeps the notes in memory (the next save
@@ -326,10 +406,35 @@ export function saveNotepad(doc: NotepadDoc): Promise<void> {
   const pruned = pruneEmptyPages(doc)
   notepadHasNotes.set(pruned.pages.some(pageHasInk))
   const empty = pruned.pages.length === 1 && !pageHasInk(pruned.pages[0])
-  writeChain = writeChain.then(() => (empty
-    ? AsyncStorage.removeItem(NOTEPAD_KEY)
-    : AsyncStorage.setItem(NOTEPAD_KEY, serializeNotepad(pruned))
-  ).catch(() => {}))
+  writeChain = writeChain.then(async () => {
+    if (empty) {
+      const keys = [NOTEPAD_KEY, ...[...saved.pages.keys()].map(pageKey)]
+      await AsyncStorage.removeMany(keys)
+      saved = { index: null, pages: new Map() }
+      return
+    }
+    const plan = planSave(saved, pruned)
+    // Pages first, index last: a crash in between leaves the old index, which
+    // still points at pages that exist.
+    if (Object.keys(plan.set).length) {
+      const { [NOTEPAD_KEY]: index, ...pages } = plan.set
+      if (Object.keys(pages).length) await AsyncStorage.setMany(pages)
+      if (index) await AsyncStorage.setItem(NOTEPAD_KEY, index)
+    }
+    if (plan.remove.length) await AsyncStorage.removeMany(plan.remove)
+    saved = plan.next
+  }).catch(() => { saved = { index: null, pages: new Map() } })   // unknown state: next save writes everything
+  return writeChain
+}
+
+/** Removes every stored notepad key (sign-out, account switch). */
+export function wipeNotepadStorage(): Promise<void> {
+  // After any write still in flight, so it cannot put a page back.
+  writeChain = writeChain.then(async () => {
+    const keys = (await AsyncStorage.getAllKeys()).filter(k => k === NOTEPAD_KEY || k.startsWith(NOTEPAD_PAGE_PREFIX))
+    if (keys.length) await AsyncStorage.removeMany(keys)
+    saved = { index: null, pages: new Map() }
+  })
   return writeChain
 }
 

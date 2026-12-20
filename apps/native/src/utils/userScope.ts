@@ -18,7 +18,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { stopCloudSync } from '../sync/cloudSync'
 import { flightLogs } from '../db'
-import { NOTEPAD_KEY, wipeNotepadMemory } from './notepad'
+import { wipeNotepadMemory, wipeNotepadStorage } from './notepad'
 
 const OWNER_KEY = 'ovfr:syncOwner'
 const PRIVATE_KEYS = [
@@ -27,12 +27,13 @@ const PRIVATE_KEYS = [
   'ovfr:user_waypoints',
   'ovfr:flight_logs',    // legacy single-array key; logs now live under ovfr:flight_log:<id>
   'ovfr:sync_last_at',   // retired sync high-water mark
-  NOTEPAD_KEY,           // notepad pages: not synced, but private (shared tablets)
 ]
 
 export async function wipePrivateLocalData(): Promise<void> {
   await flightLogs.wipeAll().catch(() => {})
+  // Notepad: not synced, but private (shared tablets). Index + one key per page.
   wipeNotepadMemory()
+  await wipeNotepadStorage().catch(() => {})
   await AsyncStorage.removeMany([...PRIVATE_KEYS, OWNER_KEY]).catch(() => {})
 }
 
