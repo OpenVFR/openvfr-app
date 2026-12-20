@@ -1406,8 +1406,10 @@ export default function AerodromePopup({
                       note: [
                         ...(notamsUnavailable && notamAvail.fetchedAt != null
                           ? [`NOTAM service unavailable: aerodrome list from ${fmtListAge(notamAvail.fetchedAt)}.`] : []),
-                        ...(regionalNotamsUnavailable && regionalNotamsFetchedAt != null
-                          ? [`NOTAM service unavailable: other NOTAMs from ${fmtListAge(regionalNotamsFetchedAt)}.`] : []),
+                        ...(regionalNotamsUnavailable
+                          ? [regionalNotamsFetchedAt != null
+                              ? `NOTAM service unavailable: other NOTAMs from ${fmtListAge(regionalNotamsFetchedAt)}.`
+                              : 'NOTAM service unavailable: other NOTAMs could not be loaded.'] : []),
                         vfrOnly ? 'Filter: VFR-relevant NOTAMs only.' : 'Filter: all NOTAMs including IFR-only.',
                         'NOTAMs without a position are limited to the FIRs this briefing covers.',
                         ...hiddenNotes,
