@@ -467,7 +467,7 @@ export default function AerodromePopup({
     // toggles to it even when a real METAR/TAF also exists.
     fetchAmbientWx(lat, lng, API_BASE_URL, ac.signal)
       .then((data) => { if (!ac.signal.aborted) setAmbientWx(data) })
-      .catch((err) => { if ((err as Error).name !== 'AbortError') { setWxFetchFailed(true) /* ambientWx stays null */ } })
+      .catch((err) => { if (!ac.signal.aborted && (err as Error).name !== 'AbortError') { setWxFetchFailed(true) /* ambientWx stays null */ } })
 
     if (!authed) {
       // Not signed in — server requires auth for METAR/NOTAM, skip the
@@ -491,6 +491,9 @@ export default function AerodromePopup({
 
       fetchWxResolved(p.icao, lat, lng, candidates, API_BASE_URL, ac.signal)
         .then((data) => {
+          // Another aerodrome was opened while this answer was on its way (a
+          // settled request is not rejected by abort): never show its weather.
+          if (ac.signal.aborted) return
           if (data.fetchFailed) setWxFetchFailed(true)
           setWx(data)
           setWxSourceName(data.sourceIcao !== p.icao ? (nameByIcao.get(data.sourceIcao) ?? null) : null)
@@ -501,7 +504,7 @@ export default function AerodromePopup({
           setWxLoading(false)
         })
         .catch((err) => {
-          if ((err as Error).name !== 'AbortError') {
+          if (!ac.signal.aborted && (err as Error).name !== 'AbortError') {
             setWxError("Couldn't load weather — no internet connection (or the weather service is down)")
             setWxLoading(false)
           }
@@ -509,9 +512,10 @@ export default function AerodromePopup({
     })
 
     fetchNotams(p.icao, API_BASE_URL, ac.signal)
-      .then((data) => { setNotams(data.notams); setNotamLoading(false) })
+      // Same guard: the previous aerodrome's NOTAMs must never be listed under this one.
+      .then((data) => { if (ac.signal.aborted) return; setNotams(data.notams); setNotamLoading(false) })
       .catch((err) => {
-        if ((err as Error).name !== 'AbortError') {
+        if (!ac.signal.aborted && (err as Error).name !== 'AbortError') {
           setNotamError(err instanceof NotamNoIcaoError
             ? 'NOTAMs are not available for this aerodrome (no ICAO code)'
             : "Couldn't load NOTAMs — no internet connection (or the NOTAM service is down). Any list shown may be incomplete or out of date.")
