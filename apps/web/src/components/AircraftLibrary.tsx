@@ -316,6 +316,15 @@ export default function AircraftLibrary({
   const [pohPages, setPohPages] = useState<Map<keyof FormState, string>>(new Map())
   const [assistantApplied, setAssistantApplied] = useState(false)
   const poh = (key: keyof FormState) => ({ pohNote: pohNotes.get(key), pohPage: pohPages.get(key) })
+  // Closing the panel mid-import stops the timers: a pending rate-limit retry would
+  // otherwise upload the POH again (a paid extraction) after the pilot has left.
+  useEffect(() => () => {
+    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current)
+    if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current)
+    countdownTimerRef.current = null
+    elapsedTimerRef.current = null
+    pohFileRef.current = null
+  }, [])
 
   // When entering edit mode, populate form from the profile.
   // Also cancel any pending retry countdown when the user navigates away.
