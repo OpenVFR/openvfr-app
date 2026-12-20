@@ -113,16 +113,16 @@ export type AppSettings = {
    *  flight, where the pilot reaching for it may be entering cloud. */
   instrumentEnabled: boolean
   /** The instrument is shown over the map in flying mode (the tools tile and the instrument's Hide toggle it). */
-  attitudeIndicator: boolean
+  instrumentShown: boolean
   /** The pilot has read what the instrument is and is not (Settings, once). */
-  attitudeAcknowledged: boolean
+  instrumentAcknowledged: boolean
   /** Where the device sat when it was last leveled (the mount), plus the aircraft-symbol trim; null = never leveled.
    *  Device-specific and never synced: another phone or cradle needs its own level. */
   attitudeMount: StoredAttitudeMount | null
   /** Which instrument the slot shows: the GPS turn indicator (default: no sensors, works on a knee or lap) or the
    *  experimental attitude indicator (device fixed to the aircraft, or a simulator). A device without a gyroscope
    *  always gets the turn indicator unless a simulator sends attitude. */
-  attitudeInstrument: 'attitude' | 'turn'
+  instrumentKind: 'attitude' | 'turn'
 }
 
 const DEFAULTS: AppSettings = {
@@ -165,10 +165,10 @@ const DEFAULTS: AppSettings = {
   terrainColorRefAltFt:     2000,
   onlineMapInFlight:        false,
   instrumentEnabled:        false,
-  attitudeIndicator:        false,
-  attitudeAcknowledged:     false,
+  instrumentShown:        false,
+  instrumentAcknowledged:     false,
   attitudeMount:            null,
-  attitudeInstrument:       'turn',
+  instrumentKind:       'turn',
 }
 
 export function useSettings() {

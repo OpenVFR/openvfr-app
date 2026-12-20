@@ -49,7 +49,14 @@
 
 /** Standard gravity, m/s^2. */
 export const G0 = 9.80665
+/** Knots to metres per second. */
+export const KT_TO_MPS = 0.514444
 const RAD = Math.PI / 180
+/**
+ * Redraw limit of the instruments, ms (~15 Hz): each change of the attitude card repaints the whole window. Also the
+ * rate a simulator's attitude is passed on at (useSimInput): faster packets would only be dropped at the drawing.
+ */
+export const ATTITUDE_DRAW_MIN_MS = 66
 
 /** Device-to-body basis: the body axes expressed in device coordinates (unit vectors). */
 export type AttitudeMount = {
@@ -163,13 +170,6 @@ export function newAttitudeState(): AttitudeState {
   }
 }
 
-/** Restart alignment (app back in the foreground, new mount) but keep the learned gyro bias. */
-export function resetAttitude(s: AttitudeState): void {
-  'worklet'
-  s.ux = 0; s.uy = 0; s.uz = -1; s.aligned = 0; s.ball = 0; s.trust = 0; s.still = 0; s.peakRate = 0; s.dTurn = 0; s.n = 0
-  s.restOk = 0; s.curX = 0; s.curY = 0; s.curDv = 0; s.curT = 0; s.runX = 0; s.runY = 0; s.runDv = 0; s.runT = 0
-}
-
 /**
  * GPS aiding: ground speed, its rate of change and the track rate. Zero speed and acceleration and NaN turn rate
  * when there is no real GPS (simulators, lost fix).
@@ -180,6 +180,22 @@ export type AttitudeAid = {
   /** GPS track rate, rad/s, right positive; NaN = unknown. Lets the filter learn the gyro bias about the vertical,
    *  which gravity cannot show but which, times the speed, fakes a sideways acceleration (a bank error). */
   turnRateRadS: number
+  /** When the aid was computed (epoch ms, the clock of `agedAid`'s caller); absent = never ages. */
+  atMs?: number
+}
+
+/**
+ * Aiding older than this is not applied any more: a frozen acceleration or turn rate would be subtracted from every
+ * sample for as long as no new fix arrives (a dropout; or parked, where the receiver's repeated fix is not
+ * re-published and the last braking deceleration would hold the horizon at a steady pitch error).
+ */
+export const AID_STALE_MS = 2_500
+
+/** The aid to apply now: past AID_STALE_MS without its acceleration and turn rate (the speed is kept). */
+export function agedAid(a: AttitudeAid, nowMs: number): AttitudeAid {
+  'worklet'
+  if (a.atMs === undefined || nowMs - a.atMs <= AID_STALE_MS) return a
+  return { speedMps: a.speedMps, accelMps2: 0, turnRateRadS: NaN, atMs: a.atMs }
 }
 
 /** Proportional gain while aligning (fast: converge in a few seconds) and afterwards (slow: ~10 s time constant). */
@@ -209,6 +225,102 @@ const TRUST_BAND = 0.15
 /** Body rate (rad/s) above which the sensor may be saturated or the device is being handled, not flown. */
 export const MAX_PLAUSIBLE_RATE = 200 * RAD
 
+/** Level capture: the accelerometer low-pass time constant, seconds. */
+export const LEVEL_LP_S = 1.0
+/** Stillness: body rate under this (rad/s, 3 deg/s) ... */
+export const STILL_RATE = 3 * RAD
+/** ... and the accelerometer within this (fraction of 1 g) of its low-pass. */
+export const STILL_DEV = 0.03
+
+/** Low-passed accelerometer and stillness timer: what "set level" takes and what the filter's still-checks read. */
+export type LevelCapture = { lpx: number; lpy: number; lpz: number; still: number; n: number }
+
+/**
+ * One level-capture step (device frame, sensor units): ~LEVEL_LP_S low-pass of the accelerometer and the seconds it
+ * has been still. Shared by the filter and the sampler that runs before the first level, so both judge stillness
+ * the same way. Does not count `n` (the caller does).
+ */
+export function levelCaptureStep(c: LevelCapture, ax: number, ay: number, az: number, rate: number, dt: number, gUnits: number): void {
+  'worklet'
+  const k = c.n === 0 ? 1 : Math.min(1, dt / LEVEL_LP_S)
+  c.lpx += (ax - c.lpx) * k; c.lpy += (ay - c.lpy) * k; c.lpz += (az - c.lpz) * k
+  const dev = gUnits > 0 ? Math.hypot(ax - c.lpx, ay - c.lpy, az - c.lpz) / gUnits : 1
+  c.still = rate < STILL_RATE && dev < STILL_DEV ? c.still + dt : 0
+}
+
+/** Bias components kept within +-MAX_BIAS. */
+function clampBias(s: AttitudeState): void {
+  'worklet'
+  if (s.bx > MAX_BIAS) s.bx = MAX_BIAS; if (s.bx < -MAX_BIAS) s.bx = -MAX_BIAS
+  if (s.by > MAX_BIAS) s.by = MAX_BIAS; if (s.by < -MAX_BIAS) s.by = -MAX_BIAS
+  if (s.bz > MAX_BIAS) s.bz = MAX_BIAS; if (s.bz < -MAX_BIAS) s.bz = -MAX_BIAS
+}
+
+/**
+ * Mount yaw: the resting specific force (aircraft standing, device still), then the aircraft's own acceleration over
+ * it during a straight ground run (takeoff, landing roll), per continuous segment. Measured against the rest sample,
+ * not the filter estimate, so the filter's slow correction during the run cannot bias it.
+ */
+function updateYawRun(
+  s: AttitudeState, standing: boolean, fxb: number, fyb: number, fzb: number,
+  v: number, rate: number, aid: AttitudeAid, dt: number,
+): void {
+  'worklet'
+  if (standing) {
+    const kr = Math.min(1, dt / 1.0)
+    if (s.restOk === 0) { s.restX = fxb; s.restY = fyb; s.restZ = fzb } else {
+      s.restX += (fxb - s.restX) * kr; s.restY += (fyb - s.restY) * kr; s.restZ += (fzb - s.restZ) * kr
+    }
+    s.restOk = 1
+    s.curX = 0; s.curY = 0; s.curDv = 0; s.curT = 0
+    return
+  }
+  const dva = aid.accelMps2
+  const accelerating = s.restOk === 1 && v > 2 && v < RUN_MAX_MPS && rate < RUN_MAX_RATE
+    && (dva > RUN_MIN_ACCEL || dva < -RUN_MIN_ACCEL) && !(Math.abs(aid.turnRateRadS) > RUN_MAX_TURN)
+  if (accelerating) {
+    const sg = dva > 0 ? 1 : -1
+    s.curX += sg * (fxb - s.restX) * dt
+    s.curY += sg * (fyb - s.restY) * dt
+    s.curDv += sg * dva * dt
+    s.curT += dt
+  } else if (s.curT > 0) {
+    // The segment ended. Only one that passes the checks itself (long enough, measured acceleration the size of
+    // the GPS speed change) becomes the run that is judged: GPS speed noise later (climb, gusts) forms segments
+    // the device did not feel, and they must not replace a good takeoff roll. The newest good one wins.
+    if (yawRunValid(s.curX, s.curY, s.curDv, s.curT)) { s.runX = s.curX; s.runY = s.curY; s.runDv = s.curDv; s.runT = s.curT }
+    s.curX = 0; s.curY = 0; s.curDv = 0; s.curT = 0
+  }
+}
+
+/**
+ * Gyro bias learning outside the accelerometer correction: standing still the true rate is zero, so the gyro output
+ * is all bias; flying, the gyro's rate about the world vertical must match the GPS track rate on average.
+ */
+function updateBias(s: AttitudeState, standing: boolean, wx: number, wy: number, wz: number, v: number, tr: number, dt: number): void {
+  'worklet'
+  if (standing) {
+    // w = raw - bias, so moving the bias toward the raw rate is bias += w * k.
+    const kb = Math.min(1, dt / 10)
+    s.bx += wx * kb; s.by += wy * kb; s.bz += wz * kb
+  }
+  if (v > YAW_AID_MIN_MPS && tr - tr === 0) {
+    // World down in body = -u. Rate about it (right turn positive).
+    const yawRate = -(wx * s.ux + wy * s.uy + wz * s.uz)
+    const e = (yawRate - tr) * K_YAW * dt
+    s.bx -= e * s.ux; s.by -= e * s.uy; s.bz -= e * s.uz
+  }
+  clampBias(s)
+}
+
+/** Slip/skid ball: lateral specific force against the vertical one. The ball rolls opposite the lateral force. */
+function updateBall(s: AttitudeState, fyb: number, fzb: number, dt: number): void {
+  'worklet'
+  const vert = -fzb
+  const ballNow = vert > 0.3 * G0 ? -fyb / vert : 0
+  s.ball += (ballNow - s.ball) * Math.min(1, dt / 0.8)
+}
+
 /**
  * One filter step. `gx..gz` gyro (rad/s), `ax..az` accelerometer (specific
  * force, sensor units), both device frame; `dt` seconds since the previous
@@ -234,62 +346,16 @@ export function attitudeStep(
   const fyb = (m.rx * ax + m.ry * ay + m.rz * az) * k
   const fzb = -(m.ux * ax + m.uy * ay + m.uz * az) * k
 
-  // Level-capture helpers (device frame): ~1 s low-pass and a stillness timer.
-  const lpA = s.n === 0 ? 1 : Math.min(1, dt / 1.0)
-  s.lpx += (ax - s.lpx) * lpA; s.lpy += (ay - s.lpy) * lpA; s.lpz += (az - s.lpz) * lpA
   const rate = Math.hypot(gx, gy, gz)
   s.peakRate = Math.max(rate, s.peakRate * Math.exp(-dt / 2))
-  const dev = Math.hypot(ax - s.lpx, ay - s.lpy, az - s.lpz) / m.gUnits
-  s.still = rate < 3 * RAD && dev < 0.03 ? s.still + dt : 0
+  levelCaptureStep(s, ax, ay, az, rate, dt, m.gUnits)
 
   const v = aid.speedMps > 0 && Number.isFinite(aid.speedMps) ? aid.speedMps : 0
-  // Mount yaw: the resting specific force (aircraft standing, device still), then the aircraft's own acceleration
-  // over it during a straight ground run (takeoff, landing roll). Measured against the rest sample, not the filter
-  // estimate, so the filter's slow correction during the run cannot bias it.
-  if (s.still > 1 && v < 0.5) {
-    const kr = Math.min(1, dt / 1.0)
-    if (s.restOk === 0) { s.restX = fxb; s.restY = fyb; s.restZ = fzb } else {
-      s.restX += (fxb - s.restX) * kr; s.restY += (fyb - s.restY) * kr; s.restZ += (fzb - s.restZ) * kr
-    }
-    s.restOk = 1
-    s.curX = 0; s.curY = 0; s.curDv = 0; s.curT = 0
-  } else {
-    const dva = aid.accelMps2
-    const trn = aid.turnRateRadS
-    const accelerating = s.restOk === 1 && v > 2 && v < RUN_MAX_MPS && rate < RUN_MAX_RATE
-      && (dva > RUN_MIN_ACCEL || dva < -RUN_MIN_ACCEL) && !(Math.abs(trn) > RUN_MAX_TURN)
-    if (accelerating) {
-      const sg = dva > 0 ? 1 : -1
-      s.curX += sg * (fxb - s.restX) * dt
-      s.curY += sg * (fyb - s.restY) * dt
-      s.curDv += sg * dva * dt
-      s.curT += dt
-    } else if (s.curT > 0) {
-      // The segment ended. Only one that passes the checks itself (long enough, measured acceleration the size of
-      // the GPS speed change) becomes the run that is judged: GPS speed noise later (climb, gusts) forms segments
-      // the device did not feel, and they must not replace a good takeoff roll. The newest good one wins.
-      if (yawRunValid(s.curX, s.curY, s.curDv, s.curT)) { s.runX = s.curX; s.runY = s.curY; s.runDv = s.curDv; s.runT = s.curT }
-      s.curX = 0; s.curY = 0; s.curDv = 0; s.curT = 0
-    }
-  }
-
-  // Standing still (device quiet, GPS not moving): the true rate is zero, so the gyro output is all bias.
-  if (s.still > 1 && v < 0.5) {
-    // w = raw - bias, so moving the bias toward the raw rate is bias += w * k.
-    const kb = Math.min(1, dt / 10)
-    s.bx += wx * kb; s.by += wy * kb; s.bz += wz * kb
-  }
-  // Flying: the gyro's rate about the world vertical must match the GPS track rate on average.
+  // Standing: device quiet and GPS not moving.
+  const standing = s.still > 1 && v < 0.5
+  updateYawRun(s, standing, fxb, fyb, fzb, v, rate, aid, dt)
   const tr = aid.turnRateRadS
-  if (v > YAW_AID_MIN_MPS && tr - tr === 0) {
-    // World down in body = -u. Rate about it (right turn positive).
-    const yawRate = -(wx * s.ux + wy * s.uy + wz * s.uz)
-    const e = (yawRate - tr) * K_YAW * dt
-    s.bx -= e * s.ux; s.by -= e * s.uy; s.bz -= e * s.uz
-  }
-  if (s.bx > MAX_BIAS) s.bx = MAX_BIAS; if (s.bx < -MAX_BIAS) s.bx = -MAX_BIAS
-  if (s.by > MAX_BIAS) s.by = MAX_BIAS; if (s.by < -MAX_BIAS) s.by = -MAX_BIAS
-  if (s.bz > MAX_BIAS) s.bz = MAX_BIAS; if (s.bz < -MAX_BIAS) s.bz = -MAX_BIAS
+  updateBias(s, standing, wx, wy, wz, v, tr, dt)
 
   // Remove what GPS explains (the aircraft's own acceleration over the ground):
   //  - along the nose: d(ground speed)/dt
@@ -356,9 +422,7 @@ export function attitudeStep(
     s.bx -= KI * trust * ex * dt
     s.by -= KI * trust * ey * dt
     s.bz -= KI * trust * ez * dt
-    if (s.bx > MAX_BIAS) s.bx = MAX_BIAS; if (s.bx < -MAX_BIAS) s.bx = -MAX_BIAS
-    if (s.by > MAX_BIAS) s.by = MAX_BIAS; if (s.by < -MAX_BIAS) s.by = -MAX_BIAS
-    if (s.bz > MAX_BIAS) s.bz = MAX_BIAS; if (s.bz < -MAX_BIAS) s.bz = -MAX_BIAS
+    clampBias(s)
   }
   const ox = wx + kp * ex, oy = wy + kp * ey, oz = wz + kp * ez
   // A world-fixed vector seen from the rotating body: du/dt = u x omega.
@@ -369,10 +433,7 @@ export function attitudeStep(
   if (nn > 0) { nx /= nn; ny /= nn; nz /= nn; s.ux = nx; s.uy = ny; s.uz = nz }
   s.aligned += trust * dt
 
-  // Slip/skid ball: lateral specific force against the vertical one. The ball rolls opposite the lateral force.
-  const vert = -fzb
-  const ballNow = vert > 0.3 * G0 ? -fyb / vert : 0
-  s.ball += (ballNow - s.ball) * Math.min(1, dt / 0.8)
+  updateBall(s, fyb, fzb, dt)
   s.n += 1
 }
 
@@ -451,9 +512,14 @@ export function turnIndicatorAngleDeg(rateDegS: number): number {
  */
 export type TurnHealth = 'ok' | 'waiting' | 'slow' | 'no-data'
 
+/**
+ * `speedKts` is the last fix's. Slow is judged before staleness: a parked receiver's repeated fix is not
+ * re-published (useGps), so a standing aircraft gets no new fixes, and that is "slow", not a GPS failure.
+ */
 export function turnHealth(i: { nowMs: number; lastFixMs: number; speedKts: number; rateKnown: boolean }): TurnHealth {
-  if (i.lastFixMs === 0 || i.nowMs - i.lastFixMs > GPS_AID_STALE_MS) return 'no-data'
+  if (i.lastFixMs === 0) return 'no-data'
   if (i.speedKts < TURN_MIN_SPEED_KTS) return 'slow'
+  if (i.nowMs - i.lastFixMs > GPS_AID_STALE_MS) return 'no-data'
   if (!i.rateKnown) return 'waiting'
   return 'ok'
 }
@@ -527,12 +593,26 @@ export const AIRBORNE_SPEED_KTS = 40
 /** One GPS fix as the integrity monitor needs it. */
 export type AidFix = { tMs: number; speedKts: number; trackDeg: number }
 
+/** A fix time this far before the previous one is a clock step (receiver time corrected, a fallback clock that ran
+ *  ahead), not a stale fix: the history starts again instead of dropping every fix until the clock catches up. */
+export const FIX_CLOCK_STEP_MS = 3_000
+
+/**
+ * The fix history a fix with time `tMs` is appended to: null = drop it (the same fix again, or slightly older);
+ * an empty history after a backward clock step of more than FIX_CLOCK_STEP_MS.
+ */
+export function fixSequence<T extends { tMs: number }>(fixes: readonly T[], tMs: number): readonly T[] | null {
+  const prev = fixes[fixes.length - 1]
+  if (!prev || tMs > prev.tMs) return fixes
+  return prev.tMs - tMs > FIX_CLOCK_STEP_MS ? [] : null
+}
+
 /**
  * Bank a coordinated turn at this ground speed and track rate needs, degrees
  * (right positive). tan(bank) = V * omega / g.
  */
 export function coordinatedBankDeg(speedKts: number, trackRateDegS: number): number {
-  const v = speedKts * 0.514444
+  const v = speedKts * KT_TO_MPS
   return Math.atan((v * trackRateDegS * RAD) / G0) / RAD
 }
 
@@ -566,9 +646,9 @@ export const newMiscompare = (): MiscompareState => ({ badS: 0, goodS: 0, active
 export function updateMiscompare(
   st: MiscompareState, drawnRollDeg: number, gpsBankDeg: number | null, speedKts: number, dtS: number,
 ): MiscompareState {
-  if (gpsBankDeg == null || speedKts < AIRBORNE_SPEED_KTS || !Number.isFinite(drawnRollDeg)) {
-    return { badS: 0, goodS: st.goodS + dtS, active: st.active && st.goodS + dtS < MISCOMPARE_CLEAR_S }
-  }
+  // Nothing to compare (a gap in the fixes, slow): no evidence either way, so nothing changes. An active
+  // miscompare clears only on agreement actually seen, never on a gap.
+  if (gpsBankDeg == null || speedKts < AIRBORNE_SPEED_KTS || !Number.isFinite(drawnRollDeg)) return st
   const diff = Math.abs(drawnRollDeg - gpsBankDeg)
   const badS = diff > MISCOMPARE_DEG ? st.badS + dtS : Math.max(0, st.badS - dtS)
   const goodS = diff < MISCOMPARE_CLEAR_DEG ? st.goodS + dtS : 0

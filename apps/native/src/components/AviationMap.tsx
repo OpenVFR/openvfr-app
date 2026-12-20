@@ -3779,10 +3779,10 @@ export const AviationMap = React.memo(function AviationMap({
     // A box drawn over the map (the attitude indicator) is given from the view's bottom-left corner; in offset
     // coordinates (from the usable area's centre) the aircraft keeps clear of it.
     const av = followAvoid
-    // (The usable area ends at the container's bottom edge, which `bottom` is measured from.)
+    // The usable area ends bleedBottom above the container's bottom edge, which `bottom` is measured from.
     const avoid = av ? {
       x0: -viewW / 2 + av.left, x1: -viewW / 2 + av.left + av.width,
-      y0: usableH / 2 - av.bottom - av.height, y1: usableH / 2 - av.bottom,
+      y0: usableH / 2 + bleedBottom - av.bottom - av.height, y1: usableH / 2 + bleedBottom - av.bottom,
     } : null
     const offset = followOffset({ orientation: mapOrientation, trackDeg: gpsPosition.trackDeg, viewW, viewH: usableH, airborne: airborneRef.current, avoid })
 

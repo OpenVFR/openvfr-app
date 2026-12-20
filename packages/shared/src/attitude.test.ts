@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  mountYawFromRun, YAW_RUN_SECONDS, gravityAngleDeg, MOUNT_TURNED_DEG, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
+  mountYawFromRun, YAW_RUN_SECONDS, fixSequence, agedAid, AID_STALE_MS, levelCaptureStep, gravityAngleDeg, MOUNT_TURNED_DEG, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
   ALIGN_SECONDS, G0, attitudeHealth, attitudeStep, coordinatedBankDeg, healthDrawsAttitude, levelErrorDeg,
   mountFromGravity, newAttitudeState, newMiscompare, parseXatt, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   type AttitudeMount, type AttitudeState, type HealthInputs,
@@ -269,6 +269,15 @@ describe('GPS turn reference', () => {
     for (let i = 0; i < 6; i++) st = updateMiscompare(st, 29, 30, 100, 1)
     expect(st.active).toBe(false)
   })
+  it('a gap in the comparison neither clears nor raises a miscompare', () => {
+    let st = newMiscompare()
+    for (let i = 0; i < 13; i++) st = updateMiscompare(st, 0, 30, 100, 1)
+    expect(st.active).toBe(true)
+    for (let i = 0; i < 10; i++) st = updateMiscompare(st, 0, null, 100, 1)
+    expect(st.active).toBe(true)
+    for (let i = 0; i < 10; i++) st = updateMiscompare(st, 0, 0, 20, 1)
+    expect(st.active).toBe(true)
+  })
   it('a short slip does not flag', () => {
     let st = newMiscompare()
     for (let i = 0; i < 8; i++) st = updateMiscompare(st, 25, 0, 70, 1)
@@ -398,6 +407,8 @@ describe('GPS turn indicator', () => {
     expect(turnHealth({ ...b, lastFixMs: 0 })).toBe('no-data')
     expect(turnHealth({ ...b, lastFixMs: 3_000 })).toBe('no-data')
     expect(turnHealth({ ...b, speedKts: 12 })).toBe('slow')
+    // Parked: the receiver's repeated fix is not re-published, so the last one ages; still "slow", not a failure.
+    expect(turnHealth({ ...b, speedKts: 0, lastFixMs: 1_000 })).toBe('slow')
     expect(turnHealth({ ...b, rateKnown: false })).toBe('waiting')
   })
 })
@@ -411,5 +422,55 @@ describe('mount turned (total angle)', () => {
     // A ground slope of 8 degrees is not "turned".
     const slope: V3 = [Math.sin(8 * RAD) * G0, Math.cos(8 * RAD) * Math.cos(5 * RAD) * G0, Math.cos(8 * RAD) * Math.sin(5 * RAD) * G0]
     expect(gravityAngleDeg(...cradle, ...slope)!).toBeLessThan(MOUNT_TURNED_DEG)
+  })
+})
+
+describe('frozen GPS aid', () => {
+  // Braked to a stop: the last fix carried -2.4 m/s^2 and no new fix arrives (a parked receiver's repeated fix is
+  // not re-published). Applied for ever it would hold the horizon at atan(2.4 / g) = ~14 degrees of pitch.
+  const frozen = { speedMps: 0, accelMps2: -2.4, turnRateRadS: 0.05, atMs: 0 }
+  it('ages: acceleration and turn rate dropped past AID_STALE_MS, speed kept', () => {
+    expect(agedAid(frozen, AID_STALE_MS)).toBe(frozen)
+    const a = agedAid(frozen, AID_STALE_MS + 1)
+    expect(a.accelMps2).toBe(0)
+    expect(Number.isNaN(a.turnRateRadS)).toBe(true)
+    expect(a.speedMps).toBe(0)
+  })
+  it('parked with the aged aid the horizon stays level; with the frozen one it would not', () => {
+    const m = mountFor(20)
+    const runParked = (useAged: boolean) => {
+      const s = bankedState(0)
+      const g = toDevice(m, [0, 0, -G0])
+      for (let t = 0; t < 120; t += 0.02) {
+        const nowMs = 10_000 + t * 1000
+        attitudeStep(s, m, 0, 0, 0, g[0], g[1], g[2], 0.02, useAged ? agedAid(frozen, nowMs) : frozen)
+      }
+      return pitchOf(s)
+    }
+    expect(Math.abs(runParked(true))).toBeLessThan(0.5)
+    expect(Math.abs(runParked(false))).toBeGreaterThan(5)
+  })
+})
+
+describe('levelCaptureStep', () => {
+  it('low-passes the accelerometer and counts still seconds, reset by motion', () => {
+    const c = { lpx: 0, lpy: 0, lpz: 0, still: 0, n: 0 }
+    levelCaptureStep(c, 0, G0, 0, 0, 0.02, G0); c.n++
+    expect(c.lpy).toBe(G0)
+    for (let i = 0; i < 100; i++) { levelCaptureStep(c, 0, G0, 0, 0, 0.02, G0); c.n++ }
+    expect(c.still).toBeCloseTo(2.02, 1)
+    levelCaptureStep(c, 0, G0, 0, 10 * RAD, 0.02, G0)
+    expect(c.still).toBe(0)
+  })
+})
+
+describe('fixSequence', () => {
+  const h = [{ tMs: 1000 }, { tMs: 2000 }]
+  it('appends newer fixes, drops repeats and slightly older ones, restarts after a clock step back', () => {
+    expect(fixSequence(h, 3000)).toBe(h)
+    expect(fixSequence(h, 2000)).toBeNull()
+    expect(fixSequence(h, 1500)).toBeNull()
+    expect(fixSequence([{ tMs: 100_000 }], 50_000)).toEqual([])
+    expect(fixSequence([], 5)).toEqual([])
   })
 })

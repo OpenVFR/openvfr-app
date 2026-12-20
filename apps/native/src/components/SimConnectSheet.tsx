@@ -13,7 +13,6 @@
  *   Enter PC's LAN IP: ws://192.168.x.x:5104
  */
 
-import { isValidWsUrl } from '../utils/wsUrl'
 import React, { useState } from 'react'
 import {
   View, Text, TextInput, TouchableOpacity,
@@ -23,6 +22,7 @@ import { AppIcon } from './AppIcon'
 import type { SimStatus } from '../hooks/useSimInput'
 import { NativeSheet } from './NativeSheet'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
+import { isValidWsUrl } from '../utils/wsUrl'
 
 interface Props {
   simStatus:  SimStatus
@@ -142,7 +142,7 @@ export function SimConnectSheet({ simStatus, onStartUdp, onStartWs, onStop }: Pr
             )}
             <TouchableOpacity
               style={[styles.btn, styles.btnSecondary, (connected || !wsValid) && styles.btnDisabled]}
-              onPress={() => { if (wsValid) onStartWs(wsUrl.trim()) }}
+              onPress={() => onStartWs(wsUrl.trim())}
               disabled={connected || !wsValid}
             >
               <Text style={[styles.btnTxt, styles.btnTxtSecondary]}>Connect via WebSocket</Text>

@@ -7,11 +7,19 @@ import { useEffect, useState } from 'react'
 import { Gyroscope } from 'expo-sensors'
 
 let cached: boolean | null = null
-let pending: Promise<boolean> | null = null
+let pending: Promise<boolean | null> | null = null
 
-function check(): Promise<boolean> {
+function check(): Promise<boolean | null> {
   if (cached !== null) return Promise.resolve(cached)
-  pending ??= Gyroscope.isAvailableAsync().then((a) => (cached = !!a)).catch(() => (cached = false))
+  pending ??= Gyroscope.isAvailableAsync()
+    .then((a) => (cached = !!a))
+    .catch((err: unknown) => {
+      // Unknown, not "none": unknown already counts as possible, and the engine reports a missing sensor itself.
+      // A failed query must not hide the instrument for the whole app run. Asked again on the next mount.
+      console.warn('[useGyroAvailable] isAvailableAsync failed:', err)
+      pending = null
+      return null
+    })
   return pending
 }
 

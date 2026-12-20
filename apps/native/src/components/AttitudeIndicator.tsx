@@ -33,6 +33,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 import Svg, { Line, Path, Circle, G, Text as SvgText } from 'react-native-svg'
 import {
+  agedAid, fixSequence, levelCaptureStep, ATTITUDE_DRAW_MIN_MS, KT_TO_MPS,
   attitudeHealth, attitudeStep, coordinatedBankDeg, mountYawFromRun, YAW_REPORT_DEG, healthDrawsAttitude, healthExplanation, healthLabel,
   levelErrorDeg, mountFromGravity, newAttitudeState, newMiscompare, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   AIRBORNE_SPEED_KTS, ALIGN_SECONDS, MAX_PLAUSIBLE_RATE, SNAPSHOT_MS, MOUNT_MOVED_PITCH_DEG, MOUNT_MOVED_ROLL_DEG,
@@ -45,33 +46,22 @@ import { useAppActive } from '../hooks/useAppActive'
 import type { SimAttitudeSample } from '../hooks/useSimInput'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
+import { INSTRUMENT, FailCross, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 
-// Instrument colours: fixed, not themed -- an attitude indicator reads the same in every theme.
-const SKY = 'rgb(38, 120, 196)'
-const GROUND = 'rgb(122, 78, 38)'
-const MARK = 'rgb(255, 255, 255)'
-const SYMBOL = 'rgb(255, 196, 0)'
-const BEZEL = 'rgb(20, 22, 26)'
-const DEAD = 'rgb(48, 52, 58)'
-const RED = 'rgb(230, 40, 40)'
-const AMBER = 'rgb(255, 176, 0)'
+const { SKY, GROUND, MARK, SYMBOL, BEZEL, DEAD, RED, AMBER } = INSTRUMENT
 
 const SENSOR_INTERVAL_MS = 20
 /** Smallest attitude change that is drawn, degrees (about one dp of horizon movement at the largest size). */
 const DRAW_STEP_DEG = 0.2
-/**
- * At most one redraw per this many ms (~15 Hz). Every change of the card redraws the whole window, map included:
- * measured on a low-end tablet (release build), a 20 Hz simulator attitude cost ~14 % of a core on the render
- * thread and ~4 % on the UI thread. 15 Hz still reads as smooth motion for an instrument glanced at.
- */
-const DRAW_MIN_MS = 66
-/** Same stillness threshold as the filter: 3 deg/s. */
-const STILL_RATE = (3 * Math.PI) / 180
+/** Below this ground speed the aircraft is standing: no acceleration is applied from the last speed change. */
+const STANDING_KTS = 1
 const BANK_TICKS = [10, 20, 30, 45, 60]
 /** Snapshot of the filter for the JS side, sent from the UI thread every SNAPSHOT_MS. `atMs` is when the JS side
  *  received it (set in onSnapshot): staleness is judged on the thread that judges it. */
 type EngineSnapshot = {
+  /** The engine run that sent it (see runKey). */
+  key: string
   atMs: number; roll: number; pitch: number; aligning: boolean; implausible: boolean
   still: number; lpx: number; lpy: number; lpz: number
   /** Ground-run sums for the mount-yaw measurement (see @open-vfr/shared/attitude mountYawFromRun). */
@@ -99,16 +89,18 @@ type Props = {
   onUseTurn: () => void
 }
 
-export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
+export const AttitudeIndicator = memo(function AttitudeIndicator({
+  size, simAttitude, mount, onMountChange, aidPosition, gpsFlight, onHide, onUseTurn,
+}: Props) {
   const appActive = useAppActive()
   // While an external simulator drives the position, the picture is the simulator's or none: this device sits on
   // a desk and its attitude says nothing about the simulated aircraft. A simulator that sends no attitude (some
   // bridges send only the position) or stops sending it fails as "no sim data".
   // The packets themselves never re-render this component: they go straight into the shared values (below), and
   // the health check reads the store once a second.
-  const source: 'device' | 'sim' = p.simAttitude != null ? 'sim' : 'device'
+  const source: 'device' | 'sim' = simAttitude != null ? 'sim' : 'device'
   // The aircraft-symbol trim corrects this device's mount; a simulator's attitude is exact and gets none.
-  const trimDeg = source === 'device' ? (p.mount?.pitchTrimDeg ?? 0) : 0
+  const trimDeg = source === 'device' ? (mount?.pitchTrimDeg ?? 0) : 0
   const trim = useSharedValue(trimDeg)
   useEffect(() => { trim.value = trimDeg }, [trimDeg, trim])
 
@@ -116,74 +108,97 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
   const pitch = useSharedValue(0)
   const ball = useSharedValue(0)
 
-  // Simulator picture: written straight into the shared values, no React render per packet.
+  // Simulator picture: written straight into the shared values, no React render per packet. The last written
+  // values are kept here on the JS side: reading a shared value from JS is a blocking hop to the UI thread.
   useEffect(() => {
-    if (!p.simAttitude) return
-    // Same drawing limits as the device source (DRAW_MIN_MS is also the store's rate limit in useSimInput).
+    if (!simAttitude) return
+    let lastRoll = NaN, lastPitch = NaN
+    ball.value = 0
+    // Same drawing step as the device source (the store itself is rate-limited to ATTITUDE_DRAW_MIN_MS).
     const push = () => {
-      const s = p.simAttitude!.get()
+      const s = simAttitude.get()
       if (!s) return
-      if (Math.abs(s.rollDeg - roll.value) >= DRAW_STEP_DEG) roll.value = s.rollDeg
-      if (Math.abs(s.pitchDeg - pitch.value) >= DRAW_STEP_DEG) pitch.value = s.pitchDeg
-      if (ball.value !== 0) ball.value = 0
+      if (!(Math.abs(s.rollDeg - lastRoll) < DRAW_STEP_DEG)) { roll.value = s.rollDeg; lastRoll = s.rollDeg }
+      if (!(Math.abs(s.pitchDeg - lastPitch) < DRAW_STEP_DEG)) { pitch.value = s.pitchDeg; lastPitch = s.pitchDeg }
     }
     push()
-    return p.simAttitude.subscribe(push)
-  }, [p.simAttitude, roll, pitch, ball])
+    return simAttitude.subscribe(push)
+  }, [simAttitude, roll, pitch, ball])
+
+  // ── Engine runs ────────────────────────────────────────────────────────
+  // One run per level (and mount-yaw correction), per source and per return to the foreground. Snapshots carry the
+  // run's key: one a stopped run had already queued for the JS thread is dropped instead of restoring old state.
+  const leveled = useMemo(() => {
+    if (!mount) return null
+    const r = mountFromGravity(mount.gx, mount.gy, mount.gz, mount.yawDeg ?? 0)
+    return r.ok ? r.mount : null
+  }, [mount])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new timestamp on each return to the foreground
+  const resumedAt = useMemo(() => Date.now(), [appActive, source])
+  const runKey = `${mount?.at ?? 0}:${mount?.yawDeg ?? 0}@${resumedAt}`
+  const runKeyRef = useRef(runKey)
+  runKeyRef.current = runKey
 
   // ── GPS aiding (once per real fix) ─────────────────────────────────────
   const aid = useSharedValue<AttitudeAid>({ speedMps: 0, accelMps2: 0, turnRateRadS: NaN })
-  const fixesRef = useRef<AidFix[]>([])
+  const fixesRef = useRef<readonly AidFix[]>([])
   const lastFixRef = useRef<{ tMs: number; speedKts: number }>({ tMs: 0, speedKts: 0 })
   const miscompareRef = useRef<MiscompareState>(newMiscompare())
   const snapRef = useRef<EngineSnapshot | null>(null)
   /** When the device sensors were last (re)started, for the start grace. */
   const startedRef = useRef(Date.now())
   useEffect(() => {
-    const pos = p.aidPosition
+    const pos = aidPosition
     if (!pos) {
       fixesRef.current = []
       aid.value = { speedMps: 0, accelMps2: 0, turnRateRadS: NaN }
       return
     }
     // Rates from the receiver's own fix times (arrival times bunch up when the JS thread is busy); freshness from
-    // the arrival time, on the same clock as the health check.
-    const now = pos.fixTimeMs ?? Date.now()
-    const prev = fixesRef.current[fixesRef.current.length - 1]
-    if (prev && now <= prev.tMs) return  // the same fix again, or an older one
-    const fix: AidFix = { tMs: now, speedKts: pos.noSpeed ? 0 : pos.speedKts, trackDeg: pos.trackDeg }
-    fixesRef.current = [...fixesRef.current.filter((f) => now - f.tMs <= 4_000), fix]
-    lastFixRef.current = { tMs: Date.now(), speedKts: fix.speedKts }
-    const dtS = prev ? (now - prev.tMs) / 1000 : 0
+    // the arrival time, on the same clock as the health check and the worklet's aid aging.
+    const t = pos.fixTimeMs ?? Date.now()
+    const history = fixSequence(fixesRef.current, t)
+    if (!history) return  // the same fix again, or slightly older
+    const prev = history[history.length - 1]
+    const speedKts = pos.noSpeed ? 0 : pos.speedKts
+    const fix: AidFix = { tMs: t, speedKts, trackDeg: pos.trackDeg }
+    fixesRef.current = [...history.filter((f) => t - f.tMs <= 4_000), fix]
+    lastFixRef.current = { tMs: Date.now(), speedKts }
+    const dtS = prev ? (t - prev.tMs) / 1000 : 0
     // Up to 6 s between fixes (a busy JS thread, a missed fix): still the mean acceleration over that span.
-    const accel = prev && dtS > 0.5 && dtS <= 6 ? ((fix.speedKts - prev.speedKts) * 0.514444) / dtS : 0
-    const rate = fix.speedKts >= AIRBORNE_SPEED_KTS / 2 ? trackRateDegS(fixesRef.current) : null
+    // Standing (under STANDING_KTS): no acceleration, whatever the last speed change (the braking to a stop).
+    const accel = prev && dtS > 0.5 && dtS <= 6 && speedKts >= STANDING_KTS ? ((speedKts - prev.speedKts) * KT_TO_MPS) / dtS : 0
+    const rate = speedKts >= AIRBORNE_SPEED_KTS / 2 ? trackRateDegS(fixesRef.current) : null
     aid.value = {
-      speedMps: fix.speedKts * 0.514444,
+      speedMps: speedKts * KT_TO_MPS,
       accelMps2: Math.max(-5, Math.min(5, accel)),
       turnRateRadS: rate == null ? NaN : (rate * Math.PI) / 180,
+      // Aged in the worklet (agedAid): no new fix for AID_STALE_MS and the acceleration and turn rate stop applying.
+      atMs: Date.now(),
     }
     // Independent cross-check: the bank the GPS turn implies against the bank drawn.
     const snap = snapRef.current
     if (snap && source === 'device') {
-      const gpsBank = rate == null ? null : coordinatedBankDeg(fix.speedKts, rate)
-      miscompareRef.current = updateMiscompare(miscompareRef.current, snap.roll, gpsBank, fix.speedKts, Math.min(3, dtS || 1))
+      const gpsBank = rate == null ? null : coordinatedBankDeg(speedKts, rate)
+      miscompareRef.current = updateMiscompare(miscompareRef.current, snap.roll, gpsBank, speedKts, Math.min(3, dtS || 1))
     }
-  }, [p.aidPosition, aid, source])
+  }, [aidPosition, aid, source])
 
-  // ── Health (once a second while shown) ─────────────────────────────────
-  const leveled = useMemo(() => {
-    if (!p.mount) return null
-    const r = mountFromGravity(p.mount.gx, p.mount.gy, p.mount.gz, p.mount.yawDeg ?? 0)
-    return r.ok ? r.mount : null
-  }, [p.mount])
+  // ── Health (once a second while shown and in front) ────────────────────
   const [sensorsAvailable, setSensorsAvailable] = useState(true)
   const [health, setHealth] = useState<AttitudeHealth>({ state: 'starting' })
-  const [mountMoved, setMountMoved] = useState(false)
-  /** Mount yaw measured on the last ground run with the current mount, degrees (null = no verdict yet). */
+  /** Mount yaw measured on the last ground run of this run, degrees (null = no verdict yet). */
   const [runYaw, setRunYaw] = useState<number | null>(null)
+  /** Held states: changed only by a still sample (or reset by a new run), never by handling or vibration. */
+  const mountMovedRef = useRef(false)
+  const mountTurnedRef = useRef(false)
+  const runYawRef = useRef<number | null>(null)
+  // What evaluate reads, so its timer is created once per run, not on every fix or state change.
+  const live = useRef({ simAttitude, gpsFlight, aidPosition, mount, leveled, sensorsAvailable, source })
+  live.current = { simAttitude, gpsFlight, aidPosition, mount, leveled, sensorsAvailable, source }
   const lastEvalRef = useRef(0)
   const evaluate = useCallback(() => {
+    const L = live.current
     const now = Date.now()
     // This timer itself ran late: the JS thread was blocked, and snapshots queued behind it have not been delivered
     // yet. Judge on the next tick instead of flashing a sensor failure that was only a busy JS thread.
@@ -191,77 +206,85 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
     lastEvalRef.current = now
     if (stalled) return
     const snap = snapRef.current
-    const simNow = p.simAttitude?.get() ?? null
-    // Parked (a real GPS flight, a fresh fix says stationary) and the device still: is it where it was leveled?
+    const simNow = L.simAttitude?.get() ?? null
+    // Parked (a real GPS flight, a fix says stationary) and the device still: is it where it was leveled?
     // Not in the simulators: there the device is not in an aircraft at all.
-    let moved = p.gpsFlight ? mountMoved : false
-    if (!p.gpsFlight && mountMoved) setMountMoved(false)
     // (A parked receiver repeats the same fix, which useGps does not re-publish: no freshness test here.)
-    const parked = p.gpsFlight && p.aidPosition != null && !p.aidPosition.noSpeed && p.aidPosition.speedKts < 2
-    if (leveled && snap && snap.still > 5 && parked) {
-      const e = levelErrorDeg(leveled, snap.lpx, snap.lpy, snap.lpz)
-      moved = e != null && (Math.abs(e.roll) > MOUNT_MOVED_ROLL_DEG || Math.abs(e.pitch) > MOUNT_MOVED_PITCH_DEG)
-      if (moved !== mountMoved) setMountMoved(moved)
+    if (!L.gpsFlight) mountMovedRef.current = false
+    const parked = L.gpsFlight && L.aidPosition != null && !L.aidPosition.noSpeed && L.aidPosition.speedKts < 2
+    if (L.leveled && snap && snap.still > 5 && parked) {
+      const e = levelErrorDeg(L.leveled, snap.lpx, snap.lpy, snap.lpz)
+      mountMovedRef.current = e != null && (Math.abs(e.roll) > MOUNT_MOVED_ROLL_DEG || Math.abs(e.pitch) > MOUNT_MOVED_PITCH_DEG)
     }
     // Held still far from its level at any time: turned in the mount (portrait <-> landscape, flipped, re-seated).
-    let turned = false
-    if (leveled && p.mount && snap && snap.still > 2) {
-      const a = gravityAngleDeg(snap.lpx, snap.lpy, snap.lpz, p.mount.gx, p.mount.gy, p.mount.gz)
-      turned = a != null && a > MOUNT_TURNED_DEG
+    // Latched: vibration or handling (no still sample) keeps the verdict instead of drawing the picture again.
+    if (L.leveled && L.mount && snap && snap.still > 2) {
+      const a = gravityAngleDeg(snap.lpx, snap.lpy, snap.lpz, L.mount.gx, L.mount.gy, L.mount.gz)
+      if (a != null) mountTurnedRef.current = a > MOUNT_TURNED_DEG
     }
-    if (source === 'device' && snap) {
+    if (L.source === 'device' && snap) {
       const y = mountYawFromRun(snap)
       if (y != null) {
         const r = Math.round(y)
-        setRunYaw((prev) => (prev === r ? prev : r))
+        if (runYawRef.current !== r) { runYawRef.current = r; setRunYaw(r) }
       }
     }
-    const angled = source === 'device' && runYaw != null && Math.abs(runYaw) >= YAW_REPORT_DEG
+    const angled = L.source === 'device' && runYawRef.current != null && Math.abs(runYawRef.current) >= YAW_REPORT_DEG
     const h = attitudeHealth({
       nowMs: now,
-      source,
-      sensorsAvailable,
-      leveled: leveled != null,
-      lastSampleMs: source === 'sim' ? (simNow?.atMs ?? 0) : (snap?.atMs ?? 0),
+      source: L.source,
+      sensorsAvailable: L.sensorsAvailable,
+      leveled: L.leveled != null,
+      lastSampleMs: L.source === 'sim' ? (simNow?.atMs ?? 0) : (snap?.atMs ?? 0),
       startedMs: startedRef.current,
       aligning: snap?.aligning ?? true,
       implausible: snap?.implausible ?? false,
-      gpsFlight: p.gpsFlight,
+      gpsFlight: L.gpsFlight,
       lastFixMs: lastFixRef.current.tMs,
       lastFixSpeedKts: lastFixRef.current.speedKts,
       miscompare: miscompareRef.current.active,
-      mountMoved: moved,
-      mountTurned: turned,
+      mountMoved: mountMovedRef.current,
+      mountTurned: mountTurnedRef.current,
       mountAngled: angled,
     })
     setHealth((prev) => (sameHealth(prev, h) ? prev : h))
-  }, [p.simAttitude, p.gpsFlight, p.aidPosition, leveled, sensorsAvailable, source, mountMoved, runYaw])
-  useEffect(() => {
-    evaluate()
-    const t = setInterval(evaluate, 1000)
-    return () => clearInterval(t)
-  }, [evaluate])
+  }, [])
 
-  // A new level, a new source or a return from the background starts a fresh alignment.
-  const engineKey = `${p.mount?.at ?? 0}:${p.mount?.yawDeg ?? 0}`
+  // A new run (level, yaw correction, source, return to the foreground) starts a fresh alignment. Declared before
+  // the timer effect so the immediate evaluation below already sees the reset.
   useEffect(() => {
     snapRef.current = null
     miscompareRef.current = newMiscompare()
     startedRef.current = Date.now()
+    mountMovedRef.current = false
+    mountTurnedRef.current = false
+    runYawRef.current = null
     setRunYaw(null)
-  }, [engineKey, appActive, source])
+  }, [runKey])
+  // Only in front: in the background nothing is judged, and on return the state is evaluated at once (STARTING),
+  // not left at whatever the sensors' pause made of it.
+  useEffect(() => {
+    if (!appActive) return
+    lastEvalRef.current = 0
+    evaluate()
+    const t = setInterval(evaluate, 1000)
+    return () => clearInterval(t)
+  }, [appActive, runKey, evaluate])
 
-  const onSnapshot = useCallback((s: EngineSnapshot) => { snapRef.current = { ...s, atMs: Date.now() } }, [])
+  const onSnapshot = useCallback((s: EngineSnapshot) => {
+    if (s.key !== runKeyRef.current) return  // from a run that has ended
+    snapRef.current = { ...s, atMs: Date.now() }
+  }, [])
 
   const [sheetOpen, setSheetOpen] = useState(false)
   const [levelMsg, setLevelMsg] = useState<string | null>(null)
   const setLevel = useCallback(() => {
     const snap = snapRef.current
-    if (!snap || Date.now() - snap.atMs > 2_000) { setLevelMsg('No motion sensor data yet.'); return }
+    if (!snap || Date.now() - snap.atMs > 2_000) { setLevelMsg('Reading the motion sensors: hold still and try again in two seconds.'); return }
     if (snap.still < 2) { setLevelMsg('Hold still: the device (and aircraft) must be steady for two seconds.'); return }
     const fixes = fixesRef.current
     const last = fixes[fixes.length - 1]
-    if (p.gpsFlight && last && last.speedKts >= AIRBORNE_SPEED_KTS) {
+    if (gpsFlight && last && last.speedKts >= AIRBORNE_SPEED_KTS) {
       const rate = trackRateDegS(fixes)
       if (rate == null || Math.abs(rate) > 1) { setLevelMsg('Fly straight and level (constant track and altitude), then set level.'); return }
     }
@@ -273,22 +296,21 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
       return
     }
     // A new level is a new position: any mount-yaw correction is dropped and measured again on the next takeoff.
-    p.onMountChange({ gx: snap.lpx, gy: snap.lpy, gz: snap.lpz, pitchTrimDeg: p.mount?.pitchTrimDeg ?? 0, at: Date.now() })
-    setMountMoved(false)
+    onMountChange({ gx: snap.lpx, gy: snap.lpy, gz: snap.lpz, pitchTrimDeg: mount?.pitchTrimDeg ?? 0, at: Date.now() })
     setLevelMsg('Level set. The horizon aligns in a few seconds.')
-  }, [p])
+  }, [gpsFlight, mount, onMountChange])
 
   const adjustTrim = useCallback((d: number) => {
-    if (!p.mount) return
-    const v = Math.max(-TRIM_LIMIT, Math.min(TRIM_LIMIT, (p.mount.pitchTrimDeg ?? 0) + d))
-    p.onMountChange({ ...p.mount, pitchTrimDeg: v })
-  }, [p])
+    if (!mount) return
+    const v = Math.max(-TRIM_LIMIT, Math.min(TRIM_LIMIT, (mount.pitchTrimDeg ?? 0) + d))
+    onMountChange({ ...mount, pitchTrimDeg: v })
+  }, [mount, onMountChange])
 
   const applyYaw = useCallback(() => {
-    if (!p.mount || runYaw == null) return
-    const yaw = ((((p.mount.yawDeg ?? 0) + runYaw) % 360) + 540) % 360 - 180
-    p.onMountChange({ ...p.mount, yawDeg: yaw })
-  }, [p, runYaw])
+    if (!mount || runYaw == null) return
+    const yaw = ((((mount.yawDeg ?? 0) + runYaw) % 360) + 540) % 360 - 180
+    onMountChange({ ...mount, yawDeg: yaw })
+  }, [mount, onMountChange, runYaw])
 
   const draws = healthDrawsAttitude(health)
   const label = healthLabel(health)
@@ -300,11 +322,12 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
   return (
     <>
       {source === 'device' && appActive && leveled && (
-        <DeviceAttitudeEngine key={engineKey} mount={leveled} aid={aid} roll={roll} pitch={pitch} ball={ball} onSnapshot={onSnapshot} onAvailable={setSensorsAvailable} />
+        <DeviceAttitudeEngine key={runKey} runKey={runKey} mount={leveled} aid={aid} roll={roll} pitch={pitch} ball={ball} onSnapshot={onSnapshot} onAvailable={setSensorsAvailable} />
       )}
-      {/* Not leveled: the engine still runs (without a mount) so "set level" has a sample to take. */}
-      {source === 'device' && appActive && !leveled && (
-        <LevelSampler onSnapshot={onSnapshot} onAvailable={setSensorsAvailable} />
+      {/* Not leveled yet: only while the sheet is open does a sampler run, so "Set level now" has a sample to take
+          (it needs two still seconds anyway). Never leveled costs no sensor for the rest of the flight. */}
+      {source === 'device' && appActive && !leveled && sheetOpen && (
+        <LevelSampler runKey={runKey} onSnapshot={onSnapshot} onAvailable={setSensorsAvailable} />
       )}
       <TouchableOpacity
         activeOpacity={0.85}
@@ -314,7 +337,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
         testID="attitude-indicator"
       >
         <AttitudeFace
-          size={p.size} roll={roll} pitch={pitch} ball={ball} trim={trim}
+          size={size} roll={roll} pitch={pitch} ball={ball} trim={trim}
           draws={draws} tone={tone} label={label} sourceLabel={source === 'sim' ? 'SIM' : 'DEVICE · EXP'}
         />
       </TouchableOpacity>
@@ -323,14 +346,14 @@ export const AttitudeIndicator = memo(function AttitudeIndicator(p: Props) {
         onClose={() => setSheetOpen(false)}
         health={health}
         source={source}
-        mount={p.mount}
+        mount={mount}
         levelMsg={levelMsg}
         onSetLevel={setLevel}
         onTrim={adjustTrim}
         runYaw={runYaw}
         onApplyYaw={applyYaw}
-        onUseTurn={() => { setSheetOpen(false); p.onUseTurn() }}
-        onHide={() => { setSheetOpen(false); p.onHide() }}
+        onUseTurn={() => { setSheetOpen(false); onUseTurn() }}
+        onHide={() => { setSheetOpen(false); onHide() }}
       />
     </>
   )
@@ -381,7 +404,8 @@ function useReportAvailable(available: boolean, onAvailable: (a: boolean) => voi
   useEffect(() => { onAvailable(available) }, [available, onAvailable])
 }
 
-const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, roll, pitch, ball, onSnapshot, onAvailable }: {
+const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ runKey, mount, aid, roll, pitch, ball, onSnapshot, onAvailable }: {
+  runKey: string
   mount: AttitudeMount
   aid: SharedValue<AttitudeAid>
   roll: SharedValue<number>; pitch: SharedValue<number>; ball: SharedValue<number>
@@ -403,7 +427,8 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
       if (prevT === 0) return
       const l = acc.value as SpecificForce, gr = grav.value as SpecificForce
       if (!l || !gr || !g) return  // no sample yet (the patched sensor id starts without a value)
-      const a = aid.value
+      // Without a new fix for AID_STALE_MS the last acceleration and turn rate stop applying (dropout; parked).
+      const a = agedAid(aid.value, now)
       const dt = (now - prevT) / 1000
       // In place: the state object lives on the UI thread and is never copied per sample.
       state.modify((st) => {
@@ -414,7 +439,7 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
       const s = state.value
       // Only real changes reach the view: a still device (or steady flight) then draws nothing new per sample.
       const r = rollOf(s), pt = pitchOf(s)
-      if (now - lastDraw.value >= DRAW_MIN_MS) {
+      if (now - lastDraw.value >= ATTITUDE_DRAW_MIN_MS) {
         let drew = false
         if (Math.abs(r - roll.value) >= DRAW_STEP_DEG) { roll.value = r; drew = true }
         if (Math.abs(pt - pitch.value) >= DRAW_STEP_DEG) { pitch.value = pt; drew = true }
@@ -424,7 +449,7 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
       if (now - lastPush.value >= SNAPSHOT_MS) {
         lastPush.value = now
         scheduleOnRN(onSnapshot, {
-          atMs: now, roll: r, pitch: pt, aligning: s.aligned < ALIGN_SECONDS,
+          key: runKey, atMs: now, roll: r, pitch: pt, aligning: s.aligned < ALIGN_SECONDS,
           implausible: s.peakRate > MAX_PLAUSIBLE_RATE, still: s.still, lpx: s.lpx, lpy: s.lpy, lpz: s.lpz,
           runX: s.runX, runY: s.runY, runDv: s.runDv, runT: s.runT,
         })
@@ -434,11 +459,13 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ mount, aid, ro
   return null
 })
 
-/** Before the first level: only the low-pass and stillness the level capture needs (no attitude). */
-const LevelSampler = memo(function LevelSampler({ onSnapshot, onAvailable }: { onSnapshot: (s: EngineSnapshot) => void; onAvailable: (a: boolean) => void }) {
+/** Before the first level (while the sheet is open): only the level capture (no attitude). */
+const LevelSampler = memo(function LevelSampler({ runKey, onSnapshot, onAvailable }: {
+  runKey: string; onSnapshot: (s: EngineSnapshot) => void; onAvailable: (a: boolean) => void
+}) {
   const { gyro, acc: accel, grav, available } = useSpecificForceSensors()
   useReportAvailable(available, onAvailable)
-  const acc = useSharedValue({ lpx: 0, lpy: 0, lpz: 0, still: 0, n: 0, t: 0, push: 0 })
+  const cap = useSharedValue({ lpx: 0, lpy: 0, lpz: 0, still: 0, n: 0, t: 0, push: 0 })
   useAnimatedReaction(
     () => gyro.sensor.value,
     (g) => {
@@ -447,24 +474,22 @@ const LevelSampler = memo(function LevelSampler({ onSnapshot, onAvailable }: { o
       if (!l || !gr || !g) return
       const ax = -(l.x + gr.x), ay = -(l.y + gr.y), az = -(l.z + gr.z)
       const rate = Math.hypot(g.x, g.y, g.z)
-      acc.modify((a) => {
+      cap.modify((c) => {
         'worklet'
-        const dt = a.t === 0 ? 0 : Math.min(0.25, (now - a.t) / 1000)
-        a.t = now
-        const k = a.n === 0 ? 1 : Math.min(1, dt / 1.0)
-        a.lpx += (ax - a.lpx) * k; a.lpy += (ay - a.lpy) * k; a.lpz += (az - a.lpz) * k
-        const gNorm = Math.hypot(a.lpx, a.lpy, a.lpz) || 1
-        const dev = Math.hypot(ax - a.lpx, ay - a.lpy, az - a.lpz) / gNorm
-        a.still = rate < STILL_RATE && dev < 0.03 ? a.still + dt : 0
-        a.n += 1
-        return a
+        const dt = c.t === 0 ? 0 : Math.min(0.25, (now - c.t) / 1000)
+        c.t = now
+        // The filter's own level capture, so "set level" and the filter judge stillness the same way.
+        levelCaptureStep(c, ax, ay, az, rate, dt, Math.hypot(ax, ay, az) || 1)
+        c.n += 1
+        return c
       }, false)
-      const a = acc.value
-      if (now - a.push >= SNAPSHOT_MS) {
-        acc.modify((v) => { 'worklet'; v.push = now; return v }, false)
+      // (Read back after the step: a nested worklet captures variables by value, so it cannot set a flag here.)
+      const c = cap.value
+      if (now - c.push >= SNAPSHOT_MS) {
+        cap.modify((v) => { 'worklet'; v.push = now; return v }, false)
         scheduleOnRN(onSnapshot, {
-          atMs: now, roll: 0, pitch: 0, aligning: true, implausible: false,
-          still: a.still, lpx: a.lpx, lpy: a.lpy, lpz: a.lpz, runX: 0, runY: 0, runDv: 0, runT: 0,
+          key: runKey, atMs: now, roll: 0, pitch: 0, aligning: true, implausible: false,
+          still: c.still, lpx: c.lpx, lpy: c.lpy, lpz: c.lpz, runX: 0, runY: 0, runDv: 0, runT: 0,
         })
       }
     },
@@ -522,10 +547,7 @@ const AttitudeFace = memo(function AttitudeFace({ size, roll, pitch, ball, trim,
       {label !== '' && (
         <View style={{ position: 'absolute', left: 0, right: 0, top: tone === 'red' || tone === 'grey' ? r - labelSize : r * 1.32, alignItems: 'center' }} pointerEvents="none">
           <Text
-            style={{
-              color: tone === 'red' ? RED : tone === 'amber' ? AMBER : MARK, fontSize: labelSize, fontWeight: '800',
-              backgroundColor: 'rgba(0,0,0,0.72)', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 3, overflow: 'hidden',
-            }}
+            style={annunciationStyle(tone === 'red' ? RED : tone === 'amber' ? AMBER : MARK, labelSize)}
             allowFontScaling={false} numberOfLines={1}
           >{label}</Text>
         </View>
@@ -622,16 +644,6 @@ function MiniatureAircraft({ size }: { size: number }) {
         <Path d={`M ${r + w} ${r - th / 2} L ${r + gap} ${r - th / 2} L ${r + gap} ${r + drop} L ${r + gap + th} ${r + drop} L ${r + gap + th} ${r + th / 2} L ${r + w} ${r + th / 2} Z`} fill={SYMBOL} />
         <Circle cx={r} cy={r} r={th * 0.7} fill={SYMBOL} />
       </G>
-    </Svg>
-  )
-}
-
-function FailCross({ size }: { size: number }) {
-  const m = size * 0.2
-  return (
-    <Svg width={size} height={size} style={{ position: 'absolute', left: -2, top: -2 }} pointerEvents="none">
-      <Line x1={m} y1={m} x2={size - m} y2={size - m} stroke={RED} strokeWidth={4} />
-      <Line x1={size - m} y1={m} x2={m} y2={size - m} stroke={RED} strokeWidth={4} />
     </Svg>
   )
 }
@@ -734,24 +746,11 @@ function sideText(deg: number): string {
 }
 
 const makeStyles = (t: typeof theme) => ({
+  ...makeInstrumentSheetStyles(t),
   yawBox: { gap: t.space2 },
-  body: { padding: t.space4, gap: t.space3 },
-  status: { color: t.textPrimary, fontSize: t.textLg, fontWeight: '800' as const },
-  statusAmber: { color: t.accentYellow },
-  statusRed: { color: t.statusDanger },
-  text: { color: t.textSecondary, fontSize: t.textMd },
-  hint: { color: t.textMuted, fontSize: t.textSm },
-  note: { color: t.textPrimary, fontSize: t.textSm, fontWeight: '600' as const },
-  primaryBtn: { backgroundColor: t.accentBlue, borderRadius: t.radiusMd, paddingVertical: t.space3, alignItems: 'center' as const },
-  primaryBtnTxt: { color: '#fff', fontSize: t.textMd, fontWeight: '700' as const },
-  secondaryBtn: { borderWidth: 1, borderColor: t.borderStrong, borderRadius: t.radiusMd, paddingVertical: t.space3, paddingHorizontal: t.space3, alignItems: 'center' as const },
-  secondaryBtnTxt: { color: t.textPrimary, fontSize: t.textMd, fontWeight: '600' as const, textAlign: 'center' as const },
   trimRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: t.space3 },
   trimLabel: { color: t.textSecondary, fontSize: t.textMd, flex: 1 },
   trimBtn: { width: 40, height: 36, borderRadius: t.radiusMd, borderWidth: 1, borderColor: t.borderStrong, alignItems: 'center' as const, justifyContent: 'center' as const },
   trimBtnTxt: { color: t.textPrimary, fontSize: t.textLg, fontWeight: '700' as const },
   trimValue: { color: t.textPrimary, fontSize: t.textMd, fontWeight: '700' as const, minWidth: 36, textAlign: 'center' as const },
-  warnBox: { borderWidth: 1, borderColor: t.accentYellow, borderRadius: t.radiusMd, padding: t.space3, gap: t.space1 },
-  warnTitle: { color: t.accentYellow, fontSize: t.textMd, fontWeight: '700' as const },
-  warnText: { color: t.textSecondary, fontSize: t.textSm },
 })

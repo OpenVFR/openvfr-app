@@ -158,6 +158,10 @@ const NO_KEYS: ReadonlySet<string> = new Set()
 const AUTO_DISMISS_MS = 30_000
 const PLANNING_NOTICE_MS = 10_000
 
+/** Height of the "n recent" alert-history pill in the map's bottom-left corner (dp). Others placed in that
+ *  corner (the flight instrument) stack above it. */
+export const ALERT_HISTORY_PILL_H = 26
+
 export function NotificationCenter({
   airspaceAlerts, onDismissAirspace,
   obstructionAlerts, onDismissObstruction,
@@ -546,10 +550,11 @@ function makeStyles(theme: ScaledTheme) {
     position:       'absolute',
     left:           0,
     bottom:         0,
+    height:         ALERT_HISTORY_PILL_H,
+    justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.7)',
     borderRadius:   theme.radiusMd,
     paddingHorizontal: 10,
-    paddingVertical: 5,
   },
   recentText: { color: theme.textMuted, fontSize: 11 },
   historyRow: {

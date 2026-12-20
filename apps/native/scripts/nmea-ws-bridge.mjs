@@ -166,7 +166,9 @@ const tcpServer = createTcpServer(socket => {
       const s = line.trim()
       // Accept $GP* (single-constellation GPS) and $GN* (multi-constellation GNSS)
       // XATT (simulator attitude) passes through as well.
-      if (s.startsWith('$GP') || s.startsWith('$GN') || s.startsWith('XATT')) {
+      if (s.startsWith('XATT')) {
+        forwardAttitude(s)
+      } else if (s.startsWith('$GP') || s.startsWith('$GN')) {
         broadcast(s)
       }
     }
@@ -176,15 +178,25 @@ const tcpServer = createTcpServer(socket => {
   socket.on('error', () => {})
 })
 
+/** XATT attitude lines are forwarded at most this often (ms): the app's own redraw limit, ~15 Hz. */
+const ATTITUDE_MIN_MS = 66
+let lastAttitudeAt = 0
+function forwardAttitude(line) {
+  const now = Date.now()
+  if (now - lastAttitudeAt < ATTITUDE_MIN_MS) return
+  lastAttitudeAt = now
+  broadcast(line)
+}
+
 // ── UDP server — receives X-Plane XGPS broadcast (port 49002) ──────────────
 const udpSocket = createUdpSocket('udp4')
 let udpPeerLogged = false
 
 udpSocket.on('message', (msg, rinfo) => {
   const text = msg.toString('utf8').replace(/\0+$/, '').trim()
-  // Attitude goes through unchanged (the app's attitude indicator reads it, rate-limited there); there is no NMEA
-  // sentence for it.
-  if (text.startsWith('XATT')) { broadcast(text); return }
+  // Attitude goes through unchanged (there is no NMEA sentence for it), at most ~15 Hz: the app draws no faster, and
+  // each message wakes its JS thread even when no instrument shows it.
+  if (text.startsWith('XATT')) { forwardAttitude(text); return }
   if (!text.startsWith('XGPS')) return  // ignore unknown packets
 
   if (!udpPeerLogged) {

@@ -16,18 +16,15 @@ import React, { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity } from 'react-native'
 import Svg, { Line, Path, Circle, Text as SvgText } from 'react-native-svg'
 import {
-  coordinatedBankDeg, trackRateDegS, turnHealth, turnIndicatorAngleDeg,
+  coordinatedBankDeg, fixSequence, trackRateDegS, turnHealth, turnIndicatorAngleDeg,
   TURN_MARK_DEG, TURN_MIN_SPEED_KTS, type AidFix, type TurnHealth,
 } from '@open-vfr/shared/attitude'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
+import { INSTRUMENT, FailCross, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
-const FACE = 'rgb(20, 22, 26)'
-const MARK = 'rgb(255, 255, 255)'
-const SYMBOL = 'rgb(255, 196, 0)'
-const DEAD = 'rgb(48, 52, 58)'
-const RED = 'rgb(230, 40, 40)'
+const { BEZEL: FACE, MARK, SYMBOL, DEAD, RED } = INSTRUMENT
 
 /** Smallest tilt change redrawn (each redraw repaints the window). */
 const DRAW_STEP_DEG = 0.5
@@ -45,7 +42,7 @@ type Props = {
 }
 
 export const TurnIndicator = memo(function TurnIndicator({ size, position, sourceLabel, onUseAttitude, onHide }: Props) {
-  const fixesRef = useRef<AidFix[]>([])
+  const fixesRef = useRef<readonly AidFix[]>([])
   const lastFixRef = useRef(0)
   const lastRateAtRef = useRef(0)
   const [rate, setRate] = useState<number | null>(null)
@@ -54,10 +51,11 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
   useEffect(() => {
     if (!position) return
     const t = position.fixTimeMs ?? Date.now()
-    const prev = fixesRef.current[fixesRef.current.length - 1]
-    if (prev && t <= prev.tMs) return
+    // Repeats and slightly older fixes are dropped; a clock step back starts a new history.
+    const history = fixSequence(fixesRef.current, t)
+    if (!history) return
     lastFixRef.current = Date.now()
-    const fixes = [...fixesRef.current.filter((f) => t - f.tMs <= 6_000), { tMs: t, speedKts: position.speedKts, trackDeg: position.trackDeg }]
+    const fixes = [...history.filter((f) => t - f.tMs <= 6_000), { tMs: t, speedKts: position.speedKts, trackDeg: position.trackDeg }]
     fixesRef.current = fixes
     // From the newest fix back to the most recent one at least 2 s older: the shortest span that gives a usable
     // rate (least lag), whatever the spacing of the fixes.
@@ -110,15 +108,10 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
               {symbol}
             </View>
           )}
-          {health === 'no-data' && (
-            <Svg width={size} height={size} style={{ position: 'absolute', left: -2, top: -2 }} pointerEvents="none">
-              <Line x1={size * 0.2} y1={size * 0.2} x2={size * 0.8} y2={size * 0.8} stroke={RED} strokeWidth={4} />
-              <Line x1={size * 0.8} y1={size * 0.2} x2={size * 0.2} y2={size * 0.8} stroke={RED} strokeWidth={4} />
-            </Svg>
-          )}
+          {health === 'no-data' && <FailCross size={size} />}
           <View style={{ position: 'absolute', left: 0, right: 0, top: r * 1.28, alignItems: 'center' }} pointerEvents="none">
             {label !== '' ? (
-              <Text style={{ color: health === 'no-data' ? RED : MARK, fontSize: labelSize, fontWeight: '800', backgroundColor: 'rgba(0,0,0,0.72)', paddingHorizontal: 5, borderRadius: 3, overflow: 'hidden' }} allowFontScaling={false}>
+              <Text style={annunciationStyle(health === 'no-data' ? RED : MARK, labelSize)} allowFontScaling={false}>
                 {label}
               </Text>
             ) : (
@@ -222,14 +215,4 @@ function TurnSheet({ open, onClose, health, sourceLabel, onUseAttitude, onHide }
   )
 }
 
-const makeStyles = (t: typeof theme) => ({
-  body: { padding: t.space4, gap: t.space3 },
-  status: { color: t.textPrimary, fontSize: t.textLg, fontWeight: '800' as const },
-  text: { color: t.textSecondary, fontSize: t.textMd },
-  hint: { color: t.textMuted, fontSize: t.textSm },
-  secondaryBtn: { borderWidth: 1, borderColor: t.borderStrong, borderRadius: t.radiusMd, paddingVertical: t.space3, paddingHorizontal: t.space3, alignItems: 'center' as const },
-  secondaryBtnTxt: { color: t.textPrimary, fontSize: t.textMd, fontWeight: '600' as const, textAlign: 'center' as const },
-  warnBox: { borderWidth: 1, borderColor: t.accentYellow, borderRadius: t.radiusMd, padding: t.space3, gap: t.space1 },
-  warnTitle: { color: t.accentYellow, fontSize: t.textMd, fontWeight: '700' as const },
-  warnText: { color: t.textSecondary, fontSize: t.textSm },
-})
+const makeStyles = (t: typeof theme) => makeInstrumentSheetStyles(t)

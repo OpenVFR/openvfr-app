@@ -667,8 +667,8 @@ export function SettingsScreen() {
           <Switch
             value={settings.instrumentEnabled}
             onValueChange={(v) => {
-              if (!v) { update({ instrumentEnabled: false, attitudeIndicator: false }); return }
-              if (settings.attitudeAcknowledged) update({ instrumentEnabled: true, attitudeIndicator: true })
+              if (!v) { update({ instrumentEnabled: false, instrumentShown: false }); return }
+              if (settings.instrumentAcknowledged) update({ instrumentEnabled: true, instrumentShown: true })
               else setShowAttitudeWarning(true)
             }}
           />
@@ -677,8 +677,8 @@ export function SettingsScreen() {
           label="Instrument"
           left="GPS turn"
           right="Attitude (exp.)"
-          value={settings.attitudeInstrument === 'attitude'}
-          onToggle={(v) => update({ attitudeInstrument: v ? 'attitude' : 'turn' })}
+          value={settings.instrumentKind === 'attitude'}
+          onToggle={(v) => update({ instrumentKind: v ? 'attitude' : 'turn' })}
         />
         <Text style={styles.sectionHint}>
           GPS turn: from the positions only, works anywhere, on a knee or lap too. Attitude: experimental, not yet
@@ -705,7 +705,7 @@ export function SettingsScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.warningBtn, styles.warningBtnPrimary]}
-                onPress={() => { update({ instrumentEnabled: true, attitudeIndicator: true, attitudeAcknowledged: true }); setShowAttitudeWarning(false) }}
+                onPress={() => { update({ instrumentEnabled: true, instrumentShown: true, instrumentAcknowledged: true }); setShowAttitudeWarning(false) }}
               >
                 <Text style={[styles.warningBtnText, styles.warningBtnPrimaryText]}>I understand</Text>
               </TouchableOpacity>
@@ -713,7 +713,7 @@ export function SettingsScreen() {
           </View>
         )}
         {/* The level belongs to the attitude indicator only. */}
-        {settings.attitudeInstrument === 'attitude' && (<>
+        {settings.instrumentKind === 'attitude' && (<>
         <InfoRow
           label="Level"
           value={settings.attitudeMount

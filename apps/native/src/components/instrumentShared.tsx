@@ -1,0 +1,58 @@
+/**
+ * What the two instruments of the flight-instrument slot (AttitudeIndicator, TurnIndicator) share, so they stay
+ * visually consistent: the fixed instrument colours, the red fail cross, the annunciation pill and the sheet styles.
+ */
+
+import React from 'react'
+import type { TextStyle } from 'react-native'
+import Svg, { Line } from 'react-native-svg'
+import { theme } from '../styles/theme'
+
+/** Instrument colours: fixed, not themed. An instrument reads the same in every theme. */
+export const INSTRUMENT = {
+  SKY: 'rgb(38, 120, 196)',
+  GROUND: 'rgb(122, 78, 38)',
+  MARK: 'rgb(255, 255, 255)',
+  SYMBOL: 'rgb(255, 196, 0)',
+  BEZEL: 'rgb(20, 22, 26)',
+  DEAD: 'rgb(48, 52, 58)',
+  RED: 'rgb(230, 40, 40)',
+  AMBER: 'rgb(255, 176, 0)',
+} as const
+
+/** Red cross over a face that shows no picture. */
+export function FailCross({ size }: { size: number }) {
+  const m = size * 0.2
+  return (
+    <Svg width={size} height={size} style={{ position: 'absolute', left: -2, top: -2 }} pointerEvents="none">
+      <Line x1={m} y1={m} x2={size - m} y2={size - m} stroke={INSTRUMENT.RED} strokeWidth={4} />
+      <Line x1={size - m} y1={m} x2={m} y2={size - m} stroke={INSTRUMENT.RED} strokeWidth={4} />
+    </Svg>
+  )
+}
+
+/** Annunciation text on the face (ALIGNING, TOO SLOW, ATT FAIL ...): a dark pill so it reads over any picture. */
+export function annunciationStyle(color: string, fontSize: number): TextStyle {
+  return {
+    color, fontSize, fontWeight: '800',
+    backgroundColor: 'rgba(0,0,0,0.72)', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 3, overflow: 'hidden',
+  }
+}
+
+/** Styles of the instruments' sheets. */
+export const makeInstrumentSheetStyles = (t: typeof theme) => ({
+  body: { padding: t.space4, gap: t.space3 },
+  status: { color: t.textPrimary, fontSize: t.textLg, fontWeight: '800' as const },
+  statusAmber: { color: t.accentYellow },
+  statusRed: { color: t.statusDanger },
+  text: { color: t.textSecondary, fontSize: t.textMd },
+  hint: { color: t.textMuted, fontSize: t.textSm },
+  note: { color: t.textPrimary, fontSize: t.textSm, fontWeight: '600' as const },
+  primaryBtn: { backgroundColor: t.accentBlue, borderRadius: t.radiusMd, paddingVertical: t.space3, alignItems: 'center' as const },
+  primaryBtnTxt: { color: '#fff', fontSize: t.textMd, fontWeight: '700' as const },
+  secondaryBtn: { borderWidth: 1, borderColor: t.borderStrong, borderRadius: t.radiusMd, paddingVertical: t.space3, paddingHorizontal: t.space3, alignItems: 'center' as const },
+  secondaryBtnTxt: { color: t.textPrimary, fontSize: t.textMd, fontWeight: '600' as const, textAlign: 'center' as const },
+  warnBox: { borderWidth: 1, borderColor: t.accentYellow, borderRadius: t.radiusMd, padding: t.space3, gap: t.space1 },
+  warnTitle: { color: t.accentYellow, fontSize: t.textMd, fontWeight: '700' as const },
+  warnText: { color: t.textSecondary, fontSize: t.textSm },
+})

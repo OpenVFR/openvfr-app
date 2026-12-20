@@ -54,7 +54,7 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import UdpSockets from 'react-native-udp'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { createNmeaParser, parseXgps } from '../utils/simSentences'
-import { parseXatt } from '@open-vfr/shared/attitude'
+import { parseXatt, ATTITUDE_DRAW_MIN_MS } from '@open-vfr/shared/attitude'
 import { isValidWsUrl } from '../utils/wsUrl'
 import { createValueStore, type ValueStore } from '../utils/valueStore'
 
@@ -74,7 +74,7 @@ export type SimStatus =
 export type UseSimInputResult = {
   simStatus:   SimStatus
   simPosition: GpsPosition | null
-  /** Simulator attitude, updated up to SIM_ATTITUDE_MAX_HZ without a React render (only the instrument reads it). */
+  /** Simulator attitude, updated at most every ATTITUDE_DRAW_MIN_MS without a React render (only the instrument reads it). */
   simAttitude: ValueStore<SimAttitudeSample | null>
   /** Listen on UDP 49002 for X-Plane / MSFS XGPS broadcast. */
   startUdp:    () => void
@@ -88,9 +88,6 @@ const UDP_PORT = 49002
 const SIM_SILENCE_MS = 5_000
 /** At most one published position per this many ms (bridges can send 10-20 Hz; a real fix is 1 Hz). */
 const SIM_PUBLISH_MIN_MS = 500
-/** Attitude packets are passed on at most this often (simulators send them at frame rate): ~15 Hz, the attitude
- *  indicator's own redraw limit (each redraw repaints the window, see AttitudeIndicator DRAW_MIN_MS). */
-const SIM_ATTITUDE_MIN_MS = 66
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
@@ -162,11 +159,14 @@ export function useSimInput(): UseSimInputResult {
   const parseNmea = useCallback((line: string) => parseNmeaRef.current(line), [])
 
   /** XATT line: true when it was one (handled, even if throttled). */
+  // Simulators send attitude at frame rate: the throttle comes before parsing, so dropped packets cost nothing. Passed
+  // on at the instrument's own redraw rate (faster ones would only be dropped there).
   const handleAttitude = useCallback((line: string): boolean => {
-    const att = parseXatt(line)
-    if (!att) return false
+    if (!line.startsWith('XATT')) return false
     const now = Date.now()
-    if (now - lastAttitudeAtRef.current < SIM_ATTITUDE_MIN_MS) return true
+    if (now - lastAttitudeAtRef.current < ATTITUDE_DRAW_MIN_MS) return true
+    const att = parseXatt(line)
+    if (!att) return true  // an attitude line, but unreadable: not a position either
     lastAttitudeAtRef.current = now
     simAttitude.set({ pitchDeg: att.pitchDeg, rollDeg: att.rollDeg, atMs: now })
     return true
