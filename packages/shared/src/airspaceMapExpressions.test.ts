@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { AIRSPACE_LABEL_TEXT_FIELD, controlledFilter } from './airspaceMapExpressions'
+import {
+  AIRSPACE_LABEL_TEXT_FIELD, AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD, RESTRICTED_FILTER, RESTRICTED_ONLY_FILTER, TEMPORARY_RESERVED_FILTER, controlledFilter,
+} from './airspaceMapExpressions'
 import { evalMapExpression, filterDraws } from './testing/evalMapExpression'
 import { iosUnsafeCaseConditions } from './iosSafeExpression'
 
@@ -41,5 +43,22 @@ describe('controlled-airspace label', () => {
   })
   it('is safe for MapLibre iOS (no compound condition in a multi-branch case)', () => {
     expect(iosUnsafeCaseConditions(AIRSPACE_LABEL_TEXT_FIELD)).toEqual([])
+  })
+})
+
+describe('restricted layers: TSA drawn like TRA', () => {
+  it('the restricted filters draw R, TRA, TSA and danger areas, nothing controlled', () => {
+    for (const [c, t] of [['R', 'R'], ['TRA', 'TRA'], ['TSA', 'TSA'], ['D', 'D']]) expect(filterDraws(RESTRICTED_FILTER, f(c, t))).toBe(true)
+    expect(filterDraws(RESTRICTED_ONLY_FILTER, f('TSA', 'TSA'))).toBe(true)
+    expect(filterDraws(RESTRICTED_ONLY_FILTER, f('D', 'D'))).toBe(false)
+    expect(filterDraws(RESTRICTED_FILTER, f('D', 'CTR'))).toBe(false)
+    expect(filterDraws(TEMPORARY_RESERVED_FILTER, f('TSA', 'TSA'))).toBe(true)
+    expect(filterDraws(TEMPORARY_RESERVED_FILTER, f('R', 'R'))).toBe(false)
+  })
+  it('the label shows the name, and the type for a TSA', () => {
+    const label = (cls: string, name: string) => evalMapExpression(AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD, f(cls, cls, { name, lower: 'FL125', upper: 'FL195' }))
+    expect(label('TRA', 'ESTRA80')).toBe('ESTRA80  ·  FL125 – FL195')
+    expect(label('TSA', 'EK TEST')).toBe('EK TEST  ·  TSA  ·  FL125 – FL195')
+    expect(iosUnsafeCaseConditions(AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD)).toEqual([])
   })
 })

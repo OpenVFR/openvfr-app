@@ -51,7 +51,10 @@ import {
   type RunwayWindHighlightEnd,
 } from '@open-vfr/shared/runwayWind'
 import { AIRSPACE_COLORS as AC, CLASSLESS_CONTROLLED_TYPES, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
-import { AIRSPACE_LABEL_TEXT_FIELD as SHARED_AIRSPACE_LABEL_TEXT_FIELD, CLASSLESS_CONTROLLED_FILTER, controlledKindFilter } from '@open-vfr/shared/airspaceMapExpressions'
+import {
+  AIRSPACE_LABEL_TEXT_FIELD as SHARED_AIRSPACE_LABEL_TEXT_FIELD, AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD as SHARED_RESTRICTED_LABEL_TEXT_FIELD,
+  CLASSLESS_CONTROLLED_FILTER, DANGER_FILTER, RESTRICTED_FILTER, controlledKindFilter,
+} from '@open-vfr/shared/airspaceMapExpressions'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
 import { formatObstacleName, formatLandmarkName, obstacleWaypointName, isObstacleFeature, snapIconName, CURRENT_POSITION_LABEL } from '@open-vfr/shared/snapLabels'
 import { chooseSnapTarget, sortSnapCandidates, snapHintText, neighbourAtDrop } from '@open-vfr/shared/snapChoice'
@@ -664,19 +667,13 @@ const LANDMARK_LABEL_COLORS = [
 // Class (CTRs prefixed "CTR", "unknown class" without one) + limits, the same text as on the web map.
 const AIRSPACE_LABEL_TEXT_FIELD: any = SHARED_AIRSPACE_LABEL_TEXT_FIELD
 
-// Restricted areas (R) and TRAs already have a unique, self-describing
-// designator in their 'name' property (e.g. 'ESR1 ESRANGE', 'ESTRA80') —
-// showing that is far more useful than the generic 'R'/'TRA' class code.
 const AIRSPACE_ZONE_LABEL_TEXT_FIELD: any = ['concat', ['get', 'type'], ' ', ['get', 'lower'], '-', ['get', 'upper']]
 
-const AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD: any = [
-  'concat',
-  ['get', 'name'],
-  '  ·  ',
-  ['get', 'lower'],
-  ' – ',
-  ['get', 'upper'],
-]
+// Restricted areas (R), TRAs and TSAs already have a unique, self-describing
+// designator in their 'name' property (e.g. 'ESR1 ESRANGE', 'ESTRA80') —
+// showing that is far more useful than the generic 'R'/'TRA' class code.
+// A TSA adds its type. Same text as the web map.
+const AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD: any = SHARED_RESTRICTED_LABEL_TEXT_FIELD
 
 // ---------------------------------------------------------------------------
 // Route GeoJSON helpers — per-leg and per-waypoint features with index props
@@ -1643,9 +1640,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
 
   // Per-class filters combined with ceiling
   const mkFilter = (classExpr: unknown[]) => ['all', ceilingFilter, classExpr] as unknown[]
-  const isDanger         = ['all', ['==', ['get', 'class'], 'D'], ['==', ['get', 'type'], 'D']]
+  const isDanger         = DANGER_FILTER
   const filterZones      = mkFilter(['in', ['get', 'type'], ['literal', [...ZONE_TYPES]]])
-  const filterRestricted = mkFilter(['any', ['in', ['get', 'class'], ['literal', ['R', 'TRA']]], isDanger])
+  const filterRestricted = mkFilter(RESTRICTED_FILTER)   // R, TRA, TSA and danger areas
   const filterRed        = mkFilter(['any', ['==', ['get', 'class'], 'R'], isDanger])
   const filterActivity   = mkFilter(['in', ['get', 'class'], ['literal', ['GLDR', 'MODEL', 'PARA', 'NRA', 'LFA']]])
 
@@ -1782,6 +1779,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     { k: 'r',     f: subClass(filterRestricted, 'R'),                   col: AC.rBorder,     show: showRestricted, p: AS_PARAMS.r },
     { k: 'dng',   f: mkFilter(isDanger),                                col: AC.rBorder,     show: showRestricted, p: AS_PARAMS.dng },
     { k: 'tra',   f: subClass(filterRestricted, 'TRA'),                 col: AC.traBorder,   show: showRestricted, p: AS_PARAMS.r },
+    // TSA (temporary segregated area): drawn exactly like a TRA, under the same switch; its label adds "TSA"
+    { k: 'tsa',   f: subClass(filterRestricted, 'TSA'),                 col: AC.traBorder,   show: showRestricted, p: AS_PARAMS.r },
     { k: 'gldr',  f: subClass(filterActivity, 'GLDR'),                  col: AC.gldrBorder,  show: showGlider,     p: AS_PARAMS.act },
     { k: 'para',  f: subClass(filterActivity, 'PARA'),                  col: AC.paraBorder,  show: showPara !== false, p: AS_PARAMS.act },
     { k: 'model', f: subClass(filterActivity, 'MODEL'),                 col: AC.modelBorder, show: showModel,      p: AS_PARAMS.act },
@@ -1798,6 +1797,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     ...asVariants.filter(v => v.fill).map(v => L({ id: `as-fill-${v.k}`, type: 'fill', filter: v.f, paint: { 'fill-color': v.fill, 'fill-opacity': v.kind === 'ctr' ? ['interpolate', ['linear'], ['zoom'], 10, 1, 12, 0.15] : 1 }, layout: { visibility: v.show ? 'visible' : 'none' } })),
     L({ id: 'as-fill-r', type: 'fill', filter: filterRed, paint: { 'fill-color': AC.rFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
     L({ id: 'as-fill-tra', type: 'fill', filter: ['all', filterRestricted, ['==', ['get', 'class'], 'TRA']], paint: { 'fill-color': AC.traFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-tsa', type: 'fill', filter: ['all', filterRestricted, ['==', ['get', 'class'], 'TSA']], paint: { 'fill-color': AC.traFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
     L({ id: 'as-fill-gldr', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'GLDR']], paint: { 'fill-color': AC.gldrFill, 'fill-opacity': 1 }, layout: { visibility: showGlider ? 'visible' : 'none' } }),
     // the parachute symbol at the middle of each drop zone (PARA_ZONE_SYMBOL_LAYER), under the same switch
     L({ ...PARA_ZONE_SYMBOL_LAYER, layout: { ...PARA_ZONE_SYMBOL_LAYER.layout, visibility: showPara !== false ? 'visible' : 'none' } }),

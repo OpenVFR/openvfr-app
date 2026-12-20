@@ -36,3 +36,21 @@ describe('controlled airspace of unknown class on the web map', () => {
     expect(evalMapExpression(layer('airspace-label-ctr').layout!['text-field'], ctr)).toBe('CTR unknown class SFC-2000')
   })
 })
+
+describe('temporary segregated areas (TSA) on the web map', () => {
+  const tsa = feat('TSA', 'TSA', 'EK TEST')
+  it('are drawn by every restricted layer, under the restricted / TRA switch', () => {
+    for (const id of ['airspace-fill-restricted', 'airspace-inset-restricted', 'airspace-border-restricted', 'airspace-label-restricted']) {
+      expect(filterDraws(layer(id).filter, tsa)).toBe(true)
+      expect(filterDraws(AIRSPACE_BASE_FILTERS[id], tsa)).toBe(true)
+      expect(groupOf(id)).toBe('restricted')
+    }
+    expect(filterDraws(AIRSPACE_BASE_FILTERS['airspace-border-danger'], tsa)).toBe(false)
+  })
+  it('in the TRA orange, with the type in the label', () => {
+    expect(evalMapExpression(layer('airspace-fill-restricted').paint!['fill-color'], tsa)).toBe(AC.traFill)
+    expect(evalMapExpression(layer('airspace-border-restricted').paint!['line-color'], tsa)).toBe(AC.traBorder)
+    expect(evalMapExpression(layer('airspace-label-restricted').layout!['text-field'], tsa)).toBe('EK TEST  ·  TSA  ·  SFC – 2000')
+    expect(LAYER_GROUPS.find((g) => g.id === 'restricted')!.label).toMatch(/TSA/)
+  })
+})

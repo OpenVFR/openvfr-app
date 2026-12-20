@@ -32,7 +32,7 @@ export type LayerState = {
   classCtr:   boolean   // CTR (Class C control zones)
   classCtma:  boolean   // TMA / CTA (other Class C polygons)
   classG:     boolean   // RMZ / ATZ
-  restricted: boolean   // R + TRA
+  restricted: boolean   // R + TRA + TSA
   glider:     boolean   // Glider areas and soaring sectors (off by default)
   para:       boolean   // Parachute drop zones (PARA, on by default: a hazard)
   model:      boolean   // Model flying areas (off by default)
@@ -120,7 +120,7 @@ const AIRSPACE_GROUPS: Group[] = [
   { key: 'classCtr',   label: 'CTR',              color: AC.cCtrBorder  },
   { key: 'classCtma',  label: 'TMA / CTA',        color: AC.cTmaBorder  },
   { key: 'classG',     label: 'RMZ / ATZ / TMZ',        color: AC.gBorder     },
-  { key: 'restricted', label: 'Restricted / danger / TRA', color: AC.rBorder     },
+  { key: 'restricted', label: 'Restricted / danger / TRA / TSA', color: AC.rBorder     },
   { key: 'glider',     label: 'Glider areas / sectors', color: AC.gldrBorder  },
   { key: 'para',       label: 'Parachute drop zones',   color: AC.paraBorder  },
   { key: 'model',      label: 'Model flying areas',     color: AC.modelBorder },

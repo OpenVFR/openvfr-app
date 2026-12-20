@@ -23,7 +23,7 @@ import { airspaceLimitLabel } from '@open-vfr/shared/units'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface AirspaceFeature {
-  class: string      // C | D | E | G | R | TRA | GLDR | MODEL | PARA
+  class: string      // C | D | E | G | R | TRA | TSA | GLDR | MODEL | PARA (CTR/TMA/CTA: controlled, class unknown)
   type: string       // CTR | TMA | CTA | D | P | R | …  (OFMX codeType)
   name: string
   upper: string      // human-readable ceiling, e.g. "FL095", "UNL", "3000ft MSL"
@@ -155,6 +155,7 @@ const TYPE_LABEL: Record<string, string> = {
   R:     'Restricted',
   P:     'Prohibited',
   TRA:   'TRA',
+  TSA:   'TSA',
   GLDR:  'Glider',
   [GLIDING_SECTOR_TYPE]: 'Gliding sector',
   MODEL: 'Model',
@@ -176,6 +177,7 @@ const CLASS_LABEL: Record<string, string> = {
   G:     'Class G',
   R:     'Restricted',
   TRA:   'TRA',
+  TSA:   'TSA',
   GLDR:  'Activity',
   MODEL: 'Activity',
   PARA:  'Parachuting',
@@ -211,6 +213,7 @@ function bandColor(cls: string, type?: string): string {
     case 'G':     return AC.gBorder
     case 'R':     return AC.rBorder
     case 'TRA':   return AC.traBorder
+    case 'TSA':   return AC.traBorder   // drawn like a TRA
     case 'GLDR':  return AC.gldrBorder
     case 'MODEL': return AC.modelBorder
     case 'PARA':  return AC.paraBorder

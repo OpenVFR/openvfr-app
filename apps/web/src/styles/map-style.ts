@@ -3,7 +3,11 @@ import type { StyleSpecification, FilterSpecification, ExpressionSpecification }
 import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
 import { AIRSPACE_COLORS as AC, CONTROLLED_LAYER_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
-import { AIRSPACE_LABEL_TEXT_FIELD as SHARED_AIRSPACE_LABEL_TEXT_FIELD, controlledFilter as sharedControlledFilter, type ControlledKind } from '@open-vfr/shared/airspaceMapExpressions'
+import {
+  AIRSPACE_LABEL_TEXT_FIELD as SHARED_AIRSPACE_LABEL_TEXT_FIELD, AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD as SHARED_RESTRICTED_LABEL_TEXT_FIELD,
+  DANGER_FILTER as SHARED_DANGER_FILTER, RESTRICTED_FILTER as SHARED_RESTRICTED_FILTER, RESTRICTED_ONLY_FILTER as SHARED_RESTRICTED_ONLY_FILTER,
+  TEMPORARY_RESERVED_FILTER, controlledFilter as sharedControlledFilter, type ControlledKind,
+} from '@open-vfr/shared/airspaceMapExpressions'
 import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, RUNWAY_COLORS } from '@open-vfr/shared/featureColors'
 import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
 import {
@@ -36,17 +40,11 @@ const AIRSPACE_ZONE_LABEL_TEXT_FIELD = [
   ['get', 'upper'],
 ] as unknown as ExpressionSpecification
 
-// Restricted areas (R) and TRAs already have a unique, self-describing
+// Restricted areas (R), TRAs and TSAs already have a unique, self-describing
 // designator in their 'name' property (e.g. 'ESR1 ESRANGE', 'ESTRA80') —
 // showing that is far more useful than the generic 'R'/'TRA' class code.
-const AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD = [
-  'concat',
-  ['get', 'name'],
-  '  ·  ',
-  ['get', 'lower'],
-  ' – ',
-  ['get', 'upper'],
-] as unknown as ExpressionSpecification
+// A TSA adds its type (shared with native).
+const AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD = SHARED_RESTRICTED_LABEL_TEXT_FIELD as unknown as ExpressionSpecification
 
 // Static per-country landuse PMTiles source spec (object storage, tiled by
 // tippecanoe -- see docs/self-hosting.md). Replaces the old Martin-backed
@@ -212,7 +210,7 @@ export const OVERLAY_BELOW_LAYERS: readonly string[] = ['airspace-fill-g', 'nava
 
 // The data's class 'D' mixes ICAO Class D with danger areas (type 'D'); danger
 // areas are drawn with the red restricted layers instead.
-const DANGER = ['all', ['==', ['get', 'class'], 'D'], ['==', ['get', 'type'], 'D']]
+const DANGER = SHARED_DANGER_FILTER
 const RED_STYLE = ['any', ['==', ['get', 'class'], 'R'], DANGER] as unknown as ExpressionSpecification
 // Glider areas (glider sites and the federation's soaring sectors) and model-flying areas: two layers, two switches.
 const GLIDER_FILTER = ['==', ['get', 'class'], 'GLDR'] as unknown as FilterSpecification
@@ -222,9 +220,12 @@ const PARA_FILTER = ['==', ['get', 'class'], 'PARA'] as unknown as FilterSpecifi
 // Nature reserves (NRA, Germany: keep 2000 ft AGL) and military low-flying areas (LFA): advisory areas, a switch each.
 const NRA_FILTER = ['==', ['get', 'class'], 'NRA'] as unknown as FilterSpecification
 const LFA_FILTER = ['==', ['get', 'class'], 'LFA'] as unknown as FilterSpecification
-const RESTRICTED_ONLY_FILTER = ['in', ['get', 'class'], ['literal', ['R', 'TRA']]] as unknown as FilterSpecification
+// R, TRA and TSA (temporary segregated areas: drawn exactly like a TRA)
+const RESTRICTED_ONLY_FILTER = SHARED_RESTRICTED_ONLY_FILTER as unknown as FilterSpecification
 const DANGER_FILTER = DANGER as unknown as FilterSpecification
-const RESTRICTED_FILTER = ['any', ['in', ['get', 'class'], ['literal', ['R', 'TRA']]], DANGER] as unknown as FilterSpecification
+const RESTRICTED_FILTER = SHARED_RESTRICTED_FILTER as unknown as FilterSpecification
+// TRA / TSA colour condition (a plain `in`, one condition)
+const TRA_OR_TSA = TEMPORARY_RESERVED_FILTER as unknown as ExpressionSpecification
 
 // Controlled airspace (ICAO classes A-F, and controlled airspace whose class
 // the source does not give: class = its type, CTR/TMA/CTA): one layer set per
@@ -455,8 +456,8 @@ export const LAYER_GROUPS: LayerGroup[] = [
   },
   {
     id: 'restricted',
-    // R = Restricted / Danger / Prohibited areas, TRA = Temporary Reserved Areas
-    label: 'Restricted / danger / TRA',
+    // R = Restricted / Danger / Prohibited areas, TRA = Temporary Reserved Areas, TSA = Temporary Segregated Areas (drawn like TRA)
+    label: 'Restricted / danger / TRA / TSA',
     cssClass: 'groupRestricted',
     layerIds: ['airspace-fill-restricted', 'airspace-inset-restricted', 'airspace-border-restricted', 'airspace-border-danger', 'airspace-label-restricted', 'dup-active-airspace-fill', 'dup-active-airspace-border'],
     defaultOn: true,
@@ -1308,14 +1309,14 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         paint: { 'text-color': AC.gLabel, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 2 },
       },
 
-      // ── Layer 6: Restricted (R / TRA) ──────────────────────────────────
+      // ── Layer 6: Restricted (R / TRA / TSA) ──────────────────────────────────
       {
         id: 'airspace-fill-restricted',
         type: 'fill',
         source: 'ofm',
         filter: RESTRICTED_FILTER,
         paint: {
-          'fill-color': ['case', RED_STYLE, AC.rFill, ['==', ['get', 'class'], 'TRA'], AC.traFill, AC.transparent],
+          'fill-color': ['case', RED_STYLE, AC.rFill, TRA_OR_TSA, AC.traFill, AC.transparent],
           'fill-outline-color': AC.transparent,
           'fill-opacity': ['case', notStarted, 0.35, 1],
         },
@@ -1326,7 +1327,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         source: 'ofm',
         filter: RESTRICTED_FILTER,
         paint: {
-          'line-color': ['case', RED_STYLE, AC.rBorder, ['==', ['get', 'class'], 'TRA'], AC.traBorder, AC.traBorder],
+          'line-color': ['case', RED_STYLE, AC.rBorder, TRA_OR_TSA, AC.traBorder, AC.traBorder],
           'line-width': 6,
           'line-offset': 3,
           'line-opacity': ['case', notStarted, 0.1, 0.24],
@@ -1338,7 +1339,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         source: 'ofm',
         filter: RESTRICTED_ONLY_FILTER,
         paint: {
-          'line-color': ['case', RED_STYLE, AC.rBorder, ['==', ['get', 'class'], 'TRA'], AC.traBorder, AC.traBorder],
+          'line-color': ['case', RED_STYLE, AC.rBorder, TRA_OR_TSA, AC.traBorder, AC.traBorder],
           'line-width': ['case', RED_STYLE, 1.8, 1.2],
           'line-opacity': ['case', notStarted, 0.45, 1],
         },
@@ -1367,7 +1368,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           'text-font': ['Noto Sans Regular'],
         },
         paint: {
-          'text-color': ['case', RED_STYLE, AC.rBorder, ['==', ['get', 'class'], 'TRA'], AC.traBorder, AC.traBorder],
+          'text-color': ['case', RED_STYLE, AC.rBorder, TRA_OR_TSA, AC.traBorder, AC.traBorder],
           'text-halo-color': '#ffffff',
           'text-halo-width': 1.2,
           'text-opacity': ['case', notStarted, 0.5, 1],

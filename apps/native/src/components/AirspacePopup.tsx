@@ -144,6 +144,7 @@ function classBorderColor(cls: string, type?: string): string {
     case 'G':     return AC.gBorder
     case 'R':     return AC.rBorder
     case 'TRA':   return AC.traBorder
+    case 'TSA':   return AC.traBorder   // drawn like a TRA
     case 'GLDR':  return AC.gldrBorder
     case 'MODEL': return AC.modelBorder
     case 'PARA':  return AC.paraBorder
@@ -160,6 +161,7 @@ function classFillColor(cls: string, type?: string): string {
     case 'G':     return AC.gFill
     case 'R':     return AC.rFill
     case 'TRA':   return AC.traFill
+    case 'TSA':   return AC.traFill
     case 'GLDR':  return AC.gldrFill
     case 'MODEL': return AC.modelFill
     case 'PARA':  return AC.paraFill
@@ -170,14 +172,14 @@ function classFillColor(cls: string, type?: string): string {
 }
 const CLASS_LABEL: Record<string, string> = {
   A: 'Class A', B: 'Class B', C: 'Class C', D: 'Class D', E: 'Class E', F: 'Class F', G: 'Class G',
-  R: 'Restricted', TRA: 'TRA', GLDR: 'Glider', MODEL: 'Model', PARA: 'Parachuting', NRA: 'Advisory', LFA: 'Military',
+  R: 'Restricted', TRA: 'TRA', TSA: 'TSA', GLDR: 'Glider', MODEL: 'Model', PARA: 'Parachuting', NRA: 'Advisory', LFA: 'Military',
 }
 /** Class pill text; controlled airspace without a class in the data (class = its type) reads "Unknown class". */
 const classLabel = (cls: string): string => (isClasslessControlled(cls) ? 'Unknown class' : CLASS_LABEL[cls] ?? cls)
 const TYPE_LABEL: Record<string, string> = {
   CTR: 'CTR', TMA: 'TMA', CTA: 'CTA', FIR: 'FIR', UIR: 'UIR',
   D: 'Danger', R: 'Restricted', P: 'Prohibited',
-  TRA: 'TRA', GLDR: 'Glider', [GLIDING_SECTOR_TYPE]: 'Gliding sector', MODEL: 'Model', PARA: 'Parachute drop zone', NRA: 'Nature reserve', LFA: 'Low-flying area',
+  TRA: 'TRA', TSA: 'TSA', GLDR: 'Glider', [GLIDING_SECTOR_TYPE]: 'Gliding sector', MODEL: 'Model', PARA: 'Parachute drop zone', NRA: 'Nature reserve', LFA: 'Low-flying area',
 }
 
 // ── polygon → SVG path ───────────────────────────────────────────────────────

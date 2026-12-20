@@ -5,7 +5,7 @@
  * Native constraints apply to everything here (see AGENTS.md): no compound condition (`!`, `all`, `any`) inside a
  * multi-branch `case` in a layout/paint value (iOS), and no data-driven colours. Filters may use compound conditions.
  */
-import { CLASSLESS_CONTROLLED_TYPES, CONTROLLED_LAYER_CLASSES, ZONE_TYPES } from './airspaceColors'
+import { CLASSLESS_CONTROLLED_TYPES, CONTROLLED_LAYER_CLASSES, TEMPORARY_RESERVED_CLASSES, ZONE_TYPES } from './airspaceColors'
 
 /** The two kinds of controlled-airspace layer set: 'ctr' = control zones, 'tma' = every other controlled polygon (TMA, CTA, ...). */
 export type ControlledKind = 'ctr' | 'tma'
@@ -42,5 +42,34 @@ export const AIRSPACE_LABEL_TEXT_FIELD: unknown[] = [
   ' ',
   ['get', 'lower'],
   '-',
+  ['get', 'upper'],
+]
+
+/** Danger areas: filed under class D with type D (ICAO class D is type CTR/TMA). Drawn by the restricted layers. */
+export const DANGER_FILTER: unknown[] = ['all', ['==', ['get', 'class'], 'D'], ['==', ['get', 'type'], 'D']]
+
+/** Classes the restricted layers draw besides danger areas: R, and the temporary reserved / segregated areas TRA and TSA. */
+export const RESTRICTED_LAYER_CLASSES: readonly string[] = ['R', ...TEMPORARY_RESERVED_CLASSES]
+
+/** Restricted areas, TRAs and TSAs (no danger areas). */
+export const RESTRICTED_ONLY_FILTER: unknown[] = ['in', ['get', 'class'], ['literal', [...RESTRICTED_LAYER_CLASSES]]]
+
+/** Everything on the restricted layer group and switch: restricted, TRA, TSA and danger areas. */
+export const RESTRICTED_FILTER: unknown[] = ['any', RESTRICTED_ONLY_FILTER, DANGER_FILTER]
+
+/** TRA and TSA: drawn alike, orange. */
+export const TEMPORARY_RESERVED_FILTER: unknown[] = ['in', ['get', 'class'], ['literal', [...TEMPORARY_RESERVED_CLASSES]]]
+
+/**
+ * Restricted / danger / TRA label: the name (a unique designator such as "ESR1 ESRANGE" or "ESTRA80", more useful than the
+ * class code) and the limits. A TSA adds its type ("<name>  ·  TSA  ·  FL125 – FL195") so it is not mistaken for a TRA,
+ * which it is drawn like. `match`, not `case`, so iOS reads it.
+ */
+export const AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD: unknown[] = [
+  'concat',
+  ['match', ['get', 'class'], 'TSA', ['concat', ['get', 'name'], '  ·  TSA'], ['get', 'name']],
+  '  ·  ',
+  ['get', 'lower'],
+  ' – ',
   ['get', 'upper'],
 ]
