@@ -67,6 +67,14 @@ function extractBlocks(xml: string, tag: string): string[] {
   return blocks
 }
 
+/** The point's lat/lon, or null when either is missing, empty, not a number or out of range (such a point is skipped:
+ *  a NaN or 0,0 waypoint would end up in the route, the map and cloud sync). */
+function position(block: string): { lat: number; lng: number } | null {
+  const lat = parseFloat(attr(block, 'lat') ?? '')
+  const lng = parseFloat(attr(block, 'lon') ?? '')
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null
+}
+
 function attr(block: string, name: string): string | undefined {
   // The block's own start tag only; XML allows either quote character.
   const start = block.match(/^<[^>]*>/)?.[0] ?? block
@@ -87,11 +95,10 @@ export function gpxPoints(xml: string): { lat: number; lng: number; name?: strin
   const pts = wpts.length > 0 ? wpts : extractBlocks(xml, 'trkpt')
   const out: { lat: number; lng: number; name?: string }[] = []
   for (const pt of pts) {
-    const lat = parseFloat(attr(pt, 'lat') ?? '')
-    const lng = parseFloat(attr(pt, 'lon') ?? '')
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
+    const pos = position(pt)
+    if (!pos) continue
     const name = extractTag(pt, 'name')
-    out.push(name ? { lat, lng, name } : { lat, lng })
+    out.push(name ? { ...pos, name } : pos)
   }
   return out
 }
@@ -126,16 +133,17 @@ export function gpxToRoute(xml: string): { name: string; waypoints: RouteWaypoin
   const rte = rteBlocks[0]
   const name = extractTag(rte, 'name') ?? 'Imported Route'
 
-  const waypoints = extractBlocks(rte, 'rtept').map(pt => {
-    const lat = Number(attr(pt, 'lat'))
-    const lng = Number(attr(pt, 'lon'))
+  const waypoints: RouteWaypoint[] = []
+  for (const pt of extractBlocks(rte, 'rtept')) {
+    const pos = position(pt)
+    if (!pos) continue
     const wpName = extractTag(pt, 'name')
     const note = extractTag(pt, 'ovfr:note')
-    const wp: RouteWaypoint = { lat, lng }
+    const wp: RouteWaypoint = pos
     if (wpName) wp.name = wpName
     if (note) wp.note = note
-    return wp
-  })
+    waypoints.push(wp)
+  }
 
   return { name, waypoints }
 }
@@ -162,15 +170,17 @@ ${pts}
 }
 
 export function gpxToWaypoints(xml: string): UserWaypoint[] {
-  return extractBlocks(xml, 'wpt').map(pt => {
-    const lat = Number(attr(pt, 'lat'))
-    const lng = Number(attr(pt, 'lon'))
+  const out: UserWaypoint[] = []
+  for (const pt of extractBlocks(xml, 'wpt')) {
+    const pos = position(pt)
+    if (!pos) continue
     const name = extractTag(pt, 'name') ?? 'Waypoint'
     const folder = extractTag(pt, 'ovfr:folder')
-    const wp: UserWaypoint = { name, lat, lng }
+    const wp: UserWaypoint = { name, ...pos }
     if (folder) wp.folder = folder
-    return wp
-  })
+    out.push(wp)
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -270,9 +280,9 @@ export function gpxToTrack(xml: string): { name: string; points: GpxTrackPoint[]
   for (const pt of extractBlocks(trk[0], 'trkpt')) {
     const timeStr = extractTag(pt, 'time')
     const ts = timeStr ? Date.parse(timeStr) : NaN
-    const lat = Number(attr(pt, 'lat'))
-    const lng = Number(attr(pt, 'lon'))
-    if (!Number.isFinite(ts) || !Number.isFinite(lat) || !Number.isFinite(lng)) continue
+    const pos = position(pt)
+    if (!Number.isFinite(ts) || !pos) continue
+    const { lat, lng } = pos
     const ele = Number(extractTag(pt, 'ele'))
     const spd = extractTag(pt, 'ovfr:spd')
     const trk = extractTag(pt, 'ovfr:trk')

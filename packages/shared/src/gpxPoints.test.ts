@@ -36,3 +36,12 @@ describe('gpxPoints', () => {
     expect(r.waypoints.map(w => [w.lat, w.lng])).toEqual([[1, 2], [3, 4]])
   })
 })
+
+describe('gpxToRoute / gpxToWaypoints: points without a usable position', () => {
+  it('skips points whose lat/lon is missing, empty, not a number or out of range', () => {
+    const pts = '<rtept lon="2"/><rtept lat="" lon=""/><rtept lat="x" lon="2"/><rtept lat="91" lon="2"/><rtept lat="1" lon="181"/><rtept lat="1" lon="2"><name>OK</name></rtept>'
+    expect(gpxToRoute(`<gpx><rte><name>r</name>${pts}</rte></gpx>`).waypoints).toEqual([{ lat: 1, lng: 2, name: 'OK' }])
+    const wpts = pts.replace(/rtept/g, 'wpt')
+    expect(gpxToWaypoints(`<gpx>${wpts}</gpx>`)).toEqual([{ name: 'OK', lat: 1, lng: 2 }])
+  })
+})
