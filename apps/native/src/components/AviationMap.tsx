@@ -75,6 +75,7 @@ import {
   type FollowSnapshot,
 } from '@open-vfr/shared/followZoom'
 import type { RouteWaypoint } from '../utils/routeCalc'
+import { legHandleMounted, pointHandleMounted, type RouteHandle } from '../utils/routeHandles'
 import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../utils/routeCalc'
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
@@ -3167,6 +3168,11 @@ export const AviationMap = React.memo(function AviationMap({
   // projection/unprojection needed; see WaypointDragAnnotation comment above).
   const dragRef = useRef<{ wpIndex: number; lat: number; lng: number; start?: [number, number]; moved?: boolean } | null>(null)
   const [dragging, setDragging] = useState(false)
+  // The route handle under the finger, grab to release: it stays mounted even if the edit lock closes meanwhile.
+  // Released together with the handle remount below (resetDragHandles), not inside the drag-end callback.
+  const [heldHandle, setHeldHandle] = useState<RouteHandle>(null)
+  const heldHandleRef = useRef<RouteHandle>(null)
+  const holdHandle = useCallback((h: RouteHandle) => { heldHandleRef.current = h; setHeldHandle(h) }, [])
   // Live preview position while dragging — rendered locally only. Committing
   // every pointer-move frame to onWaypointMove (which persists to AsyncStorage
   // and re-renders the full route) made drags laggy and feel disconnected
@@ -3212,7 +3218,8 @@ export const AviationMap = React.memo(function AviationMap({
     onRouteDragStartRef.current?.()
     dragRef.current = { wpIndex, lat, lng }
     setDragging(true)
-  }, [])
+    holdHandle({ kind: 'wp', index: wpIndex })
+  }, [holdHandle])
   // A route point handle grabbed (WaypointDragAnnotation onGrab). One stable function for every handle, so
   // the memoized handles do not re-render with the map on every position fix.
   const grabPoint = useCallback((wpIndex: number) => {
@@ -3311,7 +3318,14 @@ export const AviationMap = React.memo(function AviationMap({
   // remounting them after every release puts them on their true position.
   // Deferred a tick so a view is not unmounted inside its own drag-end callback.
   const [handleNonce, setHandleNonce] = useState(0)
-  const resetDragHandles = useCallback(() => { setTimeout(() => setHandleNonce((n) => n + 1), 60) }, [])
+  const resetDragHandles = useCallback(() => {
+    const released = heldHandleRef.current
+    setTimeout(() => {
+      setHandleNonce((n) => n + 1)
+      // A handle grabbed again within the delay stays held.
+      if (heldHandleRef.current === released) holdHandle(null)
+    }, 60)
+  }, [holdHandle])
   const releaseDrag = useCallback((point: [number, number]) => {
     resetDragHandles()
     const d = dragRef.current
@@ -3438,7 +3452,8 @@ export const AviationMap = React.memo(function AviationMap({
     onRouteDragStartRef.current?.()
     legDragRef.current = { legIndex }
     setLegDragging(true)
-  }, [])
+    holdHandle({ kind: 'leg', index: legIndex })
+  }, [holdHandle])
   // A drag whose touch-up never reached us (a busy JS thread, an interrupted
   // gesture) left its preview line, drop ring and snap hint on the map for good,
   // and the next drag started from that state. This puts everything back: the
@@ -4128,17 +4143,12 @@ export const AviationMap = React.memo(function AviationMap({
   // original legs are drawn as a faded ghost and the legs as they would be
   // after the drop in the drag colour; the rest of the route stays as is.
   const routeDragActive = activeDrag != null
-  // Legs being changed by the drag: both legs at a moved point, the leg being split.
-  const ghostLegIdx: number[] = !activeDrag ? [] : activeDrag.kind === 'wp' ? [activeDrag.index - 1, activeDrag.index] : [activeDrag.index]
-  // Which drag handles exist: all of them without editLocked, otherwise only
-  // the unlocked/selected leg's midpoint and two end points, and unlockedPoint.
-  // While a POINT is dragged the legs it touches change, so their midpoint handles go. While a LEG is
-  // dragged its own handle must stay mounted: removing the native view mid-drag lost the drag-end event, so
-  // the drop never happened and the preview stayed on the map.
-  const legEditable = (leg: number) =>
-    !(activeDrag?.kind === 'wp' && ghostLegIdx.includes(leg)) && (!editLocked || unlockedLeg === leg)
-  const pointEditable = (wp: number) =>
-    !editLocked || wp === unlockedPoint || (unlockedLeg != null && (wp === unlockedLeg || wp === unlockedLeg + 1))
+  // Which drag handles exist (routeHandles.ts): all of them without editLocked, otherwise only the
+  // unlocked/selected leg's midpoint and two end points, and unlockedPoint. The held handle always stays
+  // mounted: removing the native view mid-drag (an in-flight unlock running out) lost the drag-end event.
+  const handleLock = { editLocked, unlockedLeg, unlockedPoint, held: heldHandle, previewed: activeDrag }
+  const legEditable = (leg: number) => legHandleMounted(leg, handleLock)
+  const pointEditable = (wp: number) => pointHandleMounted(wp, handleLock)
   // While dragging, the route sources show the route as it is: the legs
   // being changed drawn faded (ghost), the rest unchanged; the preview is
   // drawn by RouteDragPreviewLayer. So a drag move updates no route source.
