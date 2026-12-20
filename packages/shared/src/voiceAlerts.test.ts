@@ -14,6 +14,7 @@ describe('wording', () => {
     expect(airspaceKindPhrase('C', 'CTR')).toBe('Control zone')
     expect(airspaceKindPhrase('C', 'TMA')).toBe('Terminal area')
     expect(airspaceKindPhrase('TRA', 'TRA')).toBe('Reserved area')
+    expect(airspaceKindPhrase('TSA', 'TSA')).toBe('Segregated area')
     expect(airspaceKindPhrase('D', 'OTHER')).toBe('Class D airspace')
     expect(airspaceKindPhrase('', '')).toBe('Airspace')
   })
@@ -60,6 +61,7 @@ describe('wording', () => {
     expect(expandForSpeech('Climb to FL 095')).toBe('Climb to flight level 9 5')
     expect(expandForSpeech('RWY 24L in use')).toBe('runway 2 4 left in use')
     expect(expandForSpeech('Leave CTR at 1500 ft AGL')).toBe('Leave control zone at 1500 feet above ground')
+    expect(expandForSpeech('TSA active above FL 125')).toBe('segregated area active above flight level 1 2 5')
   })
 })
 

@@ -1,8 +1,19 @@
 import { describe, it, expect } from 'vitest'
 import {
   AIRSPACE_COLORS, airspaceDisplayClass, controlledStyle, isClasslessControlled, isControlledLayerClass,
-  needsClearance,
+  isTemporaryReserved, needsClearance,
 } from './airspaceColors'
+
+describe('temporary segregated areas (TSA)', () => {
+  it('are temporary reserved areas like a TRA', () => {
+    expect(isTemporaryReserved('TSA')).toBe(true)
+    expect(isTemporaryReserved('TRA')).toBe(true)
+    expect(isTemporaryReserved('R')).toBe(false)
+    expect(airspaceDisplayClass('', 'TSA')).toBe('TSA')
+    expect(needsClearance('TSA')).toBe(false)
+    expect(isControlledLayerClass('TSA')).toBe(false)
+  })
+})
 
 describe('controlled airspace of unknown class (class = type)', () => {
   it('is recognised for CTR, TMA and CTA only', () => {

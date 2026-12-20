@@ -11,6 +11,10 @@ describe('optional airspace layers by country', () => {
     // Denmark publishes parachute drop zones (class PARA): the switch is offered there
     expect([...unavailableAirspaceLayers(m({ dk: ['C', 'PARA'] }), ['dk'])].sort()).toEqual(['glider', 'lfa', 'model', 'nra'])
   })
+  it('never hides the restricted / TRA switch, which also draws TSAs', () => {
+    expect(unavailableAirspaceLayers(m({ dk: ['C', 'TSA'] }), ['dk']).has('restricted')).toBe(false)
+    expect(unavailableAirspaceLayers(m({ dk: ['C'] }), ['dk']).has('restricted')).toBe(false)
+  })
   it('errs on showing: no manifest, no class list, or no entry for the selected countries', () => {
     expect(unavailableAirspaceLayers(null, ['se']).size).toBe(0)
     expect(unavailableAirspaceLayers(m(undefined), ['se']).size).toBe(0)

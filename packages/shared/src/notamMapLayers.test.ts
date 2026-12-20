@@ -34,6 +34,10 @@ describe('buildAirspaceIndex', () => {
   it('keeps only charted R/D/TRA areas with a designator in their name', () => {
     expect(buildAirspaceIndex(AIRSPACE).map(e => e.designator)).toEqual(['ESD873', 'ESR22A', 'ESR22B', 'ESR1'])
   })
+  it('indexes a TSA like a TRA', () => {
+    const fc: FeatureCollection = { type: 'FeatureCollection', features: [area('EKR99 TEST', 'TSA', 0), area('EKR98 TEST', 'TRA', 2)] }
+    expect(buildAirspaceIndex(fc).map(e => e.designator)).toEqual(['EKR99', 'EKR98'])
+  })
 })
 
 describe('matchNotamsToAirspace', () => {

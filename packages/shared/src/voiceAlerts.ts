@@ -56,6 +56,7 @@ export function airspaceKindPhrase(cls: string, type: string): string {
   }
   switch (cls) {
     case 'TRA':   return 'Reserved area'
+    case 'TSA':   return 'Segregated area'
     case 'GLDR':  return 'Glider area'
     case 'MODEL': return 'Model flying area'
     case 'PARA':  return 'Parachute drop zone'
@@ -161,6 +162,7 @@ const ABBREVIATIONS: [RegExp, string][] = [
   [/\bRMZ\b/g, 'radio mandatory zone'],
   [/\bTMZ\b/g, 'transponder mandatory zone'],
   [/\bTRA\b/g, 'reserved area'],
+  [/\bTSA\b/g, 'segregated area'],
   [/\bNOTAM\b/gi, 'notam'],
   [/\bMETAR\b/gi, 'meetar'],
   [/\bQNH\b/g, 'Q N H'],

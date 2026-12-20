@@ -22,9 +22,9 @@ import type { LegSpan } from './legLevelDrag'
 import { isClasslessControlled, needsClearance } from './airspaceColors'
 
 /** Restricted classes (the profile bands already carry the display class: danger areas are 'R'). */
-const RESTRICTED_CLASSES = new Set(['R', 'TRA', 'P'])
+const RESTRICTED_CLASSES = new Set(['R', 'TRA', 'TSA', 'P'])
 /** By type, 'D' is a danger area; as a class 'D' is ICAO class D (controlled), never restricted. */
-const RESTRICTED_TYPES = new Set(['R', 'TRA', 'P', 'D'])
+const RESTRICTED_TYPES = new Set(['R', 'TRA', 'TSA', 'P', 'D'])
 const ZONES = new Set(['TMZ', 'RMZ'])
 /** Stay this far below a controlled floor. */
 export const FLOOR_BUFFER_FT = 200

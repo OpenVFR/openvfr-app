@@ -56,7 +56,7 @@ import type { RouteWaypoint, LegOverride } from './types'
 import { iasToTas } from './airspeed'
 import { GLIDING_SECTOR_TYPE } from './airspaceColors'
 import { apiAuthHeaders } from './apiAuth'
-import { AIRSPACE_COLORS, CONTROLLED_CLASSES, airspaceDisplayClass, controlledStyle, isClasslessControlled, isControlledLayerClass } from './airspaceColors'
+import { AIRSPACE_COLORS, CONTROLLED_CLASSES, airspaceDisplayClass, controlledStyle, isClasslessControlled, isControlledLayerClass, isTemporaryReserved } from './airspaceColors'
 import { limitIsAgl } from './airspaceAltitude'
 import { airspaceEnded } from './airspaceInForce'
 import type { ElevationLookup } from './terrainDem'
@@ -83,7 +83,7 @@ export function profileLandingsNm(altitudeProfile: readonly ProfilePoint[]): num
 
 /** A "band" of airspace that crosses the route, for rendering as a floating band. */
 export type AirspaceCrossSection = {
-  class:    string   // 'C' | 'D' | 'E' | 'G' | 'R' | 'TRA' | 'GLDR' | 'MODEL' | 'PARA' | 'NRA' | 'LFA'
+  class:    string   // 'C' | 'D' | 'E' | 'G' | 'R' | 'TRA' | 'TSA' | 'GLDR' | 'MODEL' | 'PARA' | 'NRA' | 'LFA'
   type:     string   // raw OFMX codeType (CTR, TMA, D, R…)
   name:     string
   /** Limits in the published reference. AGL limits are the raw height above
@@ -194,6 +194,7 @@ const AIRSPACE_COLOURS: Record<string, ClassColours> = {
   G:     { fill: AIRSPACE_COLORS.gFill,    border: AIRSPACE_COLORS.gBorder },
   R:     { fill: AIRSPACE_COLORS.rFill,    border: AIRSPACE_COLORS.rBorder },
   TRA:   { fill: AIRSPACE_COLORS.traFill,  border: AIRSPACE_COLORS.traBorder },
+  TSA:   { fill: AIRSPACE_COLORS.traFill,  border: AIRSPACE_COLORS.traBorder },
   GLDR:  { fill: AIRSPACE_COLORS.gldrFill, border: AIRSPACE_COLORS.gldrBorder },
   MODEL: { fill: AIRSPACE_COLORS.modelFill, border: AIRSPACE_COLORS.modelBorder },
   PARA:  { fill: AIRSPACE_COLORS.paraFill,  border: AIRSPACE_COLORS.paraBorder },
@@ -211,11 +212,11 @@ function airspaceColours(cls: string, type: string): ClassColours {
 
 /** Short chip tag: ICAO class letter for controlled airspace (its type and "?"
  *  when the class is unknown, "CTR?"), the designator (first word of the name)
- *  for restricted/danger/TRA, else the type. */
+ *  for restricted/danger/TRA/TSA, else the type. */
 export function bandTag(cls: string, type: string, name: string): string {
   if ((CONTROLLED_CLASSES as readonly string[]).includes(cls)) return cls
   if (isClasslessControlled(cls)) return `${cls}?`
-  if (cls === 'R' || cls === 'TRA') return name.trim().split(/\s+/)[0] || cls
+  if (cls === 'R' || isTemporaryReserved(cls)) return name.trim().split(/\s+/)[0] || cls
   return type || cls
 }
 
@@ -238,7 +239,7 @@ export function mergeCoveredParents<T extends {
   const dropped = new Set<T>()
   const freqFor = new Map<T, string>()
   for (const p of bands) {
-    if (p.class !== 'R' && p.class !== 'TRA') continue
+    if (p.class !== 'R' && !isTemporaryReserved(p.class)) continue
     const kids = bands
       .filter((c) => c !== p && c.class === p.class && c.lower_ft === p.lower_ft && c.upper_ft === p.upper_ft &&
         c.tag.length === p.tag.length + 1 && c.tag.startsWith(p.tag) && /^[A-Z]$/.test(c.tag.slice(p.tag.length)))

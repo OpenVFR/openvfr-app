@@ -47,6 +47,12 @@ describe('legAltitudes', () => {
     expect(l!.advice).toMatchObject({ kind: 'ok', suggestedFt: 1500 })
     expect(l!.planned.join()).toMatch(/inside TEST TMA \(TMA, class unknown, .*needs a clearance/)
   })
+  it('lists a TSA like a TRA: check whether it is active', () => {
+    const tsa = band({ class: 'TSA', type: 'TSA', name: 'TSA TEST', lower_ft: 2000, upper_ft: 19500, tag: 'TSA', freq: undefined })
+    const [l] = legAltitudes({ waypoints: wps, spans: [span], bands: [tsa], legMsaFt: [1300], msaApplies: [true], terrain: flat })
+    expect(l!.restricted.map(r => r.name)).toEqual(['TSA TEST'])
+    expect(l!.planned.join()).toMatch(/inside TSA TEST \(TSA\) .*check whether it is active/)
+  })
   it('treats a control zone from the surface as a clearance at any altitude, not as a floor', () => {
     const ctr = band({ type: 'CTR', name: 'TEST CTR', lower_ft: 0, upper_ft: 2000, entryNm: 12, exitNm: 18 })
     const [l] = legAltitudes({ waypoints: wps, spans: [span], bands: [ctr], legMsaFt: [1300], msaApplies: [true], terrain: flat })

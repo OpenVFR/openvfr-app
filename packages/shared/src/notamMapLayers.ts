@@ -23,6 +23,7 @@ import { extractDesignators } from './notamDesignator'
 import { makeCirclePolygon } from './geoCircle'
 import { isOffSchedule } from './notamSchedule'
 import { ALT_REF_UNCERTAIN_MARGIN_FT } from './airspaceAltitude'
+import { isTemporaryReserved } from './airspaceColors'
 
 type AreaGeometry = Polygon | MultiPolygon
 
@@ -53,7 +54,7 @@ export interface NotamAirspaceMatch {
 
 const NAME_DESIGNATOR = /^([A-Z]{2}[RD]\d{1,4}[A-Z]?)(?![A-Z0-9])/
 
-/** Charted restricted / danger / TRA polygons, keyed by their name's designator. */
+/** Charted restricted / danger / TRA / TSA polygons, keyed by their name's designator. */
 export function buildAirspaceIndex(fc: FeatureCollection): AirspaceIndexEntry[] {
   const out: AirspaceIndexEntry[] = []
   for (const f of fc.features) {
@@ -61,7 +62,7 @@ export function buildAirspaceIndex(fc: FeatureCollection): AirspaceIndexEntry[] 
     if (!g || (g.type !== 'Polygon' && g.type !== 'MultiPolygon')) continue
     const p = (f.properties ?? {}) as Record<string, unknown>
     const cls = String(p['class'] ?? '')
-    if (cls !== 'R' && cls !== 'D' && cls !== 'TRA') continue
+    if (cls !== 'R' && cls !== 'D' && !isTemporaryReserved(cls)) continue
     const name = String(p['name'] ?? '')
     const m = NAME_DESIGNATOR.exec(name)
     if (!m) continue

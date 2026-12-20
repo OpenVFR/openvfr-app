@@ -7,6 +7,7 @@ describe('airspaceCategory', () => {
   it('maps classes and types', () => {
     expect(airspaceCategory('R', 'D')).toBe('restricted')
     expect(airspaceCategory('TRA', '')).toBe('restricted')
+    expect(airspaceCategory('TSA', 'TSA')).toBe('restricted')        // temporary segregated area: like a TRA
     expect(airspaceCategory('A', '')).toBe('classA')
     expect(airspaceCategory('C', 'CTR')).toBe('controlled')
     expect(airspaceCategory('E', '')).toBe('classEF')
@@ -78,6 +79,7 @@ describe('airspaceSeverity', () => {
   it('red for restricted and class A, yellow for clearance airspace incl. unknown class, blue otherwise', () => {
     expect(airspaceSeverity('R')).toBe('red')
     expect(airspaceSeverity('TRA')).toBe('red')
+    expect(airspaceSeverity('TSA')).toBe('red')
     expect(airspaceSeverity('A')).toBe('red')
     for (const c of ['B', 'C', 'D', 'CTR', 'TMA', 'CTA']) expect(airspaceSeverity(c)).toBe('yellow')
     for (const c of ['E', 'F', 'G', 'RMZ', 'GLDR', 'MODEL', 'PARA', 'NRA', 'LFA', '']) expect(airspaceSeverity(c)).toBe('blue')

@@ -6,7 +6,9 @@ import {
 } from './tileManifest'
 import { getServedCountries, onServedCountriesChange } from './countryData'
 
-/** Layer switch id -> the airspace classes it draws, for the switches that only make sense where the data has them. */
+/** Layer switch id -> the airspace classes it draws, for the switches that only make sense where the data has them. The
+ *  'restricted' switch (R, danger, TRA and TSA) and the controlled-airspace switches are never hidden, so they are not
+ *  listed: a country whose only special areas are TSAs (class TSA) keeps the restricted / TRA switch. */
 const OPTIONAL_AIRSPACE_LAYERS: Readonly<Record<string, readonly string[]>> = {
   glider: ['GLDR'],
   model: ['MODEL'],

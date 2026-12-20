@@ -6,7 +6,7 @@ import { isClasslessControlled } from './airspaceColors'
 
 const CLS_LABEL: Record<string, string> = {
   A: 'Class A', B: 'Class B', C: 'Class C', D: 'Class D',
-  E: 'Class E', G: 'Class G', R: 'Restricted', TRA: 'TRA',
+  E: 'Class E', G: 'Class G', R: 'Restricted', TRA: 'TRA', TSA: 'TSA',
   CTR: 'CTR', GLDR: 'Glider', MODEL: 'Model', PARA: 'Parachuting', NRA: 'Nature reserve', LFA: 'Low-flying area', RMZ: 'RMZ', ATZ: 'ATZ',
 }
 
@@ -20,6 +20,7 @@ export function airspaceNoticeBadge(cls: string, type: string): string {
 export function airspaceAlertBadge(a: { cls: string; type: string }): string {
   if (a.cls === 'R')   return a.type === 'D' ? 'DANGER' : a.type === 'P' ? 'PROHIBITED' : 'RESTRICTED'
   if (a.cls === 'TRA') return 'TEMP RESERVED'
+  if (a.cls === 'TSA') return 'TEMP SEGREGATED'
   if (isClasslessControlled(a.cls)) return `${a.type || a.cls} UNKNOWN CLASS`
   if (/^[A-F]$/.test(a.cls) && a.type !== 'CTR') return `CLASS ${a.cls}`
   if (a.type === 'ATZ') return 'ATZ'

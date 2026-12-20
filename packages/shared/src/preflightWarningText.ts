@@ -74,7 +74,7 @@ function classLabel(cls: string, type: string): string {
   return /^[A-F]$/.test(cls)
     ? (type === 'CTR' ? `Class ${cls} CTR` : `Class ${cls}`)
     : cls === 'R' ? 'Restricted / danger area'
-    : cls === 'TRA' ? 'TRA'
+    : cls === 'TRA' || cls === 'TSA' ? cls
     : (type || cls)
 }
 

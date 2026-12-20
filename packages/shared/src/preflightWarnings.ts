@@ -63,7 +63,7 @@ export interface PreflightWarning {
 // Helpers
 // ---------------------------------------------------------------------------
 
-const RESTRICTED_CLASSES = new Set(['R', 'TRA'])
+const RESTRICTED_CLASSES = new Set(['R', 'TRA', 'TSA'])
 const ZONE_NAMES = ['ATZ', 'RMZ', 'TMZ']
 const ACTIVITY_CLASSES = new Set(['GLDR', 'MODEL', 'PARA', 'NRA', 'LFA'])
 const RED_CATEGORIES = new Set<AirspaceCategory>(['restricted', 'classA'])

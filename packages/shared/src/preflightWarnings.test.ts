@@ -78,6 +78,14 @@ describe('computeWarnings', () => {
     expect(codes(w)).toEqual(['airspace-equipment'])
   })
 
+  it('flags a TSA like a TRA: a restricted-area danger, named TSA', () => {
+    const band = { class: 'TSA', type: 'TSA', name: 'TSA TEST', lower_ft: 12500, upper_ft: 19500, entryNm: 10, exitNm: 20 }
+    const w = computeWarnings(profile({ altitudeProfile: [{ distNm: 0, altFt: 13500 }], airspaceBands: [band] as never }), [], undefined, [], [])
+    expect(codes(w)).toEqual(['airspace-penetration'])
+    expect(w[0].level).toBe('danger')
+    expect(w[0].title).toBe('TSA penetration — TSA TEST')
+  })
+
   it('does not flag airspace above the planned altitude', () => {
     const band = { class: 'D', type: 'CTA', name: 'High', lower_ft: 5000, upper_ft: 9000, entryNm: 10, exitNm: 20 }
     expect(computeWarnings(profile({ airspaceBands: [band] as never }), [], undefined, [], [])).toEqual([])

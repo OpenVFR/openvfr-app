@@ -61,7 +61,7 @@ export const AIRSPACE_COLORS = {
   rFill:       'rgba(215, 30, 40, 0.14)',
   rBorder:     'rgba(215, 30, 40, 0.85)',
 
-  /** TRA (Temporary Reserved Area) — lighter variant of restricted */
+  /** TRA (Temporary Reserved Area) and TSA (Temporary Segregated Area) — lighter variant of restricted */
   traFill:     'rgba(220, 100, 0, 0.07)',
   traBorder:   'rgba(220, 100, 0, 0.55)',
 
@@ -97,8 +97,9 @@ export type AirspaceColorKey = keyof typeof AIRSPACE_COLORS
  */
 export function airspaceDisplayClass(cls: string, type: string): string {
   if (cls === 'D' && type === 'D') return 'R'
-  // A controlled area without any class: file it under its type like the data pipeline does (see CLASSLESS_CONTROLLED_TYPES).
-  if (!cls && isClasslessControlled(type)) return type
+  // A controlled area or TRA/TSA without any class: file it under its type like the data pipeline does (see
+  // CLASSLESS_CONTROLLED_TYPES, TEMPORARY_RESERVED_CLASSES).
+  if (!cls && (isClasslessControlled(type) || isTemporaryReserved(type))) return type
   return cls
 }
 
@@ -116,6 +117,18 @@ export const CLASSLESS_CONTROLLED_TYPES = ['CTR', 'TMA', 'CTA'] as const
 /** Whether a display class is controlled airspace of unknown ICAO class (see CLASSLESS_CONTROLLED_TYPES). */
 export function isClasslessControlled(cls: string): boolean {
   return (CLASSLESS_CONTROLLED_TYPES as readonly string[]).includes(cls)
+}
+
+/**
+ * Temporary reserved / segregated areas: TRA, and TSA (temporary segregated area, e.g. Denmark's military areas from
+ * FL125). A TSA is drawn and treated exactly like a TRA (orange, the restricted layer group and switch, restricted alert
+ * category, profile band); only its name says TSA.
+ */
+export const TEMPORARY_RESERVED_CLASSES = ['TRA', 'TSA'] as const
+
+/** Whether a display class is a temporary reserved or segregated area (TRA, TSA). */
+export function isTemporaryReserved(cls: string): boolean {
+  return (TEMPORARY_RESERVED_CLASSES as readonly string[]).includes(cls)
 }
 
 /** Classes drawn on the controlled-airspace (CTR, TMA/CTA) layers: ICAO A-F plus controlled airspace of unknown class. */

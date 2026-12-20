@@ -11,13 +11,13 @@
  */
 
 export type AirspaceCategory = 'restricted' | 'classA' | 'controlled' | 'classEF' | 'zones' | 'glider' | 'gliding' | 'model' | 'parachute' | 'activity'
-import { GLIDING_SECTOR_TYPE, isClasslessControlled } from './airspaceColors'
+import { GLIDING_SECTOR_TYPE, isClasslessControlled, isTemporaryReserved } from './airspaceColors'
 
 export type AlertLevel = 'alert' | 'info' | 'ignore'
 export type AirspaceAlertLevels = Record<AirspaceCategory, AlertLevel>
 
 export const AIRSPACE_CATEGORIES: ReadonlyArray<{ key: AirspaceCategory; label: string; canIgnore: boolean }> = [
-  { key: 'restricted', label: 'Restricted / danger / TRA', canIgnore: false },
+  { key: 'restricted', label: 'Restricted / danger / TRA / TSA', canIgnore: false },
   { key: 'classA',     label: 'Class A',                   canIgnore: false },
   { key: 'controlled', label: 'Class B / C / D, CTR, TMA', canIgnore: true },
   { key: 'classEF',    label: 'Class E / F',               canIgnore: true },
@@ -51,7 +51,7 @@ const isLevel = (v: unknown): v is AlertLevel => typeof v === 'string' && (LEVEL
 
 /** Category of an airspace from its display class and type. */
 export function airspaceCategory(cls: string, type: string): AirspaceCategory {
-  if (cls === 'R' || cls === 'TRA') return 'restricted'
+  if (cls === 'R' || isTemporaryReserved(cls)) return 'restricted'   // TRA, and TSA treated the same
   if (cls === 'A') return 'classA'
   // controlled airspace whose class the source does not give (class = CTR/TMA/CTA): assume a clearance is needed
   if (cls === 'B' || cls === 'C' || cls === 'D' || isClasslessControlled(cls)) return 'controlled'
@@ -66,7 +66,7 @@ export function airspaceCategory(cls: string, type: string): AirspaceCategory {
 
 /**
  * Default severity of an airspace alert or notice by display class, before the per-category level is applied: restricted /
- * danger / TRA and class A red; airspace that needs a clearance (B, C, D, and controlled airspace of unknown class)
+ * danger / TRA / TSA and class A red; airspace that needs a clearance (B, C, D, and controlled airspace of unknown class)
  * yellow; everything else (E, F, zones, activity areas) blue. Shared by the web and native alert hooks.
  */
 export function airspaceSeverity(cls: string): 'red' | 'yellow' | 'blue' {

@@ -6,6 +6,9 @@ describe('bandTag', () => {
     expect(bandTag('R', 'R', 'ESR121A REVINGE')).toBe('ESR121A')
     expect(bandTag('TRA', 'TRA', '  ESTRA12 Foo Bar')).toBe('ESTRA12')
   })
+  it('treats a TSA like a TRA: its designator', () => {
+    expect(bandTag('TSA', 'TSA', 'EKTSA1 TEST')).toBe('EKTSA1')
+  })
   it('falls back to class when name is empty', () => {
     expect(bandTag('R', 'R', '')).toBe('R')
   })
