@@ -25,6 +25,8 @@ const FT_PER_M = 3.28084
 const MS_TO_FTMIN = 196.850394
 // Matches BlueFlyBleManager's OUTPUT_RATE_DIVISOR (50Hz base / 10 = 5Hz).
 const BFX_SAMPLE_DT_S = 0.2
+/** A scan stops by itself after this long (a BLE scan costs battery; a vario that is switched on shows up within seconds). */
+const SCAN_TIMEOUT_MS = 30_000
 
 export type VarioStatus = 'idle' | 'scanning' | 'connecting' | 'connected' | 'disconnected' | 'error' | 'permission-denied'
 
@@ -51,6 +53,7 @@ export function useBlueFlyVario(qnhHpaRef: { current: number }, options: UseBlue
 
   const managerRef   = useRef<BlueFlyBleManager | null>(null)
   const stopScanRef  = useRef<(() => void) | null>(null)
+  const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const unsubLineRef = useRef<(() => void) | null>(null)
   const unsubDiscRef = useRef<(() => void) | null>(null)
   const triedInitialRef = useRef(false)
@@ -126,9 +129,19 @@ export function useBlueFlyVario(qnhHpaRef: { current: number }, options: UseBlue
     stopScanRef.current = manager.scan((d) => {
       setFound(prev => (prev.some(x => x.id === d.id) ? prev : [...prev, d]))
     })
+    // Never left running: closing Settings (or leaving the list open) used to keep the radio scanning until the app
+    // was stopped. The devices found so far stay listed.
+    if (scanTimerRef.current) clearTimeout(scanTimerRef.current)
+    scanTimerRef.current = setTimeout(() => {
+      scanTimerRef.current = null
+      stopScanRef.current?.()
+      stopScanRef.current = null
+      setStatus(prev => (prev === 'scanning' ? 'idle' : prev))
+    }, SCAN_TIMEOUT_MS)
   }, [getManager])
 
   const stopScan = useCallback(() => {
+    if (scanTimerRef.current) { clearTimeout(scanTimerRef.current); scanTimerRef.current = null }
     stopScanRef.current?.()
     stopScanRef.current = null
     setStatus(prev => (prev === 'scanning' ? 'idle' : prev))
@@ -246,6 +259,7 @@ export function useBlueFlyVario(qnhHpaRef: { current: number }, options: UseBlue
     return () => {
       userStoppedRef.current = true
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current)
+      if (scanTimerRef.current) clearTimeout(scanTimerRef.current)
       stopScanRef.current?.()
       unsubDiscRef.current?.()
       unsubLineRef.current?.()

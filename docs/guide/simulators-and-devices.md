@@ -75,7 +75,9 @@ By default altitude comes from GPS. Two optional sources can improve it:
   prompt offers it once, when a sensor is detected. On iOS the system asks
   for Motion and Fitness permission.
 - **BlueFly vario** over Bluetooth: connects to the external instrument and
-  its reading takes priority. You can set it to reconnect automatically.
+  its reading takes priority. You can set it to reconnect automatically. The
+  search for the vario (Settings, **Scan for BlueFly Vario**) stops by itself
+  after 30 seconds; switch the vario on and scan again if it was not found.
 
 The order of priority is: BlueFly vario, then the internal barometer (if
 enabled), then GPS.

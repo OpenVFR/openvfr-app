@@ -567,6 +567,9 @@ export function SettingsScreen() {
             {vario.status === 'scanning' && vario.found.length === 0 && (
               <Text style={styles.warningText}>Scanning…</Text>
             )}
+            {vario.status === 'idle' && vario.found.length === 0 && (
+              <Text style={styles.warningText}>No BlueFly Vario found. Check that it is switched on, then scan again.</Text>
+            )}
             {vario.found.map(d => (
               <TouchableOpacity
                 key={d.id}
