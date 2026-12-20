@@ -51,6 +51,19 @@ describe('computeWarnings', () => {
     expect(w[0].level).toBe('warn')
   })
 
+  it('flags a crossing whose middle is below the band but whose next leg climbs into it', () => {
+    // Leg 1 at 2,000 ft to NM 18, leg 2 at 4,000 ft: the TMA (3,000-6,000 ft) from NM 10 to 24 is entered on leg 2.
+    const altitudeProfile = [{ distNm: 0, altFt: 2000 }, { distNm: 18, altFt: 2000 }, { distNm: 18, altFt: 4000 }, { distNm: 50, altFt: 4000 }]
+    const band = { class: 'C', type: 'TMA', name: 'Step TMA', lower_ft: 3000, upper_ft: 6000, entryNm: 10, exitNm: 24 }
+    const w = computeWarnings(profile({ altitudeProfile, airspaceBands: [band] } as never), [], undefined, [], [])
+    expect(codes(w)).toEqual(['airspace-penetration'])
+    expect(w[0]!.params).toMatchObject({ plannedFt: 4000 })
+    expect(w[0]!.focusNm).toBe(18)
+    // Both legs below the band: nothing.
+    const low = [{ distNm: 0, altFt: 2000 }, { distNm: 18, altFt: 2000 }, { distNm: 18, altFt: 2500 }, { distNm: 50, altFt: 2500 }]
+    expect(computeWarnings(profile({ altitudeProfile: low, airspaceBands: [band] } as never), [], undefined, [], [])).toEqual([])
+  })
+
   it('does not flag airspace above the planned altitude', () => {
     const band = { class: 'D', type: 'CTA', name: 'High', lower_ft: 5000, upper_ft: 9000, entryNm: 10, exitNm: 20 }
     expect(computeWarnings(profile({ airspaceBands: [band] as never }), [], undefined, [], [])).toEqual([])

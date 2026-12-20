@@ -107,6 +107,20 @@ function plannedAltAt(profile: VirtualRadarProfile, distNm: number): number {
   return alt
 }
 
+/**
+ * Every planned altitude flown between `fromNm` and `toNm` of the step profile, each with where it starts (clamped to
+ * the span). A crossing can span a level change: checking one point of it misses the leg that is inside.
+ */
+function plannedAltsIn(profile: VirtualRadarProfile, fromNm: number, toNm: number): { altFt: number; atNm: number }[] {
+  const out = [{ altFt: plannedAltAt(profile, fromNm), atNm: fromNm }]
+  for (const p of profile.altitudeProfile) {
+    if (p.distNm <= fromNm || p.distNm >= toNm) continue
+    const altFt = plannedAltAt(profile, p.distNm)
+    if (out[out.length - 1]!.altFt !== altFt) out.push({ altFt, atNm: p.distNm })
+  }
+  return out
+}
+
 // ---------------------------------------------------------------------------
 // Warning computation
 // ---------------------------------------------------------------------------
@@ -272,12 +286,19 @@ export function computeWarnings(
     // A restricted area around the route's end is still a restricted area.
     if (category !== 'restricted' && isEndpointSurfaceAirspace(band, profile.totalNm, terrainPts)) continue
 
-    // Sample planned altitude at the midpoint of the airspace crossing
+    // The planned altitude at the midpoint of the crossing, or, when the crossing spans a level change and the
+    // midpoint's level is outside the band, the first level of the crossing that is inside it.
     const midNm    = (band.entryNm + band.exitNm) / 2
-    const planned  = plannedAltAt(profile, midNm)
+    const midAlt   = plannedAltAt(profile, midNm)
+    const insideBand = (alt: number) => alt >= band.lower_ft && alt <= band.upper_ft
+    const hit = insideBand(midAlt)
+      ? { altFt: midAlt, atNm: midNm }
+      : plannedAltsIn(profile, band.entryNm, band.exitNm).find((a) => insideBand(a.altFt))
 
     // Flag if planned altitude is INSIDE the vertical extent (flying through)
-    if (planned >= band.lower_ft && planned <= band.upper_ft) {
+    if (hit) {
+      const planned = hit.altFt
+      const focusNm = hit.atNm
       const seenKey = `${band.class}|${band.name}|${band.lower_ft}|${band.upper_ft}`
       if (penetrationSeen.has(seenKey)) continue
       penetrationSeen.add(seenKey)
@@ -292,10 +313,10 @@ export function computeWarnings(
         : null
       const params = { bandClass: band.class, bandType: band.type, name: band.name, plannedFt: planned, lowerFt: band.lower_ft, upperFt: band.upper_ft }
       if (lacks) {
-        warnings.push({ level: 'danger', code: 'airspace-equipment', params: { ...params, lacks }, focusNm: midNm })
+        warnings.push({ level: 'danger', code: 'airspace-equipment', params: { ...params, lacks }, focusNm })
         continue
       }
-      warnings.push({ level, code: 'airspace-penetration', params, focusNm: midNm })
+      warnings.push({ level, code: 'airspace-penetration', params, focusNm })
     }
   }
 
