@@ -314,18 +314,16 @@ function pohLimitResponse(c: import('hono').Context, r: { status: 429 | 503, ret
 }
 
 app.post('/api/poh-extract', async (c) => {
-  if (!openai) {
-    return c.json(
-      { error: 'Azure OpenAI is not configured. Set AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY.' },
-      503,
-    )
-  }
-
   // ── Require an authenticated session — every call costs real money via
   // Azure OpenAI, this endpoint must never be reachable anonymously.
   const session = await auth.api.getSession({ headers: c.req.raw.headers })
   if (!session?.user) {
     return c.json({ error: 'Authentication required.' }, 401)
+  }
+
+  // Not configured: the env var names are for the operator (startup warning), not for the pilot reading this.
+  if (!openai) {
+    return c.json({ error: 'POH extraction is not available on this server.' }, 503)
   }
 
   const early = pohGuards.precheck(session.user.id)
