@@ -11,6 +11,7 @@ import type { GpsPosition } from '../utils/gpsTypes'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
 import { pointInNotamArea } from '@open-vfr/shared/notamTextGeometry'
+import { pruneExpired } from '../utils/pruneExpired'
 
 const NOTIFICATION_TTL_MS = 9_000
 const MAX_QUEUE           = 8
@@ -36,13 +37,14 @@ export function useNotamNotifications(
   const insideRef       = useRef<Set<string>>(new Set())
   const initializedRef  = useRef(false)
 
+  // Prune expired notifications every second, only while there are any (idle must be idle), and without a new array
+  // when nothing expired: a fresh array every second re-rendered the whole map screen once a second.
+  const hasNotifications = notifications.length > 0
   useEffect(() => {
-    const timer = setInterval(() => {
-      const now = Date.now()
-      setNotifications(prev => prev.filter(n => n.expiresAt > now))
-    }, 1_000)
+    if (!hasNotifications) return
+    const timer = setInterval(() => setNotifications(prev => pruneExpired(prev, Date.now())), 1_000)
     return () => clearInterval(timer)
-  }, [])
+  }, [hasNotifications])
 
   useEffect(() => {
     if (!position || regionalNotams.length === 0) return
@@ -95,7 +97,7 @@ export function useNotamNotifications(
     if (!position) {
       insideRef.current     = new Set()
       initializedRef.current = false
-      setNotifications([])
+      setNotifications(prev => (prev.length === 0 ? prev : []))
     }
   }, [position])
 

@@ -17,6 +17,7 @@ import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
 import { useSafetyCountries } from '../utils/countryData'
 import { altitudeForLimit, effectiveLimitFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
+import { pruneExpired } from '../utils/pruneExpired'
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const NOTIFICATION_TTL_MS = 9_000   // visible for 9 s then fades
@@ -143,20 +144,14 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
   }, [countriesKey])
 
   // ── Prune expired notifications every second ──────────────────────────────
+  // Only while there are any (idle must be idle); pruneExpired keeps the same array when nothing expired, so the
+  // setState bails out (mirrors native's fix, 2026-09-13, "Maximum update depth exceeded" mitigation).
+  const hasNotifications = notifications.length > 0
   useEffect(() => {
-    const timer = setInterval(() => {
-      const now = Date.now()
-      // .filter() always returns a new array reference even when nothing
-      // was actually removed -- skip the setState entirely in that case.
-      // Mirrors native's identical fix (2026-09-13, "Maximum update depth
-      // exceeded" mitigation).
-      setNotifications(prev => {
-        const next = prev.filter(n => n.expiresAt > now)
-        return next.length === prev.length ? prev : next
-      })
-    }, 1_000)
+    if (!hasNotifications) return
+    const timer = setInterval(() => setNotifications(prev => pruneExpired(prev, Date.now())), 1_000)
     return () => clearInterval(timer)
-  }, [])
+  }, [hasNotifications])
 
   // ── Detect entry/exit transitions on each position tick ───────────────────
   useEffect(() => {
@@ -245,7 +240,7 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
     if (!position) {
       insideRef.current    = new Set()
       initializedRef.current = false
-      setNotifications([])
+      setNotifications(prev => (prev.length === 0 ? prev : []))
     }
   }, [position])
 
