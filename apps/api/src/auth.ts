@@ -22,6 +22,7 @@ import { assistantClientName } from './assistantAccess.js'
 import { pool }        from './db.js'
 import { ACCESS_CONFIG } from './accessJwt.js'
 import { RateLimiter, limitFromEnv } from './rateLimiter.js'
+import { UNUSED_AUTH_PATHS } from './authDisabledPaths.js'
 
 // ---------------------------------------------------------------------------
 // Validate required env vars at startup (fail fast, not on first request).
@@ -243,9 +244,11 @@ const VERIFICATION_OPTIONS: BetterAuthOptions['verification'] = { modelName: 'ba
 
 export const auth = betterAuth({
   secret:  SECRET,
+  // Routes nobody uses (password reset: there are no passwords; their code
+  // emails would bypass the daily send caps below), see authDisabledPaths.ts.
   // The JWT plugin's own /token route would shadow nothing useful here and
   // mint session JWTs with the access tokens' signing key: off.
-  ...(ASSISTANT_MCP ? { disabledPaths: ['/token'] } : {}),
+  disabledPaths: [...UNUSED_AUTH_PATHS, ...(ASSISTANT_MCP ? ['/token'] : [])],
   baseURL: BASE_URL,
 
   trustedOrigins: TRUSTED_ORIGINS,
