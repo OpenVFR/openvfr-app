@@ -239,14 +239,23 @@ export default function RouteLibrary({
 
   // ── Rename ────────────────────────────────────────────────────────────────
   function startRename(id: string, currentName: string) {
+    renameDoneRef.current = false
     setRenamingId(id)
     setRenameValue(currentName)
   }
 
+  // Set by Enter / Escape: the blur that follows when the input goes away must
+  // neither rename a second time nor turn an Escape into a rename.
+  const renameDoneRef = useRef(false)
   async function commitRename() {
-    if (!renamingId) return
+    if (!renamingId || renameDoneRef.current) return
+    renameDoneRef.current = true
     const name = renameValue.trim()
+    setRenamingId(null)
     if (name) await renameRoute(renamingId, name)
+  }
+  function cancelRename() {
+    renameDoneRef.current = true
     setRenamingId(null)
   }
 
@@ -381,7 +390,7 @@ export default function RouteLibrary({
                   onChange={e => setRenameValue(e.target.value)}
                   onKeyDown={e => {
                     if (e.key === 'Enter') commitRename()
-                    if (e.key === 'Escape') setRenamingId(null)
+                    if (e.key === 'Escape') cancelRename()
                   }}
                   onBlur={commitRename}
                   maxLength={80}

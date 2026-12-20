@@ -370,7 +370,8 @@ export function useRouteLibrary(): RouteLibraryHook {
   const renameRoute = useCallback(async (id: string, name: string): Promise<void> => {
     const db = await getDb()
     const doc = await db.routes.findOne(id).exec()
-    if (doc) await doc.patch({ name, updatedAt: Date.now() })
+    // incrementalPatch: applied to the newest revision (a sync write in between must not fail the rename).
+    if (doc) await doc.incrementalPatch({ name, updatedAt: Date.now() })
   }, [])
 
   return { routes, saveRoute, loadRoute, deleteRoute, renameRoute }
