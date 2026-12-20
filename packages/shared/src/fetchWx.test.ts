@@ -171,3 +171,22 @@ describe('fetchWx ICAO guard', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('decodeMetar flight category from the worst readable case', () => {
+  const cat = (m: string) => decodeMetar(m).flightRule
+  it('vertical visibility is a ceiling', () => {
+    expect(cat('ESMS 140820Z 00000KT 9999 VV002 08/08 Q1021')).toBe('LIFR')
+    expect(cat('ESMS 140820Z 00000KT 9999 VV/// 08/08 Q1021')).toBe('LIFR')
+    expect(decodeMetar('ESMS 140820Z 00000KT 9999 VV008 08/08 Q1021').ceilingFt).toBe(800)
+  })
+  it('fractional statute miles are read, not taken as unlimited', () => {
+    expect(cat('KXYZ 140820Z 00000KT 1/2SM FG OVC002 08/08 A2992')).toBe('LIFR')
+    expect(decodeMetar('KXYZ 140820Z 00000KT 1 1/2SM BR BKN015 08/08 A2992').visM).toBe(Math.round(1.5 * 1609))
+    expect(cat('KXYZ 140820Z 00000KT M1/4SM FG VV001 08/08 A2992')).toBe('LIFR')
+  })
+  it('no readable visibility gives no category', () => {
+    expect(cat('ESMS 140820Z 26008KT //// SCT050 14/13 Q1021')).toBeNull()
+    expect(cat('ESMS 140820Z 26008KT 9999NDV SCT050 14/13 Q1021')).toBe('VFR')
+    expect(cat('ESMS 140820Z 26008KT CAVOK 14/13 Q1021')).toBe('VFR')
+  })
+})

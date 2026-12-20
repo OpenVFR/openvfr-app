@@ -325,8 +325,11 @@ export function decodeMetar(raw: string, referenceMs = Date.now()): MetarDecoded
     wind = /^000(00|KT|MPS)/i.test(windTok) ? 'CALM' : windTok.toUpperCase()
   }
 
-  const visTok = tokens.find((t) => /^\d{4}$/.test(t) || /^\d+SM$/.test(t))
-  const vis = visTok ?? null
+  // Visibility: metres ("4000", "9999NDV"), or statute miles ("10SM", "1/2SM", "M1/4SM", "1 1/2SM" as two tokens).
+  const visIdx = tokens.findIndex((t) => /^\d{4}(NDV)?$/.test(t) || /^M?(\d+|\d+\/\d+)SM$/.test(t))
+  const visTok = visIdx >= 0 ? tokens[visIdx]! : null
+  const wholeMiles = visTok && /^\d+\/\d+SM$/.test(visTok) && visIdx > 0 && /^\d$/.test(tokens[visIdx - 1]!) ? parseInt(tokens[visIdx - 1]!, 10) : 0
+  const vis = visTok ? (wholeMiles ? `${wholeMiles} ${visTok}` : visTok) : null
 
   const cavok = tokens.includes('CAVOK')
   const cloudGroups = tokens.filter((t) => /^(FEW|SCT|BKN|OVC)\d{3}(CB|TCU)?$/i.test(t))
@@ -345,19 +348,18 @@ export function decodeMetar(raw: string, referenceMs = Date.now()): MetarDecoded
 
   let flightRule: MetarDecoded['flightRule'] = null
   const ceilingGroup  = cloudGroups.find((g) => /^(BKN|OVC)/.test(g))
-  const ceilingFt     = ceilingGroup ? parseInt(ceilingGroup.slice(3, 6), 10) * 100 : null
-  const visM          = cavok ? 9999 : visTok
-    ? visTok.endsWith('SM') ? Math.round(parseFloat(visTok) * 1609) : parseInt(visTok, 10)
-    : null
+  // Vertical visibility (fog, sky obscured) is a ceiling: "VV002" = 200 ft, "VV///" = not measurable (taken as 0).
+  const vvTok         = tokens.find((t) => /^VV(\d{3}|\/\/\/)$/.test(t))
+  const vvFt          = vvTok ? (/\d{3}/.test(vvTok) ? parseInt(vvTok.slice(2), 10) * 100 : 0) : null
+  const cloudCeiling  = ceilingGroup ? parseInt(ceilingGroup.slice(3, 6), 10) * 100 : null
+  const ceilingFt     = vvFt != null && (cloudCeiling == null || vvFt < cloudCeiling) ? vvFt : cloudCeiling
+  const visM          = cavok ? 9999 : visTok ? visToMetres(visTok, wholeMiles) : null
   if (cavok) {
     flightRule = 'VFR'
+  } else if (visM == null) {
+    flightRule = null                     // no readable visibility: no category (never "unlimited" by default)
   } else {
-    const ceilingHft = ceilingFt ?? 99999
-    const visMForRule = visM ?? 99999
-    if (ceilingHft < 500  || visMForRule < 1600) flightRule = 'LIFR'
-    else if (ceilingHft < 1000 || visMForRule < 4800) flightRule = 'IFR'
-    else if (ceilingHft < 3000 || visMForRule < 8000) flightRule = 'MVFR'
-    else flightRule = 'VFR'
+    flightRule = flightRuleFromCeilingVis(ceilingFt, visM)
   }
 
   return { time, wind, vis, clouds, temp, qnh, wx, flightRule, visM, ceilingFt, obsMs }
@@ -411,6 +413,15 @@ export interface ParsedCloudLayer {
 export function ceilingFromClouds(clouds: ParsedCloudLayer[]): number | null {
   const layer = clouds.find((l) => l.cover === 'BKN' || l.cover === 'OVC')
   return layer ? layer.baseFt : null
+}
+
+/** A METAR visibility token in metres: "4000", "9999NDV", "10SM", "1/2SM", "M1/4SM" (less than: the fraction itself), plus whole miles before a fraction. */
+export function visToMetres(tok: string, wholeMiles = 0): number | null {
+  if (/^\d{4}(NDV)?$/.test(tok)) return parseInt(tok, 10)
+  const m = /^M?(?:(\d+)|(\d+)\/(\d+))SM$/.exec(tok)
+  if (!m) return null
+  const miles = m[1] != null ? parseInt(m[1], 10) : wholeMiles + parseInt(m[2]!, 10) / parseInt(m[3]!, 10)
+  return Math.round(miles * 1609)
 }
 
 /** Same VFR/MVFR/IFR/LIFR thresholds as decodeMetar's inline flight-rule

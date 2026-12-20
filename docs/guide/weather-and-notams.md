@@ -17,7 +17,9 @@ broken or overcast layer; CAVOK is VFR):
 | IFR | red | Ceiling 500 to below 1,000 ft, or visibility 1.6 to below 4.8 km |
 | LIFR | purple | Ceiling below 500 ft, or visibility below 1.6 km |
 
-Without a METAR no category is shown.
+Without a METAR, or when its visibility cannot be read, no category is shown.
+The ceiling is the lowest broken or overcast layer, or the vertical visibility
+(VV, as in fog) when that is lower.
 
 The category is a quick reading, not a weather minimum. Apply your own
 limits and the regulations that apply to you.
