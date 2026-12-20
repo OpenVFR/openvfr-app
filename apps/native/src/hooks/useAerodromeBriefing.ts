@@ -80,10 +80,14 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
     if (lat != null && lng != null) {
       fetchAmbientWx(lat, lng, API_BASE, ac.signal)
         .then((data) => { if (!ac.signal.aborted) setAmbientWx(data) })
-        .catch((err) => { if ((err as Error).name !== 'AbortError') { setWxFetchFailed(true) /* ambientWx stays null */ } })
+        .catch((err) => { if (!ac.signal.aborted && (err as Error).name !== 'AbortError') { setWxFetchFailed(true) /* ambientWx stays null */ } })
     }
 
+    // Every answer is checked against the abort: after an aerodrome change the previous request must neither
+    // set its weather nor end the loading state of the new one (wxLoading false while the new answer is still
+    // on its way made the cards auto-pick the Weather station tab and never switch back to METAR).
     authHeaders().then((headers) => {
+      if (ac.signal.aborted) return
       const wxPromise = lat != null && lng != null
         ? tileDataSourceReady('aerodromes').then(loadStations)
             .catch(() => [] as StationRecord[])
@@ -96,6 +100,7 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
               const nameByIcao = new Map(stations.map((s) => [s.icao, s.name]))
               return fetchWxResolved(icao, lat, lng, candidates, API_BASE, ac.signal, headers)
                 .then((data) => {
+                  if (ac.signal.aborted) return
                   if (data.fetchFailed) setWxFetchFailed(true)
                   setWx(data)
                   setWxSourceName(data.sourceIcao !== icao ? (nameByIcao.get(data.sourceIcao) ?? null) : null)
@@ -104,12 +109,12 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
         // No coordinates -- can't do a nearest-station search, just fetch
         // the aerodrome's own report.
         : fetchWxResolved(icao, 0, 0, [], API_BASE, ac.signal, headers)
-            .then((data) => { if (data.fetchFailed) setWxFetchFailed(true); setWx(data) })
+            .then((data) => { if (ac.signal.aborted) return; if (data.fetchFailed) setWxFetchFailed(true); setWx(data) })
 
       wxPromise
         .catch((err) => { if ((err as Error).name !== 'AbortError') { /* leave wx null -- "no data" state */ } })
-        .finally(() => setWxLoading(false))
-    })
+        .finally(() => { if (!ac.signal.aborted) setWxLoading(false) })
+    }).catch(() => { if (!ac.signal.aborted) setWxLoading(false) })
 
     return () => ac.abort()
   }, [icao, lat, lng])
