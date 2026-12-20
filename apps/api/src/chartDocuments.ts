@@ -150,7 +150,9 @@ export async function openDocument(url: URL, cfg: ChartDocumentConfig, fetchImpl
       const res = await fetchImpl(current, {
         redirect: 'manual',
         signal: ctrl.signal,
-        headers: { 'User-Agent': 'OpenVFR chart document pass-through', 'Accept': 'application/pdf' },
+        // identity: fetch() would otherwise ask for gzip/br and hand back DEcoded bytes while Content-Length still
+        // gives the ENcoded size, so the length passed on would not match the body (a truncated or failed download).
+        headers: { 'User-Agent': 'OpenVFR chart document pass-through', 'Accept': 'application/pdf', 'Accept-Encoding': 'identity' },
       })
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get('location')
@@ -165,6 +167,9 @@ export async function openDocument(url: URL, cfg: ChartDocumentConfig, fetchImpl
         throw new UpstreamError(`upstream HTTP ${res.status}`, res.status === 404 ? 404 : 502)
       }
       const declaredRaw = res.headers.get('content-length')
+      const encoded = (res.headers.get('content-encoding') ?? 'identity').trim().toLowerCase() !== 'identity'
+      // A host that compresses anyway: its Content-Length is the encoded size, not what this stream delivers. Still a
+      // fair upper bound for the cap check (decoded PDFs are not smaller), but it is not passed on.
       const declared = declaredRaw !== null && /^\d+$/.test(declaredRaw) ? Number(declaredRaw) : null
       if (declared !== null && declared > cfg.maxBytes) {
         await res.body.cancel().catch(() => undefined)
@@ -218,7 +223,7 @@ export async function openDocument(url: URL, cfg: ChartDocumentConfig, fetchImpl
           return reader.cancel().catch(() => undefined)
         },
       })
-      return { body, length: declared }
+      return { body, length: encoded ? null : declared }
     }
     throw new UpstreamError('too many redirects', 502)
   } catch (err) {

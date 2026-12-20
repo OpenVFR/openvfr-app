@@ -107,6 +107,20 @@ test('stream: passes a PDF through, refuses non-PDF, size cap and foreign redire
   assert.equal(a404, null)
 })
 
+test('stream: asks for an unencoded body, and never passes on the length of an encoded one', async () => {
+  const u = new URL('https://aip.example.org/a.pdf')
+  let asked: string | null = null
+  const f = (async (_input: string | URL | Request, init?: RequestInit) => {
+    asked = new Headers(init?.headers).get('accept-encoding')
+    // fetch() hands back the decoded bytes but keeps the encoded Content-Length.
+    return new Response(PDF, { headers: { 'content-encoding': 'gzip', 'content-length': '12' } })
+  }) as typeof fetch
+  const doc = await openDocument(u, cfg, f)
+  assert.equal(asked, 'identity')
+  assert.equal(doc.length, null)
+  assert.deepEqual(await drain(doc), PDF)
+})
+
 test('stream: a declared size over the cap is refused before a byte is read', async () => {
   const u = new URL('https://aip.example.org/a.pdf')
   const m = manualBody({ 'content-length': '5000' })
