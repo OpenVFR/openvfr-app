@@ -12,7 +12,8 @@
  *   log is closed automatically.
  *   Pass parkTimeoutMs = 0 to revert to per-leg splitting (a new log per T&G).
  *
- * Track points are accumulated in memory and flushed to RxDB every FLUSH_INTERVAL_MS.
+ * Track points are accumulated in memory and flushed to RxDB every 10-60 s
+ * (flushIntervalMs: longer as the track grows) and when the page is hidden.
  * A new document is created on the first takeoff of a session; the same document is
  * updated until the session closes.
  *
@@ -27,6 +28,7 @@ import { takeoffRun, fillLogHole } from '@open-vfr/shared/flightLogPreroll'
 import type { GpsPosition } from '../utils/gpsTypes'
 import type { FlyingMode } from '../utils/gpsTypes'
 import { quickDistNm } from '@open-vfr/shared/quickDist'
+import { flushIntervalMs } from '../utils/flightLogFlush'
 import { holdFlightLogLock, liveFlightLogIds, orphanedLogAction } from '../utils/flightLogLock'
 
 // ── Config ──────────────────────────────────────────────────────────────────
@@ -35,7 +37,6 @@ const LANDING_SPD_KTS        = 20      // GS threshold for landing detection
 const TAKEOFF_CONFIRM_TICKS  = 3       // consecutive ticks above takeoff threshold
 const LANDING_CONFIRM_TICKS  = 8       // consecutive ticks below landing threshold
 const MIN_FLIGHT_DURATION_MS = 30_000  // 30 s minimum flight to record
-const FLUSH_INTERVAL_MS      = 10_000  // flush to RxDB every 10 s
 const TRACK_INTERVAL_MS      = 1_000   // record a track point at most every 1 s
 const PARK_TIMEOUT_MS        = 5 * 60 * 1000  // 5 min parked → close log; 0 = split per leg
 
@@ -166,6 +167,21 @@ export function useFlightLog(
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flyingMode])
 
+  // Save the open track when the page is hidden (tab closed or switched, phone
+  // locked): the next timed flush may be up to a minute away and may never come.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'hidden') return
+      const s = stateRef.current
+      if (!s.logId || !s.dirty) return
+      if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null }
+      void flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
+      s.dirty = false
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
   // Process each position update.
   const simulationRef = useRef(simulation)
   simulationRef.current = simulation
@@ -252,7 +268,7 @@ export function useFlightLog(
             void flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
             s.dirty = false
           }
-        }, FLUSH_INTERVAL_MS)
+        }, flushIntervalMs(s.track.length))
       }
       // T&G resumption
       if (position.speedKts >= thr.takeoffKts) {
@@ -302,7 +318,7 @@ export function useFlightLog(
             void flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
             s.dirty = false
           }
-        }, FLUSH_INTERVAL_MS)
+        }, flushIntervalMs(s.track.length))
       }
 
       // ── Landing detection ─────────────────────────────────────────────
