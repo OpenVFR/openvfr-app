@@ -1109,6 +1109,223 @@ const NotamCoordinateLayer = React.memo(function NotamCoordinateLayer({ focus }:
   )
 })
 
+type MapImages = React.ComponentProps<typeof Images>['images']
+let _mapImages: MapImages | null = null
+/** The map's images, built on first use and then the same object (a stable prop). */
+function mapImages(build: () => MapImages): MapImages {
+  return (_mapImages ??= build())
+}
+
+/** Press handler of the pressable overlay sources: a source only reports its features in a map press when it has one. A
+ *  module constant, not an inline arrow, so a re-render hands the source the same props. */
+const NOOP_PRESS = () => {}
+
+const NOTAM_COLOR = '#e64980'
+const DUP_COLOR = '#f08c00'
+
+/**
+ * Saved places, regional NOTAM areas / points / obstacles, the NOTAM-matched charted areas, the Daily Use Plan areas and the
+ * wind arrows. Memoized on their (memoized) data: AviationMap renders on every position fix in flight, and each render of
+ * a GeoJSONSource serialises its whole data to JSON again (its own memo never holds: its children are new elements).
+ * Same layers, order and ids as when they were inline in AviationMap.
+ */
+const OverlaySources = React.memo(function OverlaySources({
+  userWaypointsFC, notamCirclesFC, notamMatchedAirspaceFC, dupActiveAirspaceFC, notamPolygonsFC, notamObstaclesFC,
+  notamPointsFC, notamPointsSourceRef, windGridFC, showWind,
+}: {
+  userWaypointsFC?: FeatureCollection
+  notamCirclesFC?: FeatureCollection
+  notamMatchedAirspaceFC?: FeatureCollection
+  dupActiveAirspaceFC?: FeatureCollection
+  notamPolygonsFC?: FeatureCollection
+  notamObstaclesFC?: FeatureCollection
+  notamPointsFC?: FeatureCollection
+  notamPointsSourceRef: React.RefObject<GeoJSONSourceRef | null>
+  windGridFC: FeatureCollection | null | undefined
+  showWind: boolean
+}) {
+  return (
+    <>
+      {/* ── Saved user waypoints (independent of planned route) ───── */}
+      {userWaypointsFC && userWaypointsFC.features.length > 0 && (
+        <GeoJSONSource id="user-waypoints-src" data={userWaypointsFC}>
+          <Layer
+            id="user-waypoints-circle" type="circle"
+            paint={{
+              'circle-radius': 6,
+              'circle-color': theme.accentYellow,
+              'circle-stroke-width': 2,
+              'circle-stroke-color': '#fff',
+            }}
+          />
+          <Layer
+            id="user-waypoints-label" type="symbol"
+            layout={{
+              'text-field': ['get', 'name'],
+              'text-size': 11,
+              'text-offset': [0, 1.2],
+              'text-font': ['Noto Sans Medium'],
+            }}
+            paint={{
+              'text-color': theme.accentYellow,
+              'text-halo-color': '#000000',   // dark and wide: yellow text must read on the light basemap too
+              'text-halo-width': 2.5,
+            }}
+          />
+        </GeoJSONSource>
+      )}
+
+      {notamCirclesFC && notamCirclesFC.features.length > 0 && (
+        <GeoJSONSource id="notam-circles-src" data={notamCirclesFC} onPress={NOOP_PRESS}>
+          <Layer id="notam-circles-fill" type="fill" paint={{ 'fill-color': NOTAM_COLOR, 'fill-opacity': 0.12 }} />
+          <Layer
+            id="notam-circles-border" type="line"
+            paint={{ 'line-color': NOTAM_COLOR, 'line-width': 1.5, 'line-dasharray': [3, 2], 'line-opacity': 0.8 }}
+          />
+        </GeoJSONSource>
+      )}
+
+      {notamMatchedAirspaceFC && notamMatchedAirspaceFC.features.length > 0 && (
+        <GeoJSONSource id="notam-matched-airspace-src" data={notamMatchedAirspaceFC} onPress={NOOP_PRESS}>
+          <Layer id="notam-matched-airspace-fill" type="fill" paint={{ 'fill-color': NOTAM_COLOR, 'fill-opacity': 0.18 }} />
+          <Layer id="notam-matched-airspace-border" type="line" paint={{ 'line-color': NOTAM_COLOR, 'line-width': 2.5, 'line-opacity': 0.9 }} />
+        </GeoJSONSource>
+      )}
+
+      {/* Always mounted (empty when off or outside active plan windows): MapLibre Native throws on re-adding a removed source id. */}
+      <GeoJSONSource id="dup-active-airspace-src" data={dupActiveAirspaceFC ?? EMPTY_FC} onPress={NOOP_PRESS}>
+        <Layer id="dup-active-airspace-fill" type="fill" paint={{ 'fill-color': DUP_COLOR, 'fill-opacity': 0.16 }} />
+        <Layer id="dup-active-airspace-border" type="line" paint={{ 'line-color': DUP_COLOR, 'line-width': 3, 'line-opacity': 0.9 }} />
+      </GeoJSONSource>
+
+      {notamPolygonsFC && notamPolygonsFC.features.length > 0 && (
+        <GeoJSONSource id="notam-polygons-src" data={notamPolygonsFC} onPress={NOOP_PRESS}>
+          <Layer id="notam-polygons-fill" type="fill" paint={{ 'fill-color': NOTAM_COLOR, 'fill-opacity': 0.12 }} />
+          <Layer
+            id="notam-polygons-border" type="line"
+            filter={['!=', ['get', 'approximate'], true]}
+            paint={{ 'line-color': NOTAM_COLOR, 'line-width': 1.5, 'line-opacity': 0.85 }}
+          />
+          {/* Edge along a border/coastline drawn straight: dashed. */}
+          <Layer
+            id="notam-polygons-border-approx" type="line"
+            filter={['==', ['get', 'approximate'], true]}
+            paint={{ 'line-color': NOTAM_COLOR, 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] }}
+          />
+        </GeoJSONSource>
+      )}
+
+      {notamObstaclesFC && notamObstaclesFC.features.length > 0 && (
+        <GeoJSONSource id="notam-obstacles-src" data={notamObstaclesFC} onPress={NOOP_PRESS}>
+          <Layer
+            id="notam-obstacles-unclustered" type="circle"
+            minzoom={NOTAM_OBSTACLE_MIN_ZOOM}
+            paint={{
+              'circle-color': NOTAM_COLOR,
+              'circle-opacity': 0.9,
+              'circle-radius': 5,
+              'circle-stroke-width': 1.5,
+              'circle-stroke-color': '#ffffff',
+            }}
+          />
+        </GeoJSONSource>
+      )}
+
+      {notamPointsFC && notamPointsFC.features.length > 0 && (
+        <GeoJSONSource
+          id="notam-points-src"
+          ref={notamPointsSourceRef}
+          data={notamPointsFC}
+          cluster
+          clusterMaxZoom={14}
+          clusterRadius={50}
+          onPress={NOOP_PRESS}
+        >
+          <Layer
+            id="notam-points-cluster" type="circle"
+            filter={['has', 'point_count'] as any}
+            paint={{
+              'circle-color': NOTAM_COLOR,
+              'circle-opacity': 0.85,
+              'circle-radius': ['step', ['get', 'point_count'], 12, 10, 16, 25, 20] as any,
+              'circle-stroke-width': 1.5,
+              'circle-stroke-color': '#ffffff',
+            }}
+          />
+          <Layer
+            id="notam-points-cluster-count" type="symbol"
+            filter={['has', 'point_count'] as any}
+            layout={{
+              'text-field': ['get', 'point_count_abbreviated'] as any,
+              'text-size': 11,
+              'text-font': ['Noto Sans Medium'],
+            }}
+            paint={{ 'text-color': '#ffffff' }}
+          />
+          <Layer
+            id="notam-points-unclustered" type="circle"
+            filter={['!', ['has', 'point_count']] as any}
+            paint={{
+              'circle-color': NOTAM_COLOR,
+              'circle-opacity': 0.9,
+              'circle-radius': 7,
+              'circle-stroke-width': 1.5,
+              'circle-stroke-color': '#ffffff',
+            }}
+          />
+        </GeoJSONSource>
+      )}
+
+      {/* ── Ambient wind-arrows overlay ──────────────────────────
+          Mirrors web's map-style.ts 'wind-grid' source + 'wind-arrows-
+          icon' layer exactly: same bucketed icon-id
+          expression (@open-vfr/shared/windBarb), dirDeg rotation (wind-
+          FROM convention, no +180 -- see web's comment), bottom anchor.
+          Native can't canvas-draw icons at runtime like web's
+          registerWindBarbIcon, so all 21 buckets are pre-rendered PNGs
+          (apps/native/assets/poi_icons/wind-barb-{0,5,...,100}.png,
+          generated by the same barb-drawing algorithm) registered via
+          <Images> in AviationMap, matching web's icon set 1:1. */}
+      <GeoJSONSource id="wind-grid" data={windGridFC ?? EMPTY_FC}>
+        <Layer
+          id="wind-arrows-icon"
+          type="symbol"
+          // Calm (below 3 kt rounds to the 0 kt barb, a ring): nothing to read, so nothing is drawn.
+          filter={['>=', ['get', 'speedKts'], 3] as any}
+          layout={{
+            visibility: showWind ? 'visible' : 'none',
+            'icon-image': [
+              'concat', 'wind-barb-',
+              ['to-string', ['max', 0, ['min', 100,
+                ['*', ['round', ['/', ['get', 'speedKts'], 5]], 5],
+              ]]],
+            ] as any,
+            'icon-rotate': ['get', 'dirDeg'] as any,
+            'icon-rotation-alignment': 'map',
+            'icon-anchor': 'bottom',
+            // 2026-09-13 UX pass shrunk this (0.4-0.8/opacity 0.55) to stop
+            // barbs dominating the map -- overcorrected into near-invisible.
+            // Restored to match web's map-style.ts; the icons themselves are
+            // now speed-tiered blue/green/amber (baked into the PNGs by
+            // gen-wind-barb-icons.mjs) so strength -- not just size/opacity
+            // -- carries the "don't overwhelm the map" signal.
+            'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.55, 10, 0.85, 14, 1.1] as any,
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+          }}
+          paint={{ 'icon-opacity': 0.9 }}
+        />
+        {/* Deliberately no permanent "Nkt" text layer alongside the barb
+            icon (there used to be one, 'wind-arrows-label') -- see web's
+            identical comment in map-style.ts for why: the barb shape
+            itself already carries the at-a-glance strength read, and a
+            permanent small text label was flagged as hard to read in a
+            pre-release pass. */}
+      </GeoJSONSource>
+    </>
+  )
+})
+
 const WaypointDragAnnotation = React.memo(function WaypointDragAnnotation({
   wpIndex, lat, lng, onGrab, onMove, onRelease,
 }: {
@@ -3004,6 +3221,12 @@ export const AviationMap = React.memo(function AviationMap({
     dragRef.current = { wpIndex, lat, lng }
     setDragging(true)
   }, [])
+  // A route point handle grabbed (WaypointDragAnnotation onGrab). One stable function for every handle, so
+  // the memoized handles do not re-render with the map on every position fix.
+  const grabPoint = useCallback((wpIndex: number) => {
+    const wp = dragWaypointsRef.current[wpIndex]
+    if (wp) startDrag(wpIndex, wp.lat, wp.lng)
+  }, [startDrag])
   // Set true by releaseDrag, consumed (and cleared) by the very next
   // handleMapPress call — see releaseDrag comment.
   const suppressNextPressRef = useRef(false)
@@ -4391,197 +4614,24 @@ export const AviationMap = React.memo(function AviationMap({
           />
         </GeoJSONSource>
 
-        {/* ── Saved user waypoints (independent of planned route) ───── */}
-        {userWaypointsFC && userWaypointsFC.features.length > 0 && (
-          <GeoJSONSource id="user-waypoints-src" data={userWaypointsFC}>
-            <Layer
-              id="user-waypoints-circle" type="circle"
-              paint={{
-                'circle-radius': 6,
-                'circle-color': theme.accentYellow,
-                'circle-stroke-width': 2,
-                'circle-stroke-color': '#fff',
-              }}
-            />
-            <Layer
-              id="user-waypoints-label" type="symbol"
-              layout={{
-                'text-field': ['get', 'name'],
-                'text-size': 11,
-                'text-offset': [0, 1.2],
-                'text-font': ['Noto Sans Medium'],
-              }}
-              paint={{
-                'text-color': theme.accentYellow,
-                'text-halo-color': '#000000',   // dark and wide: yellow text must read on the light basemap too
-                'text-halo-width': 2.5,
-              }}
-            />
-          </GeoJSONSource>
-        )}
-
-        {notamCirclesFC && notamCirclesFC.features.length > 0 && (
-          <GeoJSONSource id="notam-circles-src" data={notamCirclesFC} onPress={() => {}}>
-            <Layer
-              id="notam-circles-fill" type="fill"
-              paint={{ 'fill-color': '#e64980', 'fill-opacity': 0.12 }}
-            />
-            <Layer
-              id="notam-circles-border" type="line"
-              paint={{ 'line-color': '#e64980', 'line-width': 1.5, 'line-dasharray': [3, 2], 'line-opacity': 0.8 }}
-            />
-          </GeoJSONSource>
-        )}
-
-        {notamMatchedAirspaceFC && notamMatchedAirspaceFC.features.length > 0 && (
-          <GeoJSONSource id="notam-matched-airspace-src" data={notamMatchedAirspaceFC} onPress={() => {}}>
-            <Layer
-              id="notam-matched-airspace-fill" type="fill"
-              paint={{ 'fill-color': '#e64980', 'fill-opacity': 0.18 }}
-            />
-            <Layer
-              id="notam-matched-airspace-border" type="line"
-              paint={{ 'line-color': '#e64980', 'line-width': 2.5, 'line-opacity': 0.9 }}
-            />
-          </GeoJSONSource>
-        )}
-
-        {/* Always mounted (empty when off or outside active plan windows): MapLibre Native throws on re-adding a removed source id. */}
-        <GeoJSONSource id="dup-active-airspace-src" data={dupActiveAirspaceFC ?? EMPTY_FC} onPress={() => {}}>
-          <Layer id="dup-active-airspace-fill" type="fill" paint={{ 'fill-color': '#f08c00', 'fill-opacity': 0.16 }} />
-          <Layer id="dup-active-airspace-border" type="line" paint={{ 'line-color': '#f08c00', 'line-width': 3, 'line-opacity': 0.9 }} />
-        </GeoJSONSource>
-
-        {notamPolygonsFC && notamPolygonsFC.features.length > 0 && (
-          <GeoJSONSource id="notam-polygons-src" data={notamPolygonsFC} onPress={() => {}}>
-            <Layer
-              id="notam-polygons-fill" type="fill"
-              paint={{ 'fill-color': '#e64980', 'fill-opacity': 0.12 }}
-            />
-            <Layer
-              id="notam-polygons-border" type="line"
-              filter={['!=', ['get', 'approximate'], true]}
-              paint={{ 'line-color': '#e64980', 'line-width': 1.5, 'line-opacity': 0.85 }}
-            />
-            {/* Edge along a border/coastline drawn straight: dashed. */}
-            <Layer
-              id="notam-polygons-border-approx" type="line"
-              filter={['==', ['get', 'approximate'], true]}
-              paint={{ 'line-color': '#e64980', 'line-width': 1.5, 'line-opacity': 0.85, 'line-dasharray': [3, 2] }}
-            />
-          </GeoJSONSource>
-        )}
-
-        {notamObstaclesFC && notamObstaclesFC.features.length > 0 && (
-          <GeoJSONSource id="notam-obstacles-src" data={notamObstaclesFC} onPress={() => {}}>
-            <Layer
-              id="notam-obstacles-unclustered" type="circle"
-              minzoom={NOTAM_OBSTACLE_MIN_ZOOM}
-              paint={{
-                'circle-color': '#e64980',
-                'circle-opacity': 0.9,
-                'circle-radius': 5,
-                'circle-stroke-width': 1.5,
-                'circle-stroke-color': '#ffffff',
-              }}
-            />
-          </GeoJSONSource>
-        )}
-
-        {notamPointsFC && notamPointsFC.features.length > 0 && (
-          <GeoJSONSource
-            id="notam-points-src"
-            ref={notamPointsSourceRef}
-            data={notamPointsFC}
-            cluster
-            clusterMaxZoom={14}
-            clusterRadius={50}
-            onPress={() => {}}
-          >
-            <Layer
-              id="notam-points-cluster" type="circle"
-              filter={['has', 'point_count'] as any}
-              paint={{
-                'circle-color': '#e64980',
-                'circle-opacity': 0.85,
-                'circle-radius': ['step', ['get', 'point_count'], 12, 10, 16, 25, 20] as any,
-                'circle-stroke-width': 1.5,
-                'circle-stroke-color': '#ffffff',
-              }}
-            />
-            <Layer
-              id="notam-points-cluster-count" type="symbol"
-              filter={['has', 'point_count'] as any}
-              layout={{
-                'text-field': ['get', 'point_count_abbreviated'] as any,
-                'text-size': 11,
-                'text-font': ['Noto Sans Medium'],
-              }}
-              paint={{ 'text-color': '#ffffff' }}
-            />
-            <Layer
-              id="notam-points-unclustered" type="circle"
-              filter={['!', ['has', 'point_count']] as any}
-              paint={{
-                'circle-color': '#e64980',
-                'circle-opacity': 0.9,
-                'circle-radius': 7,
-                'circle-stroke-width': 1.5,
-                'circle-stroke-color': '#ffffff',
-              }}
-            />
-          </GeoJSONSource>
-        )}
-
-        {/* ── Ambient wind-arrows overlay ──────────────────────────
-            Mirrors web's map-style.ts 'wind-grid' source + 'wind-arrows-
-            icon' layer exactly: same bucketed icon-id
-            expression (@open-vfr/shared/windBarb), dirDeg rotation (wind-
-            FROM convention, no +180 -- see web's comment), bottom anchor.
-            Native can't canvas-draw icons at runtime like web's
-            registerWindBarbIcon, so all 21 buckets are pre-rendered PNGs
-            (apps/native/assets/poi_icons/wind-barb-{0,5,...,100}.png,
-            generated by the same barb-drawing algorithm) registered via
-            <Images> below, matching web's icon set 1:1. */}
-        <GeoJSONSource id="wind-grid" data={windGridFC ?? { type: 'FeatureCollection', features: [] }}>
-          <Layer
-            id="wind-arrows-icon"
-            type="symbol"
-            // Calm (below 3 kt rounds to the 0 kt barb, a ring): nothing to read, so nothing is drawn.
-            filter={['>=', ['get', 'speedKts'], 3] as any}
-            layout={{
-              visibility: showWind ? 'visible' : 'none',
-              'icon-image': [
-                'concat', 'wind-barb-',
-                ['to-string', ['max', 0, ['min', 100,
-                  ['*', ['round', ['/', ['get', 'speedKts'], 5]], 5],
-                ]]],
-              ] as any,
-              'icon-rotate': ['get', 'dirDeg'] as any,
-              'icon-rotation-alignment': 'map',
-              'icon-anchor': 'bottom',
-              // 2026-09-13 UX pass shrunk this (0.4-0.8/opacity 0.55) to stop
-              // barbs dominating the map -- overcorrected into near-invisible.
-              // Restored to match web's map-style.ts; the icons themselves are
-              // now speed-tiered blue/green/amber (baked into the PNGs by
-              // gen-wind-barb-icons.mjs) so strength -- not just size/opacity
-              // -- carries the "don't overwhelm the map" signal.
-              'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.55, 10, 0.85, 14, 1.1] as any,
-              'icon-allow-overlap': true,
-              'icon-ignore-placement': true,
-            }}
-            paint={{ 'icon-opacity': 0.9 }}
-          />
-          {/* Deliberately no permanent "Nkt" text layer alongside the barb
-              icon (there used to be one, 'wind-arrows-label') -- see web's
-              identical comment in map-style.ts for why: the barb shape
-              itself already carries the at-a-glance strength read, and a
-              permanent small text label was flagged as hard to read in a
-              pre-release pass. */}
-        </GeoJSONSource>
-
+        {/* Saved places, NOTAM areas / points, Daily Use Plan areas and the wind arrows: one memoized block
+            (OverlaySources), so a position tick does not re-send their GeoJSON to the native map. */}
+        <OverlaySources
+          userWaypointsFC={userWaypointsFC}
+          notamCirclesFC={notamCirclesFC}
+          notamMatchedAirspaceFC={notamMatchedAirspaceFC}
+          dupActiveAirspaceFC={dupActiveAirspaceFC}
+          notamPolygonsFC={notamPolygonsFC}
+          notamObstaclesFC={notamObstaclesFC}
+          notamPointsFC={notamPointsFC}
+          notamPointsSourceRef={notamPointsSourceRef}
+          windGridFC={windGridFC}
+          showWind={showWind}
+        />
         {/* ── Aircraft position ──────────────────────────── */}
-        <Images images={{
+        {/* One image set for the map's lifetime (mapImages): a new object per render made Images resolve every asset
+            again and hand the native map a new image list on every position fix. */}
+        <Images images={mapImages(() => ({
           'aircraft-icon':    require('../../assets/aircraft_icons/cessna.png'),
           [NSA_HATCH_IMAGE]:  require('../../assets/poi_icons/nsa-hatch.png'),
           'wind-barb-0':      require('../../assets/poi_icons/wind-barb-0.png'),
@@ -4677,7 +4727,7 @@ export const AviationMap = React.memo(function AviationMap({
           'traffic-icon-b747':    require('../../assets/aircraft_icons/traffic-icon-b747.png'),
           'traffic-icon-a380':    require('../../assets/aircraft_icons/traffic-icon-a380.png'),
           'traffic-icon-f15':     require('../../assets/aircraft_icons/traffic-icon-f15.png'),
-        }} />
+        }))} />
 
         {aircraftFC && (
           <GeoJSONSource id="aircraft-src" data={aircraftFC}>
@@ -4702,7 +4752,7 @@ export const AviationMap = React.memo(function AviationMap({
             // The native view follows the finger by itself while dragged.
             lat={wp.lat}
             lng={wp.lng}
-            onGrab={() => startDrag(i, wp.lat, wp.lng)}
+            onGrab={grabPoint}
             onMove={moveDrag}
             onRelease={releaseDrag}
           />
