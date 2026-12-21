@@ -37,7 +37,11 @@
         "expo-sharing",
         "expo-splash-screen",
         "expo-task-manager",
-        "react-native"
+        "react-native",
+        "expo-dev-client",
+        "expo-font",
+        "expo-location",
+        "expo-updates"
       ]
     },
     "autolinking": {
