@@ -32,6 +32,8 @@ interface AerodromeEntry {
   lat:          number
   lng:          number
   elevationFt:  number
+  /** False when the data has no elevation: never tagged as within glide. */
+  elevationKnown: boolean
   maxRunwayM:   number   // 0 = unknown
   /** Distance usable for take-off and landing (declared distances when published); the min-runway filter uses it. */
   usableRunwayM: number
@@ -101,6 +103,7 @@ export default function DirectToPanel({
             lat:         g.coordinates[1],
             lng:         g.coordinates[0],
             elevationFt: Number(p.elevation_ft ?? 0),
+            elevationKnown: p.elevation_ft != null && p.elevation_ft !== '' && Number.isFinite(Number(p.elevation_ft)),
             maxRunwayM,
             usableRunwayM,
             fuel:        parseMaybeJsonArray<string>(p.fuel),
@@ -136,7 +139,7 @@ export default function DirectToPanel({
         const bearing = bearingDeg(position, a)
         // Within glide: still-air reach from the height above this aerodrome
         // (at least 200 ft above it) covers the distance.
-        const reach = glideReachNm(position.altFt, a.elevationFt, glideRatio)
+        const reach = a.elevationKnown ? glideReachNm(position.altFt, a.elevationFt, glideRatio) : null    // unknown elevation: could be high ground
         const withinGlide = reach !== null && dist <= reach
         return { ...a, dist, bearing, withinGlide }
       })

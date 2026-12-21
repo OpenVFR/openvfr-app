@@ -55,5 +55,8 @@ describe('glide reach', () => {
     const res = filterAndSortAerodromes([ad('HIGH', 60 + 5 / 60, 1500), ad('LOW', 60 - 5 / 60, 0)], centre, null, {}, range)
     expect(res.find(r => r.icao === 'LOW')!.withinGlide).toBe(true)
     expect(res.find(r => r.icao === 'HIGH')!.withinGlide).toBe(false)
+    // an aerodrome with no elevation in the data (an unverified strip) is never in reach: it could be high ground
+    const unknown = { ...ad('NOELEV', 60 - 1 / 60, 0), elevationKnown: false }
+    expect(filterAndSortAerodromes([unknown], centre, null, {}, range)[0]!.withinGlide).toBe(false)
   })
 })

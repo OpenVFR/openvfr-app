@@ -33,6 +33,8 @@ export interface AerodromeEntry {
   pprMode:     PprMode
   /** The PPR sentences of the aerodrome (the limits of a conditional PPR). */
   pprRemarks:  string[]
+  /** False when the data has no elevation (elevationFt is then 0): never tagged as within glide (it might be high ground). */
+  elevationKnown?: boolean
 }
 
 export interface AerodromeResult extends AerodromeEntry {
@@ -103,6 +105,7 @@ export function parseAerodromesGeoJson(fc: AerodromeFeatureCollectionLike): Aero
       lat:         f.geometry.coordinates[1],
       lng:         f.geometry.coordinates[0],
       elevationFt: Number(p.elevation_ft ?? 0),
+      elevationKnown: p.elevation_ft != null && p.elevation_ft !== '' && Number.isFinite(Number(p.elevation_ft)),
       maxRunwayM,
       surfaces:    [...surfSet],
       fuel:        parseMaybeJsonArray<string>(p.fuel),
@@ -192,7 +195,7 @@ export function filterAndSortAerodromes(
       const altFt = centre.altFt ?? 0
       const reach = glideRangeNm !== null && altFt > 0 ? glideRangeNm * (altFt - a.elevationFt) / altFt : null
       const withinGlide =
-        reach !== null &&
+        reach !== null && a.elevationKnown !== false &&
         dist <= reach &&
         altFt > a.elevationFt + GLIDE_MIN_HEIGHT_FT
       return { ...a, dist, bearing, withinGlide }
