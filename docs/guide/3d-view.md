@@ -73,6 +73,20 @@ it.
 The preview is only a picture: it gives no alerts and writes no flight
 log.
 
+## Replay a flight
+
+Open a flight in **Flight logs** (the eye button) and switch to 3D. The
+recorded track is drawn at its recorded altitudes, with a curtain down to
+the ground, and the view turns to show the whole flight. If a route was
+planned for that flight, it is drawn too, at its planned levels, so you
+can compare plan and flight.
+
+Select **play** to replay the flight: an aircraft follows the track in
+recorded time, 10×, 30× or 120× faster (the speed button), with the camera
+following it. The slider moves to any moment; the time and altitude are
+shown next to it. Stop ends the replay. A recording gap (GPS lost, app in
+the background) is skipped, not drawn as a line.
+
 ## In flight
 
 In flying mode (GPS or the simulator), the 3D view follows your

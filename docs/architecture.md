@@ -352,7 +352,9 @@ Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre glue
   `effectiveHeight` for unknown heights; the landmarks the landmark layer shows as small models (`landmarkModels`; their
   `landmarks-icon` symbols get `icon-opacity` 0 while 3D is on, so they stay tappable); line-like geometry is sized
   in screen pixels at the current zoom and rebuilt per half zoom level; live traffic at its altitude; the own aircraft (GPS, simulator or the route
-  preview `useRoutePreview`). Buildings are `fill-extrusion` on the basemap's `buildings` layer from z12; peaks come from
+  preview `useRoutePreview`, or a flight-log replay `useLogReplay`). A flight log shown on the map is drawn at its
+  recorded altitudes (`flownPath3d`: pieces split at recording gaps, thinned to 2,500 points; ribbon + curtain in
+  `FLOWN_COLOR`), its planned route replaces the working route, and `flownAtTime` drives the replay aircraft. Buildings are `fill-extrusion` on the basemap's `buildings` layer from z12; peaks come from
   `pois`.
 - **Camera:** `scene3d/camera3d.cameraPose` (chase / pilot / overview) → `calculateCameraOptionsFromCameraLngLatAltRotation`
   → `jumpTo`, once per position update. Smooth motion adds `SMOOTH_FPS` frames until the next fix, never a free-running

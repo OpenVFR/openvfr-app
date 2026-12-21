@@ -289,3 +289,38 @@ describe('landmarkModels', () => {
     }
   })
 })
+
+import { flownPath3d, flownAtTime } from './pathMesh'
+
+describe('flown track in 3D', () => {
+  const pts = [
+    { lat: 47, lng: 11, altFt: 2000, trkDeg: 350, spdKts: 80, elapsedMs: 0 },
+    { lat: 47.01, lng: 11, altFt: 3000, trkDeg: 10, spdKts: 90, elapsedMs: 60_000 },
+    { lat: 47.02, lng: 11, altFt: NaN, trkDeg: 10, spdKts: 90, elapsedMs: 120_000 },
+    { lat: 47.03, lng: 11, altFt: 3500, trkDeg: 10, spdKts: 90, elapsedMs: 180_000 },
+    { lat: 47.04, lng: 11, altFt: 3600, trkDeg: 10, spdKts: 90, elapsedMs: 240_000 },
+    { lat: 47.2, lng: 11.2, altFt: 4000, trkDeg: 40, spdKts: 95, elapsedMs: 900_000, gapBefore: true },
+    { lat: 47.21, lng: 11.2, altFt: 4000, trkDeg: 40, spdKts: 95, elapsedMs: 960_000 },
+  ]
+  it('splits at missing altitude and at recording gaps, at recorded heights', () => {
+    const pieces = flownPath3d(pts)
+    expect(pieces.length).toBe(3)
+    expect(pieces[0]![1]!.altM).toBeCloseTo(3000 * FT_TO_M)
+  })
+  it('thins long tracks but keeps the ends', () => {
+    const long = Array.from({ length: 10_000 }, (_, i) => ({ lat: 47 + i * 1e-4, lng: 11, altFt: 2000 + i, trkDeg: 0, spdKts: 90, elapsedMs: i * 1000 }))
+    const [p] = flownPath3d(long, 500)
+    expect(p!.length).toBeLessThanOrEqual(501)
+    expect(p![p!.length - 1]!.altM).toBeCloseTo((2000 + 9999) * FT_TO_M)
+  })
+  it('interpolates position, altitude and track (the short way round) in time', () => {
+    const a = flownAtTime(pts, 30_000)!
+    expect(a.lat).toBeCloseTo(47.005, 6)
+    expect(a.altFt).toBeCloseTo(2500)
+    expect(a.trackDeg).toBeCloseTo(0, 6)
+    expect(flownAtTime(pts, -5)!.lat).toBe(47)
+    expect(flownAtTime(pts, 1e9)!.lat).toBe(47.21)
+    // across a gap: holds the last point before it
+    expect(flownAtTime(pts, 500_000)!.lat).toBe(47.04)
+  })
+})

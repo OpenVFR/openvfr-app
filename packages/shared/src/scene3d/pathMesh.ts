@@ -364,3 +364,47 @@ export function landmarkModels(items: readonly Landmark3d[], origin: readonly [n
   }
   return new Float32Array(o.a)
 }
+
+/** A recorded point of a flown track (subset of flightLogProfile's FlownPoint). */
+export interface Flown3dPoint { lat: number; lng: number; altFt: number; trkDeg: number; spdKts: number; elapsedMs: number; gapBefore?: boolean }
+
+/**
+ * A flown track as 3D path pieces at its recorded altitudes, split at recording gaps and at points without
+ * altitude, thinned to at most `maxPoints` in all (every n-th point; the last of each piece kept).
+ */
+export function flownPath3d(points: readonly Flown3dPoint[], maxPoints = 3000): Path3dPoint[][] {
+  const usable = points.filter((p) => Number.isFinite(p.altFt)).length
+  const step = Math.max(1, Math.ceil(usable / maxPoints))
+  const pieces: Path3dPoint[][] = []
+  let cur: Path3dPoint[] = []
+  let k = 0
+  const close = () => { if (cur.length >= 2) pieces.push(cur); cur = [] }
+  points.forEach((p, i) => {
+    if (!Number.isFinite(p.altFt)) { close(); return }
+    if (p.gapBefore) close()
+    const last = i === points.length - 1 || !!points[i + 1]?.gapBefore || !Number.isFinite(points[i + 1]?.altFt ?? NaN)
+    if (k++ % step === 0 || last || cur.length === 0) cur.push({ lng: p.lng, lat: p.lat, altM: p.altFt * FT_TO_M, distNm: p.elapsedMs })
+  })
+  close()
+  return pieces
+}
+
+/** Position of a flown track at `tMs` after its first point (linear between recorded points; holds across gaps). */
+export function flownAtTime(points: readonly Flown3dPoint[], tMs: number): { lng: number; lat: number; altFt: number; trackDeg: number; speedKts: number } | null {
+  if (points.length === 0) return null
+  let lo = 0, hi = points.length - 1
+  if (tMs <= points[0]!.elapsedMs) hi = 0
+  else if (tMs >= points[hi]!.elapsedMs) lo = hi
+  else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (points[m]!.elapsedMs <= tMs) lo = m; else hi = m }
+  const a = points[lo]!, b = points[hi]!
+  const f = b.elapsedMs > a.elapsedMs && !b.gapBefore ? (tMs - a.elapsedMs) / (b.elapsedMs - a.elapsedMs) : 0
+  const alt = Number.isFinite(a.altFt) && Number.isFinite(b.altFt) ? a.altFt + (b.altFt - a.altFt) * f : Number.isFinite(a.altFt) ? a.altFt : b.altFt
+  const dt = ((((b.trkDeg - a.trkDeg) % 360) + 540) % 360) - 180
+  return {
+    lng: a.lng + (b.lng - a.lng) * f,
+    lat: a.lat + (b.lat - a.lat) * f,
+    altFt: alt,
+    trackDeg: (a.trkDeg + dt * f + 360) % 360,
+    speedKts: a.spdKts + (b.spdKts - a.spdKts) * f,
+  }
+}

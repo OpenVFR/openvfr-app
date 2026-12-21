@@ -17,7 +17,7 @@ import { LEVEL_BAND_OPTIONS_FT } from '@open-vfr/shared/scene3d/view3dSettings'
 import type { CameraView3d } from '@open-vfr/shared/scene3d/camera3d'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import type { Scene3dState } from './useScene3d'
-import { PREVIEW_SPEEDS, type RoutePreview } from './useRoutePreview'
+import type { Player3d } from './player'
 import css from './Scene3dControls.module.css'
 
 const VIEW_LABEL: Record<CameraView3d, string> = { chase: 'Behind', pilot: 'Cockpit', overview: 'High' }
@@ -48,13 +48,13 @@ export default function Scene3dControls({ state, settings, onSettings, preview, 
   state: Scene3dState
   settings: View3dSettings
   onSettings: (patch: Partial<View3dSettings>) => void
-  /** Present when a route can be previewed (not flying, a route of 2+ points). */
-  preview: RoutePreview | null
+  /** The route preview or a flight-log replay; null when there is nothing to play. */
+  preview: Player3d | null
   flying: boolean
   onExit: () => void
 }) {
   const [sheet, setSheet] = useState(false)
-  const showCamera = flying || !!preview?.position
+  const showCamera = flying || !!preview?.active
   const qnhText = state.qnh
     ? `FL on QNH ${formatNumber(Math.round(state.qnh.qnhHpa))}`
     : 'FL on 1013 hPa (no QNH)'
@@ -108,15 +108,15 @@ export default function Scene3dControls({ state, settings, onSettings, preview, 
         {preview && !flying && (
           <div className={css.group}>
             {preview.playing
-              ? <button type="button" className={`${css.btn} ${css.on}`} onClick={preview.pause} aria-label="Pause route preview"><IconPlayerPauseFilled {...ICON} /></button>
-              : <button type="button" className={css.btn} onClick={preview.play} aria-label="Play route preview" title="Fly the planned route in 3D"><IconPlayerPlayFilled {...ICON} /></button>}
-            {preview.position && (
+              ? <button type="button" className={`${css.btn} ${css.on}`} onClick={preview.pause} aria-label={preview.kind === 'log' ? 'Pause replay' : 'Pause route preview'}><IconPlayerPauseFilled {...ICON} /></button>
+              : <button type="button" className={css.btn} onClick={preview.play} aria-label={preview.kind === 'log' ? 'Replay the flight' : 'Play route preview'} title={preview.playLabel}><IconPlayerPlayFilled {...ICON} /></button>}
+            {preview.active && (
               <>
-                <button type="button" className={css.btn} onClick={preview.stop} aria-label="Stop route preview"><IconPlayerStopFilled {...ICON} /></button>
-                <input className={css.slider} type="range" min={0} max={Math.max(0.1, preview.totalNm)} step={0.1} value={preview.distNm}
-                  aria-label="Position along the route" onChange={(e) => preview.seek(Number(e.target.value))} />
-                <button type="button" className={`${css.btn} ${css.speed}`} aria-label={`Preview speed ${preview.speed} times, change`}
-                  onClick={() => preview.setSpeed(PREVIEW_SPEEDS[(PREVIEW_SPEEDS.indexOf(preview.speed) + 1) % PREVIEW_SPEEDS.length]!)}>{preview.speed}×</button>
+                <button type="button" className={css.btn} onClick={preview.stop} aria-label={preview.kind === 'log' ? 'Stop replay' : 'Stop route preview'}><IconPlayerStopFilled {...ICON} /></button>
+                <input className={css.slider} type="range" min={0} max={preview.max} step={preview.step} value={preview.value}
+                  aria-label={preview.kind === 'log' ? 'Time in the flight' : 'Position along the route'} onChange={(e) => preview.seek(Number(e.target.value))} />
+                <span className={css.progress}>{preview.valueLabel}</span>
+                <button type="button" className={`${css.btn} ${css.speed}`} aria-label={`Speed ${preview.speedLabel}, change`} onClick={preview.nextSpeed}>{preview.speedLabel}</button>
               </>
             )}
           </div>

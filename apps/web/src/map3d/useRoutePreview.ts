@@ -11,6 +11,7 @@ import { routePath3d, pointAlongPath } from '@open-vfr/shared/scene3d/pathMesh'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import type { LegOverride } from '@open-vfr/shared/types'
+import type { Player3d } from './player'
 
 export { pointAlongPath as pointAlong }
 export const PREVIEW_SPEEDS = [1, 5, 20] as const
@@ -29,6 +30,18 @@ export interface RoutePreview {
   stop: () => void
   seek: (distNm: number) => void
   setSpeed: (s: PreviewSpeed) => void
+}
+
+/** The preview as the generic player the 3D controls show. */
+export function routePreviewPlayer(p: RoutePreview): Player3d {
+  return {
+    kind: 'route', position: p.position, playing: p.playing, active: !!p.position,
+    value: p.distNm, max: Math.max(0.1, p.totalNm), step: 0.1,
+    valueLabel: `${Math.round(p.distNm)} / ${Math.round(p.totalNm)} NM`,
+    speedLabel: `${p.speed}×`, playLabel: 'Fly the planned route in 3D',
+    play: p.play, pause: p.pause, stop: p.stop, seek: p.seek,
+    nextSpeed: () => p.setSpeed(PREVIEW_SPEEDS[(PREVIEW_SPEEDS.indexOf(p.speed) + 1) % PREVIEW_SPEEDS.length]!),
+  }
 }
 
 export function useRoutePreview(

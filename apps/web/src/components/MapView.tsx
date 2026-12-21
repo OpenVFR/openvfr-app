@@ -1654,6 +1654,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
   const view3dRef = useRef(false)
   view3dRef.current = view3d
   const exit3d = useCallback(() => setView3d(false), [])
+  // The flight log shown on the map, for its 3D track and replay (stable while the same log is shown).
+  const log3d = useMemo(() => (selectedLogId && selectedLogProfile && selectedLogProfile.points.length >= 2
+    ? { points: selectedLogProfile.points, route: selectedLogRoute } : null), [selectedLogId, selectedLogProfile, selectedLogRoute])
 
   const regionalNotamsState = useRegionalNotamsState(regionalNotamsEnabled && mapReady, notamRegions)
   const regionalNotamsAll = regionalNotamsState.notams
@@ -5523,6 +5526,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
             alerts={flyingMode !== 'off' ? airspaceAlerts : NO_ALERTS}
             satellite={basemapMode === 'satellite'}
             traffic={trafficEnabled ? trafficTargets : NO_TRAFFIC}
+            log={log3d}
             onExit={exit3d}
           />
         )}

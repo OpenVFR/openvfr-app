@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type * as maplibregl from 'maplibre-gl'
 import { planAirspaceMesh, buildAirspaceMesh, type VolumeMeta } from '@open-vfr/shared/scene3d/airspaceMesh'
-import { routePath3d, pathRibbon, dropLines, aircraftSymbol, masts, pathCurtain, densifyPath, landmarkModels, MODELLED_LANDMARKS, type Mast3d, type Landmark3d } from '@open-vfr/shared/scene3d/pathMesh'
+import { routePath3d, pathRibbon, dropLines, aircraftSymbol, masts, pathCurtain, densifyPath, landmarkModels, MODELLED_LANDMARKS, flownPath3d, type Mast3d, type Landmark3d, type Flown3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
 import { effectiveHeight } from '@open-vfr/shared/obstacleHeights'
 import { OBSTACLE_COLORS } from '@open-vfr/shared/featureColors'
 import { airspaceVolumeColor } from '@open-vfr/shared/airspaceColors'
@@ -32,7 +32,7 @@ import { levelBandM, type View3dSettings } from '@open-vfr/shared/scene3d/view3d
 import { FT_TO_M } from '@open-vfr/shared/scene3d/limits3d'
 import { loadCountryGeojson, onActiveCountriesChange } from '@open-vfr/shared/countryData'
 import { onTileManifestChanged } from '@open-vfr/shared/tileManifest'
-import { PLAN_COLOR, SKY_TOP, SKY_BOTTOM } from '@open-vfr/shared/radarStyle'
+import { PLAN_COLOR, FLOWN_COLOR, SKY_TOP, SKY_BOTTOM } from '@open-vfr/shared/radarStyle'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import type { LegOverride } from '@open-vfr/shared/types'
@@ -116,6 +116,8 @@ export interface Scene3dInput {
   satellite: boolean
   /** Live traffic (drawn at its altitude); empty when the traffic layer is off. */
   traffic: readonly TrafficLike[]
+  /** A flight log's recorded track, drawn at its recorded altitudes; null when none is shown. */
+  flown: readonly Flown3dPoint[] | null
 }
 
 export interface Scene3dState {
@@ -418,6 +420,42 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     // the origin follows the airspace focus, so the route is rebuilt with it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, routeKey, focus, rebuildTick, zoomStep])
+
+  // ── a flight log's track at its recorded altitudes ────────────────────
+  const { flown } = input
+  const flownFramed = useRef<readonly Flown3dPoint[] | null>(null)
+  useEffect(() => {
+    const layer = layerRef.current
+    if (!map || !active || !layer) return
+    const origin = focus ? originAround(focus.lng, focus.lat) : [0, 0] as [number, number]
+    if (!flown || flown.length < 2) { layer.setGeometry({ flown: new Float32Array(0), flownCurtain: new Float32Array(0) }, origin); flownFramed.current = null; return }
+    // A newly shown log: frame the whole track once, tilted.
+    if (flownFramed.current !== flown && !position) {
+      flownFramed.current = flown
+      let w = Infinity, s2 = Infinity, e = -Infinity, n = -Infinity
+      for (const p of flown) { w = Math.min(w, p.lng); e = Math.max(e, p.lng); s2 = Math.min(s2, p.lat); n = Math.max(n, p.lat) }
+      map.fitBounds([[w, s2], [e, n]], { padding: 80, pitch: 55, duration: 0, maxZoom: 13 })
+      return // the focus follows the move; the track is built for the new origin
+    }
+    const ac = new AbortController()
+    const pieces = flownPath3d(flown, 2500)
+    const px = metresPerPx(map)
+    const ribbons: Float32Array[] = [], curtains: Float32Array[] = []
+    void (async () => {
+      for (const piece of pieces) {
+        const flat: number[] = []
+        for (const q of piece) flat.push(q.lng, q.lat)
+        const g = await groundElevationsM(flat, ac.signal)
+        if (ac.signal.aborted) return
+        ribbons.push(pathRibbon(piece, origin, FLOWN_COLOR, { widthM: Math.max(50, px * 6), heightM: Math.max(25, px * 4) }))
+        curtains.push(pathCurtain(piece, g, origin, FLOWN_COLOR, 0.18))
+      }
+      const cat = (a: Float32Array[]) => { const o = new Float32Array(a.reduce((n2, x) => n2 + x.length, 0)); let k = 0; for (const x of a) { o.set(x, k); k += x.length } return o }
+      layer.setGeometry({ flown: cat(ribbons), flownCurtain: cat(curtains) }, origin)
+    })().catch((err) => { if (!ac.signal.aborted) console.warn('[3d] flown track failed', err) })
+    return () => ac.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, active, flown, focus, zoomStep])
 
   // ── highlight, level band ─────────────────────────────────────────────
   const { alerts } = input

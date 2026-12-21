@@ -79,6 +79,9 @@ export interface SceneGeometry {
   traffic?: Float32Array
   curtain?: Float32Array
   landmarks?: Float32Array
+  /** A flown track (ribbon + curtain), drawn like the route. */
+  flown?: Float32Array
+  flownCurtain?: Float32Array
 }
 
 export interface SceneStyle {
@@ -103,7 +106,7 @@ export class Scene3dLayer implements CustomLayerInterface {
   private gl: WebGL2RenderingContext | null = null
   private prog: WebGLProgram | null = null
   private loc: Record<string, WebGLUniformLocation | null> = {}
-  private gpu: Partial<Record<'walls' | 'caps' | 'lines' | 'route' | 'drops' | 'aircraft' | 'masts' | 'traffic' | 'curtain' | 'landmarks', Gpu>> = {}
+  private gpu: Partial<Record<'walls' | 'caps' | 'lines' | 'route' | 'drops' | 'aircraft' | 'masts' | 'traffic' | 'curtain' | 'landmarks' | 'flown' | 'flownCurtain', Gpu>> = {}
   private style: SceneStyle = { ...DEFAULT_STYLE }
 
   constructor(id = 'scene3d') { this.id = id }
@@ -218,6 +221,8 @@ export class Scene3dLayer implements CustomLayerInterface {
     if (geom.traffic) replace('traffic', this.upload(geom.traffic))
     if (geom.curtain) replace('curtain', this.upload(geom.curtain))
     if (geom.landmarks) replace('landmarks', this.upload(geom.landmarks))
+    if (geom.flown) replace('flown', this.upload(geom.flown))
+    if (geom.flownCurtain) replace('flownCurtain', this.upload(geom.flownCurtain))
     this.map?.triggerRepaint()
   }
 
@@ -270,12 +275,14 @@ export class Scene3dLayer implements CustomLayerInterface {
     }
     // Solid things first (they write depth), glass after.
     draw(this.gpu.route, 1, 0.95, gl.TRIANGLES, true)
+    draw(this.gpu.flown, 1, 0.95, gl.TRIANGLES, true)
     draw(this.gpu.drops, 1, 0.75, gl.TRIANGLES, true)
     draw(this.gpu.aircraft, 1, 1, gl.TRIANGLES, true)
     draw(this.gpu.masts, 1, 0.95, gl.TRIANGLES, true)
     draw(this.gpu.landmarks, 1, 1, gl.TRIANGLES, true)
     draw(this.gpu.traffic, 1, 1, gl.TRIANGLES, true)
     draw(this.gpu.curtain, 1, 1, gl.TRIANGLES, false)
+    draw(this.gpu.flownCurtain, 1, 1, gl.TRIANGLES, false)
     if (st.showCaps) draw(this.gpu.caps, 1, 0.06 * st.opacity, gl.TRIANGLES, false)
     draw(this.gpu.walls, 0, 0.40 * st.opacity, gl.TRIANGLES, false)
     draw(this.gpu.lines, 1, 1 * st.opacity, gl.LINES, false)

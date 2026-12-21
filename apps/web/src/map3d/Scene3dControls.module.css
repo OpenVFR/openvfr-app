@@ -38,6 +38,7 @@
 .chipOn { background: var(--surface-active); color: var(--text-primary); border-color: var(--accent-blue); font-weight: 600; }
 
 .slider { width: clamp(90px, 14vw, 220px); height: 44px; accent-color: var(--accent-blue); }
+.progress { padding: 0 6px; color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .speed { min-width: 52px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .note {

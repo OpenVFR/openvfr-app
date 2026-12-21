@@ -12,7 +12,10 @@ import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import type { LegOverride } from '@open-vfr/shared/types'
 import { useView3dSettings } from '../db/useSettings'
 import { useScene3d, type AlertLike, type TrafficLike } from './useScene3d'
-import { useRoutePreview } from './useRoutePreview'
+import { useRoutePreview, routePreviewPlayer } from './useRoutePreview'
+import { useLogReplay } from './useLogReplay'
+import type { Flown3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
+import type { FlightLogRoute } from '@open-vfr/shared/flightLogRoute'
 import Scene3dControls from './Scene3dControls'
 
 export interface Scene3dViewProps {
@@ -29,26 +32,37 @@ export interface Scene3dViewProps {
   alerts: readonly AlertLike[]
   satellite: boolean
   traffic: readonly TrafficLike[]
+  /** A flight log shown on the map: its recorded track and the route planned for it. Replaces the working route. */
+  log: { points: readonly Flown3dPoint[]; route: FlightLogRoute | null } | null
   onExit: () => void
 }
 
+const NO_WPS: never[] = []
+
 function Scene3dView(p: Scene3dViewProps) {
   const [settings, setSettings] = useView3dSettings()
-  const preview = useRoutePreview(p.waypoints, p.legOverrides, p.defaultAltFt, p.cruiseKts, !p.flying)
+  const showLog = !p.flying && !!p.log
+  // With a log shown, its own planned route is drawn (or none), not the working route.
+  const waypoints = showLog ? p.log!.route?.waypoints ?? NO_WPS : p.waypoints
+  const legOverrides = showLog ? p.log!.route?.legOverrides ?? NO_WPS : p.legOverrides
+  const preview = useRoutePreview(waypoints, legOverrides, p.defaultAltFt, p.cruiseKts, !p.flying && !showLog)
+  const replay = useLogReplay(showLog ? p.log!.points : null, showLog)
+  const player = showLog ? replay : !p.flying && waypoints.length >= 2 ? routePreviewPlayer(preview) : null
   const state = useScene3d({
     map: p.map,
     enabled: true,
     settings,
     visibility: p.visibility,
     ceilingFt: p.ceilingFt,
-    waypoints: p.waypoints,
-    legOverrides: p.legOverrides,
+    waypoints,
+    legOverrides,
     defaultAltFt: p.defaultAltFt,
     flying: p.flying,
-    tracked: p.flying ? p.position : preview.position,
+    tracked: p.flying ? p.position : player?.position ?? null,
     alerts: p.alerts,
     satellite: p.satellite,
     traffic: p.traffic,
+    flown: p.flying ? null : p.log?.points ?? null,
   })
   if (!p.map) return null
   return (
@@ -56,7 +70,7 @@ function Scene3dView(p: Scene3dViewProps) {
       state={state}
       settings={settings}
       onSettings={setSettings}
-      preview={!p.flying && p.waypoints.length >= 2 ? preview : null}
+      preview={player}
       flying={p.flying}
       onExit={p.onExit}
     />
