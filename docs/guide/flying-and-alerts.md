@@ -73,10 +73,9 @@ While flying mode is on:
 ### Notepad (native)
 
 A full-screen page to write on with your finger or a stylus: a clearance,
-the ATIS, QNH, a squawk or a frequency. Open it with the notepad button
-under the map tools button (a dot on it means there are notes),
-**Map tools → Notepad**, or in flight the notepad button in the vertical
-profile's header. It works on the ground and in flight, and the
+the ATIS, QNH, a squawk or a frequency. Open it from **Map tools →
+Notepad** (a dot on the tile means there are notes), or in flight with the
+notepad button in the vertical profile's header. It works on the ground and in flight, and the
 screen stays on while it is open.
 
 - **Write** anywhere on the page. Only one finger writes: a second touch,
@@ -89,6 +88,13 @@ screen stays on while it is open.
 - **Undo** takes back the last change: a line, an erase, a cleared or a
   deleted page.
 - **Clear** (bin) erases the page. Long-press it to clear all pages.
+- **Backgrounds:** writing lines (each line shows, at its right end, the
+  UTC time you started writing on it, so frequency changes or fuel tank
+  switches carry their time), blank, an **ATIS** form (aerodrome / letter,
+  time, runway, transition level, wind, visibility, weather, cloud,
+  temperature / dew point, QNH, remarks: the order of a broadcast) or a
+  **Clearance** form for entering or leaving a control zone (via / to,
+  altitude, QNH, squawk, runway, report at, frequency, notes).
 - **Pages:** the arrows move between pages; on the last page **+** starts
   a new one. The header shows the UTC time the page was started and how
   old it is (for example `10:22Z · 25m`), so you can tell how old an ATIS
@@ -96,14 +102,20 @@ screen stays on while it is open.
 - **Page menu** (tap the title): every page with its age, tap one to open
   it or **×** to delete it; the background of the page (writing lines,
   blank, an **ATIS** form or a **Clearance** form, also offered on every
-  empty page); **Night red** ink for night flying; a thick (default) or
+  empty page; the form rows share the page's height out, and on a wide
+  screen such as a tablet in landscape the form uses two or three columns
+  so the rows stay big enough to write in with a finger); **Night red** ink for night flying; a thick (default) or
   thin pen; finger or stylus input; clear all pages.
 - Notes are kept on this device only (not synced) until you clear them,
   also after the app restarts: every line is saved as soon as you lift
-  your finger. Signing out, or signing in with another
-  account, erases them. A page written in portrait is shown shrunk to fit
-  in landscape (and the other way round), never cut off; **New page**
-  starts one that uses the whole screen.
+  your finger. Signing out, or signing in with another account, erases them.
+- **Rotating:** the page on screen is laid out again for the new shape. On
+  an ATIS or clearance form your writing moves with its row (an ATIS
+  written in portrait reads the same in two columns in landscape, and
+  rotating back puts everything where it was). On a lines or blank page
+  the writing stays where it is; if some of it would fall off the screen,
+  the page is shown a little smaller instead of being cut off, and
+  **New page** starts one that uses the whole screen.
 
 ### Altitude
 

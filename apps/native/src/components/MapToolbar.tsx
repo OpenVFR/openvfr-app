@@ -26,6 +26,8 @@ export interface ToolItem {
   dim?: boolean
   /** Keep the menu open after selecting. */
   keepOpen?: boolean
+  /** Small dot on the tile: there is something there (e.g. notes in the notepad). */
+  badge?: boolean
   onSelect: () => void
 }
 
@@ -95,12 +97,13 @@ export function MapToolbar({ groups }: { groups: ToolGroupDef[] }) {
                         onPress={() => { it.onSelect(); if (!it.keepOpen) close() }}
                         onLongPress={() => setHint(`${it.label} — ${it.description}`)}
                         accessibilityRole="menuitem"
-                        accessibilityLabel={it.label}
+                        accessibilityLabel={it.badge ? `${it.label}, has content` : it.label}
                         accessibilityHint={it.description}
                         accessibilityState={{ selected: !!it.active }}
                         testID={`map-tool-${it.id}`}
                       >
                         {it.icon(color)}
+                        {it.badge && <View style={styles.badge} pointerEvents="none" />}
                         <Text style={[styles.tileLabel, it.active && { color: theme.accentBlue }]} numberOfLines={1}>{it.label}</Text>
                       </TouchableOpacity>
                     )
@@ -184,6 +187,7 @@ function makeStyles(t: ScaledTheme) {
       paddingTop:        t.space2,
     },
     tileActive: { borderColor: t.accentBlue },
+    badge:      { position: 'absolute' as const, top: t.space1, right: t.space1, width: 8, height: 8, borderRadius: 4, backgroundColor: t.accentBlue },
     dim:        { opacity: 0.5 },
     // One line: labels are kept short so tiles never wrap.
     tileLabel:  { color: t.textPrimary, fontSize: t.scale(9), lineHeight: t.scale(11), fontWeight: '600' as const, textAlign: 'center' as const },

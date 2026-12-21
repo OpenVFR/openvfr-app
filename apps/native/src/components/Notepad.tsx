@@ -29,7 +29,7 @@
  * or closed.
  */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, AppState, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
+import { Alert, AppState, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View, type LayoutChangeEvent } from 'react-native'
 import Svg, { Line, Path, Text as SvgText } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as KeepAwake from 'expo-keep-awake'
@@ -45,15 +45,14 @@ import IconTrash from '@tabler/icons-react-native/IconTrash'
 import IconX from '@tabler/icons-react-native/IconX'
 import IconPencil from '@tabler/icons-react-native/IconPencil'
 import IconEraser from '@tabler/icons-react-native/IconEraser'
-import IconNotes from '@tabler/icons-react-native/IconNotes'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { useStoreValue } from '../utils/valueStore'
 import { usePersistedFlag } from '../utils/usePersistedFlag'
 import {
   ageLabel, emptyDoc, emptyPage, fitScale, isNewPoint, liveBox, loadNotepad, mergedPaths, notepadHasNotes, notepadState,
-  notepadStorageStatus, pageHasInk, peekHasNotes, pruneEmptyPages, r1, retryPendingSave, ruleYs, saveNotepad, startedLabel,
+  assignRows, formRows, layoutSize, lineTimes, notepadStorageStatus, reflowPage, rowOf, pageHasInk, peekHasNotes, pruneEmptyPages, r1, retryPendingSave, ruleYs, saveNotepad, startedLabel,
   strokeExtent, strokePath, strokesHit,
-  MAX_PAGES, MAX_STROKES_PER_PAGE, NOTE_TEMPLATES, TEMPLATE_LABEL, TEMPLATE_ROWS,
+  LINE_GAP, MAX_PAGES, MAX_STROKES_PER_PAGE, NOTE_TEMPLATES, TEMPLATE_LABEL,
   type NotePage, type NotepadDoc, type NoteStroke, type NoteTemplate, type UndoEntry,
 } from '../utils/notepad'
 
@@ -64,8 +63,6 @@ const PEN_THICK = 5
 const PEN_THIN = 3
 /** Eraser radius, page units: about a fingertip. */
 const ERASER_R = 14
-/** Spacing of the writing lines and form rows (dp / page units). */
-const RULE_GAP = 56
 /** Android: margin kept clear at the left and right screen edges, where the
  *  system back gesture starts (its default inset is about 20-24 dp). */
 const EDGE_MARGIN = Platform.OS === 'android' ? 24 : 0
@@ -93,29 +90,21 @@ export const Notepad = memo(function Notepad({ open, onClose }: Props) {
   return <NotepadModal onClose={onClose} />
 })
 
-/** The map's notepad button, with a dot while there are notes. */
-export const NotepadButton = memo(function NotepadButton({ onPress, style }: { onPress: () => void; style: StyleProp<ViewStyle> }) {
+/**
+ * Map-screen side of the notepad, for as long as the map is mounted (the pad
+ * itself may be closed): whether there are notes (from the stored index
+ * alone; the pages load when the pad opens), and a save that failed is
+ * retried when the app goes to the background.
+ */
+export function useNotepadHasNotes(): boolean {
   const has = useStoreValue(notepadHasNotes)
-  // The dot needs only the index, not the pages: those load when the pad opens.
   useEffect(() => { void peekHasNotes() }, [])
-  // A save that failed is retried when the app goes to the background (this
-  // button lives as long as the map, the pad itself may be closed).
   useEffect(() => {
     const sub = AppState.addEventListener('change', st => { if (st === 'background') void retryPendingSave() })
     return () => sub.remove()
   }, [])
-  return (
-    <TouchableOpacity
-      style={style} activeOpacity={0.85} onPress={onPress}
-      accessibilityRole="button" accessibilityLabel={has ? 'Notepad, has notes' : 'Notepad'}
-      accessibilityHint="Scribble clearances, ATIS or frequencies" testID="notepad-open"
-    >
-      <IconNotes size={20} strokeWidth={2} color={theme.textPrimary} />
-      {has && <View style={[dotStyle, { backgroundColor: theme.accentBlue }]} pointerEvents="none" />}
-    </TouchableOpacity>
-  )
-})
-const dotStyle = { position: 'absolute' as const, top: 5, right: 5, width: 8, height: 8, borderRadius: 4 }
+  return has
+}
 
 function NotepadModal({ onClose }: { onClose: () => void }) {
   const styles = useThemedStyles(makeStyles)
@@ -206,16 +195,19 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     if (!d) return false
     const pg = d.pages[d.current]
     if (pg.strokes.length >= MAX_STROKES_PER_PAGE) { say('This page is full: start a new page (+).'); return false }
-    // A blank page takes the size of the writing area it is first written in;
-    // writing past its edge later (e.g. after rotating) grows it, so the whole
-    // page is always fitted on screen and nothing is cut off.
+    // A blank page is laid out for the writing area it is first written in;
+    // ink reaching past the page grows it (then it is shrunk to fit, never cut
+    // off). On a form the stroke remembers its row, to move with it later.
+    const lw = pg.lw || pg.w || size?.w || 0, lh = pg.lh || pg.h || size?.h || 0
     const ext = strokeExtent(stroke)
+    const r = rowOf(formRows(pg.tpl, lw, lh), stroke)
     const next: NotePage = {
       ...pg,
-      w: Math.max(pg.w || size?.w || 0, ext.x),
-      h: Math.max(pg.h || size?.h || 0, ext.y),
+      lw, lh,
+      w: Math.max(pg.w || lw, ext.x),
+      h: Math.max(pg.h || lh, ext.y),
       startedAt: pg.startedAt ?? Date.now(),
-      strokes: [...pg.strokes, stroke],
+      strokes: [...pg.strokes, { ...stroke, ...(r === undefined ? {} : { r }), t: Date.now() }],
     }
     commit(changePage(d, d.current, next))
     return true
@@ -279,7 +271,7 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
     const d = docRef.current
     if (!d || !pageHasInk(d.pages[d.current])) return
     const pg = d.pages[d.current]
-    commit(changePage(d, d.current, { ...pg, w: 0, h: 0, startedAt: null, strokes: [] }))
+    commit(changePage(d, d.current, { ...pg, w: 0, h: 0, lw: 0, lh: 0, startedAt: null, strokes: [] }))
   }, [commit, changePage])
 
   const onClearAll = useCallback(() => {
@@ -330,13 +322,28 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
   const setTemplate = useCallback((tpl: NoteTemplate) => {
     const d = docRef.current
     if (!d || d.pages[d.current].tpl === tpl) return
-    commit(changePage(d, d.current, { ...d.pages[d.current], tpl }))
+    const pg = d.pages[d.current]
+    // Ink already on the page belongs to the rows of the new background now.
+    const { w, h } = layoutSize(pg)
+    commit(changePage(d, d.current, { ...pg, tpl, strokes: pageHasInk(pg) ? assignRows(tpl, w, h, pg.strokes) : pg.strokes }))
   }, [commit, changePage])
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout
     setCanvas(c => (c && c.w === width && c.h === height ? c : { w: width, h: height }))
   }, [])
+
+  // The page follows the writing area: after a rotation (or a split-screen
+  // resize) the page on screen is laid out again for the new shape and its
+  // ink moves with its rows. Not an undo step: rotating back undoes it.
+  useEffect(() => {
+    const d = docRef.current
+    if (!d || !canvas) return
+    const pg = d.pages[d.current]
+    const next = reflowPage(pg, canvas.w, canvas.h)
+    if (next !== pg) commit(withPage(d, d.current, next))
+  // Also after an undo brings back a page laid out for the other shape.
+  }, [canvas, doc?.current, page?.id, page?.lw, page?.lh, commit])
 
   // The age in the header keeps counting while the pad stays open (an ATIS
   // read 30 minutes ago must not say 5m). Only while the page has a start time.
@@ -564,7 +571,7 @@ function PageMenu({ doc, ink, nightInk, fingerOff, thinPen, onClose, onGo, onDel
 
           <Text style={styles.menuHeading}>Ink</Text>
           <View style={[styles.chips, styles.chipsStart]}>
-            <Chip label="Bright" selected={!nightInk} onPress={() => onNightInk(false)} testID="notepad-ink-bright" />
+            <Chip label="Normal" selected={!nightInk} onPress={() => onNightInk(false)} testID="notepad-ink-normal" />
             <Chip label="Night red" selected={nightInk} onPress={() => onNightInk(true)} testID="notepad-ink-night" />
           </View>
           <View style={[styles.chips, styles.chipsStart]}>
@@ -592,12 +599,13 @@ function PageMenu({ doc, ink, nightInk, fingerOff, thinPen, onClose, onGo, onDel
 const THUMB_W = 84, THUMB_H = 108
 const PageThumb = memo(function PageThumb({ page, ink }: { page: NotePage; ink: string }) {
   const w = page.w || 400, h = page.h || 600
+  const lw = page.lw || w, lh = page.lh || h
   // One path for all of the page's ink (cached per stroke), drawn at the same
   // on-screen width for every page, however large it grew.
   const d = useMemo(() => mergedPaths(page.strokes).map(m => m.d).join(''), [page.strokes])
   return (
     <Svg width={THUMB_W} height={THUMB_H} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMin meet">
-      {page.tpl === 'lines' ? <Rules w={w} h={h} nonScaling /> : <TemplateArt tpl={page.tpl} vw={w} vh={h} labels={false} />}
+      {page.tpl === 'lines' ? <Rules w={w} h={h} nonScaling /> : <TemplateArt tpl={page.tpl} pw={lw} ph={lh} labels={false} nonScaling />}
       {d ? <Path d={d} stroke={ink} strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" fill="none" /> : null}
     </Svg>
   )
@@ -740,7 +748,7 @@ function WritingArea({ page, canvas, scale, ink, penW, erasing, fingerOff, onStr
     <GestureDetector gesture={pan}>
       <View style={styles.fill} accessibilityLabel="Writing area" testID="notepad-canvas" collapsable={false}>
         {page.tpl === 'lines' && <RulesLayer w={canvas.w} h={canvas.h} />}
-        <InkLayer strokes={page.strokes} tpl={page.tpl} ink={ink} vw={vw} vh={vh} w={canvas.w} h={canvas.h} />
+        <InkLayer strokes={page.strokes} tpl={page.tpl} ink={ink} vw={vw} vh={vh} pw={page.lw || page.w || vw} ph={page.lh || page.h || vh} w={canvas.w} h={canvas.h} />
         <LiveLayer d={liveD} box={liveBoxSV} ink={ink} strokeW={penW * scale} />
         <EraserCursor cursor={cursor} r={ERASER_R * scale} />
       </View>
@@ -757,7 +765,7 @@ function clampTo(v: number, max: number): number {
 function Rules({ w, h, nonScaling }: { w: number; h: number; nonScaling?: boolean }) {
   return (
     <>
-      {ruleYs(h, RULE_GAP).map(y => (
+      {ruleYs(h, LINE_GAP).map(y => (
         <Line key={y} x1={0} y1={y} x2={w} y2={y} stroke={theme.borderStrong} strokeWidth={1} vectorEffect={nonScaling ? 'non-scaling-stroke' : undefined} />
       ))}
     </>
@@ -774,30 +782,42 @@ const RulesLayer = memo(function RulesLayer({ w, h }: { w: number; h: number }) 
 })
 
 /** The rows of a form template, in page units (they belong to the page). */
-function TemplateArt({ tpl, vw, vh, labels = true }: { tpl: NoteTemplate; vw: number; vh: number; labels?: boolean }) {
-  const rows = TEMPLATE_ROWS[tpl]
+/** The rows of a form template laid out on a page of pw x ph (page units:
+ *  they belong to the page), with a divider between columns. */
+function TemplateArt({ tpl, pw, ph, labels = true, nonScaling }: { tpl: NoteTemplate; pw: number; ph: number; labels?: boolean; nonScaling?: boolean }) {
+  const rows = useMemo(() => formRows(tpl, pw, ph), [tpl, pw, ph])
   if (!rows.length) return null
+  const ve = nonScaling ? 'non-scaling-stroke' as const : undefined
   const out: React.ReactElement[] = []
-  rows.forEach((label, i) => {
-    const y = (i + 1) * RULE_GAP
-    if (y > vh) return
-    out.push(<Line key={`l${i}`} x1={0} y1={y} x2={vw} y2={y} stroke={theme.borderStrong} strokeWidth={1} />)
-    if (labels) out.push(<SvgText key={`t${i}`} x={6} y={y - RULE_GAP + 15} fill={theme.textFaint} fontSize={11} fontWeight="700">{label}</SvgText>)
+  rows.forEach((r, i) => {
+    out.push(<Line key={`l${i}`} x1={r.x} y1={r.y + r.h} x2={r.x + r.w} y2={r.y + r.h} stroke={theme.borderStrong} strokeWidth={1} vectorEffect={ve} />)
+    if (r.x > 0 && r.y === 0) {
+      const colH = rows.filter(o => o.x === r.x).length * r.h
+      out.push(<Line key={`c${i}`} x1={r.x} y1={0} x2={r.x} y2={colH} stroke={theme.borderStrong} strokeWidth={1} vectorEffect={ve} />)
+    }
+    if (labels) out.push(<SvgText key={`t${i}`} x={r.x + 8} y={r.y + 17} fill={theme.textFaint} fontSize={12} fontWeight="700">{r.label}</SvgText>)
   })
   return <>{out}</>
 }
 
 /** Template and finished strokes; redraws only when they change. */
-const InkLayer = memo(function InkLayer({ strokes, tpl, ink, vw, vh, w, h }: {
-  strokes: NoteStroke[]; tpl: NoteTemplate; ink: string; vw: number; vh: number; w: number; h: number
+const InkLayer = memo(function InkLayer({ strokes, tpl, ink, vw, vh, pw, ph, w, h }: {
+  strokes: NoteStroke[]; tpl: NoteTemplate; ink: string; vw: number; vh: number; pw: number; ph: number; w: number; h: number
 }) {
   // One path per pen width (two at most), each stroke's path cached: adding a
   // stroke costs the same on a full page as on an empty one, and the Svg has
   // a couple of elements instead of one per stroke.
   const paths = useMemo(() => mergedPaths(strokes), [strokes])
+  // Lines pages: the time each line was started, at the right end of the line.
+  const times = useMemo(() => (tpl === 'lines' ? lineTimes(strokes, LINE_GAP) : []), [tpl, strokes])
   return (
     <Svg width={w} height={h} viewBox={`0 0 ${vw} ${vh}`} preserveAspectRatio="xMinYMin meet" style={absFill} pointerEvents="none">
-      <TemplateArt tpl={tpl} vw={vw} vh={vh} />
+      <TemplateArt tpl={tpl} pw={pw} ph={ph} />
+      {times.map(({ line, t }) => (
+        <SvgText key={line} x={vw - 6} y={line * LINE_GAP + 15} textAnchor="end" fill={theme.textFaint} fontSize={12} fontWeight="700">
+          {startedLabel(t)}
+        </SvgText>
+      ))}
       {paths.map(m => (
         <Path key={m.w} d={m.d} stroke={ink} strokeWidth={m.w} strokeLinecap="round" strokeLinejoin="round" fill="none" />
       ))}

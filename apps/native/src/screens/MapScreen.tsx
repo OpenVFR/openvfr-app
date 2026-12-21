@@ -177,7 +177,7 @@ import IconVolume from '@tabler/icons-react-native/IconVolume'
 import IconVolumeOff from '@tabler/icons-react-native/IconVolumeOff'
 import IconListDetails from '@tabler/icons-react-native/IconListDetails'
 import IconNotes from '@tabler/icons-react-native/IconNotes'
-import { Notepad, NotepadButton } from '../components/Notepad'
+import { Notepad, useNotepadHasNotes } from '../components/Notepad'
 import { MapToolbar, type ToolGroupDef } from '../components/MapToolbar'
 import { StatusScrim } from '../components/StatusScrim'
 import { ReservedRegionsProvider, useReservedRegions } from 'react-native-reserved-regions'
@@ -617,6 +617,7 @@ function MapScreenForCountry() {
   const [showNotepad, setShowNotepad] = useState(false)
   const closeNotepad = useCallback(() => setShowNotepad(false), [])
   const openNotepad = useCallback(() => setShowNotepad(true), [])
+  const hasNotes = useNotepadHasNotes()
   const profileNotepadBtn = useMemo(() => <ProfileNotepadButton onPress={openNotepad} />, [openNotepad])
   // Deadline of the pending return-to-follow (null = none); drives the countdown badge.
   const followReturnAtStore = useMemo(() => createValueStore<number | null>(null), [])
@@ -1892,7 +1893,7 @@ function MapScreenForCountry() {
     ] },
     { id: 'tools', label: 'Map tools', items: [
       { id: 'notepad', label: 'Notepad', description: 'Scribble clearances, ATIS, QNH or frequencies with your finger. Kept on this device until you clear it.',
-        icon: toolIcon(IconNotes), onSelect: openNotepad },
+        icon: toolIcon(IconNotes), badge: hasNotes, onSelect: openNotepad },
       { id: 'ruler', label: 'Ruler', description: 'Measure distance and bearing: tap two points on the map. Tap again to switch off and clear.',
         icon: toolIcon(IconRulerMeasure), active: rulerMode, onSelect: () => { if (!rulerMode) finishExtending(); setRulerMode(!rulerMode); setRulerPoints([]) } },
       ...(toolFlying ? [{ id: 'drop', label: 'Drop point', description: 'Save your current position as a place in the "Dropped in Flight" folder',
@@ -2513,10 +2514,6 @@ function MapScreenForCountry() {
             alerts on) at the very bottom. */}
         <View style={stackGap}>
           <MapToolbar groups={toolGroups} />
-        </View>
-        {/* Notepad: one tap from the map, on the ground and in flight. */}
-        <View style={stackGap}>
-          <NotepadButton style={styles.iconBtn} onPress={openNotepad} />
         </View>
         <View style={stackGap}>
           <VicinityBriefSheet

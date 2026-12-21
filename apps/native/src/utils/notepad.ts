@@ -7,10 +7,11 @@
  * private local data: on a shared club tablet the next pilot must not read
  * them (utils/userScope.ts).
  *
- * Coordinates are stored in page units: a page takes the size of the writing
- * area when its first stroke is drawn (`w`/`h`), and is drawn fitted into
- * whatever area is there later (rotation, split screen), so nothing written
- * is ever cut off.
+ * Coordinates are stored in page units. A page's layout (the rows of a form,
+ * the writing lines) follows the writing area: when the area changes shape
+ * (rotation, split screen) the page is laid out again for it and the ink on a
+ * form moves with the row it was written in (reflowPage). Should ink reach
+ * past the new area, the page is drawn slightly smaller rather than cut off.
  *
  * Pruning: empty pages are never stored (saveNotepad drops them on the way to
  * disk). Memory keeps a blank page while the pad is open (the page being
@@ -28,6 +29,13 @@ export interface NoteStroke {
   w: number
   /** Flat x,y pairs in page units: [x0, y0, x1, y1, ...]. One pair is a dot. */
   p: number[]
+  /** Form pages: the key of the row the stroke was written in, so it moves
+   *  with that row when the page is laid out again (and stays with its label
+   *  if the form's rows are reordered in a later version). */
+  r?: string
+  /** When the stroke was written (ms): lines pages show the time a line was
+   *  started in its margin. */
+  t?: number
 }
 
 /** Faint background printed on a page: writing lines, nothing, or a
@@ -35,20 +43,55 @@ export interface NoteStroke {
 export type NoteTemplate = 'lines' | 'blank' | 'atis' | 'clearance'
 export const NOTE_TEMPLATES: readonly NoteTemplate[] = ['lines', 'blank', 'atis', 'clearance']
 export const TEMPLATE_LABEL: Record<NoteTemplate, string> = { lines: 'Lines', blank: 'Blank', atis: 'ATIS', clearance: 'Clearance' }
-/** Row labels of the form templates, one per writing line (top to bottom). */
-export const TEMPLATE_ROWS: Record<NoteTemplate, readonly string[]> = {
+/**
+ * Rows of the form templates, top to bottom. Labels are written out (only QNH,
+ * which has no plainer word, is an abbreviation). The ATIS rows follow the
+ * order of a broadcast (ICAO Annex 11 / PANS-ATM: runway, transition level,
+ * then wind and the weather, QNH, remarks), without the IFR-only elements;
+ * runway conditions and the trend go under remarks. The clearance rows fit a
+ * VFR zone entry or exit clearance and the items a pilot reads back.
+ * Strokes refer to rows by `key`: keep keys stable when relabelling or
+ * reordering, so ink already written stays with its row.
+ */
+export interface TemplateRow { key: string; label: string }
+export const TEMPLATE_ROWS: Record<NoteTemplate, readonly TemplateRow[]> = {
   lines: [],
   blank: [],
-  atis: ['INFO', 'TIME', 'RWY', 'WIND', 'VIS', 'WX', 'CLOUD', 'T / DP', 'QNH', 'TL', 'REMARKS'],
-  clearance: ['CLEARED TO', 'ROUTE', 'ALT / FL', 'DEPARTURE', 'FREQ', 'SQUAWK', 'NOTES'],
+  atis: [
+    { key: 'ad', label: 'AERODROME / LETTER' },
+    { key: 'time', label: 'TIME' },
+    { key: 'rwy', label: 'RUNWAY' },
+    { key: 'tl', label: 'TRANSITION LEVEL' },
+    { key: 'wind', label: 'WIND' },
+    { key: 'vis', label: 'VISIBILITY' },
+    { key: 'wx', label: 'WEATHER' },
+    { key: 'cloud', label: 'CLOUD' },
+    { key: 'tdp', label: 'TEMP / DEW POINT' },
+    { key: 'qnh', label: 'QNH' },
+    { key: 'rmk', label: 'REMARKS' },
+  ],
+  clearance: [
+    { key: 'via', label: 'VIA / TO' },
+    { key: 'alt', label: 'ALTITUDE' },
+    { key: 'qnh', label: 'QNH' },
+    { key: 'sqk', label: 'SQUAWK' },
+    { key: 'rwy', label: 'RUNWAY' },
+    { key: 'report', label: 'REPORT AT' },
+    { key: 'freq', label: 'FREQUENCY' },
+    { key: 'notes', label: 'NOTES' },
+  ],
 }
 
 export interface NotePage {
   id: string
   tpl: NoteTemplate
-  /** Size of the writing area when the first stroke was drawn; 0 until then. */
+  /** Size the page is drawn at: the writing area it is laid out for, or more
+   *  if ink reaches past it; 0 until the first stroke. */
   w: number
   h: number
+  /** Writing area the layout (form rows) was made for; 0 = same as w/h. */
+  lw?: number
+  lh?: number
   /** Time of the first stroke (ms), shown so the pilot can tell how old an
    *  ATIS or clearance is. Cleared with the page. */
   startedAt: number | null
@@ -269,6 +312,115 @@ export function startedLabel(ms: number | null): string | null {
   return `${hh}:${mm}Z`
 }
 
+/** Spacing of the plain writing lines (dp / page units): about 11 mm on a
+ *  typical tablet, room for handwriting with a finger. */
+export const LINE_GAP = 72
+/** Form rows (ATIS, clearance): never smaller than LINE_GAP, never larger
+ *  than this, else they share the height out evenly. */
+const FORM_ROW_MAX = 140
+/** A form column is never narrower than this (label plus a value). */
+const FORM_COL_MIN = 200
+
+export interface FormRow { key: string; label: string; x: number; y: number; w: number; h: number }
+
+/**
+ * Layout of a form template on a page of w x h (page units): rows as tall as
+ * the height allows (between LINE_GAP and FORM_ROW_MAX). When one column of
+ * rows at least LINE_GAP tall does not fit (landscape, phones), the rows go
+ * into two or three columns, as long as a column stays FORM_COL_MIN wide.
+ * Depends only on the page size, so a written page keeps its layout.
+ */
+export function formRows(tpl: NoteTemplate, w: number, h: number): FormRow[] {
+  const labels = TEMPLATE_ROWS[tpl]
+  if (!labels.length || !(w > 0) || !(h > 0)) return []
+  const maxCols = Math.max(1, Math.min(3, Math.floor(w / FORM_COL_MIN)))
+  let cols = maxCols
+  for (let c = 1; c <= maxCols; c++) {
+    if (Math.ceil(labels.length / c) * LINE_GAP <= h) { cols = c; break }
+  }
+  const per = Math.ceil(labels.length / cols)
+  const rowH = Math.min(FORM_ROW_MAX, Math.max(LINE_GAP, h / per))
+  const colW = w / cols
+  return labels.map(({ key, label }, i) => ({ key, label, x: Math.floor(i / per) * colW, y: (i % per) * rowH, w: colW, h: rowH }))
+}
+
+/** The writing area a page's layout was made for. */
+export function layoutSize(pg: NotePage): { w: number; h: number } {
+  return { w: pg.lw || pg.w, h: pg.lh || pg.h }
+}
+
+/** The key of the form row a stroke belongs to: the row under the middle of
+ *  its bounding box (below a column's last row counts as that row).
+ *  Undefined when the page has no form. */
+export function rowOf(rows: readonly FormRow[], s: NoteStroke): string | undefined {
+  if (!rows.length) return undefined
+  const [x0, y0, x1, y1] = strokeBounds(s)
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+  const colX = rows.reduce((best, r) => (r.x <= cx && r.x > best ? r.x : best), 0)
+  const col = rows.filter(r => r.x === colX)
+  for (const r of col) if (cy < r.y + r.h) return r.key
+  return col[col.length - 1].key
+}
+
+/** The strokes with their form row set from where they lie (after writing,
+ *  or after the background changed). */
+export function assignRows(tpl: NoteTemplate, w: number, h: number, strokes: readonly NoteStroke[]): NoteStroke[] {
+  const rows = formRows(tpl, w, h)
+  return strokes.map(s => {
+    const r = rowOf(rows, s)
+    if (r === s.r) return s
+    if (r === undefined) { const { r: _drop, ...rest } = s; return rest }
+    return { ...s, r }
+  })
+}
+
+/**
+ * The page laid out for a writing area of cw x ch. Form rows are placed for
+ * the new area and every stroke moves by the offset of its own row, so an
+ * ATIS written in one column in portrait reads the same in two columns in
+ * landscape, and rotating back restores it exactly. Lines and blank pages
+ * keep their ink where it is. The page is drawn at the new size, or larger
+ * where ink reaches past it (then it is shrunk to fit, never cut off).
+ * Returns the same page when nothing changes.
+ */
+export function reflowPage(pg: NotePage, cw: number, ch: number): NotePage {
+  if (!(cw > 0) || !(ch > 0) || !pageHasInk(pg)) return pg
+  const { w: lw, h: lh } = layoutSize(pg)
+  if (Math.abs(lw - cw) < 0.5 && Math.abs(lh - ch) < 0.5) return pg
+  const from = formRows(pg.tpl, lw, lh), to = formRows(pg.tpl, cw, ch)
+  const byKey = (rows: FormRow[], k: string) => rows.find(r => r.key === k)
+  const strokes = !from.length ? pg.strokes : pg.strokes.map(s => {
+    // A key no longer in the form (an older form version): place by position.
+    const k = (s.r && byKey(from, s.r) ? s.r : undefined) ?? rowOf(from, s)
+    const a = k && byKey(from, k), b = k && byKey(to, k)
+    if (!k || !a || !b) return s
+    const dx = b.x - a.x, dy = b.y - a.y
+    if (!dx && !dy) return s.r === k ? s : { ...s, r: k }
+    return { ...s, r: k, p: s.p.map((v, i) => (i % 2 ? v + dy : v + dx)) }
+  })
+  let ex = 0, ey = 0
+  for (const s of strokes) { const e = strokeExtent(s); if (e.x > ex) ex = e.x; if (e.y > ey) ey = e.y }
+  return { ...pg, lw: cw, lh: ch, w: Math.max(cw, ex), h: Math.max(ch, ey), strokes }
+}
+
+/**
+ * Lines pages: the UTC time each written line was started, for the margin
+ * ("10:42Z"), so frequency changes, tank switches and the like carry their
+ * time without extra work. A stroke belongs to the line its middle is on;
+ * strokes from before timestamps existed are ignored.
+ */
+export function lineTimes(strokes: readonly NoteStroke[], gap: number): { line: number; t: number }[] {
+  const first = new Map<number, number>()
+  for (const s of strokes) {
+    if (s.t == null) continue
+    const [, y0, , y1] = strokeBounds(s)
+    const line = Math.max(0, Math.floor((y0 + y1) / 2 / gap))
+    const cur = first.get(line)
+    if (cur === undefined || s.t < cur) first.set(line, s.t)
+  }
+  return [...first].sort((a, b) => a[0] - b[0]).map(([line, t]) => ({ line, t }))
+}
+
 /** Y positions of the writing lines in an area `h` high. */
 export function ruleYs(h: number, gap: number): number[] {
   const ys: number[] = []
@@ -313,7 +465,10 @@ function parsePage(rp: unknown): NotePage | null {
       if (!s || !Array.isArray(s.p) || !finite(s.w) || s.w <= 0) continue
       const p = s.p.slice(0, MAX_POINTS_PER_STROKE * 2)
       if (p.length < 2 || p.length % 2 !== 0 || !p.every(finite)) continue
-      strokes.push({ w: s.w, p: p as number[] })
+      const st: NoteStroke = { w: s.w, p: p as number[] }
+      if (typeof s.r === 'string' && s.r) st.r = s.r        // a number (an earlier test build): placed by position
+      if (finite(s.t)) st.t = s.t
+      strokes.push(st)
     }
   }
   return {
@@ -321,6 +476,7 @@ function parsePage(rp: unknown): NotePage | null {
     tpl: NOTE_TEMPLATES.includes(o.tpl as NoteTemplate) ? o.tpl as NoteTemplate : 'lines',
     w: finite(o.w) && o.w > 0 ? o.w : 0,
     h: finite(o.h) && o.h > 0 ? o.h : 0,
+    ...(finite(o.lw) && o.lw > 0 && finite(o.lh) && o.lh > 0 ? { lw: o.lw, lh: o.lh } : {}),
     startedAt: finite(o.startedAt) && strokes.length ? o.startedAt : null,
     strokes,
   }
@@ -346,8 +502,8 @@ export function parseNotepad(raw: string | null | undefined): NotepadDoc {
 /** Compact JSON of one page: coordinates rounded to 0.1 page units. */
 function serializePage(pg: NotePage): string {
   return JSON.stringify({
-    id: pg.id, tpl: pg.tpl, w: r1(pg.w), h: r1(pg.h), startedAt: pg.startedAt,
-    strokes: pg.strokes.map(s => ({ w: s.w, p: s.p.map(r1) })),
+    id: pg.id, tpl: pg.tpl, w: r1(pg.w), h: r1(pg.h), lw: pg.lw, lh: pg.lh, startedAt: pg.startedAt,
+    strokes: pg.strokes.map(s => ({ w: s.w, p: s.p.map(r1), r: s.r, t: s.t })),
   })
 }
 

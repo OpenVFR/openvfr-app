@@ -23,7 +23,7 @@ vi.mock('@react-native-async-storage/async-storage', () => {
 })
 
 import {
-  NOTEPAD_KEY, ageLabel, docFromIndex, emptyPage, fitScale, isNewPoint, liveBox, mergedPaths, pageKey, parseIndex, parseNotepad,
+  LINE_GAP, NOTEPAD_KEY, ageLabel, assignRows, docFromIndex, formRows, lineTimes, reflowPage, rowOf, emptyPage, fitScale, isNewPoint, liveBox, mergedPaths, pageKey, parseIndex, parseNotepad,
   planSave, pruneEmptyPages, ruleYs, startedLabel, strokeD, strokeExtent, strokePath, strokesHit, MIN_POINT_GAP,
   type NotePage, type NotepadDoc,
 } from './notepad'
@@ -85,6 +85,95 @@ describe('fitScale', () => {
 describe('strokeExtent', () => {
   it('is the furthest point, without the pen width (no page growth from strokes at the edge)', () => {
     expect(strokeExtent({ w: 4, p: [10, 50, 300, 20] })).toEqual({ x: 300, y: 50 })
+  })
+})
+
+describe('formRows', () => {
+  it('shares the height out in one column when the rows fit (portrait tablet)', () => {
+    const r = formRows('atis', 700, 930)
+    expect(r).toHaveLength(11)
+    expect(new Set(r.map(x => x.x))).toEqual(new Set([0]))
+    expect(r[0].h).toBeCloseTo(930 / 11)
+    expect(r[0].h).toBeGreaterThanOrEqual(LINE_GAP)
+  })
+  it('goes to two columns when one column would be too short (landscape tablet)', () => {
+    const r = formRows('atis', 1200, 600)
+    expect(new Set(r.map(x => x.x)).size).toBe(2)
+    expect(r[0].h).toBe(100)                                    // 6 rows in 600
+    expect(r[6]).toMatchObject({ label: 'WEATHER', x: 600, y: 0 })
+  })
+  it('never makes rows smaller than a writing line or larger than the cap', () => {
+    expect(formRows('clearance', 300, 300)[0].h).toBe(LINE_GAP) // too narrow for columns and short: rows run past the bottom rather than shrink
+    expect(formRows('clearance', 400, 3000)[0].h).toBe(140)
+  })
+  it('has nothing for the plain backgrounds', () => { expect(formRows('lines', 400, 600)).toEqual([]) })
+})
+
+describe('reflowPage', () => {
+  // An ATIS written in portrait (one column) on a 700 x 930 area.
+  const portrait = formRows('atis', 700, 930)
+  const qnh = portrait.findIndex(r => r.key === 'qnh'), cloud = portrait.findIndex(r => r.key === 'cloud')
+  const at = (i: number, dx: number) => [portrait[i].x + dx, portrait[i].y + 30, portrait[i].x + dx + 40, portrait[i].y + 50]
+  const rowByKey = (rows: ReturnType<typeof formRows>, k?: string) => rows.find(r => r.key === k)!
+  const page: NotePage = {
+    ...emptyPage(), id: 'p', tpl: 'atis', w: 700, h: 930, lw: 700, lh: 930, startedAt: 1,
+    strokes: assignRows('atis', 700, 930, [{ w: 5, p: at(qnh, 100) }, { w: 5, p: at(cloud, 300) }]),
+  }
+
+  it('remembers the row each stroke was written in', () => {
+    expect(page.strokes.map(s => s.r)).toEqual(['qnh', 'cloud'])
+    expect(rowOf(portrait, { w: 5, p: [10, portrait[qnh].y + portrait[qnh].h - 1] })).toBe('qnh')
+  })
+
+  it('moves every stroke with its row into the landscape layout, full size', () => {
+    const land = reflowPage(page, 1200, 600)
+    const rows = formRows('atis', 1200, 600)
+    expect(land).toMatchObject({ lw: 1200, lh: 600, w: 1200, h: 600 })
+    for (const s of land.strokes) {
+      const r = rowByKey(rows, s.r)
+      // Still inside its own row, at the same offset from the row's corner.
+      expect(s.p[0] - r.x).toBeCloseTo(s === land.strokes[0] ? 100 : 300)
+      expect(s.p[1] - r.y).toBeCloseTo(30)
+    }
+    expect(rowByKey(rows, land.strokes[1].r).label).toBe('CLOUD')
+    expect(rowByKey(rows, land.strokes[1].r).x).toBeGreaterThan(0)   // CLOUD is in the second column
+  })
+
+  it('rotating back restores the page exactly', () => {
+    const back = reflowPage(reflowPage(page, 1200, 600), 700, 930)
+    expect(back.strokes.map(s => s.p)).toEqual(page.strokes.map(s => s.p))
+    expect(back).toMatchObject({ lw: 700, lh: 930, w: 700, h: 930 })
+  })
+
+  it('keeps a lines page where it is, full size when the ink fits, larger when it does not', () => {
+    const lines: NotePage = { ...emptyPage(), id: 'l', w: 700, h: 930, startedAt: 1, strokes: [{ w: 5, p: [10, 100, 300, 120] }] }
+    expect(reflowPage(lines, 1200, 600)).toMatchObject({ w: 1200, h: 600, strokes: lines.strokes })
+    const tall: NotePage = { ...lines, strokes: [{ w: 5, p: [10, 800, 300, 820] }] }
+    expect(reflowPage(tall, 1200, 600)).toMatchObject({ w: 1200, h: 820 })
+  })
+
+  it('places a stroke whose row key is unknown (older form) by position', () => {
+    const old: NotePage = { ...page, strokes: [{ ...page.strokes[0], r: 'gone' }] }
+    expect(rowByKey(formRows('atis', 1200, 600), reflowPage(old, 1200, 600).strokes[0].r).key).toBe('qnh')
+  })
+
+  it('leaves a page alone when the area is the same or the page is empty', () => {
+    expect(reflowPage(page, 700, 930)).toBe(page)
+    const empty = { ...emptyPage(), tpl: 'atis' as const }
+    expect(reflowPage(empty, 1200, 600)).toBe(empty)
+  })
+})
+
+describe('lineTimes', () => {
+  it('gives each line the time of its first stroke, ignoring strokes without a time', () => {
+    const t0 = Date.UTC(2026, 0, 1, 10, 42)
+    const strokes = [
+      { w: 3, p: [10, 20, 100, 40], t: t0 + 60_000 },             // line 0
+      { w: 3, p: [200, 30, 260, 50], t: t0 },                     // line 0, earlier
+      { w: 3, p: [10, 160, 90, 180], t: t0 + 120_000 },           // line 2 (gap 72)
+      { w: 3, p: [10, 100, 30, 110] },                            // line 1, no time
+    ]
+    expect(lineTimes(strokes, 72)).toEqual([{ line: 0, t: t0 }, { line: 2, t: t0 + 120_000 }])
   })
 })
 
@@ -164,6 +253,14 @@ describe('storage format', () => {
     expect(back.current).toBe(1)
     const { [pageKey('a')]: _gone, ...rest } = plan.set
     expect(docFromIndex(idx, rest).pages.map(p => p.id)).toEqual(['b'])
+  })
+  it('keeps the layout size and the form row of each stroke', () => {
+    const pg: NotePage = { ...inked('f'), tpl: 'atis', lw: 700, lh: 930, strokes: [{ w: 5, p: [1, 2, 3, 4], r: 'qnh', t: 1700000000000 }, { w: 5, p: [5, 6] }, { w: 5, p: [7, 8], r: 3 as unknown as string }] }
+    const plan = planSave({ index: null, pages: new Map() }, { pages: [pg], current: 0 })
+    const back = docFromIndex(parseIndex(plan.set[NOTEPAD_KEY])!, plan.set).pages[0]
+    expect(back).toMatchObject({ lw: 700, lh: 930 })
+    // A numeric row (an earlier test build) is dropped and placed by position later.
+    expect(back.strokes).toEqual([{ w: 5, p: [1, 2, 3, 4], r: 'qnh', t: 1700000000000 }, { w: 5, p: [5, 6] }, { w: 5, p: [7, 8] }])
   })
   it('does not take the first format or garbage for an index', () => {
     expect(parseIndex(JSON.stringify({ v: 1, pages: [inked('a')] }))).toBeNull()
