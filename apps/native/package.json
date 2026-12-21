@@ -37,6 +37,10 @@
         "expo-sharing",
         "expo-splash-screen",
         "expo-task-manager",
+        "expo-dev-client",
+        "expo-font",
+        "expo-location",
+        "expo-updates",
         "react-native"
       ]
     },
