@@ -152,7 +152,8 @@ export interface AuthState {
 // Service-worker runtime caches of API responses (vite.config.ts workbox
 // runtimeCaching). The terrain cache is keyed by the coordinates of routes
 // this account planned and flew, so it goes with the account's other local
-// data on sign-out; weather and NOTAM caches go too, for a clean slate.
+// data on sign-out; weather and NOTAM caches go too, for a clean slate
+// ('notam-cache' is no longer filled, but versions before it may have left it).
 const API_RESPONSE_CACHES = ['elevation-cache', 'wx-cache', 'notam-cache']
 
 async function clearApiResponseCaches(): Promise<void> {

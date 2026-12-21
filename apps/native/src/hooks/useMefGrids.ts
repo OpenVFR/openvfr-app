@@ -11,7 +11,7 @@
  */
 import { useTileDataTick } from '../utils/tileDerived'
 import { useEffect, useState } from 'react'
-import { loadMefGrids, type MefGrid } from '@open-vfr/shared/mefGrid'
+import { loadMefGrids, sameMefGrids, type MefGrid } from '@open-vfr/shared/mefGrid'
 import { countryMefFile, getActiveCountries } from '@open-vfr/shared/countryData'
 import { waitForTileManifest } from '@open-vfr/shared/tileManifest'
 import { TILE_BASE, tileFileUrl } from '../config'
@@ -42,10 +42,6 @@ function mefSource(cc: string): { key: string; load: () => Promise<Uint8Array> }
   }
 }
 
-function sameGrids(a: readonly MefGrid[], b: readonly MefGrid[]): boolean {
-  return a.length === b.length && a.every((g, i) => g === b[i])
-}
-
 export function useMefGrids(): MefGrid[] {
   const [grids, setGrids] = useState<MefGrid[]>([])
   const tick = useTileDataTick()
@@ -59,7 +55,7 @@ export function useMefGrids(): MefGrid[] {
       // active countries, a manifest check) otherwise handed out a new one and re-ran the MSA, the obstacle set and the
       // profile in every user of this hook for unchanged data.
       return loadMefGrids(getActiveCountries().map(mefSource))
-        .then((g) => { if (alive) setGrids(prev => (sameGrids(prev, g) ? prev : g)) })
+        .then((g) => { if (alive) setGrids(prev => (sameMefGrids(prev, g) ? prev : g)) })
     }).catch((err: unknown) => { console.warn('[useMefGrids] grids not loaded:', err) })
     return () => { alive = false }
   }, [tick])

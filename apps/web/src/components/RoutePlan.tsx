@@ -47,11 +47,7 @@ function trackTip(mt: number, tt: number, wca: number | null | undefined): strin
 // ---------------------------------------------------------------------------
 function exportGpx(waypoints: RouteWaypoint[]) {
   const xml = routeToGpx(waypoints, 'Route')
-  download('route.gpx', 'application/gpx+xml', xml)
-}
-
-function download(filename: string, mime: string, content: string) {
-  downloadFile(filename, content, mime)
+  downloadFile('route.gpx', xml, 'application/gpx+xml')
 }
 
 // ---------------------------------------------------------------------------

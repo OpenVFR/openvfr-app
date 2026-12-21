@@ -73,11 +73,6 @@ export function displacedM(t: Pick<RunwayThreshold, 'displaced_m'> | null | unde
   return positive(t?.displaced_m) ?? 0
 }
 
-/** True when the threshold entry has a surveyed position (an end without one carries only its designator). */
-export function hasThresholdPosition<T extends { lat?: unknown; lon?: unknown }>(t: T | null | undefined): t is T & { lat: number; lon: number } {
-  return !!t && typeof t.lat === 'number' && Number.isFinite(t.lat) && typeof t.lon === 'number' && Number.isFinite(t.lon)
-}
-
 /** "TORA 600 · TODA 650 · ASDA 600 · LDA 625"; '' when nothing is published. */
 export function fmtDeclaredDistances(dd: DeclaredDistances | null | undefined): string {
   const d = parseDeclaredDistances(dd)
@@ -142,8 +137,9 @@ export interface RunwayInfo {
   ends?:       RunwayEndInfo[]
 }
 
-/** Where an available distance came from: the end's declared distance, the strip-level one, or the runway length. */
-export type DistanceSource = 'end' | 'strip' | 'length'
+/** Where an available distance came from: the end's declared distance, the strip-level one, the shortest value another
+ *  end publishes (an end without its own, no strip-level value), or the runway length. */
+export type DistanceSource = 'end' | 'strip' | 'other-end' | 'length'
 
 export interface RunwayAvailable {
   distanceM: number
@@ -161,11 +157,11 @@ export function runwayInfoFromProps(raw: Record<string, unknown>): RunwayInfo {
   const ends: RunwayEndInfo[] = []
   for (const t of thresholdsOf(raw as Pick<AerodromeRunway, 'thresholds'>)) {
     const dd = parseDeclaredDistances(t.declared_distances)
-    const displaced = Number((t as { displaced_m?: unknown }).displaced_m)
     const e: RunwayEndInfo = { designator: String(t.designator ?? '') }
     if (dd?.tora != null) e.toraM = dd.tora
     if (dd?.lda != null) e.ldaM = dd.lda
-    if (Number.isFinite(displaced) && displaced > 0) e.displacedM = displaced
+    const d = displacedM(t)
+    if (d > 0) e.displacedM = d
     ends.push(e)          // every end, also one without values of its own: it falls back (runwayAvailable), never drops out
   }
   const info: RunwayInfo = {
@@ -186,35 +182,47 @@ export function runwayInfoFromProps(raw: Record<string, unknown>): RunwayInfo {
  * uses that value minus the displacement. Distance 0 when nothing is known.
  */
 export function runwayAvailable(r: RunwayInfo, op: RunwayOp): RunwayAvailable {
-  const kind = op === 'takeoff' ? 'TORA' : 'LDA'
-  const own = (e: RunwayEndInfo) => (op === 'takeoff' ? e.toraM : e.ldaM)
-  const published = (r.ends ?? []).map(own).filter((m): m is number => m != null && m > 0)
-  const stripM = op === 'takeoff' ? r.toraM : r.ldaM
-  const fallback: RunwayAvailable = stripM != null && stripM > 0
-    ? { distanceM: stripM, end: null, source: 'strip', kind }
-    : published.length > 0
-      ? { distanceM: Math.min(...published), end: null, source: 'strip', kind }
-      : { distanceM: r.lengthM > 0 ? r.lengthM : 0, end: null, source: 'length', kind: null }
+  const fallback = runwayFallback(r, op)
   let best: RunwayAvailable | null = null
   for (const e of r.ends ?? []) {
-    const m = own(e)
-    let cand: RunwayAvailable = m != null && m > 0 ? { distanceM: m, end: e.designator || null, source: 'end', kind } : fallback
-    if (op === 'landing' && (m == null || m <= 0) && e.displacedM) {
-      cand = { distanceM: Math.max(0, fallback.distanceM - e.displacedM), end: e.designator || null, source: fallback.source, kind: fallback.kind }
-    }
+    const cand = endAvailable(e, op, fallback)
     if (!best || cand.distanceM > best.distanceM) best = cand
   }
   return best ?? fallback
 }
 
+const ownM = (e: RunwayEndInfo, op: RunwayOp): number | undefined => (op === 'takeoff' ? e.toraM : e.ldaM)
+
+/** What an end without a value of its own gets: the strip-level value, else the shortest value another end publishes,
+ *  else the runway length. Taken from the WHOLE runway (every end), never from one end alone. */
+function runwayFallback(r: RunwayInfo, op: RunwayOp): RunwayAvailable {
+  const kind = op === 'takeoff' ? 'TORA' : 'LDA'
+  const published = (r.ends ?? []).map(e => ownM(e, op)).filter((m): m is number => m != null && m > 0)
+  const stripM = op === 'takeoff' ? r.toraM : r.ldaM
+  if (stripM != null && stripM > 0) return { distanceM: stripM, end: null, source: 'strip', kind }
+  if (published.length > 0) return { distanceM: Math.min(...published), end: null, source: 'other-end', kind }
+  return { distanceM: r.lengthM > 0 ? r.lengthM : 0, end: null, source: 'length', kind: null }
+}
+
+/** One end's available distance for an operation, with the runway's fallback for a value it does not publish. */
+function endAvailable(e: RunwayEndInfo, op: RunwayOp, fallback: RunwayAvailable): RunwayAvailable {
+  const m = ownM(e, op)
+  if (m != null && m > 0) return { distanceM: m, end: e.designator || null, source: 'end', kind: fallback.kind ?? (op === 'takeoff' ? 'TORA' : 'LDA') }
+  if (op === 'landing' && e.displacedM) {
+    return { distanceM: Math.max(0, fallback.distanceM - e.displacedM), end: e.designator || null, source: fallback.source, kind: fallback.kind }
+  }
+  return fallback
+}
+
 /** Distance available for both take-off and landing (the smaller of the two): for "shortest runway I accept" filters. */
 export function runwayUsableM(r: RunwayInfo): number {
   if (!r.ends?.length) return Math.min(runwayAvailable(r, 'takeoff').distanceM, runwayAvailable(r, 'landing').distanceM)
-  // per end: take-off and landing in the SAME direction (the best end's TORA paired with the other end's LDA is no runway anyone can use both ways)
+  // Per end: take-off and landing in the SAME direction (the best end's TORA paired with the other end's LDA is no
+  // runway anyone can use both ways). The fallbacks come from the whole runway, as in runwayAvailable.
+  const toFall = runwayFallback(r, 'takeoff'), ldgFall = runwayFallback(r, 'landing')
   let best = 0
   for (const e of r.ends) {
-    const one: RunwayInfo = { ...r, ends: [e] }
-    best = Math.max(best, Math.min(runwayAvailable(one, 'takeoff').distanceM, runwayAvailable(one, 'landing').distanceM))
+    best = Math.max(best, Math.min(endAvailable(e, 'takeoff', toFall).distanceM, endAvailable(e, 'landing', ldgFall).distanceM))
   }
   return best
 }

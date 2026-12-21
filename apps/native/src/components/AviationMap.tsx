@@ -50,7 +50,7 @@ import {
   buildRunwayWindHighlight,
   type RunwayWindHighlightEnd,
 } from '@open-vfr/shared/runwayWind'
-import { AIRSPACE_COLORS as AC, CLASSLESS_CONTROLLED_TYPES, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle, controlledStyleUnknown } from '@open-vfr/shared/airspaceColors'
 import {
   AIRSPACE_LABEL_TEXT_FIELD as SHARED_AIRSPACE_LABEL_TEXT_FIELD, AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD as SHARED_RESTRICTED_LABEL_TEXT_FIELD,
   CLASSLESS_CONTROLLED_FILTER, DANGER_FILTER, RESTRICTED_FILTER, controlledKindFilter,
@@ -1765,7 +1765,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   // a boundary with TMA/CTA limits, so the magenta CTR border must not be buried.
   const controlledVariants = (['tma', 'ctr'] as const).flatMap((kind) =>
     [...CONTROLLED_CLASSES, 'unknown' as const].map((cls) => {
-      const st = controlledStyle(cls === 'unknown' ? CLASSLESS_CONTROLLED_TYPES[0] : cls, kind === 'ctr' ? 'CTR' : 'TMA')
+      const kindType = kind === 'ctr' ? 'CTR' : 'TMA'
+      const st = cls === 'unknown' ? controlledStyleUnknown(kindType) : controlledStyle(cls, kindType)
       return {
         k: `${cls.toLowerCase()}-${kind}`,
         f: ['all', mkFilter(cls === 'unknown' ? CLASSLESS_CONTROLLED_FILTER : ['==', ['get', 'class'], cls]), controlledKindFilter(kind)] as unknown[],

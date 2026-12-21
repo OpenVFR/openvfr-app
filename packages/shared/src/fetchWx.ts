@@ -357,7 +357,9 @@ export function decodeMetar(raw: string, referenceMs = Date.now()): MetarDecoded
   if (cavok) {
     flightRule = 'VFR'
   } else if (visM == null) {
-    flightRule = null                     // no readable visibility: no category (never "unlimited" by default)
+    // No readable visibility: never "unlimited" by default. A ceiling below 3000 ft still bounds the category
+    // (it can only be that bad or worse), so a low ceiling is never lost; otherwise no category.
+    flightRule = ceilingFt != null && ceilingFt < 3000 ? flightRuleFromCeilingVis(ceilingFt, null) : null
   } else {
     flightRule = flightRuleFromCeilingVis(ceilingFt, visM)
   }
@@ -424,9 +426,10 @@ export function visToMetres(tok: string, wholeMiles = 0): number | null {
   return Math.round(miles * 1609)
 }
 
-/** Same VFR/MVFR/IFR/LIFR thresholds as decodeMetar's inline flight-rule
- *  logic, factored out for reuse by parseTaf's hourly timeline (each hour
- *  slice needs its own bucket, not just the current METAR's). */
+/** VFR/MVFR/IFR/LIFR from ceiling and visibility, used by decodeMetar and by
+ *  parseTaf's hourly timeline (each hour slice needs its own bucket). A null
+ *  value does not limit: callers decide what an unreadable value means
+ *  (decodeMetar gives no category without visibility unless the ceiling is low). */
 export function flightRuleFromCeilingVis(
   ceilingFt: number | null,
   visM: number | null,

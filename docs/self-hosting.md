@@ -48,6 +48,7 @@ native reads the same files over HTTP from wherever you serve them (see
 | `se-contours.pmtiles` | PMTiles (vector) | Elevation isolines |
 | `se-obstacles.pmtiles`, `se-landmarks.pmtiles`, `se-aeroways.pmtiles` | PMTiles (vector), optional | The same three datasets tiled for display (source layers `obstacles` z8-12, `landmarks` z10-12, `aeroways` z12-14, every feature kept). The native app draws these for countries in view that are not on the route, under the own position or home; without them it draws only the GeoJSON of those countries |
 | `se-airspace.pmtiles` | PMTiles (vector), optional | The country's airspace tiled for display (source layer `airspace`, z4-10, tile buffer 64, every feature kept). Holds ALL of the country's own airspace; an airspace that another country's file also has (same identity, limits and geometry) carries `also_<cc>: 1` for each such country, so the app draws it once. The native app draws airspace from these; without one it draws that country's GeoJSON |
+| `se-mef.mef` | Binary grid, optional | Highest terrain per cell (format in `packages/shared/src/mefGrid.ts`), for the offline minimum safe altitude and for terrain the elevation API could not give. Header flag `SEA_MASKED` (bit 0) says its no-data cells are open sea; grids built before that flag existed lack it, so the apps treat their no-data cells as unknown terrain (sea crossings show terrain gaps) until you rebuild them with the current pipeline (`--force`). Release the rebuilt grids together with app versions that read the flag |
 | `search-index.json` | JSON, optional | Every country's aerodromes, navaids and reporting points, only what a search result shows: `{"v":1,"countries":[...],"items":[[kind,id,name,sub,cc,lng,lat],...]}` (format in `packages/shared/src/searchIndex.ts`). Search, flight-log place names and the aerodrome link use it; without it they load every country's files |
 | `manifest.json` | JSON | Content hashes per file, for cache-busting (see `packages/shared/src/tileManifest.ts`) |
 
@@ -280,7 +281,11 @@ root `.env.example` to `.env` (and `apps/native/.env.example` /
   calling 866-466-1336; you'll first get staging (`api-staging.cgifederal-aim.com`)
   credentials to validate, then must separately request production
   onboarding once staging testing passes. Without these vars set, NOTAM
-  lookup is disabled entirely (`/api/notam` returns an empty list).
+  lookup is disabled entirely: the NOTAM endpoints answer `501` and the apps
+  say "NOTAMs are not set up on this server" (never an empty "no NOTAMs"
+  list). With them set, the endpoints answer `503` ("NOTAMs unavailable")
+  until the first poll has loaded the list, and again if the poller has
+  failed for about 13 minutes.
   Optional overrides `NMS_AUTH_HOST` / `NMS_API_HOST` default to the
   staging hosts — set both to the `api-nms.aim.faa.gov` production hosts
   once your production onboarding is approved (see `apps/api/src/notam.ts`
@@ -423,6 +428,11 @@ never drive it. Set `ADMIN_APP_ORIGIN` to that UI's origin (e.g.
 becomes the *only* origin `/api/admin/*` accepts (requests with any other
 `Origin` get 403). Also allow that origin in your reverse proxy's CORS for
 `/api/auth/` and `/api/admin/`.
+
+The bundled web proxy (`docker/nginx.conf`) answers `/api/admin/*` with 404:
+on the app's origin, which carries the session cookie, the admin API must not
+be reachable while `ADMIN_APP_ORIGIN` is unset. Point the admin UI at the api
+directly, or set `ADMIN_APP_ORIGIN` and remove that block from the proxy.
 
 Access requires `ba_user.role = 'admin'`. There is no signup path for it --
 grant it by hand after the account exists:

@@ -246,6 +246,7 @@ export function computeFuelPlan(
   let hasAnySpeed = false
   let noSpeedDistNm = 0
   let legsWithoutSpeed = 0
+  let tasSum = 0          // true airspeeds of the legs with a speed (for legs without one when those cover no distance)
 
   for (let i = 0; i < nLegs; i++) {
     const from = waypoints[i]!
@@ -257,6 +258,7 @@ export function computeFuelPlan(
     if (iasLeg <= 0) { noSpeedDistNm += dist; legsWithoutSpeed++; continue }  // no speed data: added below at the others' average
     hasAnySpeed = true
     const ias = iasToTas(iasLeg, legAlts[i]!)   // true airspeed at the leg altitude
+    tasSum += ias
 
     // Ground speed with wind correction (identical to RoutePlan.tsx ETE logic).
     const wDirDeg = ovr.windDir ?? legWinds?.[i]?.dirDeg
@@ -283,8 +285,15 @@ export function computeFuelPlan(
 
   // Legs without a speed still have to be flown: at the average ground speed of the legs that have one (never
   // dropped, which under-reported the trip fuel with no notice). The plan says how many legs were estimated.
-  if (noSpeedDistNm > 0 && totalDistNm > 0) {
-    totalCruiseOnlyMins += totalCruiseOnlyMins * (noSpeedDistNm / totalDistNm)
+  // When the legs with a speed cover no distance (duplicate points), there is no ground speed to borrow: their
+  // average true airspeed, without wind.
+  if (noSpeedDistNm > 0) {
+    if (totalDistNm > 0) {
+      totalCruiseOnlyMins += totalCruiseOnlyMins * (noSpeedDistNm / totalDistNm)
+    } else {
+      const tas = tasSum / (nLegs - legsWithoutSpeed)                   // hasAnySpeed: at least one leg has one
+      totalCruiseOnlyMins += (noSpeedDistNm / tas) * 60
+    }
     totalDistNm += noSpeedDistNm
   }
 

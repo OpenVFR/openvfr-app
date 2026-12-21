@@ -17,3 +17,15 @@ export function formatMinSec(mins: number): string {
   const total = Number.isFinite(mins) ? Math.max(0, Math.round(mins * 60)) : 0
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
+
+/** "1h 5m" / "45m" (route totals, leg times, in-flight ETE). */
+export function formatDurationHm(mins: number): string {
+  const { h, m } = splitHoursMinutes(mins)
+  return h > 0 ? `${h}h ${m}m` : `${m}m`
+}
+
+/** "1h 05" / "45 min" (fuel-stop hop times). */
+export function formatDurationShort(mins: number): string {
+  const { h, m } = splitHoursMinutes(mins)
+  return h > 0 ? `${h}h ${String(m).padStart(2, '0')}` : `${m} min`
+}

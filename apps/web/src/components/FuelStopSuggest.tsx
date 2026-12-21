@@ -12,7 +12,7 @@ import { FUEL_LABELS, preferenceLabel } from '@open-vfr/shared/fuelTypes'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import type { LegOverride, AircraftProfileDocType } from '../db/index'
 import css from './FuelStopSuggest.module.css'
-import { fmtStopTime as fmtTime } from '../utils/durationLabels'
+import { formatDurationShort } from '@open-vfr/shared/durationFormat'
 
 interface Props {
   waypoints:    RouteWaypoint[]
@@ -108,7 +108,7 @@ export default function FuelStopSuggest({ waypoints, legOverrides, aircraft, leg
                 ))}
                 <div className={css.hops}>
                   {plan.hops.map((h, k) => (
-                    <span key={k}>{h.from}→{h.to} {fmtTime(h.enrouteMins)}, {h.landingFuelL.toFixed(0)} L left</span>
+                    <span key={k}>{h.from}→{h.to} {formatDurationShort(h.enrouteMins)}, {h.landingFuelL.toFixed(0)} L left</span>
                   ))}
                 </div>
                 <div className={css.planFoot}>

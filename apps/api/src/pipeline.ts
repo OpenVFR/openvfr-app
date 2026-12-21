@@ -149,7 +149,7 @@ async function tileHostFiles(cc: string, expected: string[]) {
     manifestError = `manifest.json: ${(e as Error).name === 'AbortError' ? 'timeout' : 'unreachable'}`
   }
 
-  // The country's files, including the next- archive twins (see NEXT_ARCHIVE_PREFIX in @open-vfr/shared/tileManifest).
+  // The country's files, including the next- archive twins (see ARCHIVE_TWIN_PREFIX in @open-vfr/shared/tileManifest).
   const listed = Object.keys(manifest?.files ?? {}).filter(n => n.startsWith(`${cc}-`) || n.startsWith(`${ARCHIVE_TWIN_PREFIX}${cc}-`))
   const names = [...new Set([...expected, ...listed])].filter(n => SAFE_FILE.test(n)).sort()
   const stamp = Date.now()

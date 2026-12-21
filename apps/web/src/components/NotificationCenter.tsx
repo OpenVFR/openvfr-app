@@ -52,8 +52,6 @@ interface Item extends StableTiming {
 }
 
 // Badge texts shared with the other app (@open-vfr/shared/airspaceAlertLabels).
-const clsLabel = airspaceNoticeBadge
-const airspaceSeverityLabel = (a: AirspaceAlert): string => airspaceAlertBadge(a)
 
 function airspaceStatus(a: AirspaceAlert): string {
   if (a.verticalClosure === 'floor')   return `↑ CLIMBING +${a.gapFt}ft`
@@ -178,7 +176,7 @@ export function NotificationCenter({
     items.push({
       key: `as-${a.key}`,
       severity: a.severity,
-      badge: airspaceSeverityLabel(a),
+      badge: airspaceAlertBadge(a),
       status: airspaceStatus(a),
       title: a.name,
       meta: limits(a.lower, a.upper),
@@ -232,7 +230,7 @@ export function NotificationCenter({
     items.push({
       key: `nt-${n.id}`,
       severity: n.severity,
-      badge: clsLabel(n.cls, n.type),
+      badge: airspaceNoticeBadge(n.cls, n.type),
       status: n.direction === 'entered' ? '▶ ENTERED' : '◀ LEFT',
       title: n.name,
       meta: limits(n.lower, n.upper),

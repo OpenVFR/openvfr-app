@@ -50,7 +50,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import UdpSockets from 'react-native-udp'
 import type { GpsPosition } from '../utils/gpsTypes'
-import { createNmeaParser, parseXgps as parseXgpsSentence } from '../utils/simSentences'
+import { createNmeaParser, parseXgps } from '../utils/simSentences'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -141,7 +141,6 @@ export function useSimInput(): UseSimInputResult {
 
   // ── Sentence parsers (utils/simSentences): XGPS is stateless, NMEA keeps state per connection ──
   const parseNmeaRef = useRef(createNmeaParser())
-  const parseXgps = useCallback((line: string) => parseXgpsSentence(line), [])
   const parseNmea = useCallback((line: string) => parseNmeaRef.current(line), [])
 
   // ── Mode A: UDP broadcast ─────────────────────────────────────────────────
@@ -213,7 +212,7 @@ export function useSimInput(): UseSimInputResult {
       console.log('[sim/udp] bound on 0.0.0.0:' + UDP_PORT)
       setSimStatus({ mode: 'udp', port: UDP_PORT, receiving: false })
     })
-  }, [stopSim, parseXgps, parseNmea, publish])
+  }, [stopSim, parseNmea, publish])
 
   // ── Mode B: WebSocket bridge ──────────────────────────────────────────────
   const startWs = useCallback((url: string) => {
@@ -253,7 +252,7 @@ export function useSimInput(): UseSimInputResult {
       stopSim()
       setSimStatus({ mode: 'error', message: `Disconnected from ${url}` })
     }
-  }, [stopSim, parseXgps, parseNmea, publish])
+  }, [stopSim, parseNmea, publish])
 
   return { simStatus, simPosition, startUdp, startWs, stopSim }
 }

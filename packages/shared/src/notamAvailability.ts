@@ -7,7 +7,7 @@
  * when an earlier request succeeded, keeps showing that list with its age.
  * Shared by web and native (aerodrome card, NOTAM lists, briefs).
  */
-import { fetchNotams, NotamNoIcaoError, type NotamItem } from './fetchNotam'
+import { fetchNotams, NotamNoIcaoError, notamsNotConfigured, type NotamItem } from './fetchNotam'
 
 export interface NotamAvailability {
   /** The latest request failed: the list shown (if any) is the last good one, not a fresh answer. */
@@ -32,6 +32,7 @@ export function fmtListAge(fetchedAt: number, now: number = Date.now()): string 
  */
 export function notamUnavailableText(a: NotamAvailability, now: number = Date.now()): string | null {
   if (!a.unavailable) return null
+  if (notamsNotConfigured()) return 'NOTAMs are not set up on this server: check NOTAMs elsewhere before flight.'
   const base = 'NOTAMs unavailable, try again.'
   return a.fetchedAt != null ? `${base} Showing the list from ${fmtListAge(a.fetchedAt, now)}.` : base
 }
@@ -51,11 +52,6 @@ function keep(icao: string, notams: NotamItem[], at: number): void {
   lastGood.delete(icao)  // re-insert: Map order is then oldest-first
   lastGood.set(icao, { notams, at })
   while (lastGood.size > MAX_KEPT) lastGood.delete(lastGood.keys().next().value as string)
-}
-
-/** The last good list for an aerodrome, if one arrived this session. */
-export function lastGoodAerodromeNotams(icao: string): { notams: NotamItem[]; at: number } | null {
-  return lastGood.get(icao.trim().toUpperCase()) ?? null
 }
 
 /** For tests. */

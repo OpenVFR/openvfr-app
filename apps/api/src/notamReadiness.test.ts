@@ -1,0 +1,23 @@
+// When the NOTAM endpoints may answer from the cache (index.ts notamNotReady): a configured server answers only
+// after a successful poll, and stops again when the poller has failed for several rounds (a stale list is not
+// served as current). Credentials are set before the module loads: notamConfig reads them once.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+process.env['NMS_CLIENT_ID'] = 'test-id'
+process.env['NMS_CLIENT_SECRET'] = 'test-secret'
+process.env['NMS_CACHE_FILE'] = join(mkdtempSync(join(tmpdir(), 'notam-ready-')), 'cache.json')
+const { _cacheTesting: c, notamReadiness, NOTAM_STALE_MS } = await import('./notam.js')
+
+test('configured: not loaded before the first poll, ok after it, stale when the poller stops succeeding', () => {
+  c.reset()
+  assert.equal(notamReadiness(), 'not-loaded')
+  const t = Date.parse('2026-12-21T10:00:00Z')
+  c.setLastPoll(new Date(t).toISOString())
+  assert.equal(notamReadiness(t + 60_000), 'ok')
+  assert.equal(notamReadiness(t + NOTAM_STALE_MS - 1), 'ok')
+  assert.equal(notamReadiness(t + NOTAM_STALE_MS + 1), 'stale')
+})

@@ -189,4 +189,10 @@ describe('decodeMetar flight category from the worst readable case', () => {
     expect(cat('ESMS 140820Z 26008KT 9999NDV SCT050 14/13 Q1021')).toBe('VFR')
     expect(cat('ESMS 140820Z 26008KT CAVOK 14/13 Q1021')).toBe('VFR')
   })
+  it('a low ceiling still gives its category without readable visibility', () => {
+    expect(cat('ESSA 121350Z AUTO 27005KT //// OVC002 05/04 Q1012')).toBe('LIFR')
+    expect(cat('ESSA 121350Z 27005KT 4000NE BKN004 05/04 Q1012')).toBe('LIFR')
+    expect(cat('ESSA 121350Z AUTO 27005KT //// BKN015 05/04 Q1012')).toBe('MVFR')
+    expect(cat('ESSA 121350Z AUTO 27005KT //// BKN035 05/04 Q1012')).toBeNull()   // the ceiling does not limit: unknown
+  })
 })

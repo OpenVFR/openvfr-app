@@ -4,6 +4,7 @@
  * is still shown (@open-vfr/shared/notamAvailability).
  */
 import { notamUnavailableText, type NotamAvailability } from '@open-vfr/shared/notamAvailability'
+import { notamsNotConfigured } from '@open-vfr/shared/fetchNotam'
 import css from './NotamUnavailableNote.module.css'
 
 interface Props extends NotamAvailability {
@@ -18,7 +19,7 @@ export default function NotamUnavailableNote({ unavailable, fetchedAt, onRetry, 
   return (
     <div className={css.note} role="status">
       {text}
-      {onRetry && (
+      {onRetry && !notamsNotConfigured() && (
         <button type="button" className={css.retry} onClick={onRetry} disabled={retrying}>
           {retrying ? 'Trying…' : 'Try again'}
         </button>

@@ -110,7 +110,6 @@ export type AirspaceNotification = {
 
 // Prohibited/restricted/danger/TRA and class A red; clearance airspace (B, C, D,
 // controlled of unknown class) yellow; the rest blue (shared with web).
-const getSeverity = (cls: string): WarningSeverity => airspaceSeverity(cls)
 
 // ── Feature record types ────────────────────────────────────────────────────
 type AirspaceFeature = {
@@ -339,7 +338,7 @@ export function usePositionAlerts(
           if (!insideCurrent && !insideAhead) continue
           found.push({ key, name: f.name, cls: f.cls, type: f.type,
             lower: f.lower, upper: f.upper, lower_ft: f.lower_ft, upper_ft: f.upper_ft,
-            severity: getSeverity(f.cls), inside: insideCurrent })
+            severity: airspaceSeverity(f.cls), inside: insideCurrent })
           continue
         }
         const horizMatch = pointInPolygon(lat, lng, f.geometry) ||
@@ -353,7 +352,7 @@ export function usePositionAlerts(
             const key = `${f.key}::floor`
             found.push({ key, name: f.name, cls: f.cls, type: f.type,
               lower: f.lower, upper: f.upper, lower_ft: f.lower_ft, upper_ft: f.upper_ft,
-              severity: getSeverity(f.cls), inside: false,
+              severity: airspaceSeverity(f.cls), inside: false,
               verticalClosure: 'floor', gapFt: Math.round(lowerFt - altLo) })
           }
         }
@@ -365,7 +364,7 @@ export function usePositionAlerts(
             const key = `${f.key}::ceiling`
             found.push({ key, name: f.name, cls: f.cls, type: f.type,
               lower: f.lower, upper: f.upper, lower_ft: f.lower_ft, upper_ft: f.upper_ft,
-              severity: getSeverity(f.cls), inside: false,
+              severity: airspaceSeverity(f.cls), inside: false,
               verticalClosure: 'ceiling', gapFt: Math.round(altHi - upperFt) })
           }
         }
@@ -411,7 +410,7 @@ export function usePositionAlerts(
             const f = airspaceFeatures.find(x => x.key === key)
             if (!f) continue
             fresh.push({ id: `${key}::${now}::entered`, key, name: f.name, cls: f.cls, type: f.type,
-              lower: f.lower, upper: f.upper, direction: 'entered', severity: getSeverity(f.cls),
+              lower: f.lower, upper: f.upper, direction: 'entered', severity: airspaceSeverity(f.cls),
               expiresAt: now + NOTIFICATION_TTL_MS })
           }
         }
@@ -420,7 +419,7 @@ export function usePositionAlerts(
             const f = airspaceFeatures.find(x => x.key === key)
             if (!f) continue
             fresh.push({ id: `${key}::${now}::left`, key, name: f.name, cls: f.cls, type: f.type,
-              lower: f.lower, upper: f.upper, direction: 'left', severity: getSeverity(f.cls),
+              lower: f.lower, upper: f.upper, direction: 'left', severity: airspaceSeverity(f.cls),
               expiresAt: now + NOTIFICATION_TTL_MS })
           }
         }

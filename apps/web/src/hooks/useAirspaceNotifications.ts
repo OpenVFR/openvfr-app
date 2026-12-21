@@ -45,7 +45,6 @@ export type AirspaceNotification = {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 // Prohibited/restricted/danger/TRA and class A red; clearance airspace (B, C, D,
 // controlled of unknown class) yellow; the rest blue (shared with native).
-const getSeverity = (cls: string): NotificationSeverity => airspaceSeverity(cls)
 
 function pointInRing(lat: number, lng: number, ring: number[][]): boolean {
   let inside = false
@@ -199,7 +198,7 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
           lower:     f.lower,
           upper:     f.upper,
           direction: 'entered',
-          severity:  getSeverity(f.cls),
+          severity:  airspaceSeverity(f.cls),
           expiresAt: now + NOTIFICATION_TTL_MS,
         })
       }
@@ -218,7 +217,7 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
           lower:     f.lower,
           upper:     f.upper,
           direction: 'left',
-          severity:  getSeverity(f.cls),
+          severity:  airspaceSeverity(f.cls),
           expiresAt: now + NOTIFICATION_TTL_MS,
         })
       }

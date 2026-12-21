@@ -1,8 +1,9 @@
 import { test, expect } from 'vitest'
-import { formatDurationHm, formatDurationShort, formatEtaZ, splitMinutes } from './timeFormat'
+import { formatEtaZ } from './timeFormat'
+import { formatDurationHm, formatDurationShort, splitHoursMinutes } from '@open-vfr/shared/durationFormat'
 
 test('a duration just under the hour rounds up into the next hour, never "60m"', () => {
-  expect(splitMinutes(119.7)).toEqual({ h: 2, m: 0 })
+  expect(splitHoursMinutes(119.7)).toEqual({ h: 2, m: 0 })
   expect(formatDurationHm(119.7)).toBe('2h 0m')
   expect(formatDurationHm(59.6)).toBe('1h 0m')
   expect(formatDurationShort(119.7)).toBe('2h 00')

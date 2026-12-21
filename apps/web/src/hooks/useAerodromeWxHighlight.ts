@@ -47,6 +47,8 @@ const WX_TRIGGER_NM      = 15   // nearest unplanned aerodrome
 const WX_DEST_TRIGGER_NM = 25   // route destination
 const ROUTE_MATCH_NM     = 0.5  // aerodrome is "the destination" if within this of the active waypoint
 const RETRY_DELAY_MS     = 5000
+/** After a failed fetch (the retry too): look again this much later. */
+const FAILED_RETRY_MS    = 2 * 60_000
 const WX_FALLBACK_MAX_NM = 100  // same station-fallback search radius as AerodromePopup
 /** How long a fetched highlight is reused before the weather is fetched again (well inside METAR/model wind max ages). */
 export const WX_CACHE_MS = 20 * 60_000
@@ -182,6 +184,9 @@ export function useAerodromeWxHighlight(
           console.warn('[useAerodromeWxHighlight] weather fetch failed for', targetIcao, err)
           // A refresh after expiry failed: the highlight shown is from an expired fetch, drop it.
           setHighlight(h => (h?.icao === targetIcao ? null : h))
+          // ...and try again later: nothing else re-runs this effect while the target and the aerodrome list stay
+          // the same, so a short gap at the expiry moment would otherwise lose the highlight for good.
+          expiryTimer = setTimeout(() => setExpiryTick(n => n + 1), FAILED_RETRY_MS)
         }
       }
     }

@@ -41,11 +41,16 @@ describe('weather and NOTAM service-worker rules', () => {
     const at = config.indexOf(`cacheName: '${cacheName}'`)
     return config.slice(config.lastIndexOf('urlPattern', at), config.indexOf('}', config.indexOf('cacheableResponse', at)) + 1)
   }
-  it.each(['wx-cache', 'notam-cache'])('%s asks the network first (the cache is only the offline fallback)', (name) => {
-    const rule = ruleFor(name)
-    // StaleWhileRevalidate answers from the cache while online: a new NOTAM or SPECI was missing on the first open.
+  it('weather asks the network first, with a short timeout (the cache is only the offline fallback)', () => {
+    const rule = ruleFor('wx-cache')
+    // StaleWhileRevalidate answers from the cache while online: a new SPECI was missing on the first open.
     expect(rule).not.toMatch(/StaleWhileRevalidate|CacheFirst/)
     expect(rule).toMatch(/handler: 'NetworkFirst'/)
+    expect(rule).toMatch(/networkTimeoutSeconds: 3,/)
     expect(rule).toMatch(/cacheableResponse: \{ statuses: \[200\] \}/)
+  })
+  it('NOTAMs are not cached by the service worker (a cached answer looked fresh to the client)', () => {
+    expect(config).not.toMatch(/cacheName: 'notam-cache'/)
+    expect(config).not.toMatch(/urlPattern: \/\\\/api\\\/notam/)
   })
 })

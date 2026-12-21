@@ -50,13 +50,13 @@ describe('glide reach', () => {
       icao, name: icao, lat, lng: 15, elevationFt, maxRunwayM: 800, surfaces: [], fuel: [], type: 'AD', pprMode: 'unknown',
     } as unknown as AerodromeEntry)
     const centre = { lat: 60, lng: 15, altFt: 3000 }
-    const range = computeGlideRangeNm(centre, { glideRatio: 15 })   // ~7.4 NM to sea level
+    expect(computeGlideRangeNm(centre, { glideRatio: 15 })).toBeCloseTo(7.4, 1)   // to sea level
     // Both ~5 NM away: in reach at sea level, out of reach at 1500 ft (~3.7 NM).
-    const res = filterAndSortAerodromes([ad('HIGH', 60 + 5 / 60, 1500), ad('LOW', 60 - 5 / 60, 0)], centre, null, {}, range)
+    const res = filterAndSortAerodromes([ad('HIGH', 60 + 5 / 60, 1500), ad('LOW', 60 - 5 / 60, 0)], centre, null, {}, 15)
     expect(res.find(r => r.icao === 'LOW')!.withinGlide).toBe(true)
     expect(res.find(r => r.icao === 'HIGH')!.withinGlide).toBe(false)
     // an aerodrome with no elevation in the data (an unverified strip) is never in reach: it could be high ground
     const unknown = { ...ad('NOELEV', 60 - 1 / 60, 0), elevationKnown: false }
-    expect(filterAndSortAerodromes([unknown], centre, null, {}, range)[0]!.withinGlide).toBe(false)
+    expect(filterAndSortAerodromes([unknown], centre, null, {}, 15)[0]!.withinGlide).toBe(false)
   })
 })

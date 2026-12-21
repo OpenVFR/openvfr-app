@@ -14,7 +14,7 @@ import type { NearestFeature } from '../hooks/useNearestFeature'
 import type { WindAloft } from '@open-vfr/shared/fetchWind'
 import { computeWindRelative } from '@open-vfr/shared/windRelative'
 import css from './GoFlyingPanel.module.css'
-import { fmtEte } from '../utils/durationLabels'
+import { formatDurationHm } from '@open-vfr/shared/durationFormat'
 
 type EteMode = 'ete-nxt' | 'eta-nxt' | 'ete-end' | 'eta-end'
 
@@ -105,9 +105,9 @@ export default function GoFlyingPanel({
 
   function eteLabel(): string {
     switch (eteMode) {
-      case 'ete-nxt': return eteNxtMin !== null ? `ETE ${fmtEte(eteNxtMin)}`   : 'ETE —'
+      case 'ete-nxt': return eteNxtMin !== null ? `ETE ${formatDurationHm(eteNxtMin)}`   : 'ETE —'
       case 'eta-nxt': return eteNxtMin !== null ? `ETA ${fmtEta(eteNxtMin)}`   : 'ETA —'
-      case 'ete-end': return eteEndMin !== null ? `ETE▸ ${fmtEte(eteEndMin)}` : 'ETE▸ —'
+      case 'ete-end': return eteEndMin !== null ? `ETE▸ ${formatDurationHm(eteEndMin)}` : 'ETE▸ —'
       case 'eta-end': return eteEndMin !== null ? `ETA▸ ${fmtEta(eteEndMin)}` : 'ETA▸ —'
     }
   }

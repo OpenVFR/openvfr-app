@@ -5,7 +5,7 @@
  * uncached) simply yields no grid: MSA then uses the centreline samples only.
  */
 import { useEffect, useState } from 'react'
-import { loadMefGrids, type MefGrid } from '@open-vfr/shared/mefGrid'
+import { loadMefGrids, sameMefGrids, type MefGrid } from '@open-vfr/shared/mefGrid'
 import { countryMefFile } from '@open-vfr/shared/countryData'
 import { versionedTileUrlReady, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { useActiveCountries } from '../utils/countryData'
@@ -29,7 +29,7 @@ export function useMefGrids(): MefGrid[] {
     void Promise.all(countries.map(c => versionedTileUrlReady(TILES_BASE_URL, countryMefFile(c)))).then((urls) => {
       if (!alive) return
       const sources = urls.map(url => ({ key: url, load: () => fetchBytes(url) }))
-      return loadMefGrids(sources).then((g) => { if (alive) setGrids(g) })
+      return loadMefGrids(sources).then((g) => { if (alive) setGrids(prev => (sameMefGrids(prev, g) ? prev : g)) })   // same grids: no new array, no render
     })
     return () => { alive = false }
   // eslint-disable-next-line react-hooks/exhaustive-deps

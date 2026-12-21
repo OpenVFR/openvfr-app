@@ -498,17 +498,17 @@ async function finishLog(
   } catch (err) { console.warn('[flightLog] finishing the log failed:', err) }
 }
 
-/**
- * Finalize logs with endedAt === 0 from a previous session: end each at its
- * last track point; remove ones with no track. Sync then uploads them like any
- * completed log. Logs another open tab is still recording are left alone
- * (utils/flightLogLock).
- */
 // Logs this tab already waits for (a queued lock request or a re-check timer): queued once only.
 const waitingFor = new Set<string>()
 // Logs this tab records: never recovered by itself (a re-run on visibilitychange happens mid-flight).
 const ownLogs = new Set<string>()
 
+/**
+ * Finalize logs with endedAt === 0 from a previous session: end each at its
+ * last track point; remove ones with no track. Sync then uploads them like any
+ * completed log. Logs another open tab is still recording are left alone
+ * (utils/flightLogLock), and closed once that tab lets go of them (closeWhenReleased).
+ */
 async function recoverOrphanedLogs(): Promise<void> {
   try {
     const db   = await getDb()
@@ -517,26 +517,34 @@ async function recoverOrphanedLogs(): Promise<void> {
     const live = await liveFlightLogIds()
     const now  = Date.now()
     for (const doc of docs) {
-      if (ownLogs.has(doc.id)) continue
-      if (await recoverOne(doc, live, now) !== 'keep' || waitingFor.has(doc.id)) continue
+      if (ownLogs.has(doc.id) || waitingFor.has(doc.id)) continue
+      if (await recoverOne(doc, live, now) !== 'keep') continue
       // Kept as live: close it once its recording tab lets go of it (closed or crashed while this tab stays
-      // open), not only at the next page load -- an unclosed log is hidden and never synced.
-      waitingFor.add(doc.id)
-      const id = doc.id
-      const recheck = async (): Promise<void> => {
-        waitingFor.delete(id)
-        const d = await db.flight_logs.findOne(id).exec()
-        if (!d || d.endedAt !== 0 || ownLogs.has(id)) return          // closed normally by its own tab
-        // Runs holding the log's lock, so no tab records it now.
-        if (await recoverOne(d, new Set(), Date.now()) === 'keep') {   // just created, lock not taken yet: look again later
-          waitingFor.add(id)
-          setTimeout(() => { if (!whenFlightLogReleased(id, recheck)) waitingFor.delete(id) }, NEW_LOG_GRACE_MS)
-        }
-      }
-      if (live) whenFlightLogReleased(id, recheck)
-      else waitingFor.delete(id)                                       // no Web Locks: the visibility re-run covers it
+      // open), not only at the next page load -- an unclosed log is hidden and never synced. Without Web Locks
+      // nothing is queued: the re-run on visibilitychange covers it.
+      if (live) closeWhenReleased(doc.id)
     }
   } catch { /* best-effort */ }
+}
+
+/**
+ * Close log `logId` once no tab holds its recording lock (granted at once when none does). Runs holding the lock, so
+ * no tab records the log meanwhile. A log closed normally by its own tab is left as it is; one still too new to judge
+ * (its tab inserts the row before it takes the lock) is looked at again NEW_LOG_GRACE_MS later.
+ */
+function closeWhenReleased(logId: string): void {
+  waitingFor.add(logId)
+  const queued = whenFlightLogReleased(logId, async () => {
+    waitingFor.delete(logId)
+    const db = await getDb()
+    const d = await db.flight_logs.findOne(logId).exec()
+    if (!d || d.endedAt !== 0 || ownLogs.has(logId)) return
+    if (await recoverOne(d, new Set(), Date.now()) === 'keep') {
+      waitingFor.add(logId)
+      setTimeout(() => { waitingFor.delete(logId); closeWhenReleased(logId) }, NEW_LOG_GRACE_MS)
+    }
+  })
+  if (!queued) waitingFor.delete(logId)
 }
 
 type FlightLogDocLike = {

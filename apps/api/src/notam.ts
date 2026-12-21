@@ -947,6 +947,7 @@ export const _cacheTesting = {
   militaryPull: () => _lastMilitaryPullAt,
   seed: (icao: string, id: string, n: unknown) => { const m = _cache.get(icao) ?? new Map<string, NmsNotam>(); m.set(id, n as NmsNotam); _cache.set(icao, m) },
   reset: () => { _cache.clear(); _lastMilitaryPullAt = null; _lastPollAt = null },
+  setLastPoll: (iso: string | null) => { _lastPollAt = iso },
   file: NMS_CACHE_FILE,
 }
 
@@ -1069,6 +1070,21 @@ function activeItems(raw: Iterable<NmsNotam>, at?: NotamAt): NotamItem[] {
  */
 export function notamStatus(): { available: boolean; asOf: string | null } {
   return { available: notamConfig.available && _lastPollAt !== null, asOf: _lastPollAt }
+}
+
+/** A list whose last successful poll is older than this is stale: the poller has failed for several rounds. */
+export const NOTAM_STALE_MS = 4 * POLL_INTERVAL_MS
+
+/**
+ * Whether the NOTAM endpoints may answer with the cache:
+ * 'not-configured' (no NMS credentials: NOTAMs are off on this server),
+ * 'not-loaded' (configured, no successful poll yet and no disk cache),
+ * 'stale' (the last successful poll is older than NOTAM_STALE_MS: the poller is failing), or 'ok'.
+ */
+export function notamReadiness(now: number = Date.now()): 'not-configured' | 'not-loaded' | 'stale' | 'ok' {
+  if (!notamConfig.available) return 'not-configured'
+  if (_lastPollAt === null) return 'not-loaded'
+  return now - Date.parse(_lastPollAt) > NOTAM_STALE_MS ? 'stale' : 'ok'
 }
 
 export function getNotamsForIcao(icao: string, at?: NotamAt): NotamResponse {

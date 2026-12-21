@@ -86,9 +86,9 @@ export default function FindDestPanel({
     () => filterAndSortAerodromes(
       aerodromes, center, homeIcao,
       { search, minRunwayM, fuelFilter, fuelCodes: aircraftProfile?.fuelTypes, surfFilter },
-      glideRangeNm,
+      aircraftProfile?.glideRatio ?? null,
     ),
-    [aerodromes, center, homeIcao, minRunwayM, fuelFilter, aircraftProfile?.fuelTypes, surfFilter, search, glideRangeNm],
+    [aerodromes, center, homeIcao, minRunwayM, fuelFilter, aircraftProfile?.fuelTypes, surfFilter, search, aircraftProfile?.glideRatio],
   )
 
   // ── Render ─────────────────────────────────────────────────────────────────

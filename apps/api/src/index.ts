@@ -33,7 +33,7 @@ import OpenAI, { toFile } from 'openai'
 import { writeFileSync, createReadStream, unlinkSync } from 'node:fs'
 import { trafficConfig, registerClient, startTrafficPoller, getFreshBatch, touchActivity } from './traffic'
 import { startOgnRelay } from './ognTraffic'
-import { startNotamPoller, getNotamsForIcao, getRegionalNotams, getAerodromeNotamTexts, notamStatus } from './notam'
+import { startNotamPoller, getNotamsForIcao, getRegionalNotams, getAerodromeNotamTexts, notamReadiness } from './notam'
 import { parseRegionsParam } from '@open-vfr/shared/notamRegionScope'
 import { parseCellsParam } from '@open-vfr/shared/trafficCells'
 import { DEFAULT_REGION_CODES } from '@open-vfr/shared/regions'
@@ -960,13 +960,18 @@ if (ASSISTANT_MCP) {
 // so that branch was unreachable in practice; NMS-API covers ESSA etc.
 // directly under INTERNATIONAL classification.
 // ---------------------------------------------------------------------------
-// Not loaded is not empty: before the first successful poll (fresh server, no disk cache) or with no NMS
-// credentials, every NOTAM endpoint answers 503, which the clients show as "NOTAMs unavailable" -- an empty
-// list would read as "no NOTAMs" for a pilot.
+// Not loaded is not empty: an empty list would read as "no NOTAMs" for a pilot.
+// - No NMS credentials: 501 { notConfigured: true }. Permanent, so clients do not retry it and say NOTAMs are
+//   not set up on this server.
+// - Before the first successful poll (fresh server, no disk cache), or when the last successful poll is older
+//   than NOTAM_STALE_MS (the poller keeps failing): 503, shown as "NOTAMs unavailable" with the client's own
+//   last good list and its age.
 function notamNotReady(c: Context): Response | null {
-  if (notamStatus().available) return null
+  const state = notamReadiness()
+  if (state === 'ok') return null
+  if (state === 'not-configured') return c.json({ error: 'NOTAMs are not set up on this server', notConfigured: true }, 501)
   c.header('Retry-After', '60')
-  return c.json({ error: 'NOTAMs not loaded yet' }, 503)
+  return c.json({ error: state === 'stale' ? 'NOTAM list out of date' : 'NOTAMs not loaded yet' }, 503)
 }
 
 app.get('/api/notam', async (c) => {

@@ -26,7 +26,7 @@ import { legSpans, legMsaList, legBelowMsa } from './legLevelDrag'
 import { airspaceCategory, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels, type AirspaceCategory } from './airspaceAlertLevel'
 import { type RouteWaypoint, type LegOverride, type AircraftProfileDocType, type AssistantReview } from './types'
 import { landingPoints } from './routeCalc'
-import { isClasslessControlled, needsClearance } from './airspaceColors'
+import { isClasslessControlled, needsClearance, TEMPORARY_RESERVED_CLASSES } from './airspaceColors'
 import { hasVhfRadio } from './icaoFlightPlan'
 import type { MefGrid } from './mefGrid'
 import { waterStretches } from './waterGlide'
@@ -63,7 +63,7 @@ export interface PreflightWarning {
 // Helpers
 // ---------------------------------------------------------------------------
 
-const RESTRICTED_CLASSES = new Set(['R', 'TRA', 'TSA'])
+const RESTRICTED_CLASSES = new Set<string>(['R', ...TEMPORARY_RESERVED_CLASSES])
 const ZONE_NAMES = ['ATZ', 'RMZ', 'TMZ']
 const ACTIVITY_CLASSES = new Set(['GLDR', 'MODEL', 'PARA', 'NRA', 'LFA'])
 const RED_CATEGORIES = new Set<AirspaceCategory>(['restricted', 'classA'])

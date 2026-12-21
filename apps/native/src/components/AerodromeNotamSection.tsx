@@ -29,6 +29,7 @@ import { AppIcon } from './AppIcon'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { notamUnavailableText, type NotamAvailability } from '@open-vfr/shared/notamAvailability'
+import { notamsNotConfigured } from '@open-vfr/shared/fetchNotam'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
 import { notamStatus } from '@open-vfr/shared/notamValidity'
 import { filterAndSortNotamsNearRoute, DEFAULT_ROUTE_NOTAM_BUFFER_NM, DEFAULT_VICINITY_NOTAM_NM, type RoutePoint } from '@open-vfr/shared/notamRouteFilter'
@@ -121,7 +122,7 @@ function UnavailableNote({ unavailable, fetchedAt, onRetry }: NotamAvailability 
   return (
     <Text style={styles.unavailable} accessibilityRole="alert">
       {text}
-      {onRetry && <Text style={styles.link} accessibilityRole="button" onPress={onRetry}>  Try again</Text>}
+      {onRetry && !notamsNotConfigured() && <Text style={styles.link} accessibilityRole="button" onPress={onRetry}>  Try again</Text>}
     </Text>
   )
 }

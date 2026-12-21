@@ -15,7 +15,7 @@ import type { LegOverride } from '@open-vfr/shared/types'
 import type { AircraftProfileDocType } from '../db'
 import { createSafetyTileDerived } from '../utils/tileDerived'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { formatDurationShort } from '../utils/timeFormat'
+import { formatDurationShort } from '@open-vfr/shared/durationFormat'
 
 // One parse of the aerodrome file per file version, shared by every mount (utils/tileDerived).
 const loadAerodromes: () => Promise<AerodromeEntry[]> = createSafetyTileDerived('aerodromes', fc => parseAerodromesGeoJson(fc as unknown as Parameters<typeof parseAerodromesGeoJson>[0]))

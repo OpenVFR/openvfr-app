@@ -40,7 +40,7 @@
  */
 
 import { resolveMsaMargins, type MsaMargins } from './msaMargins'
-import { MEF_NODATA, mefFtAt, segmentStripMaxFt, waypointCapMaxFt, type MefGrid } from './mefGrid'
+import { mefCellAt, mefFtAt, segmentStripMaxFt, waypointCapMaxFt, type MefGrid } from './mefGrid'
 import along from '@turf/along'
 import length from '@turf/length'
 import booleanIntersects from '@turf/boolean-intersects'
@@ -1090,12 +1090,10 @@ export function resolveTerrainGaps(
     let land: number | null = null
     let sea = false
     for (const g of grids) {
-      const col = Math.floor((lng - g.west) / g.cellLon), row = Math.floor((g.north - lat) / g.cellLat)
-      if (row < 0 || col < 0 || row >= g.rows || col >= g.cols) continue
-      const code = g.codes[row * g.cols + col]!
-      // 0 = highest ground at or below sea level; no data is open sea only in a grid built with the land mask (a DEM void over land is unknown)
-      if (code === 0 || (code === MEF_NODATA && g.seaMasked)) sea = true
-      else if (code !== MEF_NODATA) land = Math.max(land ?? 0, code * g.unitFt)       // an unmasked no-data cell says nothing
+      const cell = mefCellAt(g, lat, lng)
+      // 0 ft = highest ground at or below sea level; 'sea' = no data in a grid built with the land mask; 'unknown' says nothing
+      if (cell.kind === 'sea' || (cell.kind === 'land' && cell.ft === 0)) sea = true
+      else if (cell.kind === 'land') land = Math.max(land ?? 0, cell.ft)
     }
     if (land != null) {
       if (p.elevFt === land) return p

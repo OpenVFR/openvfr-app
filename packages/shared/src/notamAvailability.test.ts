@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import {
-  fmtListAge, notamUnavailableText, fetchAerodromeNotamsState, clearAerodromeNotamCache, lastGoodAerodromeNotams,
+  fmtListAge, notamUnavailableText, fetchAerodromeNotamsState, clearAerodromeNotamCache,
 } from './notamAvailability'
-import { NotamNoIcaoError, type NotamItem } from './fetchNotam'
+import { NotamNoIcaoError, notamsNotConfigured, type NotamItem } from './fetchNotam'
 
 const item = (id: string) => ({ id, nmsId: id, text: 'RWY 09/27 CLSD' }) as unknown as NotamItem
 const ok = (notams: NotamItem[]) => ({ ok: true, status: 200, json: async () => ({ notams }) })
@@ -47,9 +47,21 @@ describe('fetchAerodromeNotamsState', () => {
     vi.stubGlobal('fetch', fetchMock)
     expect(await run('esms', 1000)).toEqual({ notams: [item('A1/26')], unavailable: false, fetchedAt: 1000 })
     expect(await run('ESMS', 5000)).toEqual({ notams: [item('A1/26')], unavailable: true, fetchedAt: 1000 })
-    expect(lastGoodAerodromeNotams('ESMS')?.at).toBe(1000)
     // Another aerodrome has no list to fall back on.
     expect(await run('ESSB', 5000)).toEqual({ notams: [], unavailable: true, fetchedAt: null })
+  })
+
+  it('a 501 (no NOTAM source on the server) is asked once, and the note says so instead of "try again"', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 501, json: async () => ({ notConfigured: true }) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const st = await run('ESMS', 1000)
+    expect(st).toEqual({ notams: [], unavailable: true, fetchedAt: null })
+    expect(fetchMock).toHaveBeenCalledTimes(1)                       // not retried like a 503
+    expect(notamsNotConfigured()).toBe(true)
+    expect(notamUnavailableText(st)).toMatch(/not set up on this server/)
+    vi.stubGlobal('fetch', vi.fn(async () => ok([])))
+    await run('ESMS', 2000)
+    expect(notamsNotConfigured()).toBe(false)                         // a later good answer clears it
   })
 
   it('a network error is unavailable too', async () => {

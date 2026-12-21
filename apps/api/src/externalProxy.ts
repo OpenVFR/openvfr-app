@@ -260,12 +260,12 @@ type Upstream =
   | { kind: 'client-error'; status: number; body: string }
   | { kind: 'unavailable'; retryAfterS: number }
 
-/** Normalised cache key: endpoint + allowed params in a fixed order. */
 /** The allowed parameters of an endpoint; undefined for anything else (incl. `constructor`, `__proto__`: own keys only). */
 function endpointParams(spec: ProxySpec, endpoint: string): readonly string[] | undefined {
   return Object.hasOwn(spec.endpoints, endpoint) ? spec.endpoints[endpoint] : undefined
 }
 
+/** Normalised cache key: endpoint + allowed params in a fixed order. */
 export function cacheKey(spec: ProxySpec, endpoint: string, q: URLSearchParams): string {
   const allowed = endpointParams(spec, endpoint)
   const parts = (allowed ?? []).filter((k) => q.has(k)).map((k) => `${k}=${q.get(k)}`)

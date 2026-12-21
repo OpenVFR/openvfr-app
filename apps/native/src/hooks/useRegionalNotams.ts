@@ -10,7 +10,8 @@
  * `regions` scopes the request to the countries the user is working in
  * (default region + route + position, see @open-vfr/shared/
  * notamRegionScope's notamRegionsFor()). A change in the set triggers an
- * immediate re-fetch; the previous list stays visible until it arrives.
+ * immediate re-fetch; a list kept for the new set shows at once, otherwise the
+ * list is empty until the new one arrives (never another set's list).
  * The poller is shared per region set (sharedPoll), so the map and the plan
  * screen do not poll twice.
  */
@@ -53,7 +54,7 @@ export function useRegionalNotamsState(enabled: boolean, regions: string[]): Reg
     if (!enabled) { setNotams((prev) => (prev.length ? NO_NOTAMS : prev)); setFetchedAt(null); return }
     let got = false
     // One poller per region set, shared by every screen that asks for it (map, plan).
-    return subscribePoll(
+    const unsubscribe = subscribePoll(
       pollKey,
       async () => {
         const headers = await authHeaders()
@@ -64,6 +65,11 @@ export function useRegionalNotamsState(enabled: boolean, regions: string[]): Reg
       // Not loaded is not empty: the last list stays, marked unavailable with its age.
       () => { if (!got) setFailed(true); setUnavailable(true) },
     )
+    // A new region set with no kept list of its own: drop the previous set's list, or a failed first request would
+    // show it as "the list from N min ago" for regions it does not cover. (subscribePoll replays kept data
+    // synchronously, so `got` is already set when there was any.)
+    if (!got) { setNotams(NO_NOTAMS); setFetchedAt(null) }
+    return unsubscribe
   }, [enabled, regionsKey, pollKey])
 
   const retry = useCallback(() => { void pollNow(pollKey) }, [pollKey])

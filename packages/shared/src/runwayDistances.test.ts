@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  parseDeclaredDistances, displacedM, hasThresholdPosition, fmtDeclaredDistances, hasPerEndDistances,
+  parseDeclaredDistances, displacedM, fmtDeclaredDistances, hasPerEndDistances,
   runwayDeclaredLines, runwayInfoFromProps, runwayAvailable, runwayUsableM,
 } from './runwayDistances'
 
@@ -22,17 +22,12 @@ describe('parseDeclaredDistances', () => {
   })
 })
 
-describe('displacedM / hasThresholdPosition', () => {
+describe('displacedM', () => {
   it('reads a displaced threshold, 0 when absent', () => {
     expect(displacedM({ displaced_m: 75 })).toBe(75)
     expect(displacedM({ displaced_m: 0 })).toBe(0)
     expect(displacedM({})).toBe(0)
     expect(displacedM(null)).toBe(0)
-  })
-  it('an end with only a designator has no position', () => {
-    expect(hasThresholdPosition(perEnd.thresholds[0])).toBe(true)
-    expect(hasThresholdPosition(perEnd.thresholds[1])).toBe(false)
-    expect(hasThresholdPosition({ designator: '27', lat: 59, lon: null })).toBe(false)
   })
 })
 
@@ -72,7 +67,12 @@ describe('distances for decisions', () => {
     const r = runwayInfoFromProps(perEnd)
     expect(runwayAvailable(r, 'takeoff')).toEqual({ distanceM: 700, end: '27', source: 'end', kind: 'TORA' })
     expect(runwayAvailable(r, 'landing')).toEqual({ distanceM: 625, end: '09', source: 'end', kind: 'LDA' })
-    expect(runwayUsableM(r)).toBe(600)          // both ways in one direction: 09 gives 600 / 625, 27 gives 700 / 600 (never 27's TORA with 09's LDA)
+    expect(runwayUsableM(r)).toBe(600)
+    // an end without values of its own uses what the other end publishes, in both functions alike
+    const oneEnd = { lengthM: 1000, surface: 'ASPH', ends: [{ designator: '09', toraM: 600, ldaM: 600 }, { designator: '27' }] }
+    expect(runwayAvailable(oneEnd, 'takeoff')).toEqual({ distanceM: 600, end: '09', source: 'end', kind: 'TORA' })
+    expect(runwayAvailable({ ...oneEnd, ends: [{ designator: '27' }, { designator: '09', ldaM: 600 }] }, 'takeoff').source).toBe('length')
+    expect(runwayUsableM(oneEnd)).toBe(600)      // was 1000: end 27 alone fell back to the full length          // both ways in one direction: 09 gives 600 / 625, 27 gives 700 / 600 (never 27's TORA with 09's LDA)
   })
   it('an end without its own value falls back to the strip value, else the shortest another end publishes, never the length', () => {
     const r = runwayInfoFromProps({ length_m: 800, declared_distances: { tora: 620, lda: 600 },

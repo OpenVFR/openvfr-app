@@ -172,8 +172,7 @@ export function controlledStyle(cls: string, type: string): ControlledStyle {
   const A = AIRSPACE_COLORS
   const isCtr = type === 'CTR'
   const clear = (c: string) => withAlphaColor(c, 0.01)
-  // Unknown class: drawn like B/C/D (clearance assumed) in the neutral grey.
-  if (isClasslessControlled(cls)) return { border: A.unknownCtlBorder, fill: A.unknownCtlFill, mapFill: isCtr ? A.unknownCtlFill : clear(A.unknownCtlBorder), band: 1, width: 1 }
+  if (isClasslessControlled(cls)) return controlledStyleUnknown(type)
   switch (cls) {
     case 'A': return { border: A.aBorder, fill: A.aFill, mapFill: isCtr ? A.aFill : clear(A.aBorder), band: 1, width: 1 }
     case 'B': return { border: A.cTmaBorder, fill: A.cTmaFill, mapFill: isCtr ? A.cTmaFill : A.cTmaMapFill, band: 1, width: 1 }
@@ -185,6 +184,13 @@ export function controlledStyle(cls: string, type: string): ControlledStyle {
     case 'F': return { border: A.fBorder, fill: A.fFill, mapFill: clear(A.fBorder), band: 0, width: 0.7 }
     default:  return { border: A.gBorder, fill: A.gFill, mapFill: A.transparent, band: 0, width: 1 }
   }
+}
+
+/** Style of controlled airspace of unknown ICAO class (any CLASSLESS_CONTROLLED_TYPES class): drawn like B/C/D
+ *  (clearance assumed) in the neutral grey. */
+export function controlledStyleUnknown(type: string): ControlledStyle {
+  const A = AIRSPACE_COLORS
+  return { border: A.unknownCtlBorder, fill: A.unknownCtlFill, mapFill: type === 'CTR' ? A.unknownCtlFill : withAlphaColor(A.unknownCtlBorder, 0.01), band: 1, width: 1 }
 }
 
 function relLuminance(r: number, g: number, b: number): number {

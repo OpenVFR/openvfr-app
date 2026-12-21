@@ -25,6 +25,13 @@ describe('computeFuelPlan', () => {
     expect(one.enrouteMins).toBeCloseTo(both.enrouteMins, 6)            // not half the trip
     expect(one.totalMinFuelL).toBeCloseTo(both.totalMinFuelL, 6)
   })
+  it('a leg with no speed is still flown when the legs with a speed have no length (duplicate points)', () => {
+    const p = { ...base, cruiseIas: 0, rocSlFpm: 0, descentFpm: 0 }
+    const dup = [wp(59, 18), wp(59, 18), wp(59, 19.9)]
+    const f = computeFuelPlan(dup, [{ speedKts: 100 }] as never, p)
+    expect(f.legsWithoutSpeed).toBe(1)
+    expect(f.enrouteMins).toBeCloseTo((dist / iasToTas(100, 5000)) * 60, 4)
+  })
   it('flies cruise at TAS, not IAS', () => {
     const f = plan({ rocSlFpm: 0, descentFpm: 0 })   // no climb/descent: all cruise
     expect(f.enrouteMins).toBeCloseTo((dist / iasToTas(100, 5000)) * 60, 4)

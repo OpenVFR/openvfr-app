@@ -159,10 +159,10 @@ export function FindDestinationSheet({ center, homeIcao, aircraftProfile, onFlyT
     () => (open ? filterAndSortAerodromes(
       aerodromes, { lat: center.lat, lng: center.lng, altFt: center.altFt }, homeIcao,
       { search, minRunwayM, fuelFilter, fuelCodes: aircraftProfile?.fuelTypes, surfFilter },
-      glideRangeNm,
+      aircraftProfile?.glideRatio ?? null,
     ).slice(0, 80) : NO_RESULTS),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [open, aerodromes, center.lat, center.lng, center.altFt, homeIcao, minRunwayM, fuelFilter, aircraftProfile?.fuelTypes, surfFilter, search, glideRangeNm],
+    [open, aerodromes, center.lat, center.lng, center.altFt, homeIcao, minRunwayM, fuelFilter, aircraftProfile?.fuelTypes, surfFilter, search, aircraftProfile?.glideRatio],
   )
 
   const placeMatches = React.useMemo(() => {

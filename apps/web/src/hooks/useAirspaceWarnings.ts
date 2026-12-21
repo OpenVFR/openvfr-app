@@ -58,7 +58,6 @@ const SEVERITY_ORDER: Record<WarningSeverity, number> = { red: 0, yellow: 1, blu
 
 // Prohibited/restricted/danger/TRA and class A red; clearance airspace (B, C, D,
 // controlled of unknown class) yellow; E/F, zones and activity areas blue (shared with native).
-const getSeverity = (cls: string): WarningSeverity => airspaceSeverity(cls)
 
 // ── Warning type ────────────────────────────────────────────────────────────
 export type AirspaceAlert = {
@@ -255,7 +254,7 @@ export function useAirspaceWarnings(
             upper:    f.upper,
             lower_ft: f.lower_ft,
             upper_ft: f.upper_ft,
-            severity: getSeverity(f.cls),
+            severity: airspaceSeverity(f.cls),
             inside:   insideCurrent,
           })
         }
@@ -289,7 +288,7 @@ export function useAirspaceWarnings(
           upper:          f.upper,
           lower_ft:       f.lower_ft,
           upper_ft:       f.upper_ft,
-          severity:       getSeverity(f.cls),
+          severity:       airspaceSeverity(f.cls),
           inside:         false,
           verticalClosure: 'floor',
           gapFt:          Math.round(lowerFt - altLo),
@@ -316,7 +315,7 @@ export function useAirspaceWarnings(
           upper:          f.upper,
           lower_ft:       f.lower_ft,
           upper_ft:       f.upper_ft,
-          severity:       getSeverity(f.cls),
+          severity:       airspaceSeverity(f.cls),
           inside:         false,
           verticalClosure: 'ceiling',
           gapFt:          Math.round(altHi - upperFt),

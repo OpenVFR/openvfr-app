@@ -58,13 +58,26 @@ export function parseMef(bytes: Uint8Array): MefGrid | null {
   return { codes, cols, rows, west, north, cellLon, cellLat, unitFt, seaMasked }
 }
 
-/** Highest-terrain figure (ft) of the cell containing the point, or null for no data / outside. */
-export function mefFtAt(grid: MefGrid, lat: number, lng: number): number | null {
+/**
+ * What the grid says about the cell containing the point:
+ * 'land' with the highest terrain (ft; may be 0 = at or below sea level), 'sea' (a no-data cell in a SEA_MASKED
+ * grid: open sea), or 'unknown' (outside the grid, or a no-data cell that may be a DEM void over land).
+ */
+export type MefCell = { kind: 'land'; ft: number } | { kind: 'sea' } | { kind: 'unknown' }
+
+export function mefCellAt(grid: MefGrid, lat: number, lng: number): MefCell {
   const col = Math.floor((lng - grid.west) / grid.cellLon)
   const row = Math.floor((grid.north - lat) / grid.cellLat)
-  if (row < 0 || col < 0 || row >= grid.rows || col >= grid.cols) return null
+  if (row < 0 || col < 0 || row >= grid.rows || col >= grid.cols) return { kind: 'unknown' }
   const c = grid.codes[row * grid.cols + col]!
-  return c === MEF_NODATA ? null : c * grid.unitFt
+  if (c !== MEF_NODATA) return { kind: 'land', ft: c * grid.unitFt }
+  return grid.seaMasked ? { kind: 'sea' } : { kind: 'unknown' }
+}
+
+/** Highest-terrain figure (ft) of the cell containing the point, or null for no data / outside. */
+export function mefFtAt(grid: MefGrid, lat: number, lng: number): number | null {
+  const cell = mefCellAt(grid, lat, lng)
+  return cell.kind === 'land' ? cell.ft : null
 }
 
 /**
@@ -241,4 +254,10 @@ export function loadMefGrids(
     }
     return p
   })).then((gs) => gs.filter((g): g is MefGrid => g !== null))
+}
+
+/** True when both lists hold the same grid objects (loadMefGrids caches per file): a hook can keep its old array and
+ *  spare its users a render. */
+export function sameMefGrids(a: readonly MefGrid[], b: readonly MefGrid[]): boolean {
+  return a.length === b.length && a.every((g, i) => g === b[i])
 }

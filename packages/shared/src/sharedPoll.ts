@@ -49,7 +49,9 @@ export function subscribePoll<T>(
   intervalMs: number,
   /** The data and when it was fetched (ms epoch): a kept result is older than the subscription. */
   onData: (d: T, at: number) => void,
-  /** Called when a request fails (the last good data stays valid), and at subscription when the latest one failed. */
+  /** Called when a request fails (the last good data stays valid). Also replayed at subscription when the latest
+   *  request for the key already failed: then it is NOT a new failure, and it comes synchronously, after onData
+   *  with the kept data (if any). Both replays happen before subscribePoll returns. */
   onError?: (err: unknown) => void,
 ): () => void {
   let e = entries.get(key) as Entry<T> | undefined

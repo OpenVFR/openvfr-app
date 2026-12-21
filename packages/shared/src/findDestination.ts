@@ -33,7 +33,8 @@ export interface AerodromeEntry {
   pprMode:     PprMode
   /** The PPR sentences of the aerodrome (the limits of a conditional PPR). */
   pprRemarks:  string[]
-  /** False when the data has no elevation (elevationFt is then 0): never tagged as within glide (it might be high ground). */
+  /** False when the data has no elevation (elevationFt is then 0): never tagged as within glide (it might be high
+   *  ground). Absent = known (entries built by hand); parseAerodromesGeoJson always sets it. */
   elevationKnown?: boolean
 }
 
@@ -152,25 +153,31 @@ export function glideReachNm(altFt: number, elevationFt: number, glideRatio: num
   return (heightFt * glideRatio) / 6076.12
 }
 
+/** glideReachNm to an aerodrome entry: null when its elevation is not in the data (it could be high ground). */
+export function aerodromeGlideReachNm(
+  altFt: number, a: Pick<AerodromeEntry, 'elevationFt' | 'elevationKnown'>, glideRatio: number | null | undefined,
+): number | null {
+  if (a.elevationKnown === false) return null
+  return glideReachNm(altFt, a.elevationFt, glideRatio ?? 0)
+}
+
 /** Straight-line glide range in NM down to sea level (the panel header), or null when not airborne / no glide data.
- *  Whether an aerodrome is in reach uses glideReachNm (height above that aerodrome). */
+ *  Whether an aerodrome is in reach uses aerodromeGlideReachNm (height above that aerodrome). */
 export function computeGlideRangeNm(
   centre: FindDestCentre,
   aircraftProfile?: Pick<AircraftProfileDocType, 'glideRatio'>,
 ): number | null {
-  const altFt = centre.altFt ?? 0
-  if (!aircraftProfile || aircraftProfile.glideRatio <= 0 || altFt <= 200) return null
-  return (altFt * aircraftProfile.glideRatio) / 6076.12
+  return glideReachNm(centre.altFt ?? 0, 0, aircraftProfile?.glideRatio ?? 0)
 }
 
 /** Filter + sort aerodromes by distance from `centre`, home-airfield-first,
- *  glide-reachable-first. Mirrors web FindDestPanel's `sorted` useMemo. */
+ *  glide-reachable-first (`glideRatio`: the aircraft's; null / 0 = no glide check). */
 export function filterAndSortAerodromes(
   aerodromes:   AerodromeEntry[],
   centre:       FindDestCentre,
   homeIcao:     string | null,
   filters:      FindDestFilters,
-  glideRangeNm: number | null,
+  glideRatio:   number | null,
 ): AerodromeResult[] {
   const q = foldForSearch((filters.search ?? '').trim())
   const minRunwayM = filters.minRunwayM ?? 0
@@ -191,13 +198,8 @@ export function filterAndSortAerodromes(
     .map(a => {
       const dist    = distanceNm(centre, a)
       const bearing = bearingDeg(centre, a)
-      // Range scales with height: the sea-level range times the share of the height that is above this aerodrome.
-      const altFt = centre.altFt ?? 0
-      const reach = glideRangeNm !== null && altFt > 0 ? glideRangeNm * (altFt - a.elevationFt) / altFt : null
-      const withinGlide =
-        reach !== null && a.elevationKnown !== false &&
-        dist <= reach &&
-        altFt > a.elevationFt + GLIDE_MIN_HEIGHT_FT
+      const reach = aerodromeGlideReachNm(centre.altFt ?? 0, a, glideRatio)
+      const withinGlide = reach !== null && dist <= reach
       return { ...a, dist, bearing, withinGlide }
     })
     .sort((a, b) => {

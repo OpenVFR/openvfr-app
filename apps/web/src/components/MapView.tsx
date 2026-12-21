@@ -185,6 +185,7 @@ import MapInfoBar from './MapInfoBar'
 import MapCompass from './MapCompass'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { truePosition } from '@open-vfr/shared/symbolDeclutter'
+import { glideReachNm } from '@open-vfr/shared/findDestination'
 
 /**
  * Countries whose basemap + landuse archives the style draws: every served
@@ -4991,10 +4992,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // Height above the ground under the aircraft when known (from sea level the ring overstated the reach over
       // any land above sea level, and disagreed with the GLIDE tags of Find a destination); else the altitude.
       const groundFt = terrainFtRef.current
-      const glideHeightFt = groundFt != null && Number.isFinite(groundFt) ? gpsPosition.altFt - Math.max(0, groundFt) : gpsPosition.altFt
-      if (glideRatio > 0 && glideHeightFt > 200) {
+      const radiusNm = glideReachNm(gpsPosition.altFt, groundFt != null && Number.isFinite(groundFt) ? Math.max(0, groundFt) : 0, glideRatio)
+      if (radiusNm !== null) {
         if (slowDue) {
-          const radiusNm = (glideHeightFt * glideRatio) / 6076.12
           glideSource.setData({ type: 'FeatureCollection', features: [makeCirclePolygon(gpsPosition.lat, gpsPosition.lng, radiusNm)] })
           glideEmptyRef.current = false
         }

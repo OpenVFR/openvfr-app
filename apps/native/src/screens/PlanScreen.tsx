@@ -106,11 +106,10 @@ import * as Sharing from 'expo-sharing'
 import * as DocumentPicker from 'expo-document-picker'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
-import { formatDurationHm, formatEtaZ } from '../utils/timeFormat'
+import { formatEtaZ } from '../utils/timeFormat'
+import { formatDurationHm } from '@open-vfr/shared/durationFormat'
 import { autoLegWinds } from '../utils/legWinds'
 
-const fmtTime = formatDurationHm
-const fmtEta = formatEtaZ
 
 // ── Component ─────────────────────────────────────────────────────────────
 const LOG_STATS_THR = { takeoffKts: 30, landedKts: 20 }
@@ -594,7 +593,7 @@ export function PlanScreen() {
     for (const leg of legs) {
       cumMins.push(cumMins[cumMins.length - 1] + (leg.eteMins ?? 0))
     }
-    return cumMins.map(offset => fmtEta(takeoffMins, offset))
+    return cumMins.map(offset => formatEtaZ(takeoffMins, offset))
   }, [takeoffMins, legs])
 
   // Fuel plan: one hop per take-off (the route splits at points marked as fuel stops).
@@ -1029,7 +1028,7 @@ export function PlanScreen() {
                       {nmToDisplay(leg.distNm, units.distance).toFixed(1)} {distLabel(units.distance)}
                     </Text>
                     <Text style={[styles.legHdg, hasOverride && styles.legHdgSet]}>{Math.round(leg.magHdg).toString().padStart(3, '0')}°M</Text>
-                    {leg.eteMins != null && <Text style={styles.legEte}>{fmtTime(leg.eteMins)}</Text>}
+                    {leg.eteMins != null && <Text style={styles.legEte}>{formatDurationHm(leg.eteMins)}</Text>}
                     {leg.altFt != null && <Text style={[styles.legWca, legIsBelowMsa(index) && styles.legMsaWarn]}>{Math.round(leg.altFt)} ft</Text>}
                     {(legMsa[index] ?? 0) > 0 && (
                       <Text style={[styles.legWca, legIsBelowMsa(index) && styles.legMsaWarn]}>MSA {legMsa[index].toLocaleString('en-US')}</Text>
@@ -1111,9 +1110,9 @@ export function PlanScreen() {
         {waypoints.length >= 2 && (
           <View style={styles.totalsCard}>
             <Row label="Distance" value={`${nmToDisplay(totalNm, units.distance).toFixed(1)} ${distLabel(units.distance)}`} />
-            {totalMins > 0 && <Row label="Total ETE" value={fmtTime(totalMins)} />}
+            {totalMins > 0 && <Row label="Total ETE" value={formatDurationHm(totalMins)} />}
             {etas && takeoffMins !== null && (
-              <Row label="ETA dest" value={fmtEta(takeoffMins, totalMins)} accent />
+              <Row label="ETA dest" value={formatEtaZ(takeoffMins, totalMins)} accent />
             )}
           </View>
         )}

@@ -19,12 +19,12 @@ import type { RouteWaypoint } from './routeCalc'
 import { magneticBearingDeg } from './routeCalc'
 import type { AirspaceCrossSection, MsaPoint, TerrainPoint } from './virtualRadarCalc'
 import type { LegSpan } from './legLevelDrag'
-import { isClasslessControlled, needsClearance } from './airspaceColors'
+import { isClasslessControlled, needsClearance, TEMPORARY_RESERVED_CLASSES } from './airspaceColors'
 
 /** Restricted classes (the profile bands already carry the display class: danger areas are 'R'). */
-const RESTRICTED_CLASSES = new Set(['R', 'TRA', 'TSA', 'P'])
+const RESTRICTED_CLASSES = new Set<string>(['R', 'P', ...TEMPORARY_RESERVED_CLASSES])
 /** By type, 'D' is a danger area; as a class 'D' is ICAO class D (controlled), never restricted. */
-const RESTRICTED_TYPES = new Set(['R', 'TRA', 'TSA', 'P', 'D'])
+const RESTRICTED_TYPES = new Set<string>(['R', 'P', 'D', ...TEMPORARY_RESERVED_CLASSES])
 const ZONES = new Set(['TMZ', 'RMZ'])
 /** Stay this far below a controlled floor. */
 export const FLOOR_BUFFER_FT = 200

@@ -9,7 +9,7 @@ import { join } from 'node:path'
 
 const dir = mkdtempSync(join(tmpdir(), 'notam-cache-'))
 process.env['NMS_CACHE_FILE'] = join(dir, 'data', 'notam-cache.json')   // the directory does not exist yet: save creates it
-const { _cacheTesting: c, notamStatus } = await import('./notam.js')
+const { _cacheTesting: c, notamStatus, notamReadiness } = await import('./notam.js')
 
 const item = (id: string) => ({ id, icaoLocation: 'ESSA', effectiveStart: '2026-01-01T00:00:00Z', effectiveEnd: '2099-01-01T00:00:00Z' })
 
@@ -53,4 +53,6 @@ test('a server that has not completed a poll is not "available" (the NOTAM endpo
   c.reset()
   assert.equal(notamStatus().available, false)
   assert.equal(notamStatus().asOf, null)
+  // No NMS credentials in the test environment: NOTAMs are off, which the endpoints answer as 501 (not retried).
+  assert.equal(notamReadiness(), 'not-configured')
 })

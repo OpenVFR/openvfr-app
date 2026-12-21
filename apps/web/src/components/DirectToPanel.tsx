@@ -21,25 +21,9 @@ import { loadCountryGeojson } from '@open-vfr/shared/countryData'
 import { FUEL_TAGS } from '@open-vfr/shared/fuelTypes'
 import { IconX } from '@tabler/icons-react'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
-import { glideReachNm, runwayMeetsMin } from '@open-vfr/shared/findDestination'
-import { runwayInfoFromProps, runwayUsableM } from '@open-vfr/shared/runwayDistances'
+import { aerodromeGlideReachNm, glideReachNm, hasAvgas, hasJet, parseAerodromesGeoJson, runwayMeetsMin, type AerodromeEntry, type AerodromeFeatureCollectionLike } from '@open-vfr/shared/findDestination'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-
-interface AerodromeEntry {
-  icao:         string
-  name:         string
-  lat:          number
-  lng:          number
-  elevationFt:  number
-  /** False when the data has no elevation: never tagged as within glide. */
-  elevationKnown: boolean
-  maxRunwayM:   number   // 0 = unknown
-  /** Distance usable for take-off and landing (declared distances when published); the min-runway filter uses it. */
-  usableRunwayM: number
-  fuel:         string[]
-  type:         string   // 'AD' | 'HP' | 'AH'
-}
 
 interface Props {
   position:       GpsPosition
@@ -60,14 +44,6 @@ function fmtDist(nm: number): string {
   return `${nm.toFixed(0)} NM`
 }
 
-function parseMaybeJsonArray<T>(val: unknown): T[] {
-  if (Array.isArray(val))          return val as T[]
-  if (typeof val === 'string') {
-    try { return JSON.parse(val) as T[] } catch { return [] }
-  }
-  return []
-}
-
 // ── Component ──────────────────────────────────────────────────────────────────
 
 export default function DirectToPanel({
@@ -82,35 +58,8 @@ export default function DirectToPanel({
   useEffect(() => {
     loadCountryGeojson('aerodromes')
       .then(fc => {
-        const entries: AerodromeEntry[] = []
-        for (const f of fc.features) {
-          const g = f.geometry as GeoJSON.Point
-          const p = f.properties as Record<string, unknown>
-
-          const runways = parseMaybeJsonArray<Record<string, unknown>>(p.runways)
-          let maxRunwayM = 0
-          let usableRunwayM = 0
-          for (const rwy of runways) {
-            if (!rwy || typeof rwy !== 'object') continue
-            const info = runwayInfoFromProps(rwy)
-            if (info.lengthM > maxRunwayM) maxRunwayM = info.lengthM
-            usableRunwayM = Math.max(usableRunwayM, runwayUsableM(info))
-          }
-
-          entries.push({
-            icao:        String(p.icao  ?? ''),
-            name:        String(p.name  ?? ''),
-            lat:         g.coordinates[1],
-            lng:         g.coordinates[0],
-            elevationFt: Number(p.elevation_ft ?? 0),
-            elevationKnown: p.elevation_ft != null && p.elevation_ft !== '' && Number.isFinite(Number(p.elevation_ft)),
-            maxRunwayM,
-            usableRunwayM,
-            fuel:        parseMaybeJsonArray<string>(p.fuel),
-            type:        String(p.type  ?? 'AD'),
-          })
-        }
-        setAerodromes(entries)
+        // The same entries as Find a destination (runway distances, elevation known or not)
+        setAerodromes(parseAerodromesGeoJson(fc as unknown as AerodromeFeatureCollectionLike))
       })
       .catch(console.error)
 
@@ -139,7 +88,7 @@ export default function DirectToPanel({
         const bearing = bearingDeg(position, a)
         // Within glide: still-air reach from the height above this aerodrome
         // (at least 200 ft above it) covers the distance.
-        const reach = a.elevationKnown ? glideReachNm(position.altFt, a.elevationFt, glideRatio) : null    // unknown elevation: could be high ground
+        const reach = aerodromeGlideReachNm(position.altFt, a, glideRatio)    // null for an unknown elevation: could be high ground
         const withinGlide = reach !== null && dist <= reach
         return { ...a, dist, bearing, withinGlide }
       })
@@ -153,8 +102,6 @@ export default function DirectToPanel({
       })
   }, [aerodromes, position, homeIcao, minRunwayM, search, glideRatio])
 
-  const hasAvgas = (a: AerodromeEntry) => a.fuel.some(f => f === 'AVGAS' || f.startsWith('100'))
-  const hasJet   = (a: AerodromeEntry) => a.fuel.some(f => f === 'A1' || f.startsWith('JET'))
 
   return (
     <div className={css.backdrop} onClick={onClose}>
@@ -211,8 +158,8 @@ export default function DirectToPanel({
               <span className={css.rowTags}>
                 {a.icao === homeIcao && <span className={css.tagHome}>HOME</span>}
                 {a.withinGlide       && <span className={css.tagGlide}>GLIDE</span>}
-                {hasAvgas(a)         && <span className={css.tagFuel}>{FUEL_TAGS.AVGAS100LL}</span>}
-                {hasJet(a)           && <span className={css.tagFuel}>{FUEL_TAGS.JETA1}</span>}
+                {hasAvgas(a.fuel)    && <span className={css.tagFuel}>{FUEL_TAGS.AVGAS100LL}</span>}
+                {hasJet(a.fuel)      && <span className={css.tagFuel}>{FUEL_TAGS.JETA1}</span>}
                 {a.maxRunwayM > 0    && <span className={css.tagRwy}>{a.maxRunwayM}m</span>}
               </span>
 
