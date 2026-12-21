@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { limitIsFlightLevel, altitudeForLimit, limitIsAgl, effectiveLimitFt, limitMarginFt, insideBand, ALT_REF_UNCERTAIN_MARGIN_FT } from './airspaceAltitude'
+import { limitIsFlightLevel, altitudeForLimit, limitIsAgl, effectiveLimitFt, effectiveCeilingFt, limitMarginFt, insideBand, ALT_REF_UNCERTAIN_MARGIN_FT } from './airspaceAltitude'
 import { qnhAltToStdAltFt, pickBestAltitudeSource, pressureToAltitudeFt } from './baroAltitude'
 
 describe('limitIsFlightLevel', () => {
@@ -53,6 +53,20 @@ describe('limitIsAgl / effectiveLimitFt', () => {
   })
   it('raw value when terrain unknown', () => expect(effectiveLimitFt('1500ft AGL', 1500, null)).toBe(1500))
   it('never lowers a limit for below-sea-level terrain', () => expect(effectiveLimitFt('500ft AGL', 500, -20)).toBe(500))
+})
+
+describe('effectiveCeilingFt', () => {
+  it('known terrain: same as effectiveLimitFt', () => expect(effectiveCeilingFt('1000ft AGL', 1000, 600, 2000)).toBe(1600))
+  it('unknown terrain: an AGL ceiling is lifted by the highest terrain nearby (1300 ft QNH over 600 ft ground is inside)', () => {
+    const hi = effectiveCeilingFt('1000ft AGL', 1000, null, 700)
+    expect(hi).toBe(1700)
+    expect(1300 < hi).toBe(true)
+  })
+  it('unknown terrain and no grid: the raw value', () => expect(effectiveCeilingFt('1000ft AGL', 1000, null, null)).toBe(1000))
+  it('MSL / FL ceilings are never lifted', () => {
+    expect(effectiveCeilingFt('2500ft MSL', 2500, null, 900)).toBe(2500)
+    expect(effectiveCeilingFt('FL065', 6500, null, 900)).toBe(6500)
+  })
 })
 
 describe('limitMarginFt', () => {

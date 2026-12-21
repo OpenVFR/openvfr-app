@@ -15,7 +15,9 @@ import { DEFAULT_AIRSPACE_LEVELS, airspaceSeverity, noticeWanted, type AirspaceA
 import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
 import { useSafetyCountries } from '../utils/countryData'
-import { altitudeForLimit, effectiveLimitFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
+import { altitudeForLimit, effectiveLimitFt, effectiveCeilingFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
+import { corridorMaxFt } from '@open-vfr/shared/mefGrid'
+import { useMefGrids } from './useMefGrids'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 import { pruneExpired } from '../utils/pruneExpired'
 
@@ -97,6 +99,9 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
 } {
   const [features,      setFeatures]      = useState<AirspaceFeature[]>([])
   const [notifications, setNotifications] = useState<AirspaceNotification[]>([])
+  const mefGrids = useMefGrids()
+  const mefGridsRef = useRef(mefGrids)
+  mefGridsRef.current = mefGrids
 
   /** Keys of airspace polygons the aircraft was inside on the previous tick. */
   const insideRef = useRef<Set<string>>(new Set())
@@ -157,6 +162,8 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
     const now = Date.now()
     const ownAlt = { qnhFt: altFt, stdFt: position.altStdFt ?? null }
     const terrainFt = position.terrainFt ?? null
+    // AGL ceiling with unknown terrain: lifted by the highest terrain within 1 NM (MEF grid), never the raw value (that errs late).
+    const terrainMaxFt = terrainFt == null ? corridorMaxFt(mefGridsRef.current, lat, lng, 1) : null
     const prev = insideRef.current
 
     // Build current inside-set (vertically filtered, per-limit reference, AGL
@@ -165,7 +172,7 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
     const current = new Set<string>()
     for (const f of features) {
       if (!noticeWanted(f.cls, f.type, airspaceLevels)) continue
-      const lo = effectiveLimitFt(f.lower, f.lower_ft, terrainFt), hi = effectiveLimitFt(f.upper, f.upper_ft, terrainFt)
+      const lo = effectiveLimitFt(f.lower, f.lower_ft, terrainFt), hi = effectiveCeilingFt(f.upper, f.upper_ft, terrainFt, terrainMaxFt)
       if (position.noAlt !== true && !insideBand(altitudeForLimit(f.lower, ownAlt), altitudeForLimit(f.upper, ownAlt), lo, hi, prev.has(f.key))) continue
       if (pointInPolygon(lat, lng, f.geometry)) current.add(f.key)
     }

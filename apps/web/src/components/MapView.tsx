@@ -4988,9 +4988,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
     const glideRatio = selectedAircraftProfile?.glideRatio ?? 0
     const glideSource = map.getSource('glide-range') as GeoJSONSource | undefined
     if (glideSource) {
-      if (glideRatio > 0 && gpsPosition.altFt > 200) {
+      // Height above the ground under the aircraft when known (from sea level the ring overstated the reach over
+      // any land above sea level, and disagreed with the GLIDE tags of Find a destination); else the altitude.
+      const groundFt = terrainFtRef.current
+      const glideHeightFt = groundFt != null && Number.isFinite(groundFt) ? gpsPosition.altFt - Math.max(0, groundFt) : gpsPosition.altFt
+      if (glideRatio > 0 && glideHeightFt > 200) {
         if (slowDue) {
-          const radiusNm = (gpsPosition.altFt * glideRatio) / 6076.12
+          const radiusNm = (glideHeightFt * glideRatio) / 6076.12
           glideSource.setData({ type: 'FeatureCollection', features: [makeCirclePolygon(gpsPosition.lat, gpsPosition.lng, radiusNm)] })
           glideEmptyRef.current = false
         }

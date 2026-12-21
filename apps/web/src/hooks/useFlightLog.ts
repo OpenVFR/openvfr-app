@@ -29,7 +29,7 @@ import type { GpsPosition } from '../utils/gpsTypes'
 import type { FlyingMode } from '../utils/gpsTypes'
 import { quickDistNm } from '@open-vfr/shared/quickDist'
 import { flushIntervalMs } from '../utils/flightLogFlush'
-import { holdFlightLogLock, liveFlightLogIds, orphanedLogAction } from '../utils/flightLogLock'
+import { holdFlightLogLock, liveFlightLogIds, orphanedLogAction, whenFlightLogReleased, NEW_LOG_GRACE_MS } from '../utils/flightLogLock'
 
 // ── Config ──────────────────────────────────────────────────────────────────
 const TAKEOFF_SPD_KTS        = 30      // GS threshold for takeoff detection
@@ -82,9 +82,20 @@ export function useFlightLog(
   const [activeLogId, setActiveLogId] = useState<string | null>(null)
   // Close out logs left in progress by a previous session (tab/app closed
   // mid-flight, so finishLog never ran). Runs once, before recording can start.
-  useEffect(() => { void recoverOrphanedLogs() }, [])
+  useEffect(() => {
+    void recoverOrphanedLogs()
+    // Without Web Locks a log kept as "maybe live" is looked at again whenever this tab comes back to the front.
+    const again = () => { if (document.visibilityState === 'visible') void recoverOrphanedLogs() }
+    document.addEventListener('visibilitychange', again)
+    return () => document.removeEventListener('visibilitychange', again)
+  }, [])
   // Mark the log this tab records as live, so another tab's startup recovery leaves it alone.
-  useEffect(() => (activeLogId ? holdFlightLogLock(activeLogId) : undefined), [activeLogId])
+  useEffect(() => {
+    if (!activeLogId) return undefined
+    ownLogs.add(activeLogId)
+    const release = holdFlightLogLock(activeLogId)
+    return () => { ownLogs.delete(activeLogId); release() }
+  }, [activeLogId])
 
   // Mutable refs — avoid re-creating the interval/effect on every position tick.
   const stateRef = useRef<{
@@ -493,6 +504,11 @@ async function finishLog(
  * completed log. Logs another open tab is still recording are left alone
  * (utils/flightLogLock).
  */
+// Logs this tab already waits for (a queued lock request or a re-check timer): queued once only.
+const waitingFor = new Set<string>()
+// Logs this tab records: never recovered by itself (a re-run on visibilitychange happens mid-flight).
+const ownLogs = new Set<string>()
+
 async function recoverOrphanedLogs(): Promise<void> {
   try {
     const db   = await getDb()
@@ -501,15 +517,43 @@ async function recoverOrphanedLogs(): Promise<void> {
     const live = await liveFlightLogIds()
     const now  = Date.now()
     for (const doc of docs) {
-      let track: TrackPoint[] = []
-      try { track = JSON.parse(doc.trackJson || '[]') } catch { /* corrupt → empty */ }
-      const action = orphanedLogAction({ id: doc.id, updatedAt: doc.updatedAt, trackLength: track.length }, live, now)
-      if (action === 'keep') continue
-      if (action === 'remove') { await doc.remove(); continue }
-      await doc.incrementalPatch({
-        endedAt:   Math.max(track[track.length - 1].ts || 0, doc.startedAt + 1),
-        updatedAt: Date.now(),
-      })
+      if (ownLogs.has(doc.id)) continue
+      if (await recoverOne(doc, live, now) !== 'keep' || waitingFor.has(doc.id)) continue
+      // Kept as live: close it once its recording tab lets go of it (closed or crashed while this tab stays
+      // open), not only at the next page load -- an unclosed log is hidden and never synced.
+      waitingFor.add(doc.id)
+      const id = doc.id
+      const recheck = async (): Promise<void> => {
+        waitingFor.delete(id)
+        const d = await db.flight_logs.findOne(id).exec()
+        if (!d || d.endedAt !== 0 || ownLogs.has(id)) return          // closed normally by its own tab
+        // Runs holding the log's lock, so no tab records it now.
+        if (await recoverOne(d, new Set(), Date.now()) === 'keep') {   // just created, lock not taken yet: look again later
+          waitingFor.add(id)
+          setTimeout(() => { if (!whenFlightLogReleased(id, recheck)) waitingFor.delete(id) }, NEW_LOG_GRACE_MS)
+        }
+      }
+      if (live) whenFlightLogReleased(id, recheck)
+      else waitingFor.delete(id)                                       // no Web Locks: the visibility re-run covers it
     }
   } catch { /* best-effort */ }
+}
+
+type FlightLogDocLike = {
+  id: string; updatedAt?: number; startedAt: number; trackJson?: string
+  remove: () => Promise<unknown>; incrementalPatch: (p: { endedAt: number; updatedAt: number }) => Promise<unknown>
+}
+
+async function recoverOne(doc: FlightLogDocLike, live: Set<string> | null, now: number): Promise<'keep' | 'remove' | 'close'> {
+  let track: TrackPoint[] = []
+  try { track = JSON.parse(doc.trackJson || '[]') } catch { /* corrupt → empty */ }
+  const action = orphanedLogAction({ id: doc.id, updatedAt: doc.updatedAt, trackLength: track.length }, live, now)
+  if (action === 'remove') await doc.remove()
+  else if (action === 'close') {
+    await doc.incrementalPatch({
+      endedAt:   Math.max(track[track.length - 1]!.ts || 0, doc.startedAt + 1),
+      updatedAt: Date.now(),
+    })
+  }
+  return action
 }

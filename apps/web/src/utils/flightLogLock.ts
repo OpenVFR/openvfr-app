@@ -19,6 +19,8 @@ const LOCK_PREFIX = 'openvfr-flight-log:'
 
 /** Without Web Locks: a log updated within this time may still be recording. */
 export const ORPHAN_MIN_AGE_MS = 15 * 60_000
+/** With Web Locks: a log this new is left alone even unlocked (its tab inserts the row before it takes the lock). */
+export const NEW_LOG_GRACE_MS = 2 * 60_000
 
 interface LockManagerLike {
   request(name: string, cb: () => Promise<void>): Promise<unknown>
@@ -38,6 +40,18 @@ export function holdFlightLogLock(id: string): () => void {
   const held = new Promise<void>(resolve => { release = resolve })
   locks.request(LOCK_PREFIX + id, () => held).catch(() => { /* best effort */ })
   return () => release()
+}
+
+/**
+ * Run `cb` once no tab holds log `id`'s lock (at once when none does): the
+ * browser grants the request when the recording tab releases it, closes or
+ * crashes. false (nothing queued) without Web Locks.
+ */
+export function whenFlightLogReleased(id: string, cb: () => Promise<void>): boolean {
+  const locks = lockManager()
+  if (!locks) return false
+  locks.request(LOCK_PREFIX + id, () => cb().catch(() => { /* best effort */ })).catch(() => { /* best effort */ })
+  return true
 }
 
 /** Ids of the logs some tab is recording now, or null when the browser cannot tell. */
@@ -60,6 +74,6 @@ export function orphanedLogAction(
   liveIds: Set<string> | null,
   now: number,
 ): 'keep' | 'remove' | 'close' {
-  if (liveIds ? liveIds.has(log.id) : now - (log.updatedAt ?? 0) < ORPHAN_MIN_AGE_MS) return 'keep'
+  if (liveIds ? liveIds.has(log.id) || now - (log.updatedAt ?? 0) < NEW_LOG_GRACE_MS : now - (log.updatedAt ?? 0) < ORPHAN_MIN_AGE_MS) return 'keep'
   return log.trackLength === 0 ? 'remove' : 'close'
 }

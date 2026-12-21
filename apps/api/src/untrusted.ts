@@ -13,8 +13,9 @@ const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u
 // Characters a model reads but a person does not see, removed outright (they sit inside words):
 // Unicode tag characters (U+E0000-E007F, an invisible copy of ASCII: "ASCII smuggling"),
 // variation selectors (U+FE00-FE0F, U+E0100-E01EF, which can carry hidden bytes), soft hyphen,
-// combining grapheme joiner, Arabic letter mark, Mongolian vowel separator and the Hangul fillers.
-const HIDDEN = /[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}\uFE00-\uFE0F\u00AD\u034F\u061C\u180E\u115F\u1160\u3164\uFFA0]/gu
+// combining grapheme joiner, Arabic letter mark, Mongolian vowel separator, the Hangul fillers, the deprecated
+// format controls (U+206A-206F), interlinear annotation marks (U+FFF9-FFFB) and musical format controls (U+1D173-1D17A).
+const HIDDEN = /[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}\uFE00-\uFE0F\u00AD\u034F\u061C\u180E\u115F\u1160\u3164\uFFA0\u206A-\u206F\uFFF9-\uFFFB\u{1D173}-\u{1D17A}]/gu
 
 /** `text` without control, invisible and bidi-control characters (invisible ones dropped, the rest become spaces). */
 export function stripInvisible(text: string): string {

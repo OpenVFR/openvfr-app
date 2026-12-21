@@ -17,4 +17,5 @@ test('hidden characters a model reads but a person does not see are removed', ()
   // Variation selectors can carry hidden bytes; soft hyphens and joiners hide inside words.
   assert.equal(quote('CL\uFE0FS\u{E0101}D'), '«CLSD»')
   assert.equal(quote('CL\u00ADSD\u034F'), '«CLSD»')
+  assert.equal(quote('CL\u206ASD\uFFF9\u{1D173}'), '«CLSD»')
 })

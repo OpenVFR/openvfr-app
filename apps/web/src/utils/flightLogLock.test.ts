@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { holdFlightLogLock, liveFlightLogIds, orphanedLogAction, ORPHAN_MIN_AGE_MS } from './flightLogLock'
+import { holdFlightLogLock, liveFlightLogIds, orphanedLogAction, ORPHAN_MIN_AGE_MS, NEW_LOG_GRACE_MS } from './flightLogLock'
 
 /** Minimal in-memory Web Locks: one holder per name, released when the callback's promise settles. */
 function fakeLocks() {
@@ -38,8 +38,12 @@ describe('orphanedLogAction', () => {
     expect(orphanedLogAction({ id: 'a', updatedAt: 0, trackLength: 0 }, new Set(['a']), now)).toBe('keep')
   })
   it('closes or removes a log nobody holds', () => {
-    expect(orphanedLogAction({ id: 'a', updatedAt: now, trackLength: 5 }, new Set(), now)).toBe('close')
-    expect(orphanedLogAction({ id: 'a', updatedAt: now, trackLength: 0 }, new Set(), now)).toBe('remove')
+    const old = now - NEW_LOG_GRACE_MS
+    expect(orphanedLogAction({ id: 'a', updatedAt: old, trackLength: 5 }, new Set(), now)).toBe('close')
+    expect(orphanedLogAction({ id: 'a', updatedAt: old, trackLength: 0 }, new Set(), now)).toBe('remove')
+  })
+  it('leaves a just-created log alone even unlocked (its tab takes the lock right after inserting it)', () => {
+    expect(orphanedLogAction({ id: 'a', updatedAt: now - 1000, trackLength: 0 }, new Set(), now)).toBe('keep')
   })
   it('without Web Locks keeps recently written logs only', () => {
     expect(orphanedLogAction({ id: 'a', updatedAt: now - 1000, trackLength: 0 }, null, now)).toBe('keep')

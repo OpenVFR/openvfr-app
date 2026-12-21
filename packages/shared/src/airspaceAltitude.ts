@@ -27,8 +27,8 @@ export function limitIsAgl(limit: string | null | undefined): boolean {
  * `limitFt` is the numeric value stored with the airspace feature (for AGL
  * limits this is the height above ground, for all others an altitude). AGL
  * limits are lifted by `terrainFt` (ground elevation under the aircraft,
- * ft AMSL); when terrain is unknown the raw value is used, which is the
- * pre-existing behaviour and errs on the early side for floors.
+ * ft AMSL); when terrain is unknown the raw value is used, which errs on the
+ * early side for floors but late for ceilings: use effectiveCeilingFt there.
  */
 export function effectiveLimitFt(
   limit: string | null | undefined,
@@ -36,6 +36,27 @@ export function effectiveLimitFt(
   terrainFt: number | null | undefined,
 ): number {
   if (terrainFt != null && Number.isFinite(terrainFt) && limitIsAgl(limit)) return limitFt + Math.max(0, terrainFt)
+  return limitFt
+}
+
+/**
+ * An airspace CEILING as an altitude. Like effectiveLimitFt, but when the
+ * terrain under the aircraft is unknown (offline, no DEM) an AGL ceiling is
+ * lifted by `terrainMaxFt`, the highest terrain near the aircraft (the MEF
+ * grid cell maximum, see mefGrid). The raw value would err LATE for a
+ * ceiling: 1300 ft QNH over 600 ft ground is inside "GND-1000 ft AGL" but
+ * reads as above it. The cell maximum never under-reports terrain, so the
+ * ceiling errs high (an earlier "inside", never a missed one). Floors keep
+ * effectiveLimitFt: the raw value already errs early for them.
+ */
+export function effectiveCeilingFt(
+  limit: string | null | undefined,
+  limitFt: number,
+  terrainFt: number | null | undefined,
+  terrainMaxFt: number | null | undefined,
+): number {
+  if (terrainFt != null && Number.isFinite(terrainFt)) return effectiveLimitFt(limit, limitFt, terrainFt)
+  if (terrainMaxFt != null && Number.isFinite(terrainMaxFt) && limitIsAgl(limit)) return limitFt + Math.max(0, terrainMaxFt)
   return limitFt
 }
 

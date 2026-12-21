@@ -61,6 +61,9 @@ export type FuelPlan = {
   descentMins: number
   /** Time at cruise power (minutes) = enroute − climb − descent. */
   cruiseMins: number
+  /** Legs with no speed (no profile cruise speed, no leg override) while other legs have one: flown at the
+   *  average ground speed of the others, so the plan is an estimate. Absent / 0 = every leg had a speed. */
+  legsWithoutSpeed?: number
 }
 
 /** One flight between take-off and the next landing to refuel. Indices are route waypoint indices. */
@@ -241,6 +244,8 @@ export function computeFuelPlan(
   let totalCruiseOnlyMins = 0   // whole route flown at cruise speed (before climb/descent distance is removed)
   let totalDistNm = 0
   let hasAnySpeed = false
+  let noSpeedDistNm = 0
+  let legsWithoutSpeed = 0
 
   for (let i = 0; i < nLegs; i++) {
     const from = waypoints[i]!
@@ -249,7 +254,7 @@ export function computeFuelPlan(
     const ovr  = legOverrides[i] ?? {}
     const iasLeg = ovr.speedKts ?? profile.cruiseIas
 
-    if (iasLeg <= 0) continue  // no speed data for this leg
+    if (iasLeg <= 0) { noSpeedDistNm += dist; legsWithoutSpeed++; continue }  // no speed data: added below at the others' average
     hasAnySpeed = true
     const ias = iasToTas(iasLeg, legAlts[i]!)   // true airspeed at the leg altitude
 
@@ -274,6 +279,13 @@ export function computeFuelPlan(
       holdingMin:     profile.holdingMin,
       unusableFuelL:  Math.max(0, profile.unusableFuelL ?? 0),
     }
+  }
+
+  // Legs without a speed still have to be flown: at the average ground speed of the legs that have one (never
+  // dropped, which under-reported the trip fuel with no notice). The plan says how many legs were estimated.
+  if (noSpeedDistNm > 0 && totalDistNm > 0) {
+    totalCruiseOnlyMins += totalCruiseOnlyMins * (noSpeedDistNm / totalDistNm)
+    totalDistNm += noSpeedDistNm
   }
 
   // ── 4. Partition enroute time and compute fuel ────────────────────────────
@@ -327,5 +339,6 @@ export function computeFuelPlan(
     climbMins:       totalClimbMins,
     descentMins:     totalDescentMins,
     cruiseMins,
+    ...(legsWithoutSpeed > 0 ? { legsWithoutSpeed } : {}),
   }
 }

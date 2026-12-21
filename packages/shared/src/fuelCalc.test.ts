@@ -15,6 +15,16 @@ const base = {
 const plan = (p: Partial<AircraftProfileDocType> = {}, ovr: never[] = []) => computeFuelPlan(route, ovr, { ...base, ...p })
 
 describe('computeFuelPlan', () => {
+  it('a leg with no speed is flown at the others\' average, and the plan says it is an estimate', () => {
+    const three = [wp(59, 18), wp(59, 19), wp(59, 20)]
+    const p = { ...base, cruiseIas: 0, rocSlFpm: 0, descentFpm: 0 }
+    const both = computeFuelPlan(three, [{ speedKts: 100 }, { speedKts: 100 }] as never, p)
+    const one = computeFuelPlan(three, [{ speedKts: 100 }] as never, p)
+    expect(both.legsWithoutSpeed).toBeUndefined()
+    expect(one.legsWithoutSpeed).toBe(1)
+    expect(one.enrouteMins).toBeCloseTo(both.enrouteMins, 6)            // not half the trip
+    expect(one.totalMinFuelL).toBeCloseTo(both.totalMinFuelL, 6)
+  })
   it('flies cruise at TAS, not IAS', () => {
     const f = plan({ rocSlFpm: 0, descentFpm: 0 })   // no climb/descent: all cruise
     expect(f.enrouteMins).toBeCloseTo((dist / iasToTas(100, 5000)) * 60, 4)

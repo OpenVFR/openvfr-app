@@ -236,6 +236,8 @@ function tripHops(run: Run, legWinds: ({ dirDeg: number; speedKts: number } | nu
         arriveIso: new Date(etaMs[h.toIdx]!).toISOString(),
       })
     }
+    const estimated = hopsRaw.reduce((n, h) => n + (h.plan.legsWithoutSpeed ?? 0), 0)
+    if (estimated > 0) limits.push(`${estimated} leg(s) have no speed: their fuel and time use the average of the other legs (an estimate).`)
   } else {
     limits.push('No aircraft profile on this route: fuel not checked, times assume 100 kt.')
   }

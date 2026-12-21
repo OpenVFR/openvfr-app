@@ -53,7 +53,8 @@ import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
 import { loadSafetyGeoJson } from '../utils/geoJsonCache'
-import { altitudeForLimit, effectiveLimitFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
+import { altitudeForLimit, effectiveLimitFt, effectiveCeilingFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
+import { corridorMaxFt } from '@open-vfr/shared/mefGrid'
 
 // ── Airspace warnings config (useAirspaceWarnings) ─────────────────────────
 const LOOKAHEAD_MIN_SPEED = 60
@@ -305,7 +306,9 @@ export function usePositionAlerts(
     const hiAlt = (f: AirspaceFeature) => altitudeForLimit(f.upper, ownAlt)
     // Per-limit published value as an altitude: AGL limits lifted by the terrain.
     const loLim = (f: AirspaceFeature) => effectiveLimitFt(f.lower, f.lower_ft, terrainFt)
-    const hiLim = (f: AirspaceFeature) => effectiveLimitFt(f.upper, f.upper_ft, terrainFt)
+    // AGL ceiling with unknown terrain: lifted by the highest terrain within 1 NM (MEF grid), never the raw value (that errs late).
+    const terrainMaxFt = terrainFt == null ? corridorMaxFt(mefGrids, lat, lng, 1) : null
+    const hiLim = (f: AirspaceFeature) => effectiveCeilingFt(f.upper, f.upper_ft, terrainFt, terrainMaxFt)
     // Extra closure buffer when the own altitude is not in the limit's reference.
     const loBuf = (f: AirspaceFeature) => verticalFt + limitMarginFt(f.lower, ownAlt)
     const hiBuf = (f: AirspaceFeature) => verticalFt + limitMarginFt(f.upper, ownAlt)
@@ -497,7 +500,7 @@ export function usePositionAlerts(
       airfieldSigRef.current = ''
       setAirfieldAlerts([])
     }
-  }, [position, airspaceFeatures, obstacleFeatures, aerodromeFeatures, routeWaypoints, lookaheadMin, verticalFt, suppressOnCourse, airspaceLevels])
+  }, [position, airspaceFeatures, obstacleFeatures, aerodromeFeatures, routeWaypoints, lookaheadMin, verticalFt, suppressOnCourse, airspaceLevels, mefGrids])
 
   const dismissAirspace = useCallback((key: string) => {
     airspaceDismissedRef.current.set(key, Date.now())

@@ -37,7 +37,9 @@ import { onPlannedCourse } from '@open-vfr/shared/plannedCourse'
 import { airspaceSeverity, applyAirspaceLevel, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import type { GpsPosition } from '../utils/gpsTypes'
-import { altitudeForLimit, effectiveLimitFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
+import { altitudeForLimit, effectiveLimitFt, effectiveCeilingFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
+import { corridorMaxFt } from '@open-vfr/shared/mefGrid'
+import { useMefGrids } from './useMefGrids'
 import { pointInPolygon } from '@open-vfr/shared/airspaceGeometry'
 import { lookaheadPath, accuracyRing } from '@open-vfr/shared/lookahead'
 import { collapseSubAreas } from '@open-vfr/shared/subAreas'
@@ -122,6 +124,9 @@ export function useAirspaceWarnings(
 } {
   const [features, setFeatures] = useState<AirspaceFeature[]>([])
   const [alerts,   setAlerts]   = useState<AirspaceAlert[]>([])
+  const mefGrids = useMefGrids()
+  const mefGridsRef = useRef(mefGrids)
+  mefGridsRef.current = mefGrids
 
   // Map from key → timestamp when dismissed; cleaned up lazily.
   const dismissedRef = useRef<Map<string, number>>(new Map())
@@ -197,7 +202,9 @@ export function useAirspaceWarnings(
     const loAlt = (f: AirspaceFeature) => altitudeForLimit(f.lower, ownAlt)
     const hiAlt = (f: AirspaceFeature) => altitudeForLimit(f.upper, ownAlt)
     const loLim = (f: AirspaceFeature) => effectiveLimitFt(f.lower, f.lower_ft, terrainFt)
-    const hiLim = (f: AirspaceFeature) => effectiveLimitFt(f.upper, f.upper_ft, terrainFt)
+    // AGL ceiling with unknown terrain: lifted by the highest terrain within 1 NM (MEF grid), never the raw value (that errs late).
+    const terrainMaxFt = terrainFt == null ? corridorMaxFt(mefGridsRef.current, lat, lng, 1) : null
+    const hiLim = (f: AirspaceFeature) => effectiveCeilingFt(f.upper, f.upper_ft, terrainFt, terrainMaxFt)
     const loBuf = (f: AirspaceFeature) => verticalFt + limitMarginFt(f.lower, ownAlt)
     const hiBuf = (f: AirspaceFeature) => verticalFt + limitMarginFt(f.upper, ownAlt)
 

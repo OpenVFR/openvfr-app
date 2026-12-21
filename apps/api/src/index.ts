@@ -25,7 +25,7 @@
 // First: adds the tile host key to fetches of TILES_BASE_URL (see the file).
 import './tileKeyFetch'
 import { serve } from '@hono/node-server'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { streamSSE } from 'hono/streaming'
 import { POH_CATEGORIES } from '@open-vfr/shared/pohImport'
@@ -33,7 +33,7 @@ import OpenAI, { toFile } from 'openai'
 import { writeFileSync, createReadStream, unlinkSync } from 'node:fs'
 import { trafficConfig, registerClient, startTrafficPoller, getFreshBatch, touchActivity } from './traffic'
 import { startOgnRelay } from './ognTraffic'
-import { startNotamPoller, getNotamsForIcao, getRegionalNotams, getAerodromeNotamTexts } from './notam'
+import { startNotamPoller, getNotamsForIcao, getRegionalNotams, getAerodromeNotamTexts, notamStatus } from './notam'
 import { parseRegionsParam } from '@open-vfr/shared/notamRegionScope'
 import { parseCellsParam } from '@open-vfr/shared/trafficCells'
 import { DEFAULT_REGION_CODES } from '@open-vfr/shared/regions'
@@ -960,13 +960,22 @@ if (ASSISTANT_MCP) {
 // so that branch was unreachable in practice; NMS-API covers ESSA etc.
 // directly under INTERNATIONAL classification.
 // ---------------------------------------------------------------------------
+// Not loaded is not empty: before the first successful poll (fresh server, no disk cache) or with no NMS
+// credentials, every NOTAM endpoint answers 503, which the clients show as "NOTAMs unavailable" -- an empty
+// list would read as "no NOTAMs" for a pilot.
+function notamNotReady(c: Context): Response | null {
+  if (notamStatus().available) return null
+  c.header('Retry-After', '60')
+  return c.json({ error: 'NOTAMs not loaded yet' }, 503)
+}
+
 app.get('/api/notam', async (c) => {
   const user = await requireSession(c)
   if (!user) return c.json({ error: 'Authentication required.' }, 401)
   const icao = (c.req.query('icao') ?? '').toUpperCase().trim()
   if (!/^[A-Z]{4}$/.test(icao)) return c.json({ error: 'Invalid ICAO identifier' }, 400)
 
-  return c.json(getNotamsForIcao(icao))
+  return notamNotReady(c) ?? c.json(getNotamsForIcao(icao))
 })
 
 // ---------------------------------------------------------------------------
@@ -990,7 +999,7 @@ app.get('/api/notam/regional', async (c) => {
   if (!user) return c.json({ error: 'Authentication required.' }, 401)
   const regions = parseRegionsParam(c.req.query('regions'))
   if (regions && !Array.isArray(regions)) return c.json({ error: regions.error }, 400)
-  return c.json(getRegionalNotams(regions ?? [...DEFAULT_REGION_CODES]))
+  return notamNotReady(c) ?? c.json(getRegionalNotams(regions ?? [...DEFAULT_REGION_CODES]))
 })
 
 // ---------------------------------------------------------------------------
@@ -1011,7 +1020,7 @@ app.get('/api/notam/aerodrome-texts', async (c) => {
   if (!user) return c.json({ error: 'Authentication required.' }, 401)
   const regions = parseRegionsParam(c.req.query('regions'))
   if (regions && !Array.isArray(regions)) return c.json({ error: regions.error }, 400)
-  return c.json(getAerodromeNotamTexts(regions ?? [...DEFAULT_REGION_CODES]))
+  return notamNotReady(c) ?? c.json(getAerodromeNotamTexts(regions ?? [...DEFAULT_REGION_CODES]))
 })
 
 // ---------------------------------------------------------------------------

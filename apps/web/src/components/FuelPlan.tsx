@@ -28,6 +28,12 @@ function PlanTable({ plan }: { plan: FuelPlanData }) {
     : null
   return (
     <>
+      {(plan.legsWithoutSpeed ?? 0) > 0 && (
+        <p className={css.hint} role="note">
+          Estimate: {plan.legsWithoutSpeed} leg{plan.legsWithoutSpeed === 1 ? ' has' : 's have'} no speed and {plan.legsWithoutSpeed === 1 ? 'is' : 'are'} counted
+          at the average of the other legs. Set a cruise speed in the aircraft profile or for each leg.
+        </p>
+      )}
       <table className={css.table}>
         <tbody>
           <tr>

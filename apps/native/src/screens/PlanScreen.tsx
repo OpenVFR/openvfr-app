@@ -1143,6 +1143,11 @@ export function PlanScreen() {
                       Hop {k + 1}: {waypoints[h.fromIdx]?.name ?? `WP${h.fromIdx + 1}`} → {waypoints[h.toIdx]?.name ?? `WP${h.toIdx + 1}`}{h.toIdx < waypoints.length - 1 ? ' · refuel' : ''}
                     </Text>
                   )}
+                  {(fp.legsWithoutSpeed ?? 0) > 0 && (
+                    <Text style={styles.fuelEstimate}>
+                      Estimate: {fp.legsWithoutSpeed} leg{fp.legsWithoutSpeed === 1 ? ' has' : 's have'} no speed and {fp.legsWithoutSpeed === 1 ? 'is' : 'are'} counted at the average of the other legs. Set a cruise speed in the aircraft profile or for each leg.
+                    </Text>
+                  )}
                   <Row label="Taxi"         value={`${fp.taxiFuelL.toFixed(1)} L`} />
                   <Row label="Enroute"      value={`${fp.enrouteFuelL.toFixed(1)} L`} />
                   <Row label="Contingency"  value={`${fp.contingencyFuelL.toFixed(1)} L  (${fp.contingencyPct}%)`} />
@@ -1939,6 +1944,7 @@ function makeStyles(theme: ScaledTheme) {
   },
   fuelDivider: { height: 1, backgroundColor: theme.borderSubtle, marginVertical: theme.space1 },
   fuelHopTitle: { color: theme.textPrimary, fontSize: theme.textSm, fontWeight: '600', marginTop: theme.space2, marginBottom: 2 },
+  fuelEstimate: { color: theme.statusWarn, fontSize: theme.textXs, marginBottom: theme.space2 },
   wpFuelStop: { color: theme.accentBlue, fontSize: theme.textXs, fontWeight: '700' },
   aircraftReview: { color: theme.statusWarn, fontSize: theme.textXs, fontWeight: '600', marginTop: 2 },
   fuelStopToggle: { paddingVertical: theme.space2 },
