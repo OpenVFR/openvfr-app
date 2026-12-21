@@ -17,7 +17,7 @@
     "@better-auth/passkey": "1.7.30",
     "@open-vfr/shared": "workspace:*",
     "@protomaps/basemaps": "5.7.2",
-    "@tabler/icons-react": "^3.58.0",
+    "@tabler/icons-react": "^3.59.0",
     "@turf/along": "^7.5.1",
     "@turf/boolean-intersects": "^7.5.1",
     "@turf/boolean-point-in-polygon": "^7.5.1",
@@ -34,7 +34,7 @@
     "pmtiles": "4.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "rxdb": "17.6.0",
+    "rxdb": "17.7.2",
     "workbox-window": "^7.4.1"
   },
   "devDependencies": {
@@ -43,8 +43,8 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "fake-indexeddb": "^6.2.9",
-    "typescript": "7.0.2",
-    "vite": "8.4.3",
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
     "vite-plugin-pwa": "2.0.0",
     "vitest": "^5.1.2"
   }
