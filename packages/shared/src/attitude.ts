@@ -626,6 +626,37 @@ export function trackRateDegS(fixes: readonly AidFix[]): number | null {
   return d / dtS
 }
 
+/** Below this ground speed the aircraft is standing: no acceleration is applied from the last speed change. */
+export const STANDING_KTS = 1
+
+/** The fixes kept for the aiding's track rate. */
+const AID_HISTORY_MS = 4_000
+
+/**
+ * GPS aiding from a new fix, given the history fixSequence() returned for it: the new history, the aid (without its
+ * `atMs`, which is the caller's clock) and the track rate (null = unknown). Used by the instrument and by the replay
+ * harness, so a recorded flight is judged with exactly what the app does.
+ */
+export function aidFromFix(history: readonly AidFix[], fix: AidFix): {
+  fixes: readonly AidFix[]; aid: AttitudeAid; rateDegS: number | null; dtS: number
+} {
+  const prev = history[history.length - 1]
+  const fixes = [...history.filter((f) => fix.tMs - f.tMs <= AID_HISTORY_MS), fix]
+  const dtS = prev ? (fix.tMs - prev.tMs) / 1000 : 0
+  // Up to 6 s between fixes (a busy JS thread, a missed fix): still the mean acceleration over that span.
+  // Standing (under STANDING_KTS): no acceleration, whatever the last speed change (the braking to a stop).
+  const accel = prev && dtS > 0.5 && dtS <= 6 && fix.speedKts >= STANDING_KTS ? ((fix.speedKts - prev.speedKts) * KT_TO_MPS) / dtS : 0
+  const rateDegS = fix.speedKts >= AIRBORNE_SPEED_KTS / 2 ? trackRateDegS(fixes) : null
+  return {
+    fixes, rateDegS, dtS,
+    aid: {
+      speedMps: fix.speedKts * KT_TO_MPS,
+      accelMps2: Math.max(-5, Math.min(5, accel)),
+      turnRateRadS: rateDegS == null ? NaN : rateDegS * RAD,
+    },
+  }
+}
+
 /** Bank differences larger than this count toward a miscompare... */
 export const MISCOMPARE_DEG = 20
 /** ...after this long (seconds, sustained). Forward slips (bank without turning) rarely last this long. */

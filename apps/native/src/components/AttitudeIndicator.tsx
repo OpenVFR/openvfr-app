@@ -33,7 +33,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 import Svg, { Line, Path, Circle, G, Text as SvgText } from 'react-native-svg'
 import {
-  agedAid, fixSequence, levelCaptureStep, ATTITUDE_DRAW_MIN_MS, KT_TO_MPS,
+  agedAid, aidFromFix, fixSequence, levelCaptureStep, ATTITUDE_DRAW_MIN_MS,
   attitudeHealth, attitudeStep, coordinatedBankDeg, mountYawFromRun, YAW_REPORT_DEG, healthDrawsAttitude, healthExplanation, healthLabel,
   levelErrorDeg, mountFromGravity, newAttitudeState, newMiscompare, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   AIRBORNE_SPEED_KTS, ALIGN_SECONDS, MAX_PLAUSIBLE_RATE, SNAPSHOT_MS, MOUNT_MOVED_PITCH_DEG, MOUNT_MOVED_ROLL_DEG,
@@ -54,8 +54,6 @@ const { SKY, GROUND, MARK, SYMBOL, BEZEL, DEAD, RED, AMBER } = INSTRUMENT
 const SENSOR_INTERVAL_MS = 20
 /** Smallest attitude change that is drawn, degrees (about one dp of horizon movement at the largest size). */
 const DRAW_STEP_DEG = 0.2
-/** Below this ground speed the aircraft is standing: no acceleration is applied from the last speed change. */
-const STANDING_KTS = 1
 const BANK_TICKS = [10, 20, 30, 45, 60]
 /** Snapshot of the filter for the JS side, sent from the UI thread every SNAPSHOT_MS. `atMs` is when the JS side
  *  received it (set in onSnapshot): staleness is judged on the thread that judges it. */
@@ -163,23 +161,13 @@ export const AttitudeIndicator = memo(function AttitudeIndicator({
     const t = pos.fixTimeMs ?? Date.now()
     const history = fixSequence(fixesRef.current, t)
     if (!history) return  // the same fix again, or slightly older
-    const prev = history[history.length - 1]
     const speedKts = pos.noSpeed ? 0 : pos.speedKts
-    const fix: AidFix = { tMs: t, speedKts, trackDeg: pos.trackDeg }
-    fixesRef.current = [...history.filter((f) => t - f.tMs <= 4_000), fix]
+    const next = aidFromFix(history, { tMs: t, speedKts, trackDeg: pos.trackDeg })
+    const { rateDegS: rate, dtS } = next
+    fixesRef.current = next.fixes
     lastFixRef.current = { tMs: Date.now(), speedKts }
-    const dtS = prev ? (t - prev.tMs) / 1000 : 0
-    // Up to 6 s between fixes (a busy JS thread, a missed fix): still the mean acceleration over that span.
-    // Standing (under STANDING_KTS): no acceleration, whatever the last speed change (the braking to a stop).
-    const accel = prev && dtS > 0.5 && dtS <= 6 && speedKts >= STANDING_KTS ? ((speedKts - prev.speedKts) * KT_TO_MPS) / dtS : 0
-    const rate = speedKts >= AIRBORNE_SPEED_KTS / 2 ? trackRateDegS(fixesRef.current) : null
-    aid.value = {
-      speedMps: speedKts * KT_TO_MPS,
-      accelMps2: Math.max(-5, Math.min(5, accel)),
-      turnRateRadS: rate == null ? NaN : (rate * Math.PI) / 180,
-      // Aged in the worklet (agedAid): no new fix for AID_STALE_MS and the acceleration and turn rate stop applying.
-      atMs: Date.now(),
-    }
+    // Aged in the worklet (agedAid): no new fix for AID_STALE_MS and the acceleration and turn rate stop applying.
+    aid.value = { ...next.aid, atMs: Date.now() }
     // Independent cross-check: the bank the GPS turn implies against the bank drawn.
     const snap = snapRef.current
     if (snap && source === 'device') {
