@@ -1,9 +1,11 @@
 /**
  * AttitudeIndicator -- a classic round attitude indicator (artificial
  * horizon) over the map in flying mode: blue sky over brown ground, pitch
- * ladder every 5 degrees, a fixed bank scale (10, 20, 30, 45, 60) read by the
- * sky pointer on the card, a slip/skid bar under the pointer and a fixed
- * miniature aircraft.
+ * ladder every 5 degrees, a bank scale (10, 20, 30, 45, 60) that turns with the
+ * horizon and is read by a pointer fixed at the top, a fixed miniature aircraft,
+ * a slip/skid ball and a turn rate bar (from the position fixes) below it. Only the horizon and what belongs to
+ * it moves: a pointer moving against a fixed scale was read as the wrong way
+ * round in a simulator flight next to an electronic flight display.
  *
  * Opt-in and supplementary: the picture comes either from an external
  * simulator's attitude packets (exact) or from this device's gyroscope and
@@ -33,7 +35,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 import Svg, { Line, Path, Circle, G, Text as SvgText } from 'react-native-svg'
 import {
-  agedAid, aidFromFix, fixSequence, levelCaptureStep, ATTITUDE_DRAW_MIN_MS,
+  agedAid, aidFromFix, turnBarFraction, BALL_MAX_YAW_DEG, fixSequence, levelCaptureStep, ATTITUDE_DRAW_MIN_MS,
   attitudeHealth, attitudeStep, coordinatedBankDeg, mountYawFromRun, YAW_REPORT_DEG, healthDrawsAttitude, healthExplanation, healthLabel,
   levelErrorDeg, mountFromGravity, newAttitudeState, newMiscompare, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   AIRBORNE_SPEED_KTS, ALIGN_SECONDS, MAX_PLAUSIBLE_RATE, SNAPSHOT_MS, MOUNT_MOVED_PITCH_DEG, MOUNT_MOVED_ROLL_DEG,
@@ -43,13 +45,14 @@ import {
 import type { GpsPosition } from '../utils/gpsTypes'
 import type { ValueStore } from '../utils/valueStore'
 import { useAppActive } from '../hooks/useAppActive'
+import { useTrackRate } from '../hooks/useTrackRate'
 import type { SimAttitudeSample } from '../hooks/useSimInput'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
 import { INSTRUMENT, INSTRUMENT_HOLD_MS, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 
-const { SKY, GROUND, MARK, SYMBOL, BEZEL, DEAD, RED, AMBER } = INSTRUMENT
+const { SKY, GROUND, MARK, SYMBOL, BEZEL, DEAD, RED, AMBER, TURN } = INSTRUMENT
 
 const SENSOR_INTERVAL_MS = 20
 /** Smallest attitude change that is drawn, degrees (about one dp of horizon movement at the largest size). */
@@ -82,6 +85,8 @@ type Props = {
   /** Real GPS fix while a GPS flight is on (aiding and the turn-rate cross-check); null otherwise. */
   aidPosition: GpsPosition | null
   gpsFlight: boolean
+  /** What moves the aircraft on the map (GPS or simulator): the turn rate bar. */
+  turnPosition: GpsPosition | null
   onHide: () => void
   /** Unlock the instrument so it can be dragged. */
   onMove: () => void
@@ -92,7 +97,7 @@ type Props = {
 }
 
 export const AttitudeIndicator = memo(function AttitudeIndicator({
-  size, simAttitude, mount, onMountChange, aidPosition, gpsFlight, onHide, onMove, onResetPlace, onUseTurn,
+  size, simAttitude, mount, onMountChange, aidPosition, gpsFlight, turnPosition, onHide, onMove, onResetPlace, onUseTurn,
 }: Props) {
   const appActive = useAppActive()
   // While an external simulator drives the position, the picture is the simulator's or none: this device sits on
@@ -332,8 +337,9 @@ export const AttitudeIndicator = memo(function AttitudeIndicator({
       >
         <AttitudeFace
           size={size} roll={roll} pitch={pitch} ball={ball} trim={trim}
-          draws={draws} tone={tone} label={label} sourceLabel={source === 'sim' ? 'SIM' : 'DEVICE · EXP'}
+          slip={source === 'device' && (runYaw == null || Math.abs(runYaw) < BALL_MAX_YAW_DEG)} draws={draws} tone={tone} label={label} sourceLabel={source === 'sim' ? 'SIM' : 'DEVICE · EXP'}
         />
+        {draws && <TurnRateBar size={size} position={turnPosition} />}
       </TouchableOpacity>
       <AttitudeSheet
         open={sheetOpen}
@@ -495,9 +501,12 @@ const LevelSampler = memo(function LevelSampler({ runKey, onSnapshot, onAvailabl
 
 // ── The face ──────────────────────────────────────────────────────────────
 
-const AttitudeFace = memo(function AttitudeFace({ size, roll, pitch, ball, trim, draws, tone, label, sourceLabel }: {
+const AttitudeFace = memo(function AttitudeFace({ size, roll, pitch, ball, trim, slip, draws, tone, label, sourceLabel }: {
   size: number
   roll: SharedValue<number>; pitch: SharedValue<number>; ball: SharedValue<number>; trim: SharedValue<number>
+  /** Slip is measured (this device's accelerometer). A simulator's is not read: a bar resting in the middle would claim
+   *  coordinated flight. */
+  slip: boolean
   draws: boolean
   tone: 'none' | 'amber' | 'red' | 'grey'
   label: string
@@ -511,14 +520,14 @@ const AttitudeFace = memo(function AttitudeFace({ size, roll, pitch, ball, trim,
     const pv = Math.max(-40, Math.min(40, pitch.value - trim.value))
     return { transform: [{ rotate: `${-roll.value}deg` }, { translateY: pv * ppd }] }
   })
-  const pointerStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${-roll.value}deg` }] }))
+  const scaleStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${-roll.value}deg` }] }))
   const ballStyle = useAnimatedStyle(() => {
     const b = Math.max(-1, Math.min(1, ball.value / BALL_FULL))
-    return { transform: [{ translateX: b * r * 0.14 }] }
+    return { transform: [{ translateX: b * r * 0.3 }] }
   })
   const ladder = useMemo(() => <PitchLadder card={card} ppd={ppd} size={size} />, [card, ppd, size])
   const scale = useMemo(() => <BankScale size={size} />, [size])
-  const pointer = useMemo(() => <SkyPointer size={size} />, [size])
+  const pointer = useMemo(() => <BankPointer size={size} />, [size])
   const symbol = useMemo(() => <MiniatureAircraft size={size} />, [size])
   const labelSize = Math.max(9, Math.round(size * 0.075))
 
@@ -531,17 +540,27 @@ const AttitudeFace = memo(function AttitudeFace({ size, roll, pitch, ball, trim,
             <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: card / 2, backgroundColor: GROUND }} />
             {ladder}
           </Animated.View>
-          <Animated.View style={[{ position: 'absolute', width: size, height: size, left: -2, top: -2 }, pointerStyle]} pointerEvents="none">
-            {pointer}
-            <Animated.View style={[{ position: 'absolute', left: r - r * 0.09, top: r * 0.33, width: r * 0.18, height: Math.max(3, r * 0.05), backgroundColor: MARK, borderRadius: 1 }, ballStyle]} />
+          <Animated.View style={[{ position: 'absolute', width: size, height: size, left: -2, top: -2 }, scaleStyle]} pointerEvents="none">
+            {scale}
           </Animated.View>
+          <View style={{ position: 'absolute', width: size, height: size, left: -2, top: -2 }} pointerEvents="none">
+            {pointer}
+          </View>
         </>
       )}
-      <View style={{ position: 'absolute', left: -2, top: -2 }} pointerEvents="none">{scale}</View>
+      {!draws && <View style={{ position: 'absolute', left: -2, top: -2 }} pointerEvents="none">{scale}</View>}
       {draws && <View style={{ position: 'absolute', left: -2, top: -2 }} pointerEvents="none">{symbol}</View>}
+      {draws && slip && (
+        <View style={{ position: 'absolute', left: r * 0.58 - 2, top: r * 1.38 - 2, width: r * 0.84, height: r * 0.18, borderRadius: r * 0.09, backgroundColor: 'rgba(0,0,0,0.55)' }} pointerEvents="none">
+          <Animated.View style={[{ position: 'absolute', left: r * 0.345, top: r * 0.015, width: r * 0.15, height: r * 0.15, borderRadius: r * 0.075, backgroundColor: MARK }, ballStyle]} />
+          {[-1, 1].map((k) => (
+            <View key={k} style={{ position: 'absolute', left: r * (0.42 + k * 0.1) - 1, top: 0, width: 2, height: r * 0.18, backgroundColor: MARK }} />
+          ))}
+        </View>
+      )}
       {tone === 'red' && <FailCross size={size} />}
       {label !== '' && (
-        <View style={{ position: 'absolute', left: 0, right: 0, top: tone === 'red' || tone === 'grey' ? r - labelSize : r * 1.32, alignItems: 'center' }} pointerEvents="none">
+        <View style={{ position: 'absolute', left: 0, right: 0, top: tone === 'red' || tone === 'grey' ? r - labelSize : r * 0.42, alignItems: 'center' }} pointerEvents="none">
           <Text
             style={annunciationStyle(tone === 'red' ? RED : tone === 'amber' ? AMBER : MARK, labelSize)}
             allowFontScaling={false} numberOfLines={1}
@@ -559,6 +578,25 @@ const AttitudeFace = memo(function AttitudeFace({ size, roll, pitch, ball, trim,
           {sourceLabel}
         </Text>
       </View>
+    </View>
+  )
+})
+
+/** Turn rate from the position fixes: a bar growing from the centre toward the turn, with marks at standard rate.
+ *  Independent of the motion sensors: a steady bank without it (or the reverse) shows that something is wrong.
+ *  Not drawn at all without a usable rate (slow, no fix). */
+const TurnRateBar = memo(function TurnRateBar({ size, position }: { size: number; position: GpsPosition | null }) {
+  const { rate, health } = useTrackRate(position)
+  if (health !== 'ok' || rate == null) return null
+  const r = size / 2
+  const half = r * 0.52, h = Math.max(4, r * 0.07)
+  const f = turnBarFraction(rate)
+  return (
+    <View style={{ position: 'absolute', left: r - half, top: r * 1.62, width: half * 2, height: h, backgroundColor: 'rgba(0,0,0,0.55)' }} pointerEvents="none">
+      <View style={{ position: 'absolute', top: 0, bottom: 0, left: f < 0 ? half * (1 + f) : half, width: Math.abs(f) * half, backgroundColor: TURN }} />
+      {[-1, 0, 1].map((k) => (
+        <View key={k} style={{ position: 'absolute', left: half * (1 + k / 2) - 1, top: -2, width: 2, height: h + 4, backgroundColor: MARK }} />
+      ))}
     </View>
   )
 })
@@ -593,7 +631,7 @@ function PitchLadder({ card, ppd, size }: { card: number; ppd: number; size: num
   )
 }
 
-/** Fixed bank scale on the case: ticks at 10, 20, 30, 45, 60 each side, a triangle at zero. */
+/** Bank scale, turns with the horizon: ticks at 10, 20, 30, 45, 60 each side, a triangle at zero. */
 function BankScale({ size }: { size: number }) {
   const r = size / 2
   const ro = r * 0.98
@@ -618,10 +656,11 @@ function BankScale({ size }: { size: number }) {
   )
 }
 
-/** Sky pointer: on the card, points up into the sky, read against the fixed bank scale. */
-function SkyPointer({ size }: { size: number }) {
+/** Bank pointer, fixed at the top of the case: the turning scale is read against it. In a left bank the scale turns
+ *  right, so the pointer stands on the scale's left half. A little smaller than the scale's zero triangle. */
+function BankPointer({ size }: { size: number }) {
   const r = size / 2
-  const tip = r * 0.18, base = r * 0.3, w = r * 0.08
+  const tip = r * 0.18, base = r * 0.28, w = r * 0.065
   return (
     <Svg width={size} height={size}>
       <Path d={`M ${r} ${tip} L ${r - w} ${base} L ${r + w} ${base} Z`} fill={SYMBOL} />

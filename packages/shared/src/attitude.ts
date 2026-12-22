@@ -522,6 +522,18 @@ export function turnIndicatorAngleDeg(rateDegS: number): number {
   return Math.max(-TURN_MAX_DEG, Math.min(TURN_MAX_DEG, a))
 }
 
+/** The turn rate bar is full at this rate (twice standard); its marks stand at standard rate, halfway out. */
+const TURN_BAR_FULL_DEG_S = 2 * STANDARD_RATE_DEG_S
+
+/** Length of the turn rate bar from the centre, -1 (full left) to 1 (full right). */
+export function turnBarFraction(rateDegS: number): number {
+  return Math.max(-1, Math.min(1, rateDegS / TURN_BAR_FULL_DEG_S))
+}
+
+/** The ball is hidden with the device turned this far or more in its mount: at 20 degrees the error is already larger
+ *  than the slip of a normal flight (speed changes leak into it). Stricter than YAW_REPORT_DEG, which is about bank. */
+export const BALL_MAX_YAW_DEG = 10
+
 /**
  * What the turn indicator may show: `ok`; `waiting` (moving fast enough, but not yet the 2 s of fixes a rate
  * needs); `slow` (taxiing, parked: no turn shown); `no-data` (no position for GPS_AID_STALE_MS: red cross).
@@ -544,17 +556,26 @@ export function turnHealth(i: { nowMs: number; lastFixMs: number; speedKts: numb
 
 export type SimAttitude = { pitchDeg: number; rollDeg: number; headingDeg: number }
 
+/** Fields of a full XATT line, the name included. */
+const XATT_MAX_FIELDS = 13
+
 /**
  * The attitude line of the simulator UDP broadcast that also carries the XGPS
  * position: `XATT<name>,<true heading>,<pitch>,<roll>[,...]`, degrees, pitch
  * nose up and roll right wing down positive. Further fields (rates, loads)
- * vary between senders and are ignored. Null for anything else or any
- * out-of-range number.
+ * vary between senders and are ignored. Null for anything else, any
+ * out-of-range number, or more than XATT_MAX_FIELDS fields.
+ *
+ * That last check matters: an FS2FF build on a computer with a decimal comma
+ * sends `XATTMSFS,353,06,-2,16,-0,21,...` for heading 353.06, pitch -2.16, bank
+ * -0.21, which would read as pitch 6, bank -2: a believable, wrong picture.
+ * Every decimal comma adds a field to a full line, so a line that is too long is
+ * refused; whole numbers have no comma and stay readable.
  */
 export function parseXatt(line: string): SimAttitude | null {
   if (!line.startsWith('XATT')) return null
   const f = line.replace(/\0+$/, '').split(',')
-  if (f.length < 4) return null
+  if (f.length < 4 || f.length > XATT_MAX_FIELDS) return null
   const headingDeg = parseFloat(f[1])
   const pitchDeg = parseFloat(f[2])
   const rollDeg = parseFloat(f[3])

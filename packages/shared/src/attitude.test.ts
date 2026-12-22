@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  mountYawFromRun, YAW_RUN_SECONDS, fixSequence, agedAid, AID_STALE_MS, levelCaptureStep, gravityAngleDeg, MOUNT_TURNED_DEG, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
+  turnBarFraction, mountYawFromRun, YAW_RUN_SECONDS, fixSequence, agedAid, AID_STALE_MS, levelCaptureStep, gravityAngleDeg, MOUNT_TURNED_DEG, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
   ALIGN_SECONDS, G0, attitudeHealth, attitudeStep, coordinatedBankDeg, healthDrawsAttitude, levelErrorDeg,
   mountFromGravity, newAttitudeState, newMiscompare, parseXatt, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   type AttitudeMount, type AttitudeState, type HealthInputs,
@@ -240,6 +240,14 @@ describe('levelErrorDeg', () => {
   })
 })
 
+describe('turnBarFraction', () => {
+  it('standard rate is halfway, right positive, full at twice standard rate', () => {
+    expect(turnBarFraction(3)).toBe(0.5)
+    expect(turnBarFraction(-3)).toBe(-0.5)
+    expect(turnBarFraction(-20)).toBe(-1)
+  })
+})
+
 describe('parseXatt', () => {
   it('reads heading, pitch and roll', () => {
     expect(parseXatt('XATTX-Plane,345.1,-1.1,-12.5,0.1374,0.0954,-0.0444,-17.0,-1.2,-65.0,-0.01,1.63,0.02'))
@@ -251,6 +259,12 @@ describe('parseXatt', () => {
     expect(parseXatt('XATT1,10,abc,3')).toBeNull()
     expect(parseXatt('XATT1,10,95,3')).toBeNull()
     expect(parseXatt('XATT1,10')).toBeNull()
+  })
+  it('refuses a line with decimal commas instead of reading the wrong fields', () => {
+    expect(parseXatt('XATTMSFS,353.06,-2.16,-0.21,,,0,,,,0.025,,')).toMatchObject({ pitchDeg: -2.16, rollDeg: -0.21 })
+    expect(parseXatt('XATTMSFS,353,06,-2,16,-0,21,,,0,,,,0,025,,')).toBeNull()
+    expect(parseXatt('XATTMSFS,353,-2,16,0,,,0,,,,0,,')).toBeNull()
+    expect(parseXatt('XATTMSFS,353,-2,0,,,0,,,,0,,')).toEqual({ headingDeg: 353, pitchDeg: -2, rollDeg: 0 })
   })
 })
 

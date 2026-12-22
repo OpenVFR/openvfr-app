@@ -12,24 +12,19 @@
  * that changes only when the tilt changes by half a degree or more.
  */
 
-import React, { memo, useEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, useMemo, useState } from 'react'
 import { View, Text, TouchableOpacity } from 'react-native'
 import Svg, { Line, Path, Circle, Text as SvgText } from 'react-native-svg'
 import {
-  coordinatedBankDeg, fixSequence, trackRateDegS, turnHealth, turnIndicatorAngleDeg,
-  TURN_MARK_DEG, TURN_MIN_SPEED_KTS, type AidFix, type TurnHealth,
+  coordinatedBankDeg, turnIndicatorAngleDeg, TURN_MARK_DEG, TURN_MIN_SPEED_KTS, type TurnHealth,
 } from '@open-vfr/shared/attitude'
 import type { GpsPosition } from '../utils/gpsTypes'
+import { useTrackRate } from '../hooks/useTrackRate'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
 import { INSTRUMENT, INSTRUMENT_HOLD_MS, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 const { BEZEL: FACE, MARK, SYMBOL, DEAD, RED } = INSTRUMENT
-
-/** Smallest tilt change redrawn (each redraw repaints the window). */
-const DRAW_STEP_DEG = 0.5
-/** A missing rate (a gap in the fixes) keeps showing the last one this long. */
-const RATE_HOLD_MS = 3_000
 
 type Props = {
   size: number
@@ -46,44 +41,7 @@ type Props = {
 }
 
 export const TurnIndicator = memo(function TurnIndicator({ size, position, sourceLabel, onUseAttitude, onHide, onMove, onResetPlace }: Props) {
-  const fixesRef = useRef<readonly AidFix[]>([])
-  const lastFixRef = useRef(0)
-  const lastRateAtRef = useRef(0)
-  const [rate, setRate] = useState<number | null>(null)
-  const [speedKts, setSpeedKts] = useState(0)
-
-  useEffect(() => {
-    if (!position) return
-    const t = position.fixTimeMs ?? Date.now()
-    // Repeats and slightly older fixes are dropped; a clock step back starts a new history.
-    const history = fixSequence(fixesRef.current, t)
-    if (!history) return
-    lastFixRef.current = Date.now()
-    const fixes = [...history.filter((f) => t - f.tMs <= 6_000), { tMs: t, speedKts: position.speedKts, trackDeg: position.trackDeg }]
-    fixesRef.current = fixes
-    // From the newest fix back to the most recent one at least 2 s older: the shortest span that gives a usable
-    // rate (least lag), whatever the spacing of the fixes.
-    const newest = fixes[fixes.length - 1]
-    let older: AidFix | undefined
-    for (let i = fixes.length - 2; i >= 0; i--) if (newest.tMs - fixes[i].tMs >= 2_000) { older = fixes[i]; break }
-    const r = older ? trackRateDegS([older, newest]) : null
-    if (r != null) lastRateAtRef.current = Date.now()
-    setRate((p) => {
-      // A short gap keeps the last rate (for up to RATE_HOLD_MS) instead of flickering to WAIT.
-      if (r == null) return p != null && Date.now() - lastRateAtRef.current < RATE_HOLD_MS ? p : null
-      return p != null && Math.abs(turnIndicatorAngleDeg(r) - turnIndicatorAngleDeg(p)) < DRAW_STEP_DEG ? p : r
-    })
-    setSpeedKts(Math.round(position.noSpeed ? 0 : position.speedKts))
-  }, [position])
-
-  // Health once a second (a lost fix must show even when nothing re-renders this).
-  const [health, setHealth] = useState<TurnHealth>('no-data')
-  useEffect(() => {
-    const evaluate = () => setHealth(turnHealth({ nowMs: Date.now(), lastFixMs: lastFixRef.current, speedKts, rateKnown: rate != null }))
-    evaluate()
-    const id = setInterval(evaluate, 1000)
-    return () => clearInterval(id)
-  }, [speedKts, rate])
+  const { rate, speedKts, health } = useTrackRate(position)
 
   const draws = health === 'ok'
   const angle = draws && rate != null ? turnIndicatorAngleDeg(rate) : 0

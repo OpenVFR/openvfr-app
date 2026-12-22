@@ -18,6 +18,7 @@ export const INSTRUMENT = {
   DEAD: 'rgb(48, 52, 58)',
   RED: 'rgb(230, 40, 40)',
   AMBER: 'rgb(255, 176, 0)',
+  TURN: 'rgb(230, 60, 230)',
 } as const
 
 /** Red cross over a face that shows no picture. */

@@ -2575,6 +2575,7 @@ function MapScreenForCountry() {
                 onMountChange={setAttitudeMount}
                 aidPosition={gpsFlightActive ? position : null}
                 gpsFlight={gpsFlightActive}
+                turnPosition={activePosition}
                 onHide={hideInstrument}
                 onMove={unlock}
                 onResetPlace={instrumentPlace ? resetInstrumentPlace : undefined}

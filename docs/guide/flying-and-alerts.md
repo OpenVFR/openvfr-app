@@ -178,9 +178,12 @@ unless you [move it](#moving-the-instrument):
   [GPS turn indicator](#gps-turn-indicator) below;
 - the **attitude indicator** (artificial horizon), **experimental**: not yet
   validated in real flights. Blue sky over brown ground, pitch lines every
-  5°, a bank scale at 10, 20, 30, 45 and 60° read against the pointer on the
-  horizon card, a slip/skid bar under that pointer and a fixed aircraft
-  symbol.
+  5°, a bank scale at 10, 20, 30, 45 and 60° that turns with the horizon and
+  is read against the fixed arrow at the top, and a fixed aircraft symbol.
+  Below it a slip/skid **ball** (from the accelerometer; not with a
+  simulator, and hidden when the device faces 10° or more to the side) and a
+  **turn rate bar** that grows toward the turn, from the positions, a second
+  or two late; its marks are a standard-rate turn (3° per second).
 
 **Supplementary only, not for flight in cloud.** Neither is a certified
 instrument. Use them to cross-check, and as a last aid to keep the wings
