@@ -116,7 +116,12 @@ expectCell('Log split timeout', 1, 'Per leg, ' + parkOpts.filter((n) => n > 0).m
 
 // Airspace warnings
 const lookOpts = list('apps/web/src/db/useSettings.ts', 'AIRSPACE_WARN_LOOKAHEAD_OPTIONS');
-expectCell('Horizontal lookahead', 1, lookOpts.join(', ') + ' min', 'options');
+// Native has its own steps, written inline in its settings screen.
+const nativeLook = read('apps/native/src/screens/SettingsScreen.tsx')
+  .match(/value=\{settings\.airspaceWarnLookaheadMin\}\s*options=\{\[([^\]]+)\]\}/)?.[1];
+if (!nativeLook) throw new Error('native airspaceWarnLookaheadMin options not found in SettingsScreen.tsx');
+const nativeLookOpts = nativeLook.split(',').map((s) => num(s.trim()));
+expectCell('Horizontal lookahead', 1, `Web: ${lookOpts.join(', ')} min. Native: ${nativeLookOpts.join(', ')} min`, 'options');
 expectCell('Horizontal lookahead', 2, mins(nativeVal('airspaceWarnLookaheadMin') * 60), 'default');
 expectCell('Horizontal lookahead', 2, webDefault(/useState<AirspaceWarnLookahead>\((\d+)\)/, 'lookahead') + ' min', 'default (web)');
 expectCell('Vertical buffer', 2, ft(nativeVal('airspaceWarnVerticalFt')), 'default');
