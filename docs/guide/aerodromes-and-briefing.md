@@ -30,7 +30,9 @@ longest runway's surface and size; both are listed in full below.
   distances when the source publishes them (TORA, TODA, ASDA and LDA, in
   metres). Where they differ per runway end, each end has its own line,
   for example "09: TORA 600 · LDA 625 m · THR displaced 75 m" (a displaced
-  threshold shortens the landing distance from that end). Otherwise one
+  threshold shortens the landing distance from that end). "LDA
+  calculated" means the source gives no LDA for that end: it is the runway
+  length minus the displaced threshold. Otherwise one
   line gives the shortest value of the two ends.
 - Hours of operation, and whether the tower is open now, worked out from
   the published schedule. A hint appears if an active NOTAM might affect

@@ -47,6 +47,13 @@ describe('formatting', () => {
     const r = { declared_distances: { tora: 500 }, thresholds: [{ designator: '03', displaced_m: 120 }, { designator: '21' }] }
     expect(runwayDeclaredLines(r).map(l => l.text)).toEqual(['03: THR displaced 120 m', '21: no declared distances published'])
   })
+  it('says when an LDA was calculated, not published', () => {
+    const t = { designator: '09', declared_distances: { tora: 600, lda: 525 }, displaced_m: 75 }
+    const text = (x: object) => runwayDeclaredLines({ thresholds: [{ ...t, ...x }] })[0].text
+    expect(text({ lda_derived: true })).toBe('09: TORA 600 · LDA 525 m (LDA calculated) · THR displaced 75 m')
+    expect(text({})).toBe('09: TORA 600 · LDA 525 m · THR displaced 75 m')
+    expect(text({ lda_derived: true, declared_distances: { tora: 600 } })).toBe('09: TORA 600 m · THR displaced 75 m')
+  })
   it('falls back to the strip-level line, else nothing', () => {
     const r = { declared_distances: { tora: 600, lda: 550 }, thresholds: [{ designator: '09' }, { designator: '27' }] }
     expect(hasPerEndDistances(r)).toBe(false)

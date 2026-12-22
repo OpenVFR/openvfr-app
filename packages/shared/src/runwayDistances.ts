@@ -12,7 +12,8 @@
  *     a surveyed threshold has only `designator` (no position, no bearing).
  *     `declared_distances` are that end's take-off / landing direction,
  *     metres; `displaced_m` is the displaced threshold of that end
- *     (0 or absent = none).
+ *     (0 or absent = none). `lda_derived: true` = that end's LDA is not
+ *     published but calculated (runway length minus displacement).
  *
  * Decisions (runway length checks, fuel-stop and destination filters) use
  * the end's TORA for take-off and LDA for landing when published, else the
@@ -36,6 +37,8 @@ export interface RunwayThreshold {
   declared_distances?: DeclaredDistances | null
   /** Displaced threshold of this end, metres; 0 / absent = none. */
   displaced_m?: number | null
+  /** This end's LDA was calculated (length minus displacement), not published. */
+  lda_derived?: boolean | null
 }
 
 /** A runway entry of an aerodrome feature (`properties.runways[]`). */
@@ -109,7 +112,7 @@ export function runwayDeclaredLines(r: Pick<AerodromeRunway, 'thresholds' | 'dec
   if (hasPerEndDistances(r)) {
     return thresholdsOf(r).map(t => {
       const dd = fmtDeclaredDistances(t.declared_distances)
-      const parts = [dd ? `${dd} m` : '']
+      const parts = [dd ? `${dd} m${t.lda_derived === true && t.declared_distances?.lda != null ? ' (LDA calculated)' : ''}` : '']
       const disp = displacedM(t)
       if (disp > 0) parts.push(`THR displaced ${Math.round(disp)} m`)
       const text = parts.filter(Boolean).join(' · ') || 'no declared distances published'
