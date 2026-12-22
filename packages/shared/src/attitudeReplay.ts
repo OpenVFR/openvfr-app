@@ -109,6 +109,34 @@ export const TYPICAL_PHONE: PhoneModel = {
   gpsLagS: 1, gpsSpeedNoiseKt: 0.3, gpsTrackNoiseDeg: 0.5, seed: 1,
 }
 
+type Mat = [number, number, number, number, number, number, number, number, number]
+/** North-east-down to body, row by row. */
+function bodyMatrix(s: TruthSample): Mat {
+  const n = nedToBody(1, 0, 0, s.pitch, s.roll, s.hdg), e = nedToBody(0, 1, 0, s.pitch, s.roll, s.hdg), d = nedToBody(0, 0, 1, s.pitch, s.roll, s.hdg)
+  return [n[0], e[0], d[0], n[1], e[1], d[1], n[2], e[2], d[2]]
+}
+
+/**
+ * The samples with body rates taken from the attitude changes instead of the recorded ones. A recording holds some 20
+ * momentary rates a second; added up they miss the recorded attitude by tens of degrees after minutes, an error no
+ * real gyroscope (which measures all of the motion) has and which would be blamed on the filter.
+ */
+export function withRatesFromAttitude(s: readonly TruthSample[]): TruthSample[] {
+  const mid = (a: TruthSample, b: TruthSample): [number, number, number] => {
+    // Body-frame rotation from a to b: R = B(b) B(a)^T; its rotation vector over the time between them.
+    const A = bodyMatrix(a), B = bodyMatrix(b), dt = b.t - a.t
+    const R = (i: number, j: number) => B[3 * i] * A[3 * j] + B[3 * i + 1] * A[3 * j + 1] + B[3 * i + 2] * A[3 * j + 2]
+    const vx = (R(1, 2) - R(2, 1)) / 2, vy = (R(2, 0) - R(0, 2)) / 2, vz = (R(0, 1) - R(1, 0)) / 2
+    const sin = Math.hypot(vx, vy, vz), k = sin > 1e-9 ? Math.asin(Math.min(1, sin)) / sin : 1
+    return [(vx * k) / dt / RAD, (vy * k) / dt / RAD, (vz * k) / dt / RAD]
+  }
+  return s.map((x, i) => {
+    const before = i > 0 ? mid(s[i - 1], x) : null, after = i + 1 < s.length ? mid(x, s[i + 1]) : null
+    const a = before ?? after ?? [x.p, x.q, x.r], b = after ?? a
+    return { ...x, p: (a[0] + b[0]) / 2, q: (a[1] + b[1]) / 2, r: (a[2] + b[2]) / 2 }
+  })
+}
+
 /** Repeatable normally distributed numbers. */
 function noise(seed: number): () => number {
   let a = seed >>> 0
@@ -169,7 +197,8 @@ function toDevice(m: AttitudeMount, x: number, y: number, z: number): [number, n
 
 const SAMPLE_S = 0.02
 
-export function replay(truth: readonly TruthSample[], phone: PhoneModel = TYPICAL_PHONE): ReplayReport {
+/** `reportFrom`: errors count only from this time on (the filter still runs from the start). */
+export function replay(truth: readonly TruthSample[], phone: PhoneModel = TYPICAL_PHONE, reportFrom = -Infinity): ReplayReport {
   if (truth.length < 2) throw new Error('empty recording')
   const up: [number, number, number] = [0, Math.cos(phone.tiltDeg * RAD) * G0, Math.sin(phone.tiltDeg * RAD) * G0]
   const real = mountFromGravity(...up, phone.yawDeg)
@@ -238,7 +267,7 @@ export function replay(truth: readonly TruthSample[], phone: PhoneModel = TYPICA
       warned = h.state !== 'ok'
     }
     if (!aligning) alignedOnce = true
-    if (!alignedOnce) continue
+    if (!alignedOnce || t < reportFrom) continue
     const eRoll = Math.abs(wrap180(rollOf(st) - s.roll)), ePitch = Math.abs(pitchOf(st) - s.pitch)
     if (warned) flaggedS += SAMPLE_S
     else if (eRoll > MISLEADING_DEG) misleadingS += SAMPLE_S

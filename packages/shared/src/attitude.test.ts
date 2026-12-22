@@ -169,7 +169,10 @@ describe('attitudeStep', () => {
     // Upside down relative to gravity (the cross-product correction vanishes at 180 degrees).
     const s = newAttitudeState()
     s.ux = 0; s.uy = 0; s.uz = 1; s.aligned = ALIGN_SECONDS
-    run(s, m, 0.1, [0, 0, 0], [0, 0, -G0])
+    // Not on one sample (near weightlessness that turned a good picture over), but within about a second.
+    run(s, m, 0.5, [0, 0, 0], [0, 0, -G0])
+    expect(Math.abs(rollOf(s))).toBeGreaterThan(170)
+    run(s, m, 0.6, [0, 0, 0], [0, 0, -G0])
     expect(s.aligned).toBeLessThan(ALIGN_SECONDS)  // shows ALIGNING
     run(s, m, 4, [0, 0, 0], [0, 0, -G0])
     expect(Math.abs(rollOf(s))).toBeLessThan(1)

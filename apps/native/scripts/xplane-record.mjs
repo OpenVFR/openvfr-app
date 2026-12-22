@@ -44,7 +44,12 @@ const sock = createSocket('udp4')
 const file = createWriteStream(out)
 file.write(csvNames.join(',') + '\n')
 
+/** X-Plane answers from port 49001, not from the port it was asked on, so a firewall on this computer drops the answers
+ *  as unsolicited. One empty packet to that port first makes them replies. */
+const openReplyPath = () => sock.send(Buffer.alloc(0), 49001, host)
+
 function request(freq) {
+  openReplyPath()
   names.forEach((n, i) => {
     const b = Buffer.alloc(413)
     b.write('RREF\0', 0, 'latin1')
@@ -79,6 +84,7 @@ setInterval(() => {
     request(Number(hz))
     return
   }
+  openReplyPath()
   const [, pitch, roll] = row
   console.log(`${rows} samples, flight time ${lastT.toFixed(0)} s, pitch ${pitch.toFixed(1)}, roll ${roll.toFixed(1)}`)
 }, 5000)

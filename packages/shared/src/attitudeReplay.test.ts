@@ -2,28 +2,37 @@ import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { G0 } from './attitude'
 import {
-  formatReport, nedToBody, parseRecording, rateMismatch, replay, TYPICAL_PHONE, type TruthSample,
+  formatReport, nedToBody, parseRecording, rateMismatch, replay, withRatesFromAttitude, TYPICAL_PHONE, type TruthSample,
 } from './attitudeReplay'
 
 const RAD = Math.PI / 180
 
 /** A computed flight: coordinated, with wind, from standing to landing pattern-like manoeuvres. Bank, climb angle and
  *  airspeed are given over time; rates and forces are differentiated from the motion itself. */
-function computedFlight(wind = { n: -8, e: 5 }): TruthSample[] {
-  const dt = 0.02
-  const plan: { s: number; bank: number; climb: number; v: number; ground?: boolean }[] = [
+type Leg = { s: number; bank: number; climb: number; v: number; ground?: boolean }
+const NORMAL: Leg[] = [
     { s: 20, bank: 0, climb: 0, v: 0, ground: true }, { s: 20, bank: 0, climb: 0, v: 32, ground: true },
     { s: 60, bank: 0, climb: 5, v: 38 }, { s: 40, bank: 20, climb: 5, v: 38 }, { s: 60, bank: 0, climb: 0, v: 52 },
     { s: 120, bank: 30, climb: 0, v: 52 }, { s: 60, bank: 0, climb: 0, v: 52 }, { s: 60, bank: -45, climb: 0, v: 50 },
     { s: 60, bank: 0, climb: 0, v: 52 }, { s: 240, bank: -15, climb: 0, v: 45 }, { s: 60, bank: 0, climb: -4, v: 40 },
-  ]
+]
+/** Turn reversals, pull-ups and push-overs, then straight and level: what is wrong at the end was learned wrong. */
+const HARD: Leg[] = [
+  ...NORMAL.slice(0, 3),
+  ...Array.from({ length: 6 }, (): Leg[] => [
+    { s: 12, bank: 50, climb: 12, v: 45 }, { s: 12, bank: -50, climb: -8, v: 55 }, { s: 6, bank: 0, climb: 20, v: 50 }, { s: 5, bank: 0, climb: -15, v: 50 },
+  ]).flat(),
+  { s: 60, bank: 0, climb: 0, v: 52 },
+]
+function computedFlight(plan: Leg[] = NORMAL, agility = 1, wind = { n: -8, e: 5 }): TruthSample[] {
+  const dt = 0.02
   const st: { t: number; pitch: number; roll: number; hdg: number; vn: number; ve: number; vu: number; agl: number }[] = []
   let t = 0, bank = 0, climb = 0, v = 0, hdg = 40, agl = 0
   for (const leg of plan) {
     for (let k = 0; k < leg.s / dt; k++, t += dt) {
       const lim = (d: number, m: number) => Math.max(-m, Math.min(m, d))
-      bank += lim((leg.bank - bank) * 0.8, 12) * dt
-      climb += lim((leg.climb - climb) * 0.5, 3) * dt
+      bank += lim((leg.bank - bank) * 0.8, 12 * agility ** 2) * dt
+      climb += lim((leg.climb - climb) * 0.5 * agility, 3 * agility ** 2) * dt
       v += lim((leg.v - v) * 0.3, 2) * dt
       if (v > 5 && !leg.ground) hdg += ((G0 * Math.tan(bank * RAD)) / v / RAD) * dt
       const vh = v * Math.cos(climb * RAD), w = leg.ground ? Math.min(1, v / 32) : 1
@@ -63,10 +72,27 @@ describe('attitude replay of a computed flight', () => {
     console.log(`computed flight, typical phone\n${formatReport(r)}`)
     expect(r.misleadingS).toBe(0)
     for (const [phase, p] of Object.entries(r.phases)) {
-      // Regression limits just above what the filter does today (a 45 degree turn: 5.5), not a claim of accuracy.
-      expect(p.rollP95, `${phase} bank`).toBeLessThan(phase === 'steep turn' ? 7 : 5)
+      // Regression limits just above what the filter does today (level, after long turns: 5.8), not a claim of accuracy.
+      expect(p.rollP95, `${phase} bank`).toBeLessThan(phase === 'level' || phase === 'steep turn' ? 7 : 5)
       expect(p.pitchP95, `${phase} pitch`).toBeLessThan(5)
     }
+  })
+
+  // Reversals between 50 degree banks still give bank errors up to about 19 degrees, mostly unannounced.
+  it('hard manoeuvring: never upside down, and little of it left once straight and level', () => {
+    const hard = computedFlight(HARD, 2)
+    const r = replay(hard)
+    console.log(`computed flight, hard manoeuvring\n${formatReport(r)}`)
+    for (const [phase, p] of Object.entries(r.phases)) expect(p.rollMax, `${phase} bank`).toBeLessThan(25)
+    const end = hard[hard.length - 1].t
+    const after = replay(hard, TYPICAL_PHONE, end - 40)
+    expect(after.phases.level!.rollP95).toBeLessThan(6)
+  })
+
+  it('rates taken from the attitude match the computed ones', () => {
+    const own = withRatesFromAttitude(flight)
+    const worst = Math.max(...own.slice(1, -1).map((s, i) => Math.hypot(s.p - flight[i + 1].p, s.q - flight[i + 1].q, s.r - flight[i + 1].r)))
+    expect(worst).toBeLessThan(0.3)
   })
 
   it('the harness can fail: rates of the wrong sign are not hidden', () => {
@@ -89,8 +115,9 @@ describe('parseRecording', () => {
 const file = process.env.ATTITUDE_RECORDING
 describe.runIf(file)('attitude replay of a recording', () => {
   it('reports the error per phase', () => {
-    const { samples, gNormal } = parseRecording(readFileSync(file!, 'utf8'))
-    const m = rateMismatch(samples)
+    const { samples: recorded, gNormal } = parseRecording(readFileSync(file!, 'utf8'))
+    const samples = withRatesFromAttitude(recorded)
+    const m = rateMismatch(recorded)
     const gErr = samples.map((s, i) => Math.abs(-s.fz / G0 - gNormal[i])).sort((a, b) => a - b)
     console.log([
       `${samples.length} samples, ${(samples[samples.length - 1].t - samples[0].t).toFixed(0)} s`,

@@ -156,6 +156,8 @@ export type AttitudeState = {
   restX: number; restY: number; restZ: number; restOk: number
   curX: number; curY: number; curDv: number; curT: number
   runX: number; runY: number; runDv: number; runT: number
+  /** Seconds flown straight (STRAIGHT_*), and seconds the measured vertical has opposed the estimate (OPPOSED_S). */
+  straight: number; opposed: number
   /** Samples processed (0 = never run). */
   n: number
 }
@@ -166,7 +168,7 @@ export function newAttitudeState(): AttitudeState {
     ux: 0, uy: 0, uz: -1, bx: 0, by: 0, bz: 0, aligned: 0, ball: 0, trust: 0,
     lpx: 0, lpy: 0, lpz: 0, still: 0, peakRate: 0, dTurn: 0,
     restX: 0, restY: 0, restZ: 0, restOk: 0, curX: 0, curY: 0, curDv: 0, curT: 0,
-    runX: 0, runY: 0, runDv: 0, runT: 0, n: 0,
+    runX: 0, runY: 0, runDv: 0, runT: 0, straight: 0, opposed: 0, n: 0,
   }
 }
 
@@ -209,6 +211,15 @@ const K_YAW = 0.02
 const YAW_AID_MIN_MPS = 15
 /** Bias is never estimated beyond this (rad/s, 2 deg/s): a bigger "bias" is a real rotation the accelerometer disagrees with. */
 export const MAX_BIAS = 2 * RAD
+/** The gyro bias is learned in flight only after flying straight this long (s): turning slower than this by the GPS track
+ *  and (looser: it still contains the bias) by the gyro, rad/s. In a turn, above all one that starts or reverses, the
+ *  GPS is a second behind and the leftover error would be learned as a bias that bends the horizon for minutes after. */
+const STRAIGHT_S = 3
+const STRAIGHT_GPS_RATE = 3 * RAD
+const STRAIGHT_GYRO_RATE = 4.5 * RAD
+/** The measured vertical must oppose the estimate this long (s) before the filter starts again from it. A push-over
+ *  near weightlessness leaves almost no gravity to measure, and one such sample turned the picture upside down. */
+const OPPOSED_S = 1
 /** Seconds of full-trust correction before the attitude counts as aligned. */
 export const ALIGN_SECONDS = 4
 /** Ground run used for the mount-yaw measurement: below ~68 kt (before rotation), GPS speed changing by more than
@@ -304,9 +315,12 @@ function updateBias(s: AttitudeState, standing: boolean, wx: number, wy: number,
     const kb = Math.min(1, dt / 10)
     s.bx += wx * kb; s.by += wy * kb; s.bz += wz * kb
   }
-  if (v > YAW_AID_MIN_MPS && tr - tr === 0) {
-    // World down in body = -u. Rate about it (right turn positive).
-    const yawRate = -(wx * s.ux + wy * s.uy + wz * s.uz)
+  // World down in body = -u. Rate about it (right turn positive).
+  const yawRate = -(wx * s.ux + wy * s.uy + wz * s.uz)
+  // (An unknown track rate is NaN: compares false, the gyro decides alone.)
+  const turning = Math.abs(yawRate) > STRAIGHT_GYRO_RATE || Math.abs(tr) > STRAIGHT_GPS_RATE
+  s.straight = turning ? 0 : s.straight + dt
+  if (v > YAW_AID_MIN_MPS && tr - tr === 0 && s.straight > STRAIGHT_S) {
     const e = (yawRate - tr) * K_YAW * dt
     s.bx -= e * s.ux; s.by -= e * s.uy; s.bz -= e * s.uz
   }
@@ -401,12 +415,14 @@ export function attitudeStep(
   if (trust > 0) {
     const mx = cx / cn, my = cy / cn, mz = cz / cn
     const agree = mx * s.ux + my * s.uy + mz * s.uz
-    if (trust > 0.5 && agree < 0) {
-      // More than 90 degrees off a trusted 1 g reading: the estimate is wrong, not the aircraft (no flight holds
+    s.opposed = trust > 0.5 && agree < 0 ? s.opposed + dt : 0
+    if (s.opposed > OPPOSED_S) {
+      // More than 90 degrees off a trusted 1 g reading, and staying there: the estimate is wrong, not the aircraft (no flight holds
       // the apparent vertical that far from the true one). The cross product vanishes near 180 degrees, so the
       // correction alone would sit there: start again from the measurement.
       s.ux = mx; s.uy = my; s.uz = mz
       s.aligned = 0
+      s.opposed = 0
     } else if (trust > 0.5 && s.still > 2 && agree < STILL_REALIGN_COS) {
       // Still (not turning) and far off: the estimate drifted or the device was moved without the gyro seeing it.
       // Re-align fast (and say so) instead of creeping back over a minute with a confident wrong picture.
@@ -418,7 +434,7 @@ export function attitudeStep(
   }
   const aligning = s.aligned < ALIGN_SECONDS
   const kp = (aligning ? KP_ALIGN : KP_RUN) * trust
-  if (!aligning && trust > 0) {
+  if (!aligning && trust > 0 && s.straight > STRAIGHT_S) {
     s.bx -= KI * trust * ex * dt
     s.by -= KI * trust * ey * dt
     s.bz -= KI * trust * ez * dt
