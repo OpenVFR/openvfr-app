@@ -32,6 +32,7 @@ import { Hono, type MiddlewareHandler } from 'hono'
 import { auth, TRUSTED_ORIGINS, ADMIN_APP_ORIGIN } from './auth.js'
 import { ACCESS_CONFIG, createAccessVerifier } from './accessJwt.js'
 import { pool } from './db.js'
+import { adminSessionUsable } from './adminSessionGuard.js'
 import { revokeAssistantTokens } from './assistantAccess.js'
 import { invalidateCountries } from './countries.js'
 import { EUROPEAN_REGIONS, isSupportedRegion } from '@open-vfr/shared/regions'
@@ -90,6 +91,11 @@ const requireAdmin: MiddlewareHandler<AdminEnv> = async (c, next) => {
     const pk = await pool.query('SELECT 1 FROM ba_passkey WHERE "userId" = $1 LIMIT 1', [id])
     if (!pk.rowCount) {
       return c.json({ error: 'Register a passkey on this account first', code: 'passkey_required' }, 403)
+    }
+    // The session itself must come from a passkey sign-in: one made by an email code before the role was granted would
+    // otherwise pass on the strength of a passkey registered since.
+    if (!adminSessionUsable((session.session as { signInMethod?: unknown }).signInMethod)) {
+      return c.json({ error: 'Sign in again with your passkey', code: 'reauth_required' }, 403)
     }
   }
 

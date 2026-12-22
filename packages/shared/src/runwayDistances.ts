@@ -16,7 +16,7 @@
  *
  * Decisions (runway length checks, fuel-stop and destination filters) use
  * the end's TORA for take-off and LDA for landing when published, else the
- * strip-level value, else the runway length (`runwayAvailable`).
+ * strip-level value, else the runway length (`runwayAvailable`; the checks use each runway's shortest end).
  */
 
 export interface DeclaredDistances {
@@ -143,7 +143,7 @@ export type DistanceSource = 'end' | 'strip' | 'other-end' | 'length'
 
 export interface RunwayAvailable {
   distanceM: number
-  /** End the distance is for (the best end); null when it applies to the runway as a whole. */
+  /** End the distance is for (the end runwayAvailable picked); null when it applies to the runway as a whole. */
   end:       string | null
   source:    DistanceSource
   /** 'TORA' / 'LDA' when a declared distance was used, null for the plain length. */
@@ -175,20 +175,31 @@ export function runwayInfoFromProps(raw: Record<string, unknown>): RunwayInfo {
   return info
 }
 
+/** Which end a decision uses: the shortest (the direction is not known, so every end must do) or the longest. */
+export type EndPick = 'shortest' | 'longest'
+
 /**
- * Distance available on a runway for an operation, in the best direction: the longest end TORA (take-off) / LDA (landing).
- * An end without a value of its own uses the strip-level value, else the shortest value another end publishes, and the
- * runway length only when no end publishes that kind at all; for landing, an end with a displaced threshold and no LDA
- * uses that value minus the displacement. Distance 0 when nothing is known.
+ * Distance available on a runway for an operation at the end `pick` chooses, by TORA (take-off) / LDA (landing).
+ * The runway checks use 'shortest': the wind, and so the direction, is not known when planning, so the shortest end must be
+ * sufficient. An end without a value of its own uses the strip-level value, else the shortest value another end publishes,
+ * and the runway length only when no end publishes that kind at all; for landing, an end with a displaced threshold and no
+ * LDA uses that value minus the displacement (which can be 0 m: a computed distance, unlike "nothing known", see
+ * runwayDistanceKnown). Distance 0 also when nothing is known.
  */
-export function runwayAvailable(r: RunwayInfo, op: RunwayOp): RunwayAvailable {
+export function runwayAvailable(r: RunwayInfo, op: RunwayOp, pick: EndPick): RunwayAvailable {
   const fallback = runwayFallback(r, op)
-  let best: RunwayAvailable | null = null
+  let chosen: RunwayAvailable | null = null
   for (const e of r.ends ?? []) {
     const cand = endAvailable(e, op, fallback)
-    if (!best || cand.distanceM > best.distanceM) best = cand
+    if (!chosen || (pick === 'shortest' ? cand.distanceM < chosen.distanceM : cand.distanceM > chosen.distanceM)) chosen = cand
   }
-  return best ?? fallback
+  return chosen ?? fallback
+}
+
+/** True when the runway has any distance for the operation (a declared distance or a length): then a runwayAvailable of
+ *  0 m is a computed shortfall, not missing data. */
+export function runwayDistanceKnown(r: RunwayInfo, op: RunwayOp): boolean {
+  return runwayFallback(r, op).distanceM > 0
 }
 
 const ownM = (e: RunwayEndInfo, op: RunwayOp): number | undefined => (op === 'takeoff' ? e.toraM : e.ldaM)
@@ -216,9 +227,10 @@ function endAvailable(e: RunwayEndInfo, op: RunwayOp, fallback: RunwayAvailable)
 
 /** Distance available for both take-off and landing (the smaller of the two): for "shortest runway I accept" filters. */
 export function runwayUsableM(r: RunwayInfo): number {
-  if (!r.ends?.length) return Math.min(runwayAvailable(r, 'takeoff').distanceM, runwayAvailable(r, 'landing').distanceM)
+  if (!r.ends?.length) return Math.min(runwayFallback(r, 'takeoff').distanceM, runwayFallback(r, 'landing').distanceM)
   // Per end: take-off and landing in the SAME direction (the best end's TORA paired with the other end's LDA is no
-  // runway anyone can use both ways). The fallbacks come from the whole runway, as in runwayAvailable.
+  // runway anyone can use both ways). The fallbacks come from the whole runway, as in runwayAvailable. The best such end:
+  // these filters ask whether the runway can be used at all, not whether every direction can.
   const toFall = runwayFallback(r, 'takeoff'), ldgFall = runwayFallback(r, 'landing')
   let best = 0
   for (const e of r.ends) {

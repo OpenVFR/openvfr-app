@@ -449,6 +449,23 @@ second factor, in one of two modes:
   correct email code is answered like a wrong one). Bootstrap: sign in by
   OTP, register a passkey, *then* grant the role. Lost the passkey? Demote
   (`SET role = 'user'`), sign in by OTP, register a new passkey, promote again.
+  The admin API also checks the session itself: only a session created by a
+  passkey sign-in is accepted (`ba_session."signInMethod" = 'passkey'`), and
+  an admin can add a passkey only from such a session. After granting the
+  role, sign in once more with the passkey. Sessions from before this check
+  (migration `20261221000000`) need that too.
+
+  When you grant the role (also when promoting again after a lost passkey),
+  first make sure every passkey on the account is the owner's, and end the
+  account's other sessions: a passkey someone else registered while they had
+  the mailbox would sign in as a valid admin, and nothing can tell it apart.
+
+  ```sql
+  SELECT id, name, "createdAt", "deviceType" FROM ba_passkey WHERE "userId" = '<id>';
+  DELETE FROM ba_passkey WHERE id = '<unknown passkey id>';
+  DELETE FROM ba_session WHERE "userId" = '<id>';
+  UPDATE ba_user SET role = 'admin' WHERE id = '<id>';
+  ```
 - **Cloudflare Access.** If the admin UI and `/api/admin/*` sit behind a
   Cloudflare Access application, set `CF_ACCESS_TEAM_DOMAIN` (e.g.
   `myteam.cloudflareaccess.com`) and `CF_ACCESS_AUD` (the application's

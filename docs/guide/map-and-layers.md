@@ -129,10 +129,12 @@ On native the same switches are in the **Map display** sheet:
 ## Terrain colour
 
 An experimental overlay that colours the terrain by how far it is below a
-reference altitude (default 2,000 ft): red under 500 ft below, orange
-500 to 1,000 ft below, yellow 1,000 to 1,500 ft below, green more than
-1,500 ft below. Once you are flying the reference follows your GPS
-altitude. Use it as a hint, not as a clearance tool.
+reference altitude (default 2,000 ft), as a smooth gradient rather than
+fixed bands: green where the ground is 1,500 ft below the reference,
+yellow at 1,000 ft below, orange at 500 ft below and red at the reference
+altitude and above, with the colours blending in between. Lower ground
+fades out towards sea level. Once you are flying the reference follows
+your GPS altitude. Use it as a hint, not as a clearance tool.
 
 ## What you can tap
 

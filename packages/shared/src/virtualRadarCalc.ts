@@ -40,7 +40,7 @@
  */
 
 import { resolveMsaMargins, type MsaMargins } from './msaMargins'
-import { mefCellAt, mefFtAt, segmentStripMaxFt, waypointCapMaxFt, type MefGrid } from './mefGrid'
+import { mefCellAt, segmentStripMaxFt, waypointCapMaxFt, type MefGrid } from './mefGrid'
 import along from '@turf/along'
 import length from '@turf/length'
 import booleanIntersects from '@turf/boolean-intersects'
@@ -1222,6 +1222,11 @@ export function coordinateAlongRouteNm(
  * MSA = max(terrain + terrain clearance, obstacle tip + obstacle clearance).
  * Margins: see msaMargins.ts.
  *
+ * msaFt 0 means UNKNOWN ground (no grid value and no elevation for the
+ * sample, no obstacle): callers must treat it as "no MSA", never as 0 ft.
+ * Known ground at or below sea level (open sea, a polder) gets
+ * max(0, terrain) + terrain clearance, so over water the MSA is the clearance.
+ *
  * The corridor is sampled along the route distance axis rather than laterally
  * because we only have elevation data along the centreline.  For a proper
  * lateral scan the user would need a full DEM raster (Phase 2 deferred task).
@@ -1249,16 +1254,22 @@ export function computeMsaProfile(
     // (see corridorTerrainAlongRoute): the step lookup and the line drawn
     // between two samples then never fall below what lies in between.
     let lo: number, hi: number, maxElev: number
+    // Whether the ground HERE is known: a grid value for this stretch, or this sample's own elevation (a gap the grid settled
+    // as sea is known: 0 ft). Only then does low ground (sea, at or below 0 ft) get the terrain clearance; a neighbour's
+    // value does not make an unknown sample known (higher neighbours still raise maxElev).
+    let known: boolean
     if (corridor != null) {
       lo = terrainPts[i - 1]?.distNm ?? pt.distNm
       hi = terrainPts[i + 1]?.distNm ?? pt.distNm
       maxElev = Math.max(corridor, pt.elevFt)
+      known = true
     } else {
       // No grid: nothing is known beside the track, so stay conservative and
       // take the centreline maximum within the abeam distance along it.
       lo = pt.distNm - m.abeamNm
       hi = pt.distNm + m.abeamNm
       maxElev = 0
+      known = !pt.noData
       for (const q of terrainPts) {
         if (q.distNm >= lo && q.distNm <= hi && q.elevFt > maxElev) maxElev = q.elevFt
       }
@@ -1269,13 +1280,11 @@ export function computeMsaProfile(
       if (o.elevationFt > maxTip) maxTip = o.elevationFt
     }
 
-    // Round up to the next 100 ft for a conventional MSA presentation.
-    const forTerrain  = maxElev > 0 ? maxElev + m.terrainClearanceFt : 0
+    // Round up to the next 100 ft for a conventional MSA presentation. Known ground at or below 0 ft gets the terrain
+    // clearance above 0 ft; ground nothing is known about gives 0 (unknown).
+    const forTerrain  = maxElev > 0 || known ? Math.max(0, maxElev) + m.terrainClearanceFt : 0
     const forObstacle = maxTip  > 0 ? maxTip  + m.obstacleClearanceFt : 0
     const rawMsa = Math.max(forTerrain, forObstacle)
-
-    // Terrain <= 0 ft (open ocean / flat estuary) with no obstacle: emit 0 so
-    // the chart can filter it out.
     return { distNm: pt.distNm, msaFt: rawMsa > 0 ? Math.ceil(rawMsa / 100) * 100 : 0 }
   })
 }
@@ -1355,7 +1364,7 @@ export function corridorTerrainAlongRoute(
  * strip and in the FULL circle of `abeamNm` around both its ends, + terrain
  * clearance, and obstacles within the abeam distance of the leg or of its
  * ends (by route distance, as listed in the profile), + obstacle clearance;
- * rounded up to 100 ft. 0 without grid data.
+ * rounded up to 100 ft (sea, 0 ft, still gets the terrain clearance). 0 without grid data.
  *
  * The leg MSA (labels, "leg below MSA") takes the max of this and the
  * per-sample figures, so it covers what a circle around every point of the
@@ -1388,7 +1397,8 @@ export function legCorridorMsaFt(
       if (o.distNm < wpDist[k]! - m.abeamNm || o.distNm > wpDist[k + 1]! + m.abeamNm) continue
       if (o.elevationFt > tip) tip = o.elevationFt
     }
-    const raw = Math.max(terrain != null && terrain > 0 ? terrain + m.terrainClearanceFt : 0, tip > 0 ? tip + m.obstacleClearanceFt : 0)
+    // a grid value is known ground: sea (0 ft) still gets the terrain clearance; no grid value, nothing
+    const raw = Math.max(terrain != null ? Math.max(0, terrain) + m.terrainClearanceFt : 0, tip > 0 ? tip + m.obstacleClearanceFt : 0)
     out.push(raw > 0 ? Math.ceil(raw / 100) * 100 : 0)
   }
   return out
@@ -1427,13 +1437,20 @@ export function terrainForMsa(
   for (let i = 0; i < n; i++) {
     const distNm = Math.round((totalNm * i) / (n - 1) * 100) / 100
     const c = coordinateAlongRouteNm(waypoints, distNm)
-    let ft = 0
-    for (const g of grids) { const v = mefFtAt(g, c.lat, c.lng); if (v != null && v > ft) ft = v }
-    pts.push({ distNm, elevFt: ft })
+    // Known only where a grid says land (its cell maximum) or open sea (0 ft); outside every grid, or a no-data cell of a grid
+    // built without the land mask, is unknown ground (noData), never sea.
+    let ft = 0, known = false
+    for (const g of grids) {
+      const cell = mefCellAt(g, c.lat, c.lng)
+      if (cell.kind === 'land') { known = true; if (cell.ft > ft) ft = cell.ft }
+      else if (cell.kind === 'sea') known = true
+    }
+    pts.push(known ? { distNm, elevFt: ft } : { distNm, elevFt: 0, noData: true })
   }
   const corridorFt = corridorTerrainAlongRoute(waypoints, pts, grids, margins)
-  // No cell anywhere on the route (outside the grid): nothing to base an MSA on.
-  if (!pts.some((p) => p.elevFt > 0) && !corridorFt.some((v) => v != null && v > 0)) return { pts: [], corridorFt: [], fromGridOnly: false }
+  // Nothing known anywhere on the route (it lies outside the grids): nothing to base an MSA on. A route over known sea only
+  // (every value 0 ft) still gets one.
+  if (!pts.some((p) => !p.noData) && !corridorFt.some((v) => v != null)) return { pts: [], corridorFt: [], fromGridOnly: false }
   return { pts, corridorFt, fromGridOnly: true }
 }
 

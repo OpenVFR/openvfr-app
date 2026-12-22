@@ -17,6 +17,32 @@ import { APIError } from 'better-auth/api'
 /** The only routes that may create a session for an admin in passkey mode. */
 export const ADMIN_SESSION_PATHS: ReadonlySet<string> = new Set(['/passkey/verify-authentication'])
 
+/** What a new session records as `signInMethod`: 'passkey' for a passkey sign-in, else the route (or 'unknown'). */
+export function signInMethodOf(path: string | undefined): string {
+  if (path && ADMIN_SESSION_PATHS.has(path)) return 'passkey'
+  return path || 'unknown'
+}
+
+/** Whether a session may be used for the admin API in passkey mode: only one a passkey sign-in created. A session from
+ *  an email code made before the account became an admin is refused, whatever passkeys the account has now. */
+export function adminSessionUsable(signInMethod: unknown): boolean {
+  return signInMethod === 'passkey'
+}
+
+/**
+ * Throws when an admin tries to register a passkey from a session that did not come from a passkey sign-in
+ * (passkey mode). Otherwise a session made by an email code before the account became an admin could register an
+ * intruder's passkey, sign in with it and pass the admin check: an email code alone would be enough after all. The
+ * bootstrap and lost-passkey steps register the passkey BEFORE the role is granted, so they are not affected.
+ */
+export async function assertPasskeyRegistrationAllowed(
+  userId: string | undefined, signInMethod: unknown, roleOf: RoleLookup,
+): Promise<void> {
+  if (!userId || adminSessionUsable(signInMethod)) return
+  if ((await roleOf(userId)) !== 'admin') return
+  throw APIError.from('FORBIDDEN', { message: 'An admin adds a passkey only from a passkey sign-in', code: 'PASSKEY_SIGN_IN_REQUIRED' })
+}
+
 export type RoleLookup = (userId: string) => Promise<string | null | undefined>
 
 /**

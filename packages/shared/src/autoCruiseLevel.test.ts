@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { requiredLegAltFt, newLegsAfterChange, autoLevelMessage } from './autoCruiseLevel'
+import { knownLegElevations, requiredLegAltFt, newLegsAfterChange, autoLevelMessage } from './autoCruiseLevel'
 
 describe('requiredLegAltFt', () => {
-  it('is 0 with nothing to clear', () => {
-    expect(requiredLegAltFt([0, 0], [])).toBe(0)
+  it('sea-level terrain still needs the terrain clearance; nothing at all needs nothing', () => {
+    expect(requiredLegAltFt([0, 0], [])).toBe(800)
+    expect(requiredLegAltFt([-3], [])).toBe(800)
     expect(requiredLegAltFt([], [])).toBe(0)
   })
   it('rounds terrain up to 100 ft and adds 800 ft', () => {
@@ -43,3 +44,15 @@ describe('autoLevelMessage', () => {
     expect(autoLevelMessage('ESSB', 'WP2', 3500)).toBe('ESSB \u2192 WP2 raised to 3,500 ft for terrain/obstacle clearance')
   })
 })
+
+describe('knownLegElevations', () => {
+  it('a leg with only gaps gives no terrain, so nothing is required (no 800 ft from unknown ground)', () => {
+    const gaps = [{ elevFt: 0, noData: true }, { elevFt: 0, noData: true }]
+    expect(knownLegElevations(gaps, [null, null])).toEqual([])
+    expect(requiredLegAltFt(knownLegElevations(gaps, [null, null]), [])).toBe(0)
+  })
+  it('keeps known sea, a gap with a corridor value and a gap filled higher by its neighbours', () => {
+    expect(knownLegElevations([{ elevFt: 0 }, { elevFt: 0, noData: true }, { elevFt: 600, noData: true }], [null, 300, null])).toEqual([0, 300, 600])
+  })
+})
+

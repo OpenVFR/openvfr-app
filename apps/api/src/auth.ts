@@ -21,7 +21,7 @@ import { sendEmail }  from './mailer.js'
 import { assistantClientName } from './assistantAccess.js'
 import { pool }        from './db.js'
 import { ACCESS_CONFIG } from './accessJwt.js'
-import { assertAdminSessionAllowed } from './adminSessionGuard.js'
+import { assertAdminSessionAllowed, assertPasskeyRegistrationAllowed, signInMethodOf } from './adminSessionGuard.js'
 import { RateLimiter, limitFromEnv } from './rateLimiter.js'
 import { UNUSED_AUTH_PATHS } from './authDisabledPaths.js'
 
@@ -285,6 +285,10 @@ export const auth = betterAuth({
         if (isReviewAccountEmail(session?.user.email)) {
           throw APIError.from('FORBIDDEN', { message: 'Passkeys are disabled for this account', code: 'PASSKEY_DISABLED' })
         }
+        // Passkey mode: an admin registers a further passkey only from a passkey session (adminSessionGuard.ts).
+        if (!ACCESS_CONFIG) {
+          await assertPasskeyRegistrationAllowed(session?.user.id, (session?.session as { signInMethod?: unknown } | undefined)?.signInMethod, adminRole)
+        }
       }
       if (ctx.path === '/email-otp/send-verification-otp') {
         const email = (ctx.body as { email?: unknown } | undefined)?.email
@@ -397,15 +401,18 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
     additionalFields: {
       client: { type: 'string', required: false, input: false },
+      // 'passkey' or the route that created the session (adminSessionGuard.signInMethodOf); the admin API needs 'passkey'.
+      signInMethod: { type: 'string', required: false, input: false },
     },
   },
   databaseHooks: {
     session: {
       create: {
         before: async (session, ctx) => {
-          // Passkey mode: an admin session only from a passkey sign-in (see hooks.before above and adminSessionGuard.ts).
+          // Passkey mode: an admin session only from a passkey sign-in (adminSessionGuard.ts); every session records how it was signed in.
           if (!ACCESS_CONFIG) await assertAdminSessionAllowed(session.userId, ctx?.path, adminRole)
-          return nativeSession(session, ctx)
+          const withMethod = { ...session, signInMethod: signInMethodOf(ctx?.path) }
+          return nativeSession(withMethod, ctx) ?? { data: withMethod }
         },
       },
     },

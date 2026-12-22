@@ -20,8 +20,8 @@ export const OBSTACLE_CLEARANCE_FT = DEFAULT_MSA_MARGINS.obstacleClearanceFt
 const roundUp100 = (ft: number) => Math.ceil(ft / 100) * 100
 
 /** Lowest altitude (ft AMSL, multiple of 100) that clears the terrain and
- *  obstacles given. 0 when there is nothing to clear (sea-level leg, no
- *  obstacles). */
+ *  obstacles given. Terrain at or below sea level still needs the terrain
+ *  clearance (as the MSA); 0 only without any terrain sample and obstacle. */
 export function requiredLegAltFt(
   terrainElevFt: readonly number[],
   obstacleTipFt: readonly number[],
@@ -32,9 +32,27 @@ export function requiredLegAltFt(
   for (const e of terrainElevFt) if (e > maxTerrain) maxTerrain = e
   let maxObstacle = 0
   for (const t of obstacleTipFt) if (t > maxObstacle) maxObstacle = t
-  const forTerrain  = maxTerrain  > 0 ? roundUp100(maxTerrain)  + m.terrainClearanceFt  : 0
+  const forTerrain  = terrainElevFt.length > 0 ? roundUp100(maxTerrain) + m.terrainClearanceFt : 0
   const forObstacle = maxObstacle > 0 ? roundUp100(maxObstacle) + m.obstacleClearanceFt : 0
   return Math.max(forTerrain, forObstacle)
+}
+
+/**
+ * The terrain elevations of a leg for requiredLegAltFt: each sample's height or its corridor maximum, without the samples
+ * nothing is known about (a gap, `noData`, with no corridor value). Their stand-in 0 ft would read as known sea and give a
+ * leg with no data the sea clearance; a gap the neighbours filled with a higher value is kept (it is an upper bound).
+ */
+export function knownLegElevations(
+  pts: readonly { elevFt: number; noData?: boolean }[],
+  corridorFt: readonly (number | null | undefined)[],
+): number[] {
+  const out: number[] = []
+  pts.forEach((p, i) => {
+    const corridor = corridorFt[i]
+    if (p.noData && corridor == null && !(p.elevFt > 0)) return
+    out.push(Math.max(p.elevFt, corridor ?? 0))
+  })
+  return out
 }
 
 const samePos = (a: RouteWaypoint, b: RouteWaypoint) => a.lat === b.lat && a.lng === b.lng

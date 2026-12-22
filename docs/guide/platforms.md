@@ -24,7 +24,7 @@ Legend: **Yes** = available, **Partial** = available with differences
 |---|---|---|---|
 | Airspace, aerodromes, runways, navaids, waypoints, obstacles, landmarks | Yes | Yes | Same layer groups. |
 | Terrain: land use, hillshade, contour lines | Yes | Yes | |
-| Terrain colour bands (relative to a reference altitude) | Yes | Yes | Marked experimental on native. |
+| Terrain colour (a gradient relative to a reference altitude) | Yes | Yes | Marked experimental on native. |
 | Wind arrows | Yes | Yes | |
 | Air traffic (ADS-B and glider/FLARM sources) | Yes | Yes | |
 | Traffic vertical filter (hide traffic far above/below you) | Yes | Yes | A slider under Air traffic: Layers on web, Map display on native. Applies in flying mode; all traffic shows otherwise. |

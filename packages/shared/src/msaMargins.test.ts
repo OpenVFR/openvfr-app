@@ -29,8 +29,10 @@ describe('computeMsaProfile margins', () => {
     expect(m[2].msaFt).toBe(3700)   // 2650 + 1000 = 3650 -> 3700
     expect(m[0].msaFt).toBe(900)
   })
-  it('sea level with no obstacle stays 0', () => {
-    expect(computeMsaProfile([{ distNm: 0, elevFt: 0 }])[0].msaFt).toBe(0)
+  it('known sea gets the terrain clearance; unknown ground stays 0 (unknown)', () => {
+    expect(computeMsaProfile([{ distNm: 0, elevFt: 0 }])[0].msaFt).toBe(800)
+    expect(computeMsaProfile([{ distNm: 0, elevFt: 0 }], null, [], [0])[0].msaFt).toBe(800)      // the grid says sea
+    expect(computeMsaProfile([{ distNm: 0, elevFt: 0, noData: true }])[0].msaFt).toBe(0)
   })
 })
 

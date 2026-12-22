@@ -93,7 +93,8 @@ All speeds are indicated airspeed (IAS) in knots, fuel is in litres.
   The scaled distance is compared with the runway's declared distances
   when published (TORA for take-off, LDA for landing, per runway end when
   the ends differ, so a displaced threshold counts), otherwise with its
-  length.
+  length. As the wind is not known when planning, a runway counts with
+  its shorter end.
   The pre-flight check warns when the best runway at the departure,
   destination or a fuel stop is shorter, and fuel-stop suggestions skip
   aerodromes where the aircraft could not land and take off again. 0 means

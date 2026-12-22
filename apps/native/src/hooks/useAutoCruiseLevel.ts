@@ -15,7 +15,7 @@ import { useEffect, useRef } from 'react'
 import { buildVirtualRadarProfile, terrainAt, terrainForMsa } from '@open-vfr/shared/virtualRadarCalc'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
 import { useMefGrids } from './useMefGrids'
-import { requiredLegAltFt, newLegsAfterChange, autoLevelMessage } from '@open-vfr/shared/autoCruiseLevel'
+import { requiredLegAltFt, knownLegElevations, newLegsAfterChange, autoLevelMessage } from '@open-vfr/shared/autoCruiseLevel'
 import { resolveMsaMargins, type MsaMargins } from '@open-vfr/shared/msaMargins'
 import { obstacleTipsForMsa } from '@open-vfr/shared/obstacleHeights'
 import { API_BASE } from '../config'
@@ -72,7 +72,7 @@ export function useAutoCruiseLevel(opts: {
         const tt = terrainForMsa(legWps, terrain, latest.current.mefGrids, latest.current.msaMargins, true)
         const tips = obstacleTipsForMsa(profile.obstacles, profile.landmarks, (d) => terrainAt(tt.pts, d)).map((o) => o.elevationFt)
         // Corridor maximum (offline grid) as well as the centreline, like the chart's MSA.
-        const elev = tt.pts.map((p, i) => Math.max(p.elevFt, tt.corridorFt[i] ?? 0))
+        const elev = knownLegElevations(tt.pts, tt.corridorFt)          // no data at all: nothing to raise the leg for
         const required = requiredLegAltFt(elev, tips, latest.current.msaMargins)
         const { legOverrides, defaultAltFt, onNotice, setLegOverride } = latest.current
         const planned = legOverrides[legIndex]?.altFt ?? defaultAltFt

@@ -15,7 +15,7 @@
  * tables for the day's mass and conditions decide.
  */
 import type { AircraftProfileDocType } from './types'
-import { runwayAvailable, runwayInfoFromProps, type RunwayAvailable, type RunwayInfo, type RunwayOp } from './runwayDistances'
+import { runwayAvailable, runwayDistanceKnown, runwayInfoFromProps, type RunwayAvailable, type RunwayInfo, type RunwayOp } from './runwayDistances'
 
 export type { RunwayInfo, RunwayOp } from './runwayDistances'
 
@@ -75,8 +75,10 @@ export interface RunwayFit {
 /**
  * Best runway at an aerodrome for an operation: the one with the most
  * distance to spare against what this aircraft needs on its surface. The
- * distance is the end's TORA (take-off) / LDA (landing) when published, else
- * the strip-level value, else the length (runwayAvailable). Null when the
+ * distance is that runway's SHORTEST end (the direction is not known when
+ * planning, so it must be sufficient): the end's TORA
+ * (take-off) / LDA (landing) when published, else the strip-level value,
+ * else the length. Null when the
  * profile has no distance for the operation or no runway has a distance.
  */
 export function bestRunwayFit(
@@ -88,8 +90,9 @@ export function bestRunwayFit(
 ): RunwayFit | null {
   let best: RunwayFit | null = null
   for (const r of runways) {
-    const available = runwayAvailable(r, op)
-    if (!(available.distanceM > 0)) continue
+    // The direction is not known when planning: the shortest end must be sufficient.
+    if (!runwayDistanceKnown(r, op)) continue                 // no distance at all; a computed 0 m end is a shortfall
+    const available = runwayAvailable(r, op, 'shortest')
     const req = requiredDistanceM(profile, op, { elevationFt, surface: r.surface, tempC })
     if (req == null) return null
     const fit: RunwayFit = { op, requiredM: req, runway: r, available, ok: available.distanceM >= req }

@@ -137,3 +137,31 @@ describe('gaps elsewhere', () => {
     expect(out.filter((q) => q.noData).map((q) => Math.round(q.distNm))).toEqual([5, 6, 7])
   })
 })
+
+describe('MSA over known sea and over unknown ground (grid only: the elevation fetch failed)', () => {
+  const g = grid()
+  it('a route over the grid\'s open sea only still gets an MSA: the terrain clearance', () => {
+    const sea = [{ lat: 60, lng: 15.25, name: 'S1' }, { lat: 60, lng: 15.35, name: 'S2' }]
+    const t = terrainForMsa(sea, [], [g], null, true)
+    expect(t.pts.length).toBeGreaterThan(0)
+    expect(t.pts.every((p) => !p.noData && p.elevFt === 0)).toBe(true)
+    // never 0 (unknown); at least the clearance over the sea (land within the abeam distance raises it)
+    expect(computeMsaProfile(t.pts, null, [], t.corridorFt).every((p) => p.msaFt >= 800)).toBe(true)
+    expect(computeMsaProfile(t.pts.map((p) => ({ ...p })), { abeamNm: 0.5 }).every((p) => p.msaFt === 800)).toBe(true)   // no corridor, sea only
+  })
+  it('the stretch of a route outside every grid is unknown (noData, MSA 0), never sea', () => {
+    const leaving = [{ lat: 60, lng: 15.25, name: 'S' }, { lat: 60, lng: 15.9, name: 'OUT' }]
+    const t = terrainForMsa(leaving, [], [g], null, true)
+    const outside = t.pts.filter((p) => p.distNm > at(15.55))
+    expect(outside.length).toBeGreaterThan(0)
+    expect(outside.every((p) => p.noData)).toBe(true)
+    const msa = computeMsaProfile(t.pts, null, [], t.corridorFt)
+    const lastOut = msa[msa.length - 1]!
+    expect(lastOut.msaFt).toBe(0)
+    expect(terrainForMsa([{ lat: 61, lng: 16, name: 'X' }, { lat: 61, lng: 16.3, name: 'Y' }], [], [g], null, true).pts).toEqual([])   // nothing known at all
+  })
+  it('an unknown sample next to known sea stays unknown', () => {
+    const pts: TerrainPoint[] = [{ distNm: 0, elevFt: 0 }, { distNm: 1, elevFt: 0, noData: true }]
+    expect(computeMsaProfile(pts).map((p) => p.msaFt)).toEqual([800, 0])
+  })
+})

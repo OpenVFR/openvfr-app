@@ -57,14 +57,16 @@ describe('runway fit', () => {
         { designator: '27', declared_distances: { tora: 560, lda: 500 }, displaced_m: 100 },
       ],
     }] } }] })
-    // Sea level, paved: landing 350 x 1.43 = 501 m -> 09 (LDA 520) fits; take-off 400 x 1.33 = 532 -> 09 (TORA 600) fits.
-    expect(runwayShortfalls(p, [{ icao: 'ESXX', role: 'destination', ops: ['landing', 'takeoff'] }], ads)).toEqual([])
-    const f = bestRunwayFit(p, 'landing', ads.get('ESXX')!.runways, 0)!
-    expect(f.available).toEqual({ distanceM: 520, end: '09', source: 'end', kind: 'LDA' })
-    // Needs 551 m to land at 1,000 ft: the 600 m length would pass, the LDA does not.
+    // The wind (direction) is not known when planning: every end must do. Sea level, paved: landing needs 350 x 1.43 = 501 m:
+    // 09 (LDA 520) would, 27 (LDA 500) does not -> short; take-off 400 x 1.33 = 532: 09 600 and 27 560 both do.
+    const short0 = runwayShortfalls(p, [{ icao: 'ESXX', role: 'destination', ops: ['landing', 'takeoff'] }], ads)
+    expect(short0.map(x => [x.op, x.available.distanceM, x.available.end])).toEqual([['landing', 500, '27']])
+    const f = bestRunwayFit(p, 'takeoff', ads.get('ESXX')!.runways, 0)!
+    expect(f.available).toEqual({ distanceM: 560, end: '27', source: 'end', kind: 'TORA' })
+    // Needs 551 m to land at 1,000 ft: the 600 m length would pass, the shortest LDA does not.
     const short = runwayShortfalls(p, [{ icao: 'ESXX', role: 'destination', ops: ['landing'] }],
       new Map([['ESXX', { ...ads.get('ESXX')!, elevationFt: 1000 }]]))
-    expect(short.map(x => [x.op, x.available.distanceM, x.available.end])).toEqual([['landing', 520, '09']])
+    expect(short.map(x => [x.op, x.available.distanceM, x.available.end])).toEqual([['landing', 500, '27']])
   })
   it('falls back to the strip-level declared distance when no end has its own', () => {
     const ads = runwaysByIcao({ features: [{ properties: { icao: 'ESXX', elevation_ft: 0, runways: [{
@@ -75,3 +77,16 @@ describe('runway fit', () => {
     expect(short.map(x => [x.available.distanceM, x.available.source, x.available.kind])).toEqual([[450, 'strip', 'LDA']])
   })
 })
+
+describe('runway fit: a computed 0 m end', () => {
+  it('is reported as too short, not skipped as unknown', () => {
+    const p = { takeoffDist50ftM: 400, landingDist50ftM: 350 }
+    const rwys = [{ lengthM: 600, surface: 'ASPH', ends: [{ designator: '09', ldaM: 520 }, { designator: '27', displacedM: 700 }] }]
+    const fit = bestRunwayFit(p, 'landing', rwys, 0)!
+    expect(fit.ok).toBe(false)
+    expect(fit.available.distanceM).toBe(0)
+    expect(runwaysAllowStop(p, rwys, 0)).toBe(false)
+    expect(bestRunwayFit(p, 'landing', [{ lengthM: 0, surface: 'ASPH' }], 0)).toBeNull()      // nothing known: no verdict
+  })
+})
+

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   parseDeclaredDistances, displacedM, fmtDeclaredDistances, hasPerEndDistances,
-  runwayDeclaredLines, runwayInfoFromProps, runwayAvailable, runwayUsableM,
+  runwayDeclaredLines, runwayInfoFromProps, runwayAvailable, runwayDistanceKnown, runwayUsableM,
 } from './runwayDistances'
 
 const perEnd = {
@@ -65,32 +65,42 @@ describe('distances for decisions', () => {
   })
   it('take-off uses the best end TORA, landing the best end LDA', () => {
     const r = runwayInfoFromProps(perEnd)
-    expect(runwayAvailable(r, 'takeoff')).toEqual({ distanceM: 700, end: '27', source: 'end', kind: 'TORA' })
-    expect(runwayAvailable(r, 'landing')).toEqual({ distanceM: 625, end: '09', source: 'end', kind: 'LDA' })
+    expect(runwayAvailable(r, 'takeoff', 'longest')).toEqual({ distanceM: 700, end: '27', source: 'end', kind: 'TORA' })
+    expect(runwayAvailable(r, 'landing', 'longest')).toEqual({ distanceM: 625, end: '09', source: 'end', kind: 'LDA' })
     expect(runwayUsableM(r)).toBe(600)
     // an end without values of its own uses what the other end publishes, in both functions alike
     const oneEnd = { lengthM: 1000, surface: 'ASPH', ends: [{ designator: '09', toraM: 600, ldaM: 600 }, { designator: '27' }] }
-    expect(runwayAvailable(oneEnd, 'takeoff')).toEqual({ distanceM: 600, end: '09', source: 'end', kind: 'TORA' })
-    expect(runwayAvailable({ ...oneEnd, ends: [{ designator: '27' }, { designator: '09', ldaM: 600 }] }, 'takeoff').source).toBe('length')
+    expect(runwayAvailable(oneEnd, 'takeoff', 'longest')).toEqual({ distanceM: 600, end: '09', source: 'end', kind: 'TORA' })
+    expect(runwayAvailable({ ...oneEnd, ends: [{ designator: '27' }, { designator: '09', ldaM: 600 }] }, 'takeoff', 'longest').source).toBe('length')
     expect(runwayUsableM(oneEnd)).toBe(600)      // was 1000: end 27 alone fell back to the full length          // both ways in one direction: 09 gives 600 / 625, 27 gives 700 / 600 (never 27's TORA with 09's LDA)
   })
   it('an end without its own value falls back to the strip value, else the shortest another end publishes, never the length', () => {
     const r = runwayInfoFromProps({ length_m: 800, declared_distances: { tora: 620, lda: 600 },
       thresholds: [{ designator: '09', declared_distances: { tora: 640 } }, { designator: '27' }] })
-    expect(runwayAvailable(r, 'takeoff')).toEqual({ distanceM: 640, end: '09', source: 'end', kind: 'TORA' })
-    expect(runwayAvailable(r, 'landing')).toEqual({ distanceM: 600, end: null, source: 'strip', kind: 'LDA' })
+    expect(runwayAvailable(r, 'takeoff', 'longest')).toEqual({ distanceM: 640, end: '09', source: 'end', kind: 'TORA' })
+    expect(runwayAvailable(r, 'landing', 'longest')).toEqual({ distanceM: 600, end: null, source: 'strip', kind: 'LDA' })
     const noStrip = runwayInfoFromProps({ length_m: 900, thresholds: [{ designator: '09', declared_distances: { tora: 500 } }, { designator: '27', declared_distances: { lda: 700 } }] })
-    expect(runwayAvailable(noStrip, 'takeoff').distanceM).toBe(500)              // not the 900 m length for 27
+    expect(runwayAvailable(noStrip, 'takeoff', 'longest').distanceM).toBe(500)              // not the 900 m length for 27
   })
   it('a displaced threshold without an LDA shortens that end for landing', () => {
     const r = runwayInfoFromProps({ length_m: 700, thresholds: [{ designator: '09', displaced_m: 75 }, { designator: '27', displaced_m: 100 }] })
-    expect(runwayAvailable(r, 'landing')).toEqual({ distanceM: 625, end: '09', source: 'length', kind: null })
-    expect(runwayAvailable(r, 'takeoff').distanceM).toBe(700)
+    expect(runwayAvailable(r, 'landing', 'longest')).toEqual({ distanceM: 625, end: '09', source: 'length', kind: null })
+    expect(runwayAvailable(r, 'takeoff', 'longest').distanceM).toBe(700)
   })
   it('without declared distances it is the length', () => {
     const r = runwayInfoFromProps({ designator: '12/30', length_m: 900, surface: 'asph', thresholds: [{ designator: '12' }] })
     expect(r.surface).toBe('ASPH')
-    expect(runwayAvailable(r, 'landing')).toEqual({ distanceM: 900, end: null, source: 'length', kind: null })
-    expect(runwayAvailable(runwayInfoFromProps({}), 'takeoff').distanceM).toBe(0)
+    expect(runwayAvailable(r, 'landing', 'longest')).toEqual({ distanceM: 900, end: null, source: 'length', kind: null })
+    expect(runwayAvailable(runwayInfoFromProps({}), 'takeoff', 'longest').distanceM).toBe(0)
   })
 })
+
+describe('runwayAvailable: shortest end and unknown distances', () => {
+  it('the shortest end, also a computed 0 m, which is known data, not missing', () => {
+    const r = { lengthM: 600, surface: 'ASPH', ends: [{ designator: '09', ldaM: 520 }, { designator: '27', displacedM: 700 }] }
+    expect(runwayAvailable(r, 'landing', 'shortest').distanceM).toBe(0)        // 520 fallback - 700 displaced: an inconsistent source
+    expect(runwayDistanceKnown(r, 'landing')).toBe(true)
+    expect(runwayDistanceKnown(runwayInfoFromProps({}), 'landing')).toBe(false)
+  })
+})
+

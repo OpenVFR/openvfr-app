@@ -74,8 +74,8 @@ Full architecture reference: [`docs/architecture.md`](docs/architecture.md).
 - **Web app** is live in beta at [app.openvfr.org](https://app.openvfr.org),
   in **Sweden** and **Denmark**, before expanding to the rest of the Nordics
   (Finland, perhaps Norway) and other major European countries.
-- **Android and iOS** apps are in open beta:
-  [TestFlight](https://testflight.apple.com/join/vVKK3cUK) (iOS),
+- **iOS and Android** apps:
+  [App Store](https://apps.apple.com/app/id6808581880) (iOS),
   [Google Play](https://play.google.com/store/apps/details?id=org.openvfr.app)
   (Android).
 
