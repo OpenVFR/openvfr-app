@@ -177,6 +177,12 @@ expectCell('Show local time', 1, nativeVal('showLocalTime') ? 'on' : 'off', 'def
 expectCell('QNH source and QNH', 1, `${nativeVal('qnhAuto') ? 'automatic' : 'manual'}, ${nativeVal('qnhHpa')} hPa`, 'default');
 expectCell('BlueFly vario auto-connect', 1, nativeVal('varioAutoConnectId') === '' ? 'none' : nativeVal('varioAutoConnectId'), 'default');
 
+// Flight instrument
+expectCell('Flight instrument (turn indicator / attitude)', 1, nativeVal('instrumentEnabled') ? 'on' : 'off', 'default');
+expectCell('Flight instrument: instrument', 1, nativeVal('instrumentKind') === 'turn' ? 'GPS turn' : 'Attitude', 'default');
+expectCell('Flight instrument: place on the map', 1, nativeVal('instrumentPlaces') === '{}' ? 'bottom left' : nativeVal('instrumentPlaces'), 'default');
+expectCell('Flight instrument: level', 1, nativeVal('attitudeMount') === 'null' ? 'not set' : nativeVal('attitudeMount'), 'default');
+
 // Units default (shared): doc says NM / kt
 const units = read('packages/shared/src/units.ts').match(/DEFAULT_UNITS: Units = \{ distance: '(\w+)', speed: '(\w+)' \}/);
 if (units) {
@@ -205,8 +211,10 @@ const covered = new Set([
   'alertSuppressOnCourse', 'msaMargins', 'airspaceCeilingFt', 'terrainColorRefAltFt', 'useInternalBarometer',
   'showAltitudeAgl', 'showQnhOnPaltGauge', 'showLocalTime', 'showFlownTrail', 'trafficVertFilterFt', 'qnhHpa', 'qnhAuto', 'varioAutoConnectId', 'units',
   'voiceAlerts', 'voiceAdvisories', 'voiceLevel', 'voiceId',
+  'instrumentEnabled', 'instrumentKind', 'instrumentPlaces', 'attitudeMount',
   // Documented in prose / not a user-facing default:
   'homeAirfield', 'selectedAircraftId', 'alertAirspaceLevels', 'trajectoryNm', 'baroPromptSeen', 'mapOrientation', 'cruiseMapScale',
+  'instrumentShown', 'instrumentAcknowledged',   // shown / hidden in flight; the explanation has been read
   'onlineMapInFlight',   // Offline Data screen; documented in offline-and-data.md
 ]);
 for (const k of Object.keys(native)) {

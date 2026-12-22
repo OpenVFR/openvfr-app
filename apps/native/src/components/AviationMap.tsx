@@ -3759,6 +3759,7 @@ export const AviationMap = React.memo(function AviationMap({
     }
   }, [gpsPosition, clearAutoZoomPause])
 
+  const lastAvoidRef = useRef(followAvoid)
   useEffect(() => {
     if (!followGps || !gpsPosition) return
     // Course Up: the active leg points up; with no leg (no route, or still
@@ -3779,6 +3780,9 @@ export const AviationMap = React.memo(function AviationMap({
     // A box drawn over the map (the attitude indicator) is given from the view's bottom-left corner; in offset
     // coordinates (from the usable area's centre) the aircraft keeps clear of it.
     const av = followAvoid
+    // The instrument was dropped, shown or hidden: re-place the aircraft now. Waiting for the next follow step (15 mm
+    // of flight, a minute or more at cruise scale) would leave it hidden under an instrument dropped onto it.
+    if (lastAvoidRef.current !== av) { lastAvoidRef.current = av; lastFollowRef.current = null }
     // The usable area ends bleedBottom above the container's bottom edge, which `bottom` is measured from.
     const avoid = av ? {
       x0: -viewW / 2 + av.left, x1: -viewW / 2 + av.left + av.width,

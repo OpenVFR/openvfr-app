@@ -22,7 +22,7 @@ import {
 import type { GpsPosition } from '../utils/gpsTypes'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
-import { INSTRUMENT, FailCross, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
+import { INSTRUMENT, INSTRUMENT_HOLD_MS, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 const { BEZEL: FACE, MARK, SYMBOL, DEAD, RED } = INSTRUMENT
 
@@ -39,9 +39,13 @@ type Props = {
   /** Switch to the attitude indicator (absent when this device cannot show one). */
   onUseAttitude?: () => void
   onHide: () => void
+  /** Unlock the instrument so it can be dragged. */
+  onMove: () => void
+  /** Back to the default place (absent when it is there). */
+  onResetPlace?: () => void
 }
 
-export const TurnIndicator = memo(function TurnIndicator({ size, position, sourceLabel, onUseAttitude, onHide }: Props) {
+export const TurnIndicator = memo(function TurnIndicator({ size, position, sourceLabel, onUseAttitude, onHide, onMove, onResetPlace }: Props) {
   const fixesRef = useRef<readonly AidFix[]>([])
   const lastFixRef = useRef(0)
   const lastRateAtRef = useRef(0)
@@ -97,8 +101,10 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={() => setOpen(true)}
+        onLongPress={onMove}
+        delayLongPress={INSTRUMENT_HOLD_MS}
         accessibilityRole="button"
-        accessibilityLabel={`GPS turn indicator${label ? `, ${label}` : bank == null || Math.abs(bank) < 1 ? ', wings level' : `, ${Math.abs(bank)} degrees bank ${bank < 0 ? 'left' : 'right'}`}. Tap for options.`}
+        accessibilityLabel={`GPS turn indicator${label ? `, ${label}` : bank == null || Math.abs(bank) < 1 ? ', wings level' : `, ${Math.abs(bank)} degrees bank ${bank < 0 ? 'left' : 'right'}`}. Tap for options, hold to move.`}
         testID="turn-indicator"
       >
         <View style={{ width: size, height: size, borderRadius: r, overflow: 'hidden', backgroundColor: health === 'no-data' ? DEAD : FACE, borderWidth: 2, borderColor: 'rgb(60,64,70)' }}>
@@ -129,6 +135,8 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
       </TouchableOpacity>
       <TurnSheet open={open} onClose={() => setOpen(false)} health={health} sourceLabel={sourceLabel}
         onUseAttitude={onUseAttitude ? () => { setOpen(false); onUseAttitude() } : undefined}
+        onMove={() => { setOpen(false); onMove() }}
+        onResetPlace={onResetPlace ? () => { setOpen(false); onResetPlace() } : undefined}
         onHide={() => { setOpen(false); onHide() }} />
     </>
   )
@@ -174,9 +182,9 @@ function RearSymbol({ size }: { size: number }) {
   )
 }
 
-function TurnSheet({ open, onClose, health, sourceLabel, onUseAttitude, onHide }: {
+function TurnSheet({ open, onClose, health, sourceLabel, onUseAttitude, onHide, onMove, onResetPlace }: {
   open: boolean; onClose: () => void; health: TurnHealth; sourceLabel: 'GPS' | 'SIM'
-  onUseAttitude?: () => void; onHide: () => void
+  onUseAttitude?: () => void; onHide: () => void; onMove: () => void; onResetPlace?: () => void
 }) {
   const styles = useThemedStyles(makeStyles)
   return (
@@ -207,6 +215,7 @@ function TurnSheet({ open, onClose, health, sourceLabel, onUseAttitude, onHide }
             <Text style={styles.secondaryBtnTxt}>Device fixed to the aircraft? Use the attitude indicator (experimental)</Text>
           </TouchableOpacity>
         )}
+        <PlaceButtons onMove={onMove} onResetPlace={onResetPlace} />
         <TouchableOpacity style={styles.secondaryBtn} onPress={onHide} accessibilityRole="button">
           <Text style={styles.secondaryBtnTxt}>Hide the turn indicator</Text>
         </TouchableOpacity>

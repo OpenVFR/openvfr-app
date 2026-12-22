@@ -161,6 +161,8 @@ const PLANNING_NOTICE_MS = 10_000
 /** Height of the "n recent" alert-history pill in the map's bottom-left corner (dp). Others placed in that
  *  corner (the flight instrument) stack above it. */
 export const ALERT_HISTORY_PILL_H = 26
+/** Alert cards are at most this wide, centred in the space beside the controls. */
+export const ALERT_CARD_MAX_W = 360
 
 export function NotificationCenter({
   airspaceAlerts, onDismissAirspace,
@@ -510,7 +512,7 @@ function SwipeableCard({
   return (
     <GestureDetector gesture={pan}>
       <Animated.View
-        style={[{ width: '100%', maxWidth: 360 }, animatedStyle]}
+        style={[{ width: '100%', maxWidth: ALERT_CARD_MAX_W }, animatedStyle]}
         onLayout={e => { width.value = e.nativeEvent.layout.width }}
       >
         {children}
@@ -536,7 +538,7 @@ function makeStyles(theme: ScaledTheme) {
   containerWithPill: { paddingBottom: 30 },
   historySheet: {
     width:          '100%',
-    maxWidth:       360,
+    maxWidth:       ALERT_CARD_MAX_W,
     flexShrink:     1,
     minHeight:      0,
     borderRadius:   theme.radiusMd,
@@ -570,7 +572,7 @@ function makeStyles(theme: ScaledTheme) {
   historyTime: { color: '#9aa7b8', fontSize: 10 },
   card: {
     width:          '100%',
-    maxWidth:       360,
+    maxWidth:       ALERT_CARD_MAX_W,
     borderRadius:   theme.radiusMd,
     borderLeftWidth: 4,
     padding:        theme.space2,
@@ -578,7 +580,7 @@ function makeStyles(theme: ScaledTheme) {
   },
   chip: {
     width:          '100%',
-    maxWidth:       360,
+    maxWidth:       ALERT_CARD_MAX_W,
     borderRadius:   theme.radiusMd,
     borderLeftWidth: 4,
     paddingHorizontal: theme.space2,

@@ -256,8 +256,10 @@ export function createFocusTracker(): FocusTracker {
  * Only while airborne (`airborne` false: centred).
  *
  * `avoid`: a box over the map (same offset coordinates, dp) the aircraft must
- * never sit under, such as an instrument drawn over a corner. A spot inside
- * it (with a symbol-sized margin) moves straight up to just above it.
+ * never sit under, such as an instrument drawn over the map (the pilot can put
+ * it anywhere). A spot inside it (with a symbol-sized margin) moves straight up
+ * to just above it; with no room there, straight down; with neither, to the
+ * side with more room.
  */
 export function followOffset(opts: {
   orientation: 'north' | 'track' | 'course'
@@ -280,7 +282,11 @@ export function followOffset(opts: {
   const a = opts.avoid
   if (a) {
     const m = AVOID_MARGIN_DP
-    if (x > a.x0 - m && x < a.x1 + m && y > a.y0 - m && y < a.y1 + m) y = Math.round(a.y0 - m)
+    if (x > a.x0 - m && x < a.x1 + m && y > a.y0 - m && y < a.y1 + m) {
+      if (a.y0 - m >= -viewH / 2 + m) y = Math.round(a.y0 - m)
+      else if (a.y1 + m <= viewH / 2 - m) y = Math.round(a.y1 + m)
+      else x = Math.round(viewW / 2 - a.x1 >= a.x0 + viewW / 2 ? a.x1 + m : a.x0 - m)
+    }
   }
   return { x: x + 0, y: y + 0 }
 }

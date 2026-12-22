@@ -170,7 +170,8 @@ What each way of flying shows:
 
 ### Flight instrument: turn indicator and attitude indicator (native)
 
-An optional instrument in the bottom left corner of the map in flying mode:
+An optional instrument over the map in flying mode, in the bottom left corner
+unless you [move it](#moving-the-instrument):
 
 - the **GPS turn indicator** (the default): how fast your track turns, from
   the positions only, so it works anywhere, a knee or lap included; see
@@ -192,6 +193,22 @@ then on the Flying tools menu has a **Turn** (or **Attitude**) tile that
 shows or hides it in flight with one tap, without any dialog. Until it is
 turned on in Settings, the tile does not appear: nothing to read or accept
 can ever open in flight, where a pilot reaching for it may be entering cloud.
+
+#### Moving the instrument
+
+1. Hold the instrument for a moment, or tap it and choose **Move on the map**.
+   It gets a dashed border: it is unlocked. Holding alone moves nothing.
+2. Lift your finger, then drag it where you want it. The picture stays live.
+3. Tap it to lock it. It also locks by itself 10 seconds after the last touch.
+
+A plain drag never moves it, so a knock or a resting hand cannot. It stays
+clear of the map buttons, the compass and the bar at the bottom, and below
+the room the usual alerts need (beside them on a phone in landscape); only
+several red alerts at once can reach over it. While following, the map keeps
+your aircraft out from under it.
+
+Portrait and landscape each remember their own place, on this device.
+**Back to the bottom left corner** in the instrument's sheet undoes it.
 
 #### Attitude indicator (experimental)
 

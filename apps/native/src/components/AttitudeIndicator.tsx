@@ -46,7 +46,7 @@ import { useAppActive } from '../hooks/useAppActive'
 import type { SimAttitudeSample } from '../hooks/useSimInput'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
-import { INSTRUMENT, FailCross, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
+import { INSTRUMENT, INSTRUMENT_HOLD_MS, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 
 const { SKY, GROUND, MARK, SYMBOL, BEZEL, DEAD, RED, AMBER } = INSTRUMENT
@@ -85,12 +85,16 @@ type Props = {
   aidPosition: GpsPosition | null
   gpsFlight: boolean
   onHide: () => void
+  /** Unlock the instrument so it can be dragged. */
+  onMove: () => void
+  /** Back to the default place (absent when it is there). */
+  onResetPlace?: () => void
   /** Switch the slot to the GPS turn indicator (device on a knee or lap). */
   onUseTurn: () => void
 }
 
 export const AttitudeIndicator = memo(function AttitudeIndicator({
-  size, simAttitude, mount, onMountChange, aidPosition, gpsFlight, onHide, onUseTurn,
+  size, simAttitude, mount, onMountChange, aidPosition, gpsFlight, onHide, onMove, onResetPlace, onUseTurn,
 }: Props) {
   const appActive = useAppActive()
   // While an external simulator drives the position, the picture is the simulator's or none: this device sits on
@@ -332,8 +336,10 @@ export const AttitudeIndicator = memo(function AttitudeIndicator({
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={() => { setLevelMsg(null); setSheetOpen(true) }}
+        onLongPress={onMove}
+        delayLongPress={INSTRUMENT_HOLD_MS}
         accessibilityRole="button"
-        accessibilityLabel={`Attitude indicator${label ? `, ${label}` : ''}. Tap for level and options.`}
+        accessibilityLabel={`Attitude indicator${label ? `, ${label}` : ''}. Tap for level and options, hold to move.`}
         testID="attitude-indicator"
       >
         <AttitudeFace
@@ -353,6 +359,8 @@ export const AttitudeIndicator = memo(function AttitudeIndicator({
         runYaw={runYaw}
         onApplyYaw={applyYaw}
         onUseTurn={() => { setSheetOpen(false); onUseTurn() }}
+        onMove={() => { setSheetOpen(false); onMove() }}
+        onResetPlace={onResetPlace ? () => { setSheetOpen(false); onResetPlace() } : undefined}
         onHide={() => { setSheetOpen(false); onHide() }}
       />
     </>
@@ -650,7 +658,7 @@ function MiniatureAircraft({ size }: { size: number }) {
 
 // ── Sheet: level, trim, hide, and what the instrument is (and is not) ────
 
-function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLevel, onTrim, runYaw, onApplyYaw, onUseTurn, onHide }: {
+function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLevel, onTrim, runYaw, onApplyYaw, onUseTurn, onHide, onMove, onResetPlace }: {
   open: boolean; onClose: () => void
   health: AttitudeHealth; source: 'device' | 'sim'
   mount: StoredAttitudeMount | null
@@ -659,6 +667,8 @@ function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLe
   runYaw: number | null; onApplyYaw: () => void
   onUseTurn: () => void
   onHide: () => void
+  onMove: () => void
+  onResetPlace?: () => void
 }) {
   const styles = useThemedStyles(makeStyles)
   const trimDeg = mount?.pitchTrimDeg ?? 0
@@ -732,6 +742,7 @@ function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLe
             <Text style={styles.secondaryBtnTxt}>On a knee or lap? Use the GPS turn indicator</Text>
           </TouchableOpacity>
         )}
+        <PlaceButtons onMove={onMove} onResetPlace={onResetPlace} />
         <TouchableOpacity style={styles.secondaryBtn} onPress={onHide} accessibilityRole="button">
           <Text style={styles.secondaryBtnTxt}>Hide the attitude indicator</Text>
         </TouchableOpacity>

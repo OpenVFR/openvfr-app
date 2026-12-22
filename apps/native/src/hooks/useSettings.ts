@@ -14,6 +14,7 @@ import { PARK_TIMEOUT_DEFAULT, type ParkTimeoutOption } from '@open-vfr/shared/p
 import { DEFAULT_MSA_MARGINS, type MsaMargins } from '@open-vfr/shared/msaMargins'
 import type { VoiceLevel } from '@open-vfr/shared/voiceAlerts'
 import type { StoredAttitudeMount } from '@open-vfr/shared/attitude'
+import type { InstrumentPlaces } from '../utils/instrumentPlacement'
 
 /** Hide traffic more than N ft above/below own altitude (flying mode only); 0 = show all. Same options as web. */
 export const TRAFFIC_VERT_FILTER_OPTIONS: readonly number[] = [
@@ -123,6 +124,8 @@ export type AppSettings = {
    *  experimental attitude indicator (device fixed to the aircraft, or a simulator). A device without a gyroscope
    *  always gets the turn indicator unless a simulator sends attitude. */
   instrumentKind: 'attitude' | 'turn'
+  /** Where the pilot put the instrument on the map, per orientation; absent = bottom left. */
+  instrumentPlaces: InstrumentPlaces
 }
 
 const DEFAULTS: AppSettings = {
@@ -169,6 +172,7 @@ const DEFAULTS: AppSettings = {
   instrumentAcknowledged:     false,
   attitudeMount:            null,
   instrumentKind:       'turn',
+  instrumentPlaces:     {},
 }
 
 export function useSettings() {

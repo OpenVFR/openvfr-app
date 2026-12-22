@@ -108,6 +108,7 @@ See [Virtual Radar and vertical profile](./virtual-radar.md).
 | BlueFly vario auto-connect | none | |
 | Flight instrument (turn indicator / attitude) | off | Supplementary only. Turned on here, on the ground; then the Flying tools menu shows or hides it. See [Flying mode and alerts](./flying-and-alerts.md#flight-instrument-turn-indicator-and-attitude-indicator-native). |
 | Flight instrument: instrument | GPS turn | Attitude (experimental) only with the device fixed to the aircraft, or with a simulator. |
+| Flight instrument: place on the map | bottom left | Hold the instrument in flying mode, then drag. Kept per orientation, on this device only. See [Moving the instrument](./flying-and-alerts.md#moving-the-instrument). |
 | Flight instrument: level | not set | Set by tapping the instrument; *Forget level* clears it. Includes the aircraft-symbol adjustment and any mount-angle correction. Kept on this device only. |
 
 ## Data and account

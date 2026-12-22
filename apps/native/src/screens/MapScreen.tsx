@@ -61,7 +61,9 @@ import { setFlightActive } from '../utils/flightActive'
 import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
-import { NotificationCenter, ALERT_HISTORY_PILL_H } from '../components/NotificationCenter'
+import { MovableInstrument } from '../components/MovableInstrument'
+import { instrumentArea, isDefaultPlace, placeToPosition, type InstrumentPlace } from '../utils/instrumentPlacement'
+import { NotificationCenter, ALERT_CARD_MAX_W, ALERT_HISTORY_PILL_H } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { homeCountry, tileFileUrlReady } from '../config'
 import { tileDataSourceReady, loadCountryGeoJson } from '../utils/geoJsonCache'
@@ -615,6 +617,7 @@ function MapScreenForCountry() {
   const defaultProfileH = defaultChartHeight(windowHeight)
   const [profileHeight, setProfileHeight] = useState(defaultProfileH)
   const [mapAreaH, setMapAreaH] = useState<number | null>(null)
+  const [mapAreaW, setMapAreaW] = useState<number | null>(null)
   // Chart-scrub → map crosshair sync (VerticalProfile touch-drag)
   // Map-side marker for a chart scrub, as [lng, lat]. Kept in a store, not
   // state: it changes several times a second while a chart is dragged, and
@@ -702,6 +705,8 @@ function MapScreenForCountry() {
   // landscape, instead of a clipped scrolling column. The column's height is
   // measured while it is a column; growing the map again switches back.
   const [columnContentH, setColumnContentH] = useState(0)
+  // Width of the buttons while they are a row (0 = not measured): on a short map the flight instrument sits beside it.
+  const [rowContentW, setRowContentW] = useState(0)
   // Measured only while it is a column, so forget it when the buttons change
   // (the stale height would keep a shrunk column in row mode). No decision
   // until the map's own height is known: the cap before that is an estimate.
@@ -1898,10 +1903,35 @@ function MapScreenForCountry() {
   const instrumentSize = Math.round(Math.min(instrumentRoom, Math.max(110, Math.min(200, Math.min(windowWidth, mapAreaH ?? windowHeight) * 0.34))))
   const instrumentVisible = settings.instrumentEnabled && settings.instrumentShown && flightModeStatus !== 'off' && instrumentSize >= INSTRUMENT_MIN_SIZE
   const instrumentBottom = scaledTheme.space2 + INSTRUMENT_BOTTOM_CLEARANCE
-  // The followed aircraft never sits under the instrument (north up puts it in a corner when flying north-east).
+  // The instrument is placed inside the map container, which starts inside the safe-area insets.
+  const instrumentMapW = mapAreaW ?? windowWidth - insets.left - insets.right
+  const instrumentMapH = mapAreaH ?? windowHeight
+  const controlsRowBottom = topRightTopOffset - insets.top + CONTROL_BTN
+  // The alert cards' extent in row layout (NotificationCenter `controlsInset`); in column layout they span the width.
+  const alertRoomW = instrumentMapW - scaledTheme.space4 * 2 - insets.railRight
+  const alertsX0 = Math.round(scaledTheme.space4 + Math.max(0, alertRoomW - ALERT_CARD_MAX_W) / 2)
+  const alertsX1 = Math.round(alertsX0 + Math.min(alertRoomW, ALERT_CARD_MAX_W))
+  const instrumentRoomArea = useMemo(() => instrumentArea({
+    mapW: instrumentMapW, mapH: instrumentMapH, size: instrumentSize, gap: scaledTheme.space2, bottom: instrumentBottom,
+    columnW: insets.railRight + scaledTheme.space2 + CONTROL_COLUMN_W,
+    controlsRow, rowBottom: controlsRowBottom,
+    rowW: rowContentW > 0 ? insets.railRight + scaledTheme.space2 + Math.min(rowContentW, topRightMaxWidth) : 0,
+    alerts: { x0: alertsX0, x1: alertsX1 },
+  }), [instrumentMapW, instrumentMapH, instrumentSize, scaledTheme.space2, instrumentBottom, insets.railRight, controlsRow,
+    controlsRowBottom, rowContentW, topRightMaxWidth, alertsX0, alertsX1])
+  const placeKey = isLandscape ? 'landscape' : 'portrait'
+  const instrumentPlace = settings.instrumentPlaces?.[placeKey] ?? null
+  const setInstrumentPlace = useCallback(
+    (p: InstrumentPlace | null) => { void update({ instrumentPlaces: { ...settings.instrumentPlaces, [placeKey]: p && isDefaultPlace(p) ? null : p } }) },
+    [settings.instrumentPlaces, placeKey, update],
+  )
+  const resetInstrumentPlace = useCallback(() => setInstrumentPlace(null), [setInstrumentPlace])
+  const instrumentAt = placeToPosition(instrumentPlace, instrumentRoomArea)
+  // The followed aircraft never sits under the instrument, wherever the pilot put it (updated on the drop, not
+  // during a drag).
   const instrumentBox = useMemo(
-    () => (instrumentVisible ? { left: edgeLeft, bottom: instrumentBottom, width: instrumentSize, height: instrumentSize } : null),
-    [instrumentVisible, edgeLeft, instrumentBottom, instrumentSize],
+    () => (instrumentVisible ? { left: instrumentAt.x, bottom: instrumentMapH - instrumentAt.y - instrumentSize, width: instrumentSize, height: instrumentSize } : null),
+    [instrumentVisible, instrumentAt.x, instrumentAt.y, instrumentMapH, instrumentSize],
   )
   const toolGroups: ToolGroupDef[] = [
     { id: 'fly', label: 'Flying', items: [toolFlying
@@ -2200,7 +2230,10 @@ function MapScreenForCountry() {
           the status icons legible on a light map. */}
       <StatusScrim height={insets.top} />
       <BaroPromptModal />
-      <View style={styles.mapContainer} onLayout={(e) => setMapAreaH(Math.round(e.nativeEvent.layout.height))}>
+      <View style={styles.mapContainer} onLayout={(e) => {
+        setMapAreaH(Math.round(e.nativeEvent.layout.height))
+        setMapAreaW(Math.round(e.nativeEvent.layout.width))
+      }}>
         <AviationMap
           gpsPosition={activePosition}
           simActive={simPosition != null}
@@ -2529,12 +2562,12 @@ function MapScreenForCountry() {
           </View>
         )}
 
-        {/* Attitude indicator (opt-in, flying modes): bottom left of the map, above the alert-history pill, clear
-            of the info pill and the compass (bottom right) and of the button column (top right). Outside the MapLibre view, so map
-            gestures never reach it. */}
+        {/* Flight instrument (opt-in, flying modes): bottom left of the map or where the pilot put it, always clear
+            of the button column, the compass and the bottom pills (instrumentArea). Alerts and banners draw above
+            it (their zIndex). Outside the MapLibre view, so map gestures never reach it. */}
         {instrumentVisible && (
-          <View style={{ position: 'absolute', left: edgeLeft, bottom: instrumentBottom }} pointerEvents="box-none">
-            {slotInstrument === 'attitude' ? (
+          <MovableInstrument layout={placeKey} size={instrumentSize} area={instrumentRoomArea} place={instrumentPlace} onPlaceChange={setInstrumentPlace}>
+            {(unlock) => slotInstrument === 'attitude' ? (
               <AttitudeIndicator
                 size={instrumentSize}
                 simAttitude={extConnected ? simAttitude : null}
@@ -2543,6 +2576,8 @@ function MapScreenForCountry() {
                 aidPosition={gpsFlightActive ? position : null}
                 gpsFlight={gpsFlightActive}
                 onHide={hideInstrument}
+                onMove={unlock}
+                onResetPlace={instrumentPlace ? resetInstrumentPlace : undefined}
                 onUseTurn={chooseTurnInstrument}
               />
             ) : (
@@ -2552,9 +2587,11 @@ function MapScreenForCountry() {
                 sourceLabel={gpsFlightActive ? 'GPS' : 'SIM'}
                 onUseAttitude={attitudePossible ? chooseAttitudeInstrument : undefined}
                 onHide={hideInstrument}
+                onMove={unlock}
+                onResetPlace={instrumentPlace ? resetInstrumentPlace : undefined}
               />
             )}
-          </View>
+          </MovableInstrument>
         )}
       </View>
 
@@ -2587,7 +2624,7 @@ function MapScreenForCountry() {
           flexDirection: controlsRow ? 'row-reverse' : 'column',
           alignItems: controlsRow ? 'center' : 'flex-end',
         }}
-        onContentSizeChange={(_w, h) => { if (!controlsRow) setColumnContentH(h) }}
+        onContentSizeChange={(w, h) => { if (controlsRow) setRowContentW(Math.ceil(w)); else setColumnContentH(h) }}
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
         pointerEvents="box-none"

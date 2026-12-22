@@ -4,9 +4,9 @@
  */
 
 import React from 'react'
-import type { TextStyle } from 'react-native'
+import { Text, TouchableOpacity, type TextStyle } from 'react-native'
 import Svg, { Line } from 'react-native-svg'
-import { theme } from '../styles/theme'
+import { theme, useThemedStyles } from '../styles/theme'
 
 /** Instrument colours: fixed, not themed. An instrument reads the same in every theme. */
 export const INSTRUMENT = {
@@ -37,6 +37,26 @@ export function annunciationStyle(color: string, fontSize: number): TextStyle {
     color, fontSize, fontWeight: '800',
     backgroundColor: 'rgba(0,0,0,0.72)', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 3, overflow: 'hidden',
   }
+}
+
+/** A hold this long on the instrument unlocks it for moving (MovableInstrument). */
+export const INSTRUMENT_HOLD_MS = 600
+
+/** The sheet rows about the instrument's place on the map. */
+export function PlaceButtons({ onMove, onResetPlace }: { onMove: () => void; onResetPlace?: () => void }) {
+  const styles = useThemedStyles(makeInstrumentSheetStyles)
+  return (
+    <>
+      <TouchableOpacity style={styles.secondaryBtn} onPress={onMove} accessibilityRole="button" testID="instrument-start-move">
+        <Text style={styles.secondaryBtnTxt}>Move on the map (or hold the instrument)</Text>
+      </TouchableOpacity>
+      {onResetPlace && (
+        <TouchableOpacity style={styles.secondaryBtn} onPress={onResetPlace} accessibilityRole="button" testID="instrument-reset-place">
+          <Text style={styles.secondaryBtnTxt}>Back to the bottom left corner</Text>
+        </TouchableOpacity>
+      )}
+    </>
+  )
 }
 
 /** Styles of the instruments' sheets. */

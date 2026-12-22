@@ -261,4 +261,18 @@ describe('followOffset avoid box', () => {
     expect(followOffset({ ...view, orientation: 'north', trackDeg: 270, airborne: true, avoid: box }))
       .toEqual(followOffset({ ...view, orientation: 'north', trackDeg: 270, airborne: true }))
   })
+  it('box at the top: the aircraft moves below it, never off the top of the map', () => {
+    const top = { x0: -100, y0: -325 + 8, x1: 100, y1: -325 + 208 }
+    expect(followOffset({ ...view, orientation: 'north', trackDeg: 180, airborne: true, avoid: top }))
+      .toEqual({ x: 0, y: top.y1 + AVOID_MARGIN_DP })
+  })
+  it('box as tall as a short map: the aircraft moves to the side with more room', () => {
+    const short = { viewW: 800, viewH: 200 }
+    const left = { x0: -150, y0: -80, x1: 10, y1: 60 }
+    expect(followOffset({ ...short, orientation: 'track', trackDeg: 0, airborne: true, avoid: left }))
+      .toEqual({ x: 10 + AVOID_MARGIN_DP, y: 52 })
+    const right = { x0: -10, y0: -80, x1: 150, y1: 60 }
+    expect(followOffset({ ...short, orientation: 'track', trackDeg: 0, airborne: true, avoid: right }))
+      .toEqual({ x: -10 - AVOID_MARGIN_DP, y: 52 })
+  })
 })
