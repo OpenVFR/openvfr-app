@@ -36,6 +36,12 @@ Settings → Simulator, choose one of:
   *Settings → Network → Broadcast to all mapping apps*. For MSFS use an
   add-on that broadcasts the same format. No IP address is needed on the
   same network.
+  With FS2FF (the edition for MSFS 2024, version 1.8 or later) turn off *Use
+  GDL90 Protocol*, enter this device's IP address as *Device IP*, and connect
+  again after changing either. The computer must use a decimal **point**: with
+  a decimal comma (Windows region settings of many countries) FS2FF's attitude
+  lines cannot be read, and the attitude indicator shows **ATT FAIL · NO SIM
+  DATA**. Position still works.
 - **WebSocket bridge:** run the bridge script on the simulator PC and enter
   its address (`ws://<pc-address>:5104`). Use it when UDP is blocked or the
   source only sends TCP NMEA. It accepts the X-Plane format and NMEA
