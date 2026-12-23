@@ -7,7 +7,7 @@ import { aerodromeTags, sceneTags } from './sceneTags'
 import { nearestSpots } from './spots'
 import { mercX, mercY, latFromMercY, lngFromMercX, localDistanceM, offsetLngLat } from './mercator'
 import { airspaceVolumes, crossingsAt, distanceToPathM, limitsText, pathCrossings, volumeStack, volumeTitle } from './pathAirspace'
-import { fadeDistancesM, Scene3dLayer } from './glLayer'
+import { clearDepthsM, fadeDistancesM, Scene3dLayer } from './glLayer'
 import { PmtilesDem } from '../terrainDem'
 import { AIRSPACE_COLORS, airspaceVolumeColor, rgbaUnit } from '../airspaceColors'
 
@@ -374,6 +374,13 @@ describe('pathAirspace', () => {
     const route = [{ lng: 11, lat: 47 }, { lng: 12, lat: 47 }]
     expect(distanceToPathM(11.5, 47.1, route) / 1000).toBeCloseTo(11.05, 1)
     expect(distanceToPathM(11.5, 47.1, [])).toBe(Infinity)
+  })
+})
+
+describe('path in front of the followed aircraft', () => {
+  it('is see-through up to the aircraft and solid beyond it', () => {
+    for (const d of [1450, 10_000]) { const [a, b] = clearDepthsM(d); expect(a).toBeGreaterThan(d); expect(b).toBeLessThan(2 * d) }
+    expect(clearDepthsM(0)[1]).toBeGreaterThan(100) // cockpit
   })
 })
 

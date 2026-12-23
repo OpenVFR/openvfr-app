@@ -24,6 +24,14 @@ export function fadeDistancesM(centreM: number): [number, number, number, number
   return [Math.max(20_000, 1.3 * centreM), Math.max(75_000, 4 * centreM), Math.max(6_000, centreM), Math.max(22_000, 2 * centreM)]
 }
 
+/** View depths (m) up to which a path is see-through and from which it is solid, for a followed aircraft at view depth
+ *  `aircraftM`: everything nearer than the aircraft clears, and it is solid again a little beyond. From the cockpit the
+ *  aircraft is at the camera: the first few hundred metres clear. */
+export function clearDepthsM(aircraftM: number): readonly [number, number] {
+  const d = Math.max(150, aircraftM)
+  return [d * 1.02, d * 1.5]
+}
+
 const VS = `#version 300 es
 precision highp float;
 uniform mat4 u_matrix;
@@ -48,15 +56,16 @@ void main() {
   v_emph = emph;
   gl_Position = u_matrix * vec4(a_pos.xy, a_pos.z * u_exag, 1.0);
   // Far airspace fades out, or it piles up into a solid band at the horizon. Per fragment (a wall can be 50 km long);
-  // the route, obstacles and aircraft (a_vol < 0) do not fade.
-  v_near = a_vol >= 0.0 ? vec2(gl_Position.w, 1.0) : vec2(0.0);
+  // the route, obstacles and aircraft (a_vol < 0) do not.
+  v_near = vec2(gl_Position.w, a_vol >= 0.0 ? 1.0 : 0.0);
 }`
 
 const FS = `#version 300 es
 precision highp float;
 uniform float u_alpha;
 uniform vec4 u_far;
-uniform int u_mode;           // 0 glass wall, 1 flat (caps, lines, route)
+uniform vec2 u_clear;         // view depth up to which a path is see-through / from which it is solid
+uniform int u_mode;           // 0 glass wall, 1 flat (caps, lines, obstacles), 2 path (route, flown track)
 in vec4 v_col; in float v_t; in float v_emph; in float v_z; in vec2 v_near; out vec4 fragColor;
 void main() {
   float a = u_alpha * v_col.a;
@@ -68,6 +77,7 @@ void main() {
     float line = 1.0 - smoothstep(0.0, fwidth(zz) * 1.2, d);
     a += line * 0.22 * u_alpha * (1.0 - smoothstep(u_far.z, u_far.w, v_near.x));
   }
+  if (u_mode == 2) a *= mix(0.16, 1.0, smoothstep(u_clear.x, u_clear.y, v_near.x));
   if (v_emph > 0.0) a = min(1.0, a * (1.0 + 2.5 * v_emph) + 0.12 * v_emph);
   if (v_emph < 0.0) a *= 0.18;
   if (v_near.y > 0.0 && v_emph <= 0.0) a *= 1.0 - 0.96 * smoothstep(u_far.x, u_far.y, v_near.x);
@@ -103,11 +113,13 @@ export interface SceneStyle {
   band: [number, number] | null
   highlight: number[]
   inside: number[]
+  /** The followed aircraft: a path between it and the camera is drawn see-through, so that it never hides the aircraft. */
+  aircraft: { lng: number; lat: number; altM: number } | null
   /** Overall airspace opacity factor (0..1). */
   opacity: number
 }
 
-const DEFAULT_STYLE: SceneStyle = { exaggeration: 1, showCaps: true, band: null, highlight: [], inside: [], opacity: 1 }
+const DEFAULT_STYLE: SceneStyle = { exaggeration: 1, showCaps: true, band: null, highlight: [], inside: [], aircraft: null, opacity: 1 }
 
 export class Scene3dLayer implements CustomLayerInterface {
   readonly id: string
@@ -163,7 +175,7 @@ export class Scene3dLayer implements CustomLayerInterface {
     gl.linkProgram(p)
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`scene3d program: ${gl.getProgramInfoLog(p) ?? ''}`)
     this.prog = p
-    for (const n of ['u_matrix', 'u_exag', 'u_band', 'u_hiVol', 'u_inVol', 'u_far', 'u_alpha', 'u_mode']) this.loc[n] = gl.getUniformLocation(p, n)
+    for (const n of ['u_matrix', 'u_exag', 'u_band', 'u_hiVol', 'u_inVol', 'u_far', 'u_clear', 'u_alpha', 'u_mode']) this.loc[n] = gl.getUniformLocation(p, n)
     // Everything set so far: before the layer was added, or in a context that was lost (its buffers are gone with it).
     this.gpu = {}
     for (const k of Object.keys(this.data) as Part[]) this.upload(k)
@@ -275,6 +287,10 @@ export class Scene3dLayer implements CustomLayerInterface {
     const centreM = Math.max(0, M[3]! * mercX(c.lng) * ws + M[7]! * mercY(c.lat) * ws + M[15]!) * mPerPx
     const f = fadeDistancesM(centreM)
     gl.uniform4f(this.loc.u_far!, f[0] / mPerPx, f[1] / mPerPx, f[2] / mPerPx, f[3] / mPerPx)
+    const near = st.aircraft
+      ? clearDepthsM((M[3]! * mercX(st.aircraft.lng) * ws + M[7]! * mercY(st.aircraft.lat) * ws + M[11]! * st.aircraft.altM * st.exaggeration + M[15]!) * mPerPx)
+      : [-2, -1] as const
+    gl.uniform2f(this.loc.u_clear!, near[0] / mPerPx, near[1] / mPerPx)
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
     gl.enable(gl.BLEND)
@@ -290,15 +306,15 @@ export class Scene3dLayer implements CustomLayerInterface {
       gl.drawArrays(prim, 0, g.count)
     }
     // Solid things first (they write depth), glass after.
-    draw(this.gpu.route, 1, 0.95, gl.TRIANGLES, true)
-    draw(this.gpu.flown, 1, 0.95, gl.TRIANGLES, true)
-    draw(this.gpu.drops, 1, 0.75, gl.TRIANGLES, true)
     draw(this.gpu.aircraft, 1, 1, gl.TRIANGLES, true)
+    draw(this.gpu.route, 2, 0.95, gl.TRIANGLES, !st.aircraft) // see-through parts must not hide what is drawn after
+    draw(this.gpu.flown, 2, 0.95, gl.TRIANGLES, !st.aircraft)
+    draw(this.gpu.drops, 1, 0.75, gl.TRIANGLES, true)
     draw(this.gpu.masts, 1, 0.95, gl.TRIANGLES, true)
     draw(this.gpu.landmarks, 1, 1, gl.TRIANGLES, true)
     draw(this.gpu.traffic, 1, 1, gl.TRIANGLES, true)
-    draw(this.gpu.curtain, 1, 1, gl.TRIANGLES, false)
-    draw(this.gpu.flownCurtain, 1, 1, gl.TRIANGLES, false)
+    draw(this.gpu.curtain, 2, 1, gl.TRIANGLES, false)
+    draw(this.gpu.flownCurtain, 2, 1, gl.TRIANGLES, false)
     if (st.showCaps) draw(this.gpu.caps, 1, 0.06 * st.opacity, gl.TRIANGLES, false)
     draw(this.gpu.walls, 0, 0.40 * st.opacity, gl.TRIANGLES, false)
     draw(this.gpu.lines, 1, 1 * st.opacity, gl.LINES, false)

@@ -60,6 +60,7 @@ export function useFollowCamera(
     if (!position || position.noAlt) {
       clearInterval(smoothTimer.current)
       layer.setGeometry({ aircraft: NOTHING }, [0, 0])
+      layer.setStyle({ aircraft: null })
       lastPose.current = null
       lastPoseKey.current = ''
       return
@@ -81,6 +82,8 @@ export function useFollowCamera(
       aircraft: view === 'pilot' ? NOTHING
         : aircraftSymbol(position.lng, position.lat, altM, track, origin, OWN_COLOR, Math.max(AIRCRAFT_SPAN_M, metresPerPx(map, view) * AIRCRAFT_PX), ground),
     }, origin)
+
+    layer.setStyle({ aircraft: { lng: position.lng, lat: position.lat, altM } })
 
     clearInterval(smoothTimer.current)
     if (!following) return

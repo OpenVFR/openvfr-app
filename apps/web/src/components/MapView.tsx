@@ -211,6 +211,9 @@ function mapCountries(active: string): string[] {
 // All layers that reference the ofm-aerodromes source.
 const AERODROME_LAYERS = ['aerodromes-icon', 'aerodromes-letter', 'aerodromes-label']
 
+/** Finest tiles of the own aircraft, its trajectory and the runway centrelines ahead: about 1 m precise, and few tiles to rebuild for each position. */
+const OWN_SHIP_MAXZOOM = 12
+
 // ── Glide range circle helper ─────────────────────────────────────────────
 // Returns a GeoJSON Polygon approximating a circle of `radiusNm` NM centered
 // at `lat/lng`.  Used for the glide-range ring layer.
@@ -3046,6 +3049,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // 1, 3, and 5 minute / NM intervals. Updated on every GPS tick.
       map.addSource('aircraft-trajectory', {
         type: 'geojson',
+        maxzoom: OWN_SHIP_MAXZOOM,
         data: { type: 'FeatureCollection', features: [] },
       })
       map.addLayer({
@@ -3075,6 +3079,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // Rendered above all other layers; icon rotates with trackDeg.
       map.addSource('aircraft-position', {
         type: 'geojson',
+        maxzoom: OWN_SHIP_MAXZOOM,
         data: { type: 'FeatureCollection', features: [] },
       })
       map.addLayer({
@@ -3424,6 +3429,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // one whose inbound bearing best matches the aircraft heading.
       map.addSource('extended-centrelines', {
         type: 'geojson',
+        maxzoom: OWN_SHIP_MAXZOOM,
         data: { type: 'FeatureCollection', features: [] },
       })
       // Faint dashed lines for all centrelines around the destination
@@ -4983,6 +4989,11 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // refresh the slow-changing overlays (glide ring, centrelines) at most once
   // per SLOW_OVERLAY_MS.
   const SLOW_OVERLAY_MS = 1000
+  // In 3D the scene draws the aircraft itself on every position; its flat symbol and trajectory follow once a second
+  // (a tilted view has dozens of tiles, and each one rebuilt draws the whole map again). Just under a second, so that
+  // a 1 Hz GPS never misses a turn.
+  const FLAT_OWN_SHIP_3D_MS = 900
+  const flatOwnShipAtRef = useRef(0)
   const glideEmptyRef = useRef(false)
   const trajEmptyRef = useRef(false)
   const slowOverlayAtRef = useRef(0)
@@ -4994,8 +5005,11 @@ export default function MapView({ auth }: { auth: AuthState }) {
     const slowDue = nowMs - slowOverlayAtRef.current >= SLOW_OVERLAY_MS
     if (slowDue) slowOverlayAtRef.current = nowMs
 
+    const flatDue = !view3d || nowMs - flatOwnShipAtRef.current >= FLAT_OWN_SHIP_3D_MS
+    if (flatDue) flatOwnShipAtRef.current = nowMs
+
     // Update the aircraft symbol layer.
-    ;(map.getSource('aircraft-position') as GeoJSONSource | undefined)?.setData({
+    if (flatDue) (map.getSource('aircraft-position') as GeoJSONSource | undefined)?.setData({
       type: 'FeatureCollection',
       features: [{
         type: 'Feature',
@@ -5026,7 +5040,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // Update trajectory line: main line + tick marks at 1, 3, 5 min or NM.
     // Hidden while standing or taxiing: below the aircraft's takeoff speed, or slow and provably on the ground (showTrajectoryLine).
     const trajSource = map.getSource('aircraft-trajectory') as GeoJSONSource | undefined
-    if (trajSource) {
+    if (trajSource && flatDue) {
       const spd = gpsPosition.speedKts
       if (showTrajectoryLine(spd, trajectoryThrRef.current, gpsPosition.noAlt ? null : gpsPosition.altFt, terrainFtRef.current)) {
         const mode   = trajectoryModeRef.current
@@ -5170,7 +5184,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
         map.easeTo({ center: centre, bearing, offset: isMid ? [0, 0] : [offset.x, offset.y], duration: zoomChange ? 1200 : 450, ...(zoomChange ? { zoom: zoom as number } : null) })
       }
     }
-  }, [gpsPosition, mapReady, followAircraft, mapOrientation, routeWaypoints, activeWpIdx, selectedAircraftProfile])
+  }, [gpsPosition, mapReady, followAircraft, mapOrientation, routeWaypoints, activeWpIdx, selectedAircraftProfile, view3d])
   // Anything that changes where / how the map should sit forces the next move.
   useEffect(() => { lastFollowRef.current = null }, [followAircraft, mapOrientation, activeWpIdx, autoZoom, autoZoomPaused])
 
