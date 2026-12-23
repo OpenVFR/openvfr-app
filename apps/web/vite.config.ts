@@ -157,10 +157,12 @@ export default defineConfig({
             // Terrain does not change, so CacheFirst: a route flown before keeps
             // its terrain line, MSA and AGL airspace lift offline. Keyed by the
             // full URL, so the same waypoints hit the same entry.
+            // -v2: answers cached before 2026-12-23 may hold made-up heights
+            // near borders (the API read the wrong country's archive).
             urlPattern: /\/api\/elevation\/.*/,
             handler: 'CacheFirst' as const,
             options: {
-              cacheName: 'elevation-cache',
+              cacheName: 'elevation-cache-v2',
               expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 90 },
               cacheableResponse: { statuses: [200] },
             },

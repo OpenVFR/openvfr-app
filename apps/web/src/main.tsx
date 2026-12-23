@@ -27,6 +27,8 @@ try { enableTileManifestPersistence(window.localStorage) } catch { /* no stored 
 // Earlier versions kept the aviation GeoJSON in a service-worker cache; the web app no longer caches map data (it needs a
 // connection for it, see vite.config.ts). Free that storage once; deleting a cache that is not there is a no-op.
 if ('caches' in window) void caches.delete('aviation-data').catch(() => undefined)
+// Terrain answers from before the per-country lookup fix (made-up heights near borders); now elevation-cache-v2.
+if ('caches' in window) void caches.delete('elevation-cache').catch(() => undefined)
 // Fire-and-forget -- fast (a few KB). Fetches that need versioned URLs wait
 // for it (bounded) through versionedTileUrlReady / loadCountryGeojson.
 void loadTileManifest(TILES_BASE_URL)
