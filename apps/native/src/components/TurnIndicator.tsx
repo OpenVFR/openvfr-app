@@ -4,22 +4,26 @@
  * the bank that turn needs at the present ground speed is written underneath.
  *
  * For devices the attitude indicator must not use: one on a knee or a lap (it moves with the leg, see
- * @open-vfr/shared/attitude MAX_MOUNT_TILT_DEG) or one without a gyroscope. No motion sensor is used, so no
- * movement of the device can affect it. It lags the aircraft by a second or two and shows no pitch; the sheet
+ * @open-vfr/shared/attitude MAX_MOUNT_TILT_DEG) or one without a gyroscope. The turn uses no motion sensor, so no
+ * movement of the device can affect it. Only the optional slip ball (device in a mount) reads the accelerometer. It lags the aircraft by a second or two and shows no pitch; the sheet
  * says so.
  *
  * Cost: re-rendered once per fix (1 Hz) at most; the marks are a static SVG and the symbol moves by a transform
  * that changes only when the tilt changes by half a degree or more.
  */
 
-import React, { memo, useMemo, useState } from 'react'
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSharedValue } from 'react-native-reanimated'
 import { View, Text, TouchableOpacity } from 'react-native'
 import Svg, { Line, Path, Circle, Text as SvgText } from 'react-native-svg'
 import {
-  coordinatedBankDeg, turnIndicatorAngleDeg, TURN_MARK_DEG, TURN_MIN_SPEED_KTS, type TurnHealth,
+  coordinatedBankDeg, turnIndicatorAngleDeg, TURN_MARK_DEG, TURN_MIN_SPEED_KTS, AIRBORNE_SPEED_KTS, mountFromGravity,
+  type StoredAttitudeMount, type TurnHealth,
 } from '@open-vfr/shared/attitude'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { useTrackRate } from '../hooks/useTrackRate'
+import { useAppActive } from '../hooks/useAppActive'
+import { SlipBallEngine, SlipBallView, type BallSnapshot } from './SlipBall'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
 import { INSTRUMENT, INSTRUMENT_HOLD_MS, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
@@ -33,6 +37,10 @@ type Props = {
   sourceLabel: 'GPS' | 'SIM'
   /** Switch to the attitude indicator (absent when this device cannot show one). */
   onUseAttitude?: () => void
+  /** The slip/skid ball: null where it means nothing (an external simulator flies). Off unless the pilot says the
+   *  device is in a mount: on a knee it would show the leg. */
+  ball: { on: boolean; mount: StoredAttitudeMount | null } | null
+  onBallChange: (on: boolean, mount?: StoredAttitudeMount) => void
   onHide: () => void
   /** Unlock the instrument so it can be dragged. */
   onMove: () => void
@@ -40,7 +48,7 @@ type Props = {
   onResetPlace?: () => void
 }
 
-export const TurnIndicator = memo(function TurnIndicator({ size, position, sourceLabel, onUseAttitude, onHide, onMove, onResetPlace }: Props) {
+export const TurnIndicator = memo(function TurnIndicator({ size, position, sourceLabel, onUseAttitude, ball: ballCfg, onBallChange, onHide, onMove, onResetPlace }: Props) {
   const { rate, speedKts, health } = useTrackRate(position)
 
   const draws = health === 'ok'
@@ -50,12 +58,52 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
     : health === 'slow' ? 'TOO SLOW' : health === 'waiting' ? 'WAIT' : ''
   const [open, setOpen] = useState(false)
   const r = size / 2
+
+  // ── Ball ──
+  const appActive = useAppActive()
+  const ball = useSharedValue(0)
+  const stored = ballCfg?.mount ?? null
+  const mount = useMemo(() => {
+    if (!stored) return null
+    const m = mountFromGravity(stored.gx, stored.gy, stored.gz, stored.yawDeg ?? 0)
+    return m.ok ? m.mount : null
+  }, [stored])
+  const ballOn = ballCfg?.on === true && mount != null
+  const [ballAvailable, setBallAvailable] = useState(true)
+  const [ballMsg, setBallMsg] = useState<string | null>(null)
+  const snapRef = useRef<BallSnapshot | null>(null)
+  const onSnapshot = useCallback((s: BallSnapshot) => {
+    snapRef.current = { ...s, atMs: Date.now() }
+    if (!s.moved) return
+    // Out of its mount: off until the pilot levels it again, not back by itself on a knee that happens to match.
+    onBallChange(false)
+    setBallMsg('The ball went off: the device was moved out of its mount. Set the level again.')
+  }, [onBallChange])
+  // Off (or gone to the background): the next picture starts from the centre and from fresh samples.
+  useEffect(() => { if (!ballOn) ball.value = 0 }, [ballOn, ball])
+  const setBallLevel = useCallback(() => {
+    const s = snapRef.current
+    if (!s || Date.now() - s.atMs > 2_000) { setBallMsg('Reading the motion sensors: hold still and try again in two seconds.'); return }
+    if (s.still < 2) { setBallMsg('Hold still: the device (and aircraft) must be steady for two seconds.'); return }
+    if (sourceLabel === 'GPS' && speedKts >= AIRBORNE_SPEED_KTS && (rate == null || Math.abs(rate) > 1)) {
+      setBallMsg('Fly straight and level (constant track), then set the level.')
+      return
+    }
+    const m = mountFromGravity(s.lpx, s.lpy, s.lpz)
+    if (!m.ok) { setBallMsg('The device lies too flat for a fixed mount. On a knee or lap the ball would show your leg.'); return }
+    onBallChange(true, { gx: s.lpx, gy: s.lpy, gz: s.lpz, pitchTrimDeg: stored?.pitchTrimDeg ?? 0, at: Date.now() })
+    setBallMsg('Level set.')
+  }, [onBallChange, rate, sourceLabel, speedKts, stored])
   const marks = useMemo(() => <TurnMarks size={size} />, [size])
   const symbol = useMemo(() => <RearSymbol size={size} />, [size])
   const labelSize = Math.max(9, Math.round(size * 0.075))
 
   return (
     <>
+      {/* Keyed by the level: a new one starts without the old state (the moved latch). */}
+      {ballCfg != null && appActive && (ballOn || open) && (
+        <SlipBallEngine key={`${stored?.at ?? 0}:${ballOn}`} mount={ballOn ? mount : null} ball={ball} onSnapshot={onSnapshot} onAvailable={setBallAvailable} />
+      )}
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={() => setOpen(true)}
@@ -72,6 +120,7 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
               {symbol}
             </View>
           )}
+          {ballOn && ballAvailable && health !== 'no-data' && <SlipBallView r={r} top={r * 1.55} ball={ball} />}
           {health === 'no-data' && <FailCross size={size} />}
           <View style={{ position: 'absolute', left: 0, right: 0, top: r * 1.28, alignItems: 'center' }} pointerEvents="none">
             {label !== '' ? (
@@ -91,7 +140,9 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
           </View>
         </View>
       </TouchableOpacity>
-      <TurnSheet open={open} onClose={() => setOpen(false)} health={health} sourceLabel={sourceLabel}
+      <TurnSheet open={open} onClose={() => { setOpen(false); setBallMsg(null) }} health={health} sourceLabel={sourceLabel}
+        ball={ballCfg == null ? null : { on: ballOn, available: ballAvailable, msg: ballMsg }}
+        onBallLevel={setBallLevel} onBallOff={() => { onBallChange(false); setBallMsg(null) }}
         onUseAttitude={onUseAttitude ? () => { setOpen(false); onUseAttitude() } : undefined}
         onMove={() => { setOpen(false); onMove() }}
         onResetPlace={onResetPlace ? () => { setOpen(false); onResetPlace() } : undefined}
@@ -140,8 +191,9 @@ function RearSymbol({ size }: { size: number }) {
   )
 }
 
-function TurnSheet({ open, onClose, health, sourceLabel, onUseAttitude, onHide, onMove, onResetPlace }: {
+function TurnSheet({ open, onClose, health, sourceLabel, ball, onBallLevel, onBallOff, onUseAttitude, onHide, onMove, onResetPlace }: {
   open: boolean; onClose: () => void; health: TurnHealth; sourceLabel: 'GPS' | 'SIM'
+  ball: { on: boolean; available: boolean; msg: string | null } | null; onBallLevel: () => void; onBallOff: () => void
   onUseAttitude?: () => void; onHide: () => void; onMove: () => void; onResetPlace?: () => void
 }) {
   const styles = useThemedStyles(makeStyles)
@@ -154,8 +206,8 @@ function TurnSheet({ open, onClose, health, sourceLabel, onUseAttitude, onHide, 
         <Text style={styles.text}>
           Shows how fast your track turns, from the {sourceLabel === 'SIM' ? 'simulator\'s' : 'GPS'} positions only: the
           aircraft symbol on the 2 MIN mark is a standard-rate turn (a full circle in two minutes), and the bank
-          that turn needs at your ground speed is written underneath. No motion sensor is used, so it works with
-          the device on a knee or a lap.
+          that turn needs at your ground speed is written underneath. The turn uses no motion sensor, so it works
+          with the device on a knee or a lap.
         </Text>
         <Text style={styles.hint}>
           It lags your aircraft by a second or two, shows no pitch, and wind bends the track it measures. Below{' '}
@@ -168,6 +220,22 @@ function TurnSheet({ open, onClose, health, sourceLabel, onUseAttitude, onHide, 
             the wings level and turn back toward clear weather.
           </Text>
         </View>
+        {ball != null && !ball.available && <Text style={styles.hint}>No slip ball: this device has no usable accelerometer.</Text>}
+        {ball != null && ball.available && (
+          <>
+            {ball.msg != null && <Text style={styles.note} testID="turn-ball-msg">{ball.msg}</Text>}
+            <TouchableOpacity style={styles.secondaryBtn} onPress={onBallLevel} accessibilityRole="button" testID="turn-ball-level">
+              <Text style={styles.secondaryBtnTxt}>{ball.on ? 'Set the ball\'s level again' : 'Device in a fixed mount? Set level and show the slip ball'}</Text>
+            </TouchableOpacity>
+            {ball.on ? (
+              <TouchableOpacity style={styles.secondaryBtn} onPress={onBallOff} accessibilityRole="button" testID="turn-ball-off">
+                <Text style={styles.secondaryBtnTxt}>Hide the ball (on a knee or lap)</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={styles.hint}>Set it with the wings level, the screen facing straight back. On a knee or lap leave the ball off: it would show your leg.</Text>
+            )}
+          </>
+        )}
         {onUseAttitude && (
           <TouchableOpacity style={styles.secondaryBtn} onPress={onUseAttitude} accessibilityRole="button" testID="turn-use-attitude">
             <Text style={styles.secondaryBtnTxt}>Device fixed to the aircraft? Use the attitude indicator (experimental)</Text>

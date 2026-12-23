@@ -219,14 +219,14 @@ Where the picture comes from (the word at the bottom of the instrument):
 
 - **SIM:** a connected X-Plane or MSFS sends its attitude with its position;
   it is shown as sent.
-- **DEVICE · EXP:** this phone's or tablet's gyroscope and accelerometer,
+- **EXP** (experimental): this phone's or tablet's gyroscope and accelerometer,
   corrected with GPS. The phone's own "which way is down" cannot be used: in
   a coordinated turn it feels straight down through the seat, just like
   level flight, and slowly shows wings level in a bank. OpenVFR integrates
   the gyroscope and removes the turn and speed changes your GPS shows before
   it trusts the accelerometer.
 
-For a usable DEVICE picture:
+For a usable picture from the device:
 
 1. Fix the device to the aircraft (a cradle or panel mount), screen facing
    you, roughly upright and facing straight back from the nose. **Not on a
@@ -249,7 +249,7 @@ For a usable DEVICE picture:
    says by how much and offers **Correct for …°**. Setting level again drops
    the correction, and the next takeoff measures again.
 
-The DEVICE picture needs a gyroscope. Many low-cost tablets have none (their
+A picture from the device needs a gyroscope. Many low-cost tablets have none (their
 "rotation" sensors are estimates from the accelerometer and compass, which
 cannot follow a turn): there the slot shows the GPS turn indicator, and the
 attitude only while a flight simulator sends it. Settings → Flight instrument
@@ -264,10 +264,19 @@ indicator**). A miniature aircraft seen from
 behind tilts with how fast your track turns; on the **2 MIN** marks it is a
 standard-rate turn (a full circle in two minutes), and the bank that turn
 needs at your ground speed is written underneath (**WINGS LEVEL**,
-**15° R BANK**). It uses only the positions (GPS, or the simulator's), so no
-movement of the device can affect it. It lags your aircraft by a second or
+**15° R BANK**). The turn uses only the positions (GPS, or the simulator's), so
+no movement of the device can affect it. It lags your aircraft by a second or
 two, shows no pitch, and shows nothing below 30 kt (**TOO SLOW**); a lost
 position shows a red cross (**TURN · NO GPS**).
+
+With the device **in a fixed mount** it can also show a slip/skid ball. Tap the
+instrument with the wings level and choose **Device in a fixed mount? Set
+level and show the slip ball**. The ball needs only the accelerometer, so it
+works on tablets without a gyroscope. The screen must face straight back:
+turned to the side, speed changes push the ball off centre. On a knee or lap
+leave it off, because it would show your leg. It goes off by itself when the
+device is moved out of its mount, and it is not shown while a simulator
+drives your position.
 
 
 While X-Plane or MSFS drives your position, the instrument shows only the
@@ -279,10 +288,10 @@ What it shows when something is wrong:
 | On the instrument | Meaning |
 |---|---|
 | **SET LEVEL** (grey, no picture) | The mount was never leveled on this device. |
-| Red cross, **ATT FAIL** | No picture: the motion sensors stopped, the device was turned faster than an aircraft turns (handled or dropped), or the simulator stopped sending attitude or sends none (**NO SIM DATA**). |
+| Red cross, **ATT FAIL** | No picture: the motion sensors stopped, the device was turned faster than its sensors may follow (dropped), or the simulator stopped sending attitude or sends none (**NO SIM DATA**). |
 | Red cross, **TURNED · SET LEVEL** | The device is held far from where it was leveled: turned between portrait and landscape, flipped or re-mounted. Set level again. |
 | Red cross, **ATT FAIL · NO GPS** | In flight with no GPS for over a minute: turns can no longer be corrected. |
-| **ALIGNING** (amber) | Settling for a few seconds after a start, a new level or a return to the app. |
+| **ALIGNING** (amber) | Settling for a few seconds after a start, a new level, a return to the app or a hard knock. |
 | **NO GPS AID** (amber) | In flight without a GPS fix for a few seconds: turns slowly read too level. |
 | **ROLL ≠ GPS TURN** (amber) | The bank shown has disagreed with the bank your GPS turn rate implies for about 12 seconds. The device may have moved in its mount (or you are slipping). Do not rely on it until it clears. |
 | **MOUNT MOVED** (amber) | Parked in a GPS flight, the device no longer sits where it was leveled. Set level again. |

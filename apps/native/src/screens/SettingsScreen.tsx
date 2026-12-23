@@ -686,8 +686,24 @@ export function SettingsScreen() {
           simulator. When on, the Flying tools menu shows or hides it in flight.
         </Text>
         {gyroAvailable === false && (
-          <InfoRow label="This device" value="No gyroscope: GPS turn (attitude from a simulator only)" />
+          <Text style={styles.sectionHint}>
+            This device has no gyroscope: it shows the GPS turn indicator, and attitude only from a simulator.
+          </Text>
         )}
+        {/* The ball needs a level taken in the mount, so it is turned on at the instrument; here it can be found. */}
+        {(settings.instrumentKind === 'turn' || gyroAvailable === false) && (<>
+          <InfoRow label="Slip ball" value={settings.turnBall && settings.attitudeMount ? 'On' : 'Off'} />
+          <Text style={styles.sectionHint}>
+            {settings.turnBall && settings.attitudeMount
+              ? 'Shown on the turn indicator. On a knee or lap turn it off: it would show your leg.'
+              : 'Only for a device in a fixed mount. To turn it on, start flying, tap the instrument and set the level.'}
+          </Text>
+          {settings.turnBall && settings.attitudeMount && (
+            <TouchableOpacity onPress={() => update({ turnBall: false })} accessibilityRole="button" accessibilityLabel="Turn the slip ball off">
+              <InfoRow label="" value="Turn off ›" />
+            </TouchableOpacity>
+          )}
+        </>)}
         {showAttitudeWarning && (
           <View style={styles.warningBox}>
             <Text style={styles.warningTitle}>⚠️ Supplementary only, not for flight in cloud</Text>

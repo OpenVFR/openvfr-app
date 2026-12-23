@@ -443,10 +443,8 @@ Altitude source priority (`src/hooks/useAltitudeSource.ts`, pure logic in
 
 **Attitude indicator** (opt-in, `components/AttitudeIndicator.tsx`, math in
 `packages/shared/src/attitude.ts`, see docs/architecture.md "Attitude indicator"):
-gyroscope + raw accelerometer through Reanimated's sensor API at 50 Hz (Android:
-patched sensor id 6, see `patches/react-native-reanimated@4.8.1.patch`; a dev
-client built before that patch throws on it, rebuild), filtered on the UI
-thread, only while the instrument is shown and the app is in front. Devices
+gyroscope + accelerometer (linear acceleration + gravity) through Reanimated's
+sensor API at 50 Hz, no native change, filtered on the UI thread, only while the instrument is shown and the app is in front. Devices
 without a gyroscope get the simulator source only. No
 permission on Android (50 Hz is under the 200 Hz cap that would need
 `HIGH_SAMPLING_RATE_SENSORS`). On iOS Core Motion's device motion needs no

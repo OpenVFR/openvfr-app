@@ -1895,7 +1895,15 @@ function MapScreenForCountry() {
   // The slot shows the attitude indicator when chosen and possible, otherwise the GPS turn indicator (a device on a
   // knee or lap, or one without a gyroscope): the turn indicator needs no motion sensor, so it is always possible.
   const slotInstrument: 'attitude' | 'turn' = settings.instrumentKind === 'attitude' && attitudePossible ? 'attitude' : 'turn'
-  const chooseTurnInstrument = useCallback(() => { void update({ instrumentKind: 'turn' }) }, [update])
+  // From the attitude indicator's "on a knee or lap?": no ball there.
+  const chooseTurnInstrument = useCallback(() => { void update({ instrumentKind: 'turn', turnBall: false }) }, [update])
+  const setTurnBall = useCallback((on: boolean, mount?: StoredAttitudeMount) => {
+    void update(mount ? { turnBall: on, attitudeMount: mount } : { turnBall: on })
+  }, [update])
+  const turnBall = useMemo(
+    () => (extConnected ? null : { on: settings.turnBall, mount: settings.attitudeMount }),
+    [extConnected, settings.turnBall, settings.attitudeMount],
+  )
   const chooseAttitudeInstrument = useCallback(() => { void update({ instrumentKind: 'attitude' }) }, [update])
   // Aiding comes from the real GPS only: a simulator's position says nothing about how this device moves.
   const gpsFlightActive = flying && !simFlight.active && !simPosition
@@ -2587,6 +2595,8 @@ function MapScreenForCountry() {
                 position={activePosition}
                 sourceLabel={gpsFlightActive ? 'GPS' : 'SIM'}
                 onUseAttitude={attitudePossible ? chooseAttitudeInstrument : undefined}
+                ball={turnBall}
+                onBallChange={setTurnBall}
                 onHide={hideInstrument}
                 onMove={unlock}
                 onResetPlace={instrumentPlace ? resetInstrumentPlace : undefined}

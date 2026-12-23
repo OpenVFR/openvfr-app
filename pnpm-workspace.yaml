@@ -41,5 +41,4 @@ patchedDependencies:
   # runtime version, and this changes no shipped code, so it must not give the store builds a new runtime. Drop it when
   # an expo-modules-jsi release stops printing Xcode 27's spurious `error:` line from its nested build.
   expo-modules-jsi@59.0.1: patches-build/expo-modules-jsi@59.0.1.patch
-  react-native-reanimated@4.8.1: patches/react-native-reanimated@4.8.1.patch
   react-native-svg@15.16.2: patches/react-native-svg@15.16.2.patch

@@ -180,6 +180,7 @@ expectCell('BlueFly vario auto-connect', 1, nativeVal('varioAutoConnectId') === 
 // Flight instrument
 expectCell('Flight instrument (turn indicator / attitude)', 1, nativeVal('instrumentEnabled') ? 'on' : 'off', 'default');
 expectCell('Flight instrument: instrument', 1, nativeVal('instrumentKind') === 'turn' ? 'GPS turn' : 'Attitude', 'default');
+expectCell('Flight instrument: slip ball on the turn indicator', 1, nativeVal('turnBall') ? 'on' : 'off', 'default');
 expectCell('Flight instrument: place on the map', 1, nativeVal('instrumentPlaces') === '{}' ? 'bottom left' : nativeVal('instrumentPlaces'), 'default');
 expectCell('Flight instrument: level', 1, nativeVal('attitudeMount') === 'null' ? 'not set' : nativeVal('attitudeMount'), 'default');
 
@@ -211,7 +212,7 @@ const covered = new Set([
   'alertSuppressOnCourse', 'msaMargins', 'airspaceCeilingFt', 'terrainColorRefAltFt', 'useInternalBarometer',
   'showAltitudeAgl', 'showQnhOnPaltGauge', 'showLocalTime', 'showFlownTrail', 'trafficVertFilterFt', 'qnhHpa', 'qnhAuto', 'varioAutoConnectId', 'units',
   'voiceAlerts', 'voiceAdvisories', 'voiceLevel', 'voiceId',
-  'instrumentEnabled', 'instrumentKind', 'instrumentPlaces', 'attitudeMount',
+  'instrumentEnabled', 'instrumentKind', 'instrumentPlaces', 'attitudeMount', 'turnBall',
   // Documented in prose / not a user-facing default:
   'homeAirfield', 'selectedAircraftId', 'alertAirspaceLevels', 'trajectoryNm', 'baroPromptSeen', 'mapOrientation', 'cruiseMapScale',
   'instrumentShown', 'instrumentAcknowledged',   // shown / hidden in flight; the explanation has been read

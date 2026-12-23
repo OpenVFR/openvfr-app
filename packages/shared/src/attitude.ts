@@ -233,8 +233,14 @@ const RUN_MAX_RATE = 10 * RAD
 const STILL_REALIGN_COS = Math.cos(30 * RAD)
 /** Accelerometer trust falls linearly to zero this far (fraction of g) from 1 g. */
 const TRUST_BAND = 0.15
-/** Body rate (rad/s) above which the sensor may be saturated or the device is being handled, not flown. */
-export const MAX_PLAUSIBLE_RATE = 200 * RAD
+/**
+ * Body rate (rad/s) beyond what an aircraft does short of aerobatics: the device was knocked or is being handled. The
+ * gyroscope still measures it, but uneven sample timing can leave an error of many degrees, so the filter re-aligns:
+ * the picture stays, marked ALIGNING. (Removing it here put a red cross over a good picture after a knock.)
+ */
+const REALIGN_RATE = 200 * RAD
+/** Body rate (rad/s) that a gyroscope may no longer measure (some saturate at 500 deg/s): no picture. */
+export const MAX_PLAUSIBLE_RATE = 450 * RAD
 
 /** Level capture: the accelerometer low-pass time constant, seconds. */
 export const LEVEL_LP_S = 1.0
@@ -265,6 +271,17 @@ function clampBias(s: AttitudeState): void {
   if (s.bx > MAX_BIAS) s.bx = MAX_BIAS; if (s.bx < -MAX_BIAS) s.bx = -MAX_BIAS
   if (s.by > MAX_BIAS) s.by = MAX_BIAS; if (s.by < -MAX_BIAS) s.by = -MAX_BIAS
   if (s.bz > MAX_BIAS) s.bz = MAX_BIAS; if (s.bz < -MAX_BIAS) s.bz = -MAX_BIAS
+}
+
+/** At least this much straight ground run (seconds of accelerating or braking) before the mount yaw is judged. */
+export const YAW_RUN_SECONDS = 3
+
+/** A ground-run segment is judged only when long enough and its measured acceleration matches the GPS in size. */
+export function yawRunValid(x: number, y: number, dv: number, t: number): boolean {
+  'worklet'
+  if (!(t >= YAW_RUN_SECONDS) || !(dv > 0)) return false
+  const ratio = Math.hypot(x, y) / dv
+  return ratio >= 0.6 && ratio <= 1.6
 }
 
 /**
@@ -328,11 +345,38 @@ function updateBias(s: AttitudeState, standing: boolean, wx: number, wy: number,
 }
 
 /** Slip/skid ball: lateral specific force against the vertical one. The ball rolls opposite the lateral force. */
-function updateBall(s: AttitudeState, fyb: number, fzb: number, dt: number): void {
+function updateBall(s: { ball: number }, fyb: number, fzb: number, dt: number): void {
   'worklet'
   const vert = -fzb
   const ballNow = vert > 0.3 * G0 ? -fyb / vert : 0
   s.ball += (ballNow - s.ball) * Math.min(1, dt / 0.8)
+}
+
+/** The device sits this far (deg) from where it was leveled, for this long (s): it left its mount, and the ball would
+ *  show how it is held. Far beyond any slip or braking. */
+const BALL_MOVED_COS = Math.cos(25 * RAD)
+const BALL_MOVED_S = 2
+
+/** Slip/skid ball without the attitude filter (turn indicator): needs only the accelerometer and the level. */
+export type SlipBall = LevelCapture & { ball: number; movedS: number; moved: boolean }
+export function newSlipBall(): SlipBall {
+  return { lpx: 0, lpy: 0, lpz: 0, still: 0, n: 0, ball: 0, movedS: 0, moved: false }
+}
+
+/** One accelerometer sample (specific force, device frame, sensor units). Without a mount only the level sample is
+ *  taken. `moved` latches: only a new level (a new state) clears it. */
+export function slipBallStep(s: SlipBall, m: AttitudeMount | null, ax: number, ay: number, az: number, dt: number): void {
+  'worklet'
+  const g = Math.hypot(ax, ay, az)
+  if (!(g > 0) || g - g !== 0) return
+  levelCaptureStep(s, ax, ay, az, 0, dt, m ? m.gUnits : g)
+  s.n += 1
+  if (!m) return
+  const k = G0 / m.gUnits
+  updateBall(s, (m.rx * ax + m.ry * ay + m.rz * az) * k, -(m.ux * ax + m.uy * ay + m.uz * az) * k, dt)
+  const c = (m.ux * s.lpx + m.uy * s.lpy + m.uz * s.lpz) / (Math.hypot(s.lpx, s.lpy, s.lpz) || 1)
+  s.movedS = c < BALL_MOVED_COS ? s.movedS + dt : 0
+  if (s.movedS > BALL_MOVED_S) s.moved = true
 }
 
 /**
@@ -403,11 +447,11 @@ export function attitudeStep(
     trust = 1 - Math.abs(cn / G0 - 1) / TRUST_BAND
     if (trust < 0) trust = 0
     if (trust > 1) trust = 1
-    if (rate > MAX_PLAUSIBLE_RATE) trust = 0
+    if (rate > REALIGN_RATE) trust = 0
   }
   // Faster than an aircraft turns: the device is being handled (or the sensor saturated). Whatever the gyro
   // integrated now is not the aircraft; re-align fast from the accelerometer once it settles.
-  if (rate > MAX_PLAUSIBLE_RATE) s.aligned = 0
+  if (rate > REALIGN_RATE) s.aligned = 0
   s.trust = trust
 
   // Mahony on one reference vector: error = measured-up x estimated-up.
@@ -478,8 +522,6 @@ export function levelErrorDeg(m: AttitudeMount, gx: number, gy: number, gz: numb
 
 // ── Mount yaw ─────────────────────────────────────────────────────────────
 
-/** At least this much straight ground run (seconds of accelerating or braking) before the mount yaw is judged. */
-export const YAW_RUN_SECONDS = 3
 /** A measured mount yaw at or beyond this is reported (pitch and bank start to mix noticeably). */
 export const YAW_REPORT_DEG = 15
 
@@ -492,14 +534,6 @@ export const YAW_REPORT_DEG = 15
 export function mountYawFromRun(r: { runX: number; runY: number; runDv: number; runT: number }): number | null {
   if (!yawRunValid(r.runX, r.runY, r.runDv, r.runT)) return null
   return Math.atan2(r.runY, r.runX) / RAD
-}
-
-/** A ground-run segment is judged only when long enough and its measured acceleration matches the GPS in size. */
-export function yawRunValid(x: number, y: number, dv: number, t: number): boolean {
-  'worklet'
-  if (!(t >= YAW_RUN_SECONDS) || !(dv > 0)) return false
-  const ratio = Math.hypot(x, y) / dv
-  return ratio >= 0.6 && ratio <= 1.6
 }
 
 // ── GPS turn indicator ────────────────────────────────────────────────────

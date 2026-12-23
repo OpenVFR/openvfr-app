@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  turnBarFraction, mountYawFromRun, YAW_RUN_SECONDS, fixSequence, agedAid, AID_STALE_MS, levelCaptureStep, gravityAngleDeg, MOUNT_TURNED_DEG, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
+  MAX_PLAUSIBLE_RATE, newSlipBall, slipBallStep, turnBarFraction, mountYawFromRun, YAW_RUN_SECONDS, fixSequence, agedAid, AID_STALE_MS, levelCaptureStep, gravityAngleDeg, MOUNT_TURNED_DEG, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
   ALIGN_SECONDS, G0, attitudeHealth, attitudeStep, coordinatedBankDeg, healthDrawsAttitude, levelErrorDeg,
   mountFromGravity, newAttitudeState, newMiscompare, parseXatt, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   type AttitudeMount, type AttitudeState, type HealthInputs,
@@ -182,6 +182,20 @@ describe('attitudeStep', () => {
     expect(Math.abs(rollOf(s2))).toBeLessThan(2)
   })
 
+  it('a knock (300 deg/s) keeps a right picture and re-aligns; only a rate beyond the gyroscope is implausible', () => {
+    const m = mountFor(20)
+    const s = bankedState(0)
+    run(s, m, 0.1, [300 * RAD, 0, 0], [0, 0, -G0])
+    expect(Math.abs(rollOf(s) - 30)).toBeLessThan(4)
+    expect(s.aligned).toBeLessThan(ALIGN_SECONDS)
+    expect(s.peakRate).toBeLessThan(MAX_PLAUSIBLE_RATE)
+    run(s, m, 0.1, [-300 * RAD, 0, 0], [0, 0, -G0])
+    run(s, m, 5, [0, 0, 0], [0, 0, -G0])
+    expect(Math.abs(rollOf(s))).toBeLessThan(1)
+    run(s, m, 0.02, [600 * RAD, 0, 0], [0, 0, -G0])
+    expect(s.peakRate).toBeGreaterThan(MAX_PLAUSIBLE_RATE)
+  })
+
   it('learns the whole gyro bias while standing still on the ground', () => {
     const m = mountFor(20)
     const s = bankedState(0)
@@ -237,6 +251,40 @@ describe('levelErrorDeg', () => {
     const c = Math.cos(10 * RAD), sn = Math.sin(10 * RAD)
     const turned: V3 = [same[0] * c - same[1] * sn, same[0] * sn + same[1] * c, same[2]]
     expect(Math.abs(levelErrorDeg(m, turned[0], turned[1], turned[2])!.roll)).toBeGreaterThan(8)
+  })
+})
+
+describe('slipBallStep', () => {
+  const feel = (m: AttitudeMount, b: V3, seconds: number, s = newSlipBall()) => {
+    const a = toDevice(m, b)
+    for (let t = 0; t < seconds; t += 0.02) slipBallStep(s, m, a[0], a[1], a[2], 0.02)
+    return s
+  }
+  const m = mountFor(25)
+  it('centred in a coordinated turn, on the low side of a held tilt', () => {
+    expect(Math.abs(feel(m, coordinatedTurn(30, 50).force, 6).ball)).toBeLessThan(0.001)
+    // Left wing 5 degrees low, held: gravity's reaction leans to the right wing, the ball rolls left.
+    const t = 5 * RAD
+    expect(Math.atan(feel(m, [0, G0 * Math.sin(t), -G0 * Math.cos(t)], 6).ball) / RAD).toBeCloseTo(-5, 1)
+  })
+  it('agrees with the ball of the attitude filter', () => {
+    const f: V3 = [0.5, 1.2, -9.6]
+    const s = bankedState(0)
+    run(s, m, 3, [0, 0, 0], f)
+    expect(feel(m, f, 3).ball).toBeCloseTo(s.ball, 3)
+  })
+  it('notices the device leaving its mount, not a hard slip or braking, and keeps saying so', () => {
+    expect(feel(m, [-3, 2, -9.8], 20).moved).toBe(false)
+    const s = feel(m, [0, G0 * Math.sin(0.7), -G0 * Math.cos(0.7)], 6)
+    expect(s.moved).toBe(true)
+    expect(feel(m, [0, 0, -G0], 10, s).moved).toBe(true)
+  })
+  it('without a mount only takes the level sample', () => {
+    const s = newSlipBall()
+    for (let i = 0; i < 200; i++) slipBallStep(s, null, 0, 9.8, 0.8, 0.02)
+    expect(s.still).toBeGreaterThan(2)
+    expect(s.lpy).toBeCloseTo(9.8, 3)
+    expect(s.ball).toBe(0)
   })
 })
 

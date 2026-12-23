@@ -28,7 +28,7 @@
  */
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { View, Text, TouchableOpacity, Platform } from 'react-native'
+import { View, Text, TouchableOpacity } from 'react-native'
 import Animated, {
   SensorType, useAnimatedReaction, useAnimatedSensor, useAnimatedStyle, useSharedValue, type SharedValue,
 } from 'react-native-reanimated'
@@ -46,15 +46,16 @@ import type { GpsPosition } from '../utils/gpsTypes'
 import type { ValueStore } from '../utils/valueStore'
 import { useAppActive } from '../hooks/useAppActive'
 import { useTrackRate } from '../hooks/useTrackRate'
+import { hasSample, SENSOR_CFG, useSpecificForce } from '../hooks/useSpecificForce'
 import type { SimAttitudeSample } from '../hooks/useSimInput'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
+import { BALL_FULL, SlipBallView } from './SlipBall'
 import { INSTRUMENT, INSTRUMENT_HOLD_MS, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 
 const { SKY, GROUND, MARK, SYMBOL, BEZEL, DEAD, RED, AMBER, TURN } = INSTRUMENT
 
-const SENSOR_INTERVAL_MS = 20
 /** Smallest attitude change that is drawn, degrees (about one dp of horizon movement at the largest size). */
 const DRAW_STEP_DEG = 0.2
 const BANK_TICKS = [10, 20, 30, 45, 60]
@@ -69,8 +70,6 @@ type EngineSnapshot = {
   runX: number; runY: number; runDv: number; runT: number
 }
 
-/** Full-scale ball offset (tan of the lateral angle) drawn at the bar's end: ~10 degrees. */
-const BALL_FULL = 0.18
 /** Pitch trim limit, degrees (the miniature-aircraft adjustment). */
 const TRIM_LIMIT = 10
 
@@ -337,7 +336,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator({
       >
         <AttitudeFace
           size={size} roll={roll} pitch={pitch} ball={ball} trim={trim}
-          slip={source === 'device' && (runYaw == null || Math.abs(runYaw) < BALL_MAX_YAW_DEG)} draws={draws} tone={tone} label={label} sourceLabel={source === 'sim' ? 'SIM' : 'DEVICE · EXP'}
+          slip={source === 'device' && (runYaw == null || Math.abs(runYaw) < BALL_MAX_YAW_DEG)} draws={draws} tone={tone} label={label} sourceLabel={source === 'sim' ? 'SIM' : 'EXP'}
         />
         {draws && <TurnRateBar size={size} position={turnPosition} />}
       </TouchableOpacity>
@@ -365,40 +364,10 @@ function sameHealth(a: AttitudeHealth, b: AttitudeHealth): boolean {
   return a.state === b.state && (a.state !== 'fail' || (b.state === 'fail' && a.reason === b.reason))
 }
 
-/**
- * Gyroscope and specific force (the raw accelerometer: gravity included), in Reanimated's sign convention (every
- * axis negated against the platform's), so the specific force is minus what the hook returns.
- *
- * Android: the raw accelerometer through id 6, added by patches/react-native-reanimated@4.8.1.patch. Reanimated's
- * own ACCELEROMETER is the OS linear acceleration and GRAVITY the OS gravity estimate: virtual sensors that, on
- * devices without a sensor hub, keep the AOSP fusion running the gyroscope at 200 Hz for as long as they are
- * registered (seen on the emulator). The raw sensor costs only itself at 50 Hz.
- * iOS: Core Motion has no raw-accelerometer path in Reanimated; linear + gravity (both from the device-motion
- * service, which Core Motion runs anyway) sum back to the specific force.
- */
-type SpecificForce = { x: number; y: number; z: number } | undefined
-const SENSOR_CFG = { interval: SENSOR_INTERVAL_MS, adjustToInterfaceOrientation: false }
-/** Patched id, not in Reanimated's enum. */
-const RAW_ACCELEROMETER = 6 as unknown as SensorType.ACCELEROMETER
-
-function useAndroidSensors() {
+function useAttitudeSensors() {
   const gyro = useAnimatedSensor(SensorType.GYROSCOPE, SENSOR_CFG)
-  const acc = useAnimatedSensor(RAW_ACCELEROMETER, SENSOR_CFG)
-  const zero = useSharedValue({ x: 0, y: 0, z: 0 })
-  return { gyro, acc, grav: zero, available: gyro.isAvailable && acc.isAvailable }
-}
-function useIosSensors() {
-  const gyro = useAnimatedSensor(SensorType.GYROSCOPE, SENSOR_CFG)
-  const acc = useAnimatedSensor(SensorType.ACCELEROMETER, SENSOR_CFG)
-  const g = useAnimatedSensor(SensorType.GRAVITY, SENSOR_CFG)
-  return { gyro, acc, grav: g.sensor, available: gyro.isAvailable && acc.isAvailable && g.isAvailable }
-}
-/** Chosen once per platform, so the hook order never changes between renders. */
-const usePlatformSensors = Platform.OS === 'android' ? useAndroidSensors : useIosSensors
-
-function useSpecificForceSensors() {
-  const { gyro, acc, grav, available } = usePlatformSensors()
-  return { gyro, acc: acc.sensor, grav, available }
+  const { acc, grav, available } = useSpecificForce()
+  return { gyro, acc, grav, available: gyro.isAvailable && available }
 }
 
 /** Reports whether all three sensors registered (a device without a gyroscope cannot show attitude). */
@@ -414,7 +383,7 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ runKey, mount,
   onSnapshot: (s: EngineSnapshot) => void
   onAvailable: (a: boolean) => void
 }) {
-  const { gyro, acc, grav, available } = useSpecificForceSensors()
+  const { gyro, acc, grav, available } = useAttitudeSensors()
   useReportAvailable(available, onAvailable)
   const state = useSharedValue(newAttitudeState())
   const lastT = useSharedValue(0)
@@ -427,8 +396,8 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ runKey, mount,
       const prevT = lastT.value
       lastT.value = now
       if (prevT === 0) return
-      const l = acc.value as SpecificForce, gr = grav.value as SpecificForce
-      if (!l || !gr || !g) return  // no sample yet (the patched sensor id starts without a value)
+      const l = acc.value, gr = grav.value
+      if (!g || !hasSample(l, gr)) return
       // Without a new fix for AID_STALE_MS the last acceleration and turn rate stop applying (dropout; parked).
       const a = agedAid(aid.value, now)
       const dt = (now - prevT) / 1000
@@ -465,15 +434,15 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ runKey, mount,
 const LevelSampler = memo(function LevelSampler({ runKey, onSnapshot, onAvailable }: {
   runKey: string; onSnapshot: (s: EngineSnapshot) => void; onAvailable: (a: boolean) => void
 }) {
-  const { gyro, acc: accel, grav, available } = useSpecificForceSensors()
+  const { gyro, acc: accel, grav, available } = useAttitudeSensors()
   useReportAvailable(available, onAvailable)
   const cap = useSharedValue({ lpx: 0, lpy: 0, lpz: 0, still: 0, n: 0, t: 0, push: 0 })
   useAnimatedReaction(
     () => gyro.sensor.value,
     (g) => {
       const now = Date.now()
-      const l = accel.value as SpecificForce, gr = grav.value as SpecificForce
-      if (!l || !gr || !g) return
+      const l = accel.value, gr = grav.value
+      if (!g || !hasSample(l, gr)) return
       const ax = -(l.x + gr.x), ay = -(l.y + gr.y), az = -(l.z + gr.z)
       const rate = Math.hypot(g.x, g.y, g.z)
       cap.modify((c) => {
@@ -521,10 +490,6 @@ const AttitudeFace = memo(function AttitudeFace({ size, roll, pitch, ball, trim,
     return { transform: [{ rotate: `${-roll.value}deg` }, { translateY: pv * ppd }] }
   })
   const scaleStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${-roll.value}deg` }] }))
-  const ballStyle = useAnimatedStyle(() => {
-    const b = Math.max(-1, Math.min(1, ball.value / BALL_FULL))
-    return { transform: [{ translateX: b * r * 0.3 }] }
-  })
   const ladder = useMemo(() => <PitchLadder card={card} ppd={ppd} size={size} />, [card, ppd, size])
   const scale = useMemo(() => <BankScale size={size} />, [size])
   const pointer = useMemo(() => <BankPointer size={size} />, [size])
@@ -550,14 +515,8 @@ const AttitudeFace = memo(function AttitudeFace({ size, roll, pitch, ball, trim,
       )}
       {!draws && <View style={{ position: 'absolute', left: -2, top: -2 }} pointerEvents="none">{scale}</View>}
       {draws && <View style={{ position: 'absolute', left: -2, top: -2 }} pointerEvents="none">{symbol}</View>}
-      {draws && slip && (
-        <View style={{ position: 'absolute', left: r * 0.58 - 2, top: r * 1.38 - 2, width: r * 0.84, height: r * 0.18, borderRadius: r * 0.09, backgroundColor: 'rgba(0,0,0,0.55)' }} pointerEvents="none">
-          <Animated.View style={[{ position: 'absolute', left: r * 0.345, top: r * 0.015, width: r * 0.15, height: r * 0.15, borderRadius: r * 0.075, backgroundColor: MARK }, ballStyle]} />
-          {[-1, 1].map((k) => (
-            <View key={k} style={{ position: 'absolute', left: r * (0.42 + k * 0.1) - 1, top: 0, width: 2, height: r * 0.18, backgroundColor: MARK }} />
-          ))}
-        </View>
-      )}
+      {/* Below the 10 degree pitch line and without a backing: nose-down attitudes stay readable. */}
+      {draws && slip && <SlipBallView r={r} top={r * 1.59} ball={ball} />}
       {tone === 'red' && <FailCross size={size} />}
       {label !== '' && (
         <View style={{ position: 'absolute', left: 0, right: 0, top: tone === 'red' || tone === 'grey' ? r - labelSize : r * 0.42, alignItems: 'center' }} pointerEvents="none">
@@ -567,11 +526,11 @@ const AttitudeFace = memo(function AttitudeFace({ size, roll, pitch, ball, trim,
           >{label}</Text>
         </View>
       )}
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: r * 0.1, alignItems: 'center' }} pointerEvents="none">
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: r * 0.02, alignItems: 'center' }} pointerEvents="none">
         <Text
           style={{
-            color: 'rgba(255,255,255,0.85)', fontSize: Math.max(7, Math.round(size * 0.05)), fontWeight: '700', letterSpacing: 0.5,
-            backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 4, borderRadius: 3, overflow: 'hidden',
+            color: MARK, fontSize: Math.max(7, Math.round(size * 0.045)), fontWeight: '700', letterSpacing: 0.5,
+            textShadowColor: 'rgba(0,0,0,0.9)', textShadowRadius: 2, textShadowOffset: { width: 0, height: 0 },
           }}
           allowFontScaling={false}
         >
@@ -589,13 +548,13 @@ const TurnRateBar = memo(function TurnRateBar({ size, position }: { size: number
   const { rate, health } = useTrackRate(position)
   if (health !== 'ok' || rate == null) return null
   const r = size / 2
-  const half = r * 0.52, h = Math.max(4, r * 0.07)
+  const half = r * 0.46, h = Math.max(3, r * 0.045)
   const f = turnBarFraction(rate)
   return (
-    <View style={{ position: 'absolute', left: r - half, top: r * 1.62, width: half * 2, height: h, backgroundColor: 'rgba(0,0,0,0.55)' }} pointerEvents="none">
+    <View style={{ position: 'absolute', left: r - half, top: r * 1.76, width: half * 2, height: h, backgroundColor: 'rgba(0,0,0,0.55)' }} pointerEvents="none">
       <View style={{ position: 'absolute', top: 0, bottom: 0, left: f < 0 ? half * (1 + f) : half, width: Math.abs(f) * half, backgroundColor: TURN }} />
       {[-1, 0, 1].map((k) => (
-        <View key={k} style={{ position: 'absolute', left: half * (1 + k / 2) - 1, top: -2, width: 2, height: h + 4, backgroundColor: MARK }} />
+        <View key={k} style={{ position: 'absolute', left: half * (1 + k / 2) - 1, top: -2, width: 2, height: h + (k === 0 ? 2 : 4), backgroundColor: MARK }} />
       ))}
     </View>
   )

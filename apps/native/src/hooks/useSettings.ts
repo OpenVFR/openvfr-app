@@ -124,6 +124,9 @@ export type AppSettings = {
    *  experimental attitude indicator (device fixed to the aircraft, or a simulator). A device without a gyroscope
    *  always gets the turn indicator unless a simulator sends attitude. */
   instrumentKind: 'attitude' | 'turn'
+  /** The GPS turn indicator shows the slip ball: the device is in a mount and leveled there (`attitudeMount`). Off
+   *  again when it leaves the mount or the pilot says it is on a knee. */
+  turnBall: boolean
   /** Where the pilot put the instrument on the map, per orientation; absent = bottom left. */
   instrumentPlaces: InstrumentPlaces
 }
@@ -172,6 +175,7 @@ const DEFAULTS: AppSettings = {
   instrumentAcknowledged:     false,
   attitudeMount:            null,
   instrumentKind:       'turn',
+  turnBall:             false,
   instrumentPlaces:     {},
 }
 
