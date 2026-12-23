@@ -1,28 +1,28 @@
 /**
- * terrainDem — ground elevation from the self-hosted terrain archive
- * (`se-terrain.pmtiles`, or the older `se-hillshade.pmtiles`; Copernicus GLO-30,
- * Terrarium-encoded WebP or PNG raster-dem tiles), as an offline fallback for the OpenTopoData elevation API used by
+ * terrainDem — ground elevation from the self-hosted hillshade archive
+ * (`se-hillshade.pmtiles`, Copernicus GLO-30, Terrarium-encoded PNG raster-dem
+ * tiles), as an offline fallback for the OpenTopoData elevation API used by
  * the vertical profile (terrain line, MSA, AGL airspace bands) and the live
  * AGL readout / AGL airspace limits.
  *
  * Memory contract (this app has crashed from oversized tile reads before;
  * see the PMTiles/OOM gotchas in AGENTS.md):
  *  - Only ranged reads ever happen: header + directories (a few KB) and one
- *    256x256 tile (10-130 KB) at a time. The archive itself is never read
+ *    256x256 PNG tile (~130 KB) at a time. The archive itself is never read
  *    whole. Callers supply a `RangeSource`; on native that is a local
  *    `file://` handle, never the network.
  *  - Decoded tiles are stored as Int16 metres (128 KB each) in a small LRU
  *    (TILE_CACHE_SIZE), so the steady-state footprint is well under 1 MB.
  *    PNG bytes and the inflated RGB plane are transient and dropped at once.
- *  - WebP: lossless only (./webpLossless). The PNG decoder below is deliberately minimal: 8-bit RGB/RGBA,
+ *  - The PNG decoder below is deliberately minimal: 8-bit RGB/RGBA,
  *    non-interlaced, which is what the pipeline produces (gdal_translate
  *    -co TILE_FORMAT=PNG, nearest resampling). Anything else returns null
  *    rather than attempting a general decode.
  *
- * Resolution: always the archive's deepest zoom. A terrain archive has real
- * heights there (z11, 35-50 m per pixel, area means); its shallower zooms are
- * smoothed for relief shading and must not be used for heights. The older
- * hillshade archive is smoothed at every zoom: ridges read tens of metres low.
+ * Resolution: the archive's max zoom (10 for Sweden) is ~75-150 m per pixel,
+ * coarser than the 25 m API, but with nearest-neighbour overviews (no
+ * averaging) each pixel is a real DEM value. Fine for MSA (+1000 ft) and AGL
+ * limit lifting, which is what this is for.
  *
  * Terrarium: elevation_m = R * 256 + G + B / 256 - 32768.
  */
@@ -30,7 +30,6 @@
 import { PMTiles, EtagMismatch, type Source, type RangeResponse } from 'pmtiles'
 import { unzlibSync } from 'fflate'
 import { countriesWithin, countryAt } from './countryShapes'
-import { decodeWebpLossless, isWebp } from './webpLossless'
 
 export type RangeSource = Source
 export type { RangeResponse }
@@ -129,23 +128,6 @@ export function decodeTerrariumPng(png: Uint8Array): Int16Array | null {
   return out
 }
 
-/** Decode a Terrarium tile, PNG or lossless WebP, to Int16 metres (row-major, TILE_PX²); null for anything else. */
-export function decodeTerrariumTile(bytes: Uint8Array): Int16Array | null {
-  if (!isWebp(bytes)) return decodeTerrariumPng(bytes)
-  const img = decodeWebpLossless(bytes, TILE_PX)
-  if (!img || img.width !== TILE_PX || img.height !== TILE_PX) return null
-  const out = new Int16Array(TILE_PX * TILE_PX)
-  for (let i = 0; i < out.length; i++) {
-    const p = img.argb[i]!
-    const m = ((p >> 8) & 0xffff) + (p & 255) / 256 - 32768
-    out[i] = Math.min(32767, Math.round(m))
-  }
-  return out
-}
-
-/** PMTiles tile types a terrain archive may have: 2 = PNG, 4 = WebP. */
-export const isDemTileType = (tileType: number): boolean => tileType === 2 || tileType === 4
-
 // ── Tile maths ──────────────────────────────────────────────────────────────
 
 /** Web-Mercator tile + pixel for a coordinate at zoom z. */
@@ -174,23 +156,20 @@ export class PmtilesDem implements ElevationLookup {
 
   /** Whose archive this is (lower-case code): its heights are only real inside that country, see demsForPoint. */
   readonly country: string | undefined
-  /** Real heights past that country's border too (demRealAbroad). */
-  readonly realAbroad: boolean
 
   /** `cacheSize`: decoded tiles kept (128 KB each). Apps keep the small default;
    *  the API server, answering many users, passes a larger one. */
-  constructor(source: RangeSource, opts?: { cacheSize?: number; country?: string; realAbroad?: boolean }) {
+  constructor(source: RangeSource, opts?: { cacheSize?: number; country?: string }) {
     this.source = source
     this.country = opts?.country
-    this.realAbroad = opts?.realAbroad ?? false
     this.pm = new PMTiles(source)
     this.cacheSize = Math.max(1, opts?.cacheSize ?? TILE_CACHE_SIZE)
   }
 
-  /** True when the point lies inside the archive's bounds (a PNG or WebP raster-dem archive). */
+  /** True when the point lies inside the archive's bounds (a PNG raster-dem archive). */
   async covers(lat: number, lng: number): Promise<boolean> {
     const h = await this.getHeader()
-    return isDemTileType(h.tileType) && lng >= h.minLon && lng <= h.maxLon && lat >= h.minLat && lat <= h.maxLat
+    return h.tileType === 2 && lng >= h.minLon && lng <= h.maxLon && lat >= h.minLat && lat <= h.maxLat
   }
 
   private getHeader() {
@@ -214,23 +193,6 @@ export class PmtilesDem implements ElevationLookup {
     await this.getHeader()
   }
 
-  /** One read through the archive. pmtiles keeps a failed header or directory read for good, so after a failure the next
-   *  read starts with a fresh instance. */
-  private async read(z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {
-    const pm = this.pm
-    try {
-      return (await pm.getZxy(z, x, y, signal))?.data ?? null
-    } catch (err) {
-      if (!signal?.aborted && this.pm === pm) this.pm = new PMTiles(this.source)
-      throw err
-    }
-  }
-
-  /** The tile as stored (PNG / WebP), for a map that decodes it itself; null when the archive has none there. */
-  async rawTile(z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {
-    return isDemTileType((await this.getHeader()).tileType) ? this.read(z, x, y, signal) : null
-  }
-
   private async tile(z: number, x: number, y: number): Promise<Int16Array | null> {
     const key = `${z}/${x}/${y}`
     const hit = this.cache.get(key)
@@ -243,8 +205,8 @@ export class PmtilesDem implements ElevationLookup {
     if (inflight) return inflight
     const p = (async () => {
       try {
-        const data = await this.read(z, x, y)
-        const dem = data ? decodeTerrariumTile(new Uint8Array(data)) : null
+        const res = await this.pm.getZxy(z, x, y)
+        const dem = res ? decodeTerrariumPng(new Uint8Array(res.data)) : null
         this.cache.set(key, dem)
         while (this.cache.size > this.cacheSize) {
           const oldest = this.cache.keys().next().value
@@ -263,7 +225,7 @@ export class PmtilesDem implements ElevationLookup {
   /** Ground elevation in metres, or null outside coverage / on decode failure. */
   async elevationM(lat: number, lng: number): Promise<number | null> {
     const h = await this.getHeader()
-    if (!isDemTileType(h.tileType)) return null
+    if (h.tileType !== 2 /* PNG */) return null
     if (lng < h.minLon || lng > h.maxLon || lat < h.minLat || lat > h.maxLat) return null
     const { x, y, px, py } = latLngToTilePixel(lat, lng, h.maxZoom)
     const dem = await this.tile(h.maxZoom, x, y)
@@ -275,115 +237,42 @@ export class PmtilesDem implements ElevationLookup {
     const m = await this.elevationM(lat, lng)
     return m == null ? null : Math.round(m * FT_PER_M)
   }
-
-  /**
-   * Ground elevation (m) of many points at once: `lngLat` holds lng, lat pairs; the result has one value per pair,
-   * NaN outside coverage / on a failed read. Points are grouped by DEM tile, so every tile is read and decoded once
-   * however many points fall in it (the per-point lookup would thrash the small LRU for a long airspace outline).
-   * `maxZoom` caps the zoom read (coarser = fewer tiles); `concurrency` tiles are in flight at once.
-   */
-  async elevationsM(lngLat: ArrayLike<number>, opts: { maxZoom?: number; concurrency?: number; signal?: AbortSignal } = {}): Promise<Float32Array> {
-    const n = Math.floor(lngLat.length / 2)
-    const out = new Float32Array(n).fill(NaN)
-    if (n === 0) return out
-    const h = await this.getHeader()
-    if (!isDemTileType(h.tileType)) return out
-    const z = Math.min(h.maxZoom, opts.maxZoom ?? h.maxZoom)
-    const groups = new Map<string, { x: number; y: number; idx: number[]; px: number[] }>()
-    for (let i = 0; i < n; i++) {
-      const lng = lngLat[2 * i]!, lat = lngLat[2 * i + 1]!
-      if (!(lng >= h.minLon && lng <= h.maxLon && lat >= h.minLat && lat <= h.maxLat)) continue
-      const t = latLngToTilePixel(lat, lng, z)
-      const key = `${t.x}/${t.y}`
-      let g = groups.get(key)
-      if (!g) { g = { x: t.x, y: t.y, idx: [], px: [] }; groups.set(key, g) }
-      g.idx.push(i); g.px.push(t.py * TILE_PX + t.px)
-    }
-    const queue = [...groups.values()]
-    const worker = async () => {
-      for (let g = queue.shift(); g; g = queue.shift()) {
-        if (opts.signal?.aborted) return
-        const dem = await this.tile(z, g.x, g.y).catch(() => null)
-        if (!dem) continue
-        for (let k = 0; k < g.idx.length; k++) out[g.idx[k]!] = dem[g.px[k]!] ?? NaN
-      }
-    }
-    await Promise.all(Array.from({ length: Math.max(1, opts.concurrency ?? 4) }, worker))
-    return out
-  }
 }
 
 /** How far (km) the coarse country outlines (countryShapes, ~3-4 km simplification) may be off the real border. */
 const BORDER_TOLERANCE_KM = 4
 
-/** The country of a `<cc>-terrain.pmtiles` or `<cc>-hillshade.pmtiles` path or URL (`next-` too), else undefined. */
+/** The country of a `<cc>-hillshade.pmtiles` path or URL (its `next-` twin too), undefined for any other name. */
 export function demCountryOf(location: string): string | undefined {
-  return /(?:^|\/)(?:next-)?([a-z]{2})-(?:terrain|hillshade)\.pmtiles(?:$|[?#])/.exec(location)?.[1]
-}
-
-/** Whether an archive has real heights past its country's border too: the terrain archives do, hillshade ones do not. */
-export function demRealAbroad(location: string): boolean {
-  return /-terrain\.pmtiles(?:$|[?#])/.test(location)
+  return /(?:^|\/)(?:next-)?([a-z]{2})-hillshade\.pmtiles(?:$|[?#])/.exec(location)?.[1]
 }
 
 /**
  * The archives whose height at the point is real, best first.
  *
- * A hillshade archive holds real terrain only inside its own country. Past the border the pipeline fills it with a smooth made-up
+ * An archive holds real terrain only inside its own country. Past the border the pipeline fills it with a smooth made-up
  * continuation (so relief shading has no cliff there), and its bounds are a rectangle reaching far into the neighbours:
  * Germany's archive answers 1581 m at Innsbruck airport (581 m). So the country the point lies in decides, not coverage:
  *  1. that country's archive;
  *  2. archives of countries within the outlines' error of the point (it may really lie there);
- *  3. a neighbour's terrain archive (`realAbroad`: real heights as far as it reaches);
- *  4. over the sea (no outline): any other archive;
- *  5. archives of unknown country (a self-hoster's own file).
- * On land with none of these the ground is unknown: a neighbour's hillshade archive is never asked for it.
+ *  3. over the sea (no outline): any other archive;
+ *  4. archives of unknown country (a self-hoster's own file).
+ * On land with none of these the ground is unknown: a neighbour's archive is never asked for it.
  */
-export function* demsForPoint<T extends { readonly country?: string; readonly realAbroad?: boolean }>(dems: readonly T[], lat: number, lng: number): Generator<T> {
+export function* demsForPoint<T extends { readonly country?: string }>(dems: readonly T[], lat: number, lng: number): Generator<T> {
   const here = countryAt(lat, lng)
   if (here) for (const d of dems) if (d.country === here) yield d
   const rest = dems.filter((d) => d.country && d.country !== here)
   if (rest.length > 0) {
     const near = countriesWithin(lat, lng, BORDER_TOLERANCE_KM)
     for (const d of rest) if (near.includes(d.country!)) yield d
-    for (const d of rest) if (d.realAbroad && !near.includes(d.country!)) yield d
-    if (!here) for (const d of rest) if (!d.realAbroad && !near.includes(d.country!)) yield d
+    if (!here) for (const d of rest) if (!near.includes(d.country!)) yield d
   }
   for (const d of dems) if (!d.country) yield d
 }
 
-/**
- * Heights (m) of many points (lng, lat pairs), each from the archive that is real there (demsForPoint, in its order until
- * one has a value); NaN where none is. An archive that cannot be read counts as having no value.
- */
-export async function elevationsByCountryM(
-  dems: readonly PmtilesDem[], lngLat: ArrayLike<number>,
-  opts: { maxZoom?: number; concurrency?: number; signal?: AbortSignal } = {},
-): Promise<Float32Array> {
-  const n = Math.floor(lngLat.length / 2)
-  const out = new Float32Array(n).fill(NaN)
-  const order = Array.from({ length: n }, (_, i) => demsForPoint(dems, lngLat[2 * i + 1]!, lngLat[2 * i]!))
-  let open = Array.from({ length: n }, (_, i) => i)
-  while (open.length > 0 && !opts.signal?.aborted) {
-    const asked = new Map<PmtilesDem, number[]>()
-    for (const i of open) {
-      const dem = order[i]!.next()
-      if (dem.done) continue
-      const list = asked.get(dem.value)
-      if (list) list.push(i); else asked.set(dem.value, [i])
-    }
-    open = []
-    await Promise.all([...asked].map(async ([dem, idx]) => {
-      const v = await dem.elevationsM(idx.flatMap((i) => [lngLat[2 * i]!, lngLat[2 * i + 1]!]), opts)
-        .catch((err) => { console.warn(`[terrainDem] ${dem.country ?? 'terrain'} archive not readable:`, err); return null })
-      idx.forEach((i, k) => { const e = v ? v[k]! : NaN; if (Number.isFinite(e)) out[i] = e; else open.push(i) })
-    }))
-  }
-  return out
-}
-
 /** A DEM that also says whether it covers a point (PmtilesDem does), and whose it is. */
-export type CoveringDem = ElevationLookup & { readonly country?: string; readonly realAbroad?: boolean; covers(lat: number, lng: number): Promise<boolean> }
+export type CoveringDem = ElevationLookup & { readonly country?: string; covers(lat: number, lng: number): Promise<boolean> }
 
 /**
  * Several countries' DEM archives as one lookup: the first archive that is real at the point (demsForPoint), covers it

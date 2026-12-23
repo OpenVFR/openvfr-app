@@ -15,7 +15,6 @@
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.30",
     "@better-auth/passkey": "1.7.30",
-    "@maplibre/maplibre-gl-style-spec": "27.4.0",
     "@open-vfr/shared": "workspace:*",
     "@protomaps/basemaps": "5.7.2",
     "@tabler/icons-react": "^3.58.0",
@@ -28,7 +27,6 @@
     "@turf/nearest-point-on-line": "^7.5.1",
     "better-auth": "1.7.30",
     "dexie": "4.4.7",
-    "earcut": "3.2.4",
     "fflate": "^0.8.4",
     "geomagnetism": "0.2.0",
     "maplibre-gl": "6.22.0",

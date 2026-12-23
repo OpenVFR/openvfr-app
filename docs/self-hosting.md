@@ -44,8 +44,7 @@ native reads the same files over HTTP from wherever you serve them (see
 | `se-water.geojson` | GeoJSON | Water polygons (kept for older app versions' offline download; the apps and the API no longer read it) |
 | `se-lakes.geojson` | GeoJSON | Large lakes (surface 10 km² or more), simplified polygons taken from the water polygons; the glide check ("can I land on water") reads this file. Without it, the glide check covers the sea only and the briefing says so |
 | `se-landuse.pmtiles` | PMTiles | Landuse polygons (farmland/residential/etc.), tiled |
-| `se-terrain.pmtiles` | PMTiles (raster-dem, Terrarium encoding, 256 px lossless WebP or PNG) | Relief shading (z0-10, may be smoothed) and ground elevation (the deepest zoom, which must hold real, unsmoothed heights: use z11) |
-| `se-hillshade.pmtiles` | PMTiles (raster-dem, Terrarium encoding, PNG) | The older form of the same, used when `manifest.json` lists no `se-terrain.pmtiles` |
+| `se-hillshade.pmtiles` | PMTiles (raster-dem, Terrarium encoding) | Relief shading |
 | `se-contours.pmtiles` | PMTiles (vector) | Elevation isolines |
 | `se-obstacles.pmtiles`, `se-landmarks.pmtiles`, `se-aeroways.pmtiles` | PMTiles (vector), optional | The same three datasets tiled for display (source layers `obstacles` z8-12, `landmarks` z10-12, `aeroways` z12-14, every feature kept). The native app draws these for countries in view that are not on the route, under the own position or home; without them it draws only the GeoJSON of those countries |
 | `se-airspace.pmtiles` | PMTiles (vector), optional | The country's airspace tiled for display (source layer `airspace`, z4-10, tile buffer 64, every feature kept). Holds ALL of the country's own airspace; an airspace that another country's file also has (same identity, limits and geometry) carries `also_<cc>: 1` for each such country, so the app draws it once. The native app draws airspace from these; without one it draws that country's GeoJSON |
@@ -146,7 +145,7 @@ The general shape of a data-prep pipeline for each dataset type:
    it into PMTiles with [tippecanoe](https://github.com/felt/tippecanoe)
    (source-layer name: `landuse`).
 5. **Terrain**: download Copernicus GLO-30 DEM tiles for your region, mosaic,
-   then either encode as Terrarium-RGB raster-dem PMTiles (terrain)
+   then either encode as Terrarium-RGB PNG raster-dem PMTiles (hillshade)
    or extract vector isolines with `gdal_contour` and tile with tippecanoe
    (contours, source-layer `contours`, `elev_m` property).
 5b. **Display tiles and search index** (optional): tile obstacles, landmarks, taxiways and airspace (with the `also_<cc>`
@@ -156,9 +155,7 @@ The general shape of a data-prep pipeline for each dataset type:
 6. **Manifest**: compute a sha256 per output file and write `manifest.json`
    in the shape `packages/shared/src/tileManifest.ts` expects, so the app's
    cache-busting/update-check logic works.
-   Per file: `{"sha256": "...", "bytes": N}`, for a PMTiles archive also
-   `"maxzoom": Z` (its deepest zoom; contours are taken as 12 without it),
-   optionally `"levels": {"low":
+   Per file: `{"sha256": "...", "bytes": N}`, optionally `"levels": {"low":
    {"maxzoom": 10, "bytes": N1}, "medium": {"maxzoom": 11, "bytes": N2}}` for
    the basemap, landuse and contour archives: the native offline download at
    Low/Medium fetches only the first `bytes` of the archive (one Range
@@ -695,8 +692,8 @@ api, PostgREST and cron (and re-set their passwords: renaming clears an MD5 pass
   answers cost no upstream budget (`X-Cache: LOCAL`; own per-user cap of
   3 000/h, 20 000/day). `ELEVATION_DEM_SOURCES` (API server env): unset =
   `<TILES_BASE_URL>/<cc>-hillshade.pmtiles` for every available country
-  (`<cc>-terrain.pmtiles` or the `next-<cc>-hillshade.pmtiles` twin
-  instead when `manifest.json` lists one, the same rule the apps use; nothing when `TILES_BASE_URL` is
+  (its `next-<cc>-hillshade.pmtiles` twin instead when `manifest.json`
+  lists one, the same rule the apps use; nothing when `TILES_BASE_URL` is
   unset); `off`; or a comma-separated list
   of archive URLs and/or absolute file paths (e.g. a volume with the archives
   mounted into the API container, which avoids HTTP entirely). Over HTTP the

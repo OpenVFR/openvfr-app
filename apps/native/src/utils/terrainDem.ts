@@ -15,7 +15,7 @@
  */
 
 import { File } from 'expo-file-system'
-import { CompositeDem, PmtilesDem, demCountryOf, demRealAbroad, type ElevationLookup, type RangeSource } from '@open-vfr/shared/terrainDem'
+import { CompositeDem, PmtilesDem, demCountryOf, type ElevationLookup, type RangeSource } from '@open-vfr/shared/terrainDem'
 import { cachedCountryFiles } from './offlineCache'
 
 // One PmtilesDem per archive file (keyed by uri + size + mtime, so a re-download starts a fresh reader with an empty
@@ -52,7 +52,7 @@ export function getOfflineDem(): ElevationLookup | null {
     for (const k of [..._perFile.keys()]) if (!keys.includes(k)) _perFile.delete(k)
     const dems = files.map((f, i) => {
       let d = _perFile.get(keys[i]!)
-      if (!d) { d = new PmtilesDem(fileRangeSource(f), { country: demCountryOf(f.uri), realAbroad: demRealAbroad(f.uri) }); _perFile.set(keys[i]!, d) }
+      if (!d) { d = new PmtilesDem(fileRangeSource(f), { country: demCountryOf(f.uri) }); _perFile.set(keys[i]!, d) }
       return d
     })
     // One archive too: past its own border its heights are made up (demsForPoint), so it is never asked directly.

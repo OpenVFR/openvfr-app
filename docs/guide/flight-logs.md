@@ -108,10 +108,6 @@ terrain, airspace and the route you planned. Drag along the track to read
 time, altitude, ground speed and height above ground at any point. The
 airspace shown is as drawn, for review, not as proof of an infringement.
 
-On the web app you can also see the flight in 3D, at its recorded
-altitudes over the terrain and the airspace, and replay it: see
-[3D view](./3d-view.md#replay-a-flight).
-
 ## GPX
 
 Export a log as GPX, or import a GPX file that has timed track points.

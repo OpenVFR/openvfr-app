@@ -16,7 +16,7 @@ import MapToolbar, { type ToolGroupDef, type ToolItem } from './MapToolbar'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   IconCurrentLocation, IconCurrentLocationFilled, IconHome, IconPlaneDeparture, IconPlaneArrival,
-  IconRulerMeasure, IconSearch, IconNews, IconMapPinPlus, IconBadge3d,
+  IconRulerMeasure, IconSearch, IconNews, IconMapPinPlus,
   IconZoomScan, IconArrowBigRight, IconX } from '@tabler/icons-react'
 
 // Map control button glyphs (Tabler Icons). The imperative MapLibre buttons
@@ -126,7 +126,7 @@ import { magneticBearingDeg, bearingDeg, advancePosition } from '../utils/routeC
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { usePersistedRoute, waitForSavedRoute } from '../db/useRouteDb'
 import { isRouteDirty } from '@open-vfr/shared/routeDirty'
-import { useHomeAirfield, useUnits, useAlternate, useTheme, useAutoZoom, useMapOrientation, useCruiseMapScale, useTrajectoryMode, useAirspaceWarnLookahead, useAirspaceWarnVerticalFt, useTerrainColoring, useTrafficVertFilter, useLayerVisibility, useAirspaceCeiling, useSelectedAircraftId, useParkTimeout, useAutoFlyMode, useRecordSimulatedFlights, useAlertBanners, useFlownTrail, useView3dSettings } from '../db/useSettings'
+import { useHomeAirfield, useUnits, useAlternate, useTheme, useAutoZoom, useMapOrientation, useCruiseMapScale, useTrajectoryMode, useAirspaceWarnLookahead, useAirspaceWarnVerticalFt, useTerrainColoring, useTrafficVertFilter, useLayerVisibility, useAirspaceCeiling, useSelectedAircraftId, useParkTimeout, useAutoFlyMode, useRecordSimulatedFlights, useAlertBanners, useFlownTrail } from '../db/useSettings'
 import { useAircraftProfiles } from '../db/useAircraftProfiles'
 import { useUserWaypoints } from '../db/useUserWaypoints'
 import { nextPlaceName } from '../utils/places'
@@ -183,7 +183,6 @@ import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/d
 import css from './MapView.module.css'
 import MapInfoBar from './MapInfoBar'
 import MapCompass from './MapCompass'
-import Scene3dView from '../map3d/Scene3dView'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { truePosition } from '@open-vfr/shared/symbolDeclutter'
 import { glideReachNm } from '@open-vfr/shared/findDestination'
@@ -210,9 +209,6 @@ function mapCountries(active: string): string[] {
 // MapLibre layer IDs we listen to for aerodrome clicks.
 // All layers that reference the ofm-aerodromes source.
 const AERODROME_LAYERS = ['aerodromes-icon', 'aerodromes-letter', 'aerodromes-label']
-
-/** Finest tiles of the own aircraft, its trajectory and the runway centrelines ahead: about 1 m precise, and few tiles to rebuild for each position. */
-const OWN_SHIP_MAXZOOM = 12
 
 // ── Glide range circle helper ─────────────────────────────────────────────
 // Returns a GeoJSON Polygon approximating a circle of `radiusNm` NM centered
@@ -438,7 +434,6 @@ const NOTAM_HINT_POLL_MS = 5 * 60_000
 
 // Stable empty list for alert categories the pilot turned off.
 const NO_ALERTS: never[] = []
-const NO_TRAFFIC: never[] = []
 
 /** Route point for a clicked navaid / reporting point (popup's route action). */
 function pointRouteWp(feat: maplibregl.MapGeoJSONFeature, name: string): RouteWaypoint {
@@ -857,10 +852,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
   useEffect(() => {
     if (satelliteLocked && basemapMode === 'satellite') setBasemapMode('vector')
   }, [satelliteLocked, basemapMode])
-  // The 3D view has its own ground setting (satellite by default) and leaves the 2D choice alone; same lock in flight.
-  const [view3d, setView3d] = useState(false)
-  const [view3dSettings] = useView3dSettings()
-  const satelliteShown = basemapMode === 'satellite' || (view3d && view3dSettings.satellite && !satelliteLocked)
   // Airfield Brief panel's aerodrome picker -- route-buffer > GPS-radius >
   // home-airfield fallback, see useVicinityAerodromes.ts doc comment.
   const vicinityAerodromes = useVicinityAerodromes({
@@ -1456,7 +1447,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // one terrain-color@cc per country (its hillshade DEM), see the styledata handler. By the served list and getLayer,
     // not getStyle(): that serialises the whole style (every country's basemap stack), and this runs per GPS altitude.
     const ids = ['terrain-color', ...getServedCountries().map(cc => `terrain-color@${cc}`)].filter(id => map.getLayer(id))
-    if (!terrainColoring.enabled || satelliteShown) {
+    if (!terrainColoring.enabled || basemapMode === 'satellite') {
       for (const id of ids) map.setLayoutProperty(id, 'visibility', 'none')
       return
     }
@@ -1469,7 +1460,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       map.setPaintProperty(id, 'color-relief-color', expr)
       map.setLayoutProperty(id, 'visibility', 'visible')
     }
-  }, [terrainColoring, mapReady, flyingMode, gpsPosition?.altFt, satelliteShown])
+  }, [terrainColoring, mapReady, flyingMode, gpsPosition?.altFt, basemapMode])
 
   // The route being flown, kept with a new flight log (a closed route is gone, so any route counts).
   const plannedRouteRef = useRef<FlightLogRoute | null>(null)
@@ -1655,14 +1646,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // Ref so the map click handler (registered once) always sees latest targets.
   const trafficTargetsRef = useRef(trafficTargets)
   useEffect(() => { trafficTargetsRef.current = trafficTargets }, [trafficTargets])
-
-  // ── 3D view (map3d/Scene3dView): its own component, so its state never re-renders this screen ──
-  const view3dRef = useRef(false)
-  view3dRef.current = view3d
-  const exit3d = useCallback(() => setView3d(false), [])
-  // The flight log shown on the map, for its 3D track and replay (stable while the same log is shown).
-  const log3d = useMemo(() => (selectedLogId && selectedLogProfile && selectedLogProfile.points.length >= 2
-    ? { points: selectedLogProfile.points, route: selectedLogRoute } : null), [selectedLogId, selectedLogProfile, selectedLogRoute])
 
   const regionalNotamsState = useRegionalNotamsState(regionalNotamsEnabled && mapReady, notamRegions)
   const regionalNotamsAll = regionalNotamsState.notams
@@ -3049,7 +3032,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // 1, 3, and 5 minute / NM intervals. Updated on every GPS tick.
       map.addSource('aircraft-trajectory', {
         type: 'geojson',
-        maxzoom: OWN_SHIP_MAXZOOM,
         data: { type: 'FeatureCollection', features: [] },
       })
       map.addLayer({
@@ -3079,7 +3061,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // Rendered above all other layers; icon rotates with trackDeg.
       map.addSource('aircraft-position', {
         type: 'geojson',
-        maxzoom: OWN_SHIP_MAXZOOM,
         data: { type: 'FeatureCollection', features: [] },
       })
       map.addLayer({
@@ -3429,7 +3410,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // one whose inbound bearing best matches the aircraft heading.
       map.addSource('extended-centrelines', {
         type: 'geojson',
-        maxzoom: OWN_SHIP_MAXZOOM,
         data: { type: 'FeatureCollection', features: [] },
       })
       // Faint dashed lines for all centrelines around the destination
@@ -4221,10 +4201,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
     map.on('dragstart', onDragStart)
     map.on('dragend',   onDragEnd)
     map.on('movestart', onMoveStart)
-    // Only gestures: a programmatic pitch / turn (the 3D follow camera, track up) is not the pilot taking over.
-    const onPitchRotateStart = (e: { originalEvent?: unknown }) => { if (e.originalEvent) disableFollow() }
-    map.on('pitchstart', onPitchRotateStart)
-    map.on('rotatestart', onPitchRotateStart)
+    map.on('pitchstart', disableFollow)
+    map.on('rotatestart', disableFollow)
     // A pilot zoom (not a pan) pauses auto-zoom.
     const onZoomStart = (e: { originalEvent?: unknown }) => {
       if (e.originalEvent && flyingModeRef.current !== 'off' && !autoZoomPausedRef.current) setAutoZoomPaused(true)
@@ -4240,8 +4218,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
       map.off('dragstart', onDragStart)
       map.off('dragend',   onDragEnd)
       map.off('movestart', onMoveStart)
-      map.off('pitchstart', onPitchRotateStart)
-      map.off('rotatestart', onPitchRotateStart)
+      map.off('pitchstart', disableFollow)
+      map.off('rotatestart', disableFollow)
       map.off('zoomstart', onZoomStart)
       clearTimeout(dragEndTimer)
       clearTimeout(followReturnTimer)
@@ -4281,7 +4259,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
         // over it. Terrain colour is gated the same way in its own effect.
         const on =
           (visibility[group.id] ?? group.defaultOn) &&
-          !(satelliteShown && group.section === 'Terrain')
+          !(basemapMode === 'satellite' && group.section === 'Terrain')
         // a base id also covers its per-country copies (`landuse-fill@se`, see basemapStack.ts)
         const styleLayers = map.getStyle()?.layers ?? []
         group.layerIds.flatMap((id) => layersWithBaseId(styleLayers, id)).forEach((layerId) => {
@@ -4327,7 +4305,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // ready, with no dependency on any toggle actually changing.
     apply()
     if (!map.isStyleLoaded()) map.once('styledata', apply)
-  }, [visibility, satelliteShown, mapReady])
+  }, [visibility, basemapMode, mapReady])
 
   // Switch between vector (Protomaps) and satellite (ESRI) basemap.
   // Uses MapLibre runtime API — no full style reload, all aviation layers preserved.
@@ -4336,7 +4314,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     if (!map) return
 
     const apply = () => {
-      const isSat = satelliteShown
+      const isSat = basemapMode === 'satellite'
 
       // Toggle satellite raster layer at the bottom of the stack
       if (map.getLayer('satellite-raster')) {
@@ -4347,8 +4325,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // every layer on a basemap source (overview + each country's `protomaps@cc`)
       for (const l of map.getStyle()?.layers ?? []) {
         const src = (l as { source?: string }).source ?? ''
-        // the 3D view's own buildings and peaks (also basemap data) belong on the image too
-        if (l.id.startsWith('scene3d-')) continue
         // ov-background has no source, but it is painted above the satellite raster and would cover it
         if ((src.startsWith('protomaps') || l.id === 'ov-background') && !layersWithBaseId([l], 'hillshade-water-cover').length) {
           map.setLayoutProperty(l.id, 'visibility', isSat ? 'none' : 'visible')
@@ -4389,7 +4365,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // gated behind waitForTileManifest()), so it does nothing; basemapMode
     // doesn't change again on its own, so the map stays stuck in vector mode
     // (with the Layers panel showing satellite selected) until manually toggled.
-  }, [satelliteShown, mapReady])
+  }, [basemapMode, mapReady])
 
   // Sync extending → ref so the click handler closure always reads current value.
   useEffect(() => {
@@ -4989,11 +4965,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // refresh the slow-changing overlays (glide ring, centrelines) at most once
   // per SLOW_OVERLAY_MS.
   const SLOW_OVERLAY_MS = 1000
-  // In 3D the scene draws the aircraft itself on every position; its flat symbol and trajectory follow once a second
-  // (a tilted view has dozens of tiles, and each one rebuilt draws the whole map again). Just under a second, so that
-  // a 1 Hz GPS never misses a turn.
-  const FLAT_OWN_SHIP_3D_MS = 900
-  const flatOwnShipAtRef = useRef(0)
   const glideEmptyRef = useRef(false)
   const trajEmptyRef = useRef(false)
   const slowOverlayAtRef = useRef(0)
@@ -5005,11 +4976,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
     const slowDue = nowMs - slowOverlayAtRef.current >= SLOW_OVERLAY_MS
     if (slowDue) slowOverlayAtRef.current = nowMs
 
-    const flatDue = !view3d || nowMs - flatOwnShipAtRef.current >= FLAT_OWN_SHIP_3D_MS
-    if (flatDue) flatOwnShipAtRef.current = nowMs
-
     // Update the aircraft symbol layer.
-    if (flatDue) (map.getSource('aircraft-position') as GeoJSONSource | undefined)?.setData({
+    ;(map.getSource('aircraft-position') as GeoJSONSource | undefined)?.setData({
       type: 'FeatureCollection',
       features: [{
         type: 'Feature',
@@ -5040,7 +5008,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // Update trajectory line: main line + tick marks at 1, 3, 5 min or NM.
     // Hidden while standing or taxiing: below the aircraft's takeoff speed, or slow and provably on the ground (showTrajectoryLine).
     const trajSource = map.getSource('aircraft-trajectory') as GeoJSONSource | undefined
-    if (trajSource && flatDue) {
+    if (trajSource) {
       const spd = gpsPosition.speedKts
       if (showTrajectoryLine(spd, trajectoryThrRef.current, gpsPosition.noAlt ? null : gpsPosition.altFt, terrainFtRef.current)) {
         const mode   = trajectoryModeRef.current
@@ -5110,8 +5078,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // Optionally pan / rotate to follow. The map moves in steps, not on every
     // position tick: only after the aircraft has moved a meaningful distance
     // across the screen or the map heading is off by 15 deg (recenterNeeded).
-    // In 3D the 3D camera follows (useScene3d); the 2D follow would fight it.
-    if (followAircraft && !view3dRef.current) {
+    if (followAircraft) {
       const legBearing =
         routeWaypoints.length >= 2 && activeWpIdx > 0 && activeWpIdx < routeWaypoints.length
           ? bearingDeg(routeWaypoints[activeWpIdx - 1], routeWaypoints[activeWpIdx])
@@ -5184,7 +5151,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
         map.easeTo({ center: centre, bearing, offset: isMid ? [0, 0] : [offset.x, offset.y], duration: zoomChange ? 1200 : 450, ...(zoomChange ? { zoom: zoom as number } : null) })
       }
     }
-  }, [gpsPosition, mapReady, followAircraft, mapOrientation, routeWaypoints, activeWpIdx, selectedAircraftProfile, view3d])
+  }, [gpsPosition, mapReady, followAircraft, mapOrientation, routeWaypoints, activeWpIdx, selectedAircraftProfile])
   // Anything that changes where / how the map should sit forces the next move.
   useEffect(() => { lastFollowRef.current = null }, [followAircraft, mapOrientation, activeWpIdx, autoZoom, autoZoomPaused])
 
@@ -5520,7 +5487,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
           // Brief is the most-used lookup, so it stays one tap away on the map.
           const solos: ToolItem[] = [
             { id: 'brief', label: 'Brief', description: 'Frequencies, weather and NOTAMs for the aerodromes near you or the map centre', icon: <IconNews {...CTRL_ICON} />, active: showVicinityBrief, onSelect: () => setShowVicinityBrief(m => !m) },
-            { id: '3d', label: view3d ? '2D map' : '3D view', description: view3d ? 'Back to the flat map' : 'Terrain and airspace in 3D, the route at its altitudes; follows you in flight. Not for navigation.', icon: <IconBadge3d {...CTRL_ICON} />, active: view3d, onSelect: () => setView3d(v => !v) },
           ]
           return <MapToolbar groups={groups} solos={solos} />
         })(), toolbarHost)}
@@ -5531,24 +5497,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
           canCourse={routeWaypoints.length >= 2}
           onOrientationChange={handleOrientation}
         />
-        {view3d && mapReady && (
-          <Scene3dView
-            map={mapRef.current}
-            visibility={visibility}
-            ceilingFt={ceilingFt}
-            waypoints={routeWaypoints}
-            legOverrides={legOverrides}
-            defaultAltFt={selectedAircraftProfile?.cruiseAltFt || 3500}
-            cruiseKts={selectedAircraftProfile?.cruiseIas || 100}
-            flying={flyingMode !== 'off'}
-            position={flyingMode !== 'off' ? gpsPosition : null}
-            alerts={flyingMode !== 'off' ? airspaceAlerts : NO_ALERTS}
-            satellite={satelliteShown}
-            traffic={trafficEnabled ? trafficTargets : NO_TRAFFIC}
-            log={log3d}
-            onExit={exit3d}
-          />
-        )}
         <MapInfoBar map={mapReady ? mapRef.current : null} ceilingFt={ceilingFt} units={units} windLabel={windEnabled ? windOverlay.label : undefined} windSurface={windSurface} onToggleWindSurface={() => setWindSurface((v) => !v)} />
 
       {/* ── Data-update notification banner ──────────────────────────── */}

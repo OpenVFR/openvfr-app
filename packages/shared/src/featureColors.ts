@@ -59,18 +59,6 @@ export const OBSTACLE_COLORS = {
   circleStroke: 'rgba(0,0,0,0.5)',
 } as const
 
-/** Colour of an obstacle by its data `kind`. */
-export function obstacleColor(kind: string): string {
-  switch (kind) {
-    case 'wind_turbine': return OBSTACLE_COLORS.windTurbine
-    case 'tower': return OBSTACLE_COLORS.tower
-    case 'chimney': return OBSTACLE_COLORS.chimney
-    case 'building': return OBSTACLE_COLORS.building
-    case 'water_tower': return OBSTACLE_COLORS.waterTower
-    default: return OBSTACLE_COLORS.default
-  }
-}
-
 // ── Runways ───────────────────────────────────────────────────────────────────
 export const RUNWAY_COLORS = {
   /** Asphalt surface */

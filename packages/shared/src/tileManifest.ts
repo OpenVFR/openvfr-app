@@ -64,14 +64,6 @@ export interface TileManifestFileEntry {
   sha256: string
   bytes: number
   levels?: Partial<Record<'low' | 'medium', TileManifestLevel>>
-  /** Deepest zoom of a PMTiles archive. Absent in manifests of an older pipeline. */
-  maxzoom?: number
-}
-
-/** The deepest zoom of a published archive, for the map source's `maxzoom`: too high and the map asks for tiles that
- *  do not exist (nothing drawn when zoomed in). `fallback`: the depth archives had before the manifest listed it. */
-export function archiveMaxzoom(fileName: string, fallback: number): number {
-  return getCachedTileManifest()?.files?.[fileName]?.maxzoom ?? fallback
 }
 
 /** Byte length + max zoom of a file at a detail level, or null when the level is the whole file (High, or the
@@ -175,8 +167,7 @@ function sanitizeManifest(raw: unknown): TileManifest | null {
   for (const [name, e] of Object.entries(m.files as Record<string, Partial<TileManifestFileEntry>>)) {
     if (typeof e?.sha256 === 'string' && SHA256_RE.test(e.sha256)) {
       const levels = sanitizeLevels(e.levels)
-      const maxzoom = Number.isInteger(e.maxzoom) && e.maxzoom! > 0 && e.maxzoom! < 24 ? e.maxzoom : undefined
-      files[name] = { sha256: e.sha256, bytes: Number(e.bytes) || 0, ...(levels ? { levels } : {}), ...(maxzoom ? { maxzoom } : {}) }
+      files[name] = { sha256: e.sha256, bytes: Number(e.bytes) || 0, ...(levels ? { levels } : {}) }
     }
   }
   return {
@@ -269,22 +260,6 @@ function changedFiles(a: TileManifest, b: TileManifest): string[] {
 export const NEXT_ARCHIVE_PREFIX = 'next-'
 /** The prefix the archive twins were ever published under (see NEXT_ARCHIVE_PREFIX); not changed at the release. */
 export const ARCHIVE_TWIN_PREFIX = 'next-'
-
-const TWINNED = new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?([a-z]{2})-(basemap|landuse|hillshade|terrain)\\.pmtiles$`)
-
-/**
- * The names a country archive is or was published under, newest first; just the name itself for any other file. A copy
- * stored under an older one is still the country's archive until the current one is downloaded. Terrain heights and
- * relief: `<cc>-terrain.pmtiles` (WebP, real heights at the deepest zoom) replaces `<cc>-hillshade.pmtiles` (PNG, smoothed).
- */
-export function archiveNames(fileName: string): string[] {
-  const m = TWINNED.exec(fileName)
-  if (!m) return [fileName]
-  const [, cc, kind] = m
-  const relief = kind === 'terrain' || kind === 'hillshade'
-  const plain = `${cc}-${relief ? 'hillshade' : kind}.pmtiles`
-  return [...(relief ? [`${cc}-terrain.pmtiles`] : []), `${ARCHIVE_TWIN_PREFIX}${plain}`, plain]
-}
 
 const COUNTRY_FILE = new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?([a-z]{2})-`)
 
