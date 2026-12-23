@@ -50,6 +50,13 @@ test('each point is read from the archive covering it', async () => {
   assert.deepEqual(await lookupPoints([se, no], [{ lat: 60, lng: 15 }, { lat: 70, lng: 20 }]), [100, 500])
 })
 
+test('a point is read from its own country, and is null on land no archive is real for', async () => {
+  const at = { ...box(46, 50, 1717), country: 'at' }, de = { ...box(47, 56, 706), country: 'de' }
+  const garmisch = { lat: 47.4917, lng: 11.0955 }, innsbruck = { lat: 47.2602, lng: 11.3439 }
+  assert.deepEqual(await lookupPoints([at, de], [garmisch, innsbruck]), [706, 1717])
+  assert.deepEqual(await lookupPoints([de], [garmisch, innsbruck]), [706, null])
+})
+
 test('a point outside every archive fails the whole lookup', async () => {
   assert.equal(await lookupPoints([box(55, 69, 100)], [{ lat: 60, lng: 15 }, { lat: 48, lng: 2 }]), null)
   assert.equal(await lookupPoints([], [{ lat: 60, lng: 15 }]), null)

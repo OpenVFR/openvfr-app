@@ -36,7 +36,7 @@
 
 import { open, type FileHandle } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { PmtilesDem, EtagMismatch, type RangeSource, type RangeResponse } from '@open-vfr/shared/terrainDem'
+import { PmtilesDem, EtagMismatch, demCountryOf, demsForPoint, type RangeSource, type RangeResponse } from '@open-vfr/shared/terrainDem'
 import { countryArchiveFile } from '@open-vfr/shared/countryData'
 
 const REFRESH_MS = 60 * 60 * 1000
@@ -141,6 +141,8 @@ export class FileRangeSource implements RangeSource {
 
 /** What the proxy needs from a DEM: elevation in metres, `undefined` outside its coverage. */
 export interface DemArchive {
+  /** Whose archive (see demsForPoint in @open-vfr/shared/terrainDem); undefined = unknown, used anywhere. */
+  readonly country?: string
   covers(lat: number, lng: number): Promise<boolean>
   elevationM(lat: number, lng: number): Promise<number | null>
 }
@@ -149,7 +151,8 @@ export interface DemArchive {
  * Elevations (metres) for the points, or null when any point lies outside
  * every archive or a read fails -- the caller then uses its other sources.
  * A covered point without data (sea, nodata) is null in the list, as in an
- * OpenTopoData answer. Exported for tests.
+ * OpenTopoData answer; so is a point on another country's land, where the
+ * covering archive only has made-up heights (demsForPoint). Exported for tests.
  */
 export async function lookupPoints(dems: readonly DemArchive[], points: readonly { lat: number; lng: number }[]): Promise<(number | null)[] | null> {
   if (dems.length === 0) return null
@@ -157,10 +160,19 @@ export async function lookupPoints(dems: readonly DemArchive[], points: readonly
   try {
     // Sequential: neighbouring samples share tiles, which the first read caches.
     for (const p of points) {
-      let dem: DemArchive | undefined
-      for (const d of dems) if (await d.covers(p.lat, p.lng)) { dem = d; break }
-      if (!dem) return null
-      out.push(await dem.elevationM(p.lat, p.lng))
+      let covered = false
+      let m: number | null = null
+      for (const d of demsForPoint(dems, p.lat, p.lng)) {
+        if (!(await d.covers(p.lat, p.lng))) continue
+        covered = true
+        m = await d.elevationM(p.lat, p.lng)
+        if (m != null) break
+      }
+      if (!covered) {
+        for (const d of dems) if (await d.covers(p.lat, p.lng)) { covered = true; break }
+        if (!covered) return null
+      }
+      out.push(m)
     }
   } catch (err) {
     console.warn('[elevation-dem] read failed:', (err as Error)?.message)
@@ -204,7 +216,7 @@ export type Archive = { dem: PmtilesDem; source: HttpRangeSource | FileRangeSour
 
 function archiveFor(location: string): Archive {
   const source = /^https?:\/\//i.test(location) ? new HttpRangeSource(location) : new FileRangeSource(location)
-  return { dem: new PmtilesDem(source, { cacheSize: SERVER_TILE_CACHE }), source }
+  return { dem: new PmtilesDem(source, { cacheSize: SERVER_TILE_CACHE, country: demCountryOf(location) }), source }
 }
 
 /** Retry soon after a failed or partial build (registry or tile host down). */

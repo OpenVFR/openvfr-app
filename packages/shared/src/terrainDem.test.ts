@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { zlibSync } from 'fflate'
-import { PmtilesDem, CompositeDem, decodeTerrariumPng, latLngToTilePixel, type RangeSource } from './terrainDem'
+import { PmtilesDem, CompositeDem, demCountryOf, decodeTerrariumPng, latLngToTilePixel, type RangeSource } from './terrainDem'
 
 // ── Synthetic PNG helpers ─────────────────────────────────────────────────
 function crc32(buf: Uint8Array): number {
@@ -142,5 +142,27 @@ describe('CompositeDem', () => {
     const failing = { covers: async () => { throw new Error('header') }, elevationFt: async () => 1 }
     const dem = new CompositeDem([failing, box(10, 55, 25, 70, null), box(8, 54, 15, 58, 50)])
     expect(await dem.elevationFt(56, 12)).toBe(50)
+  })
+
+  // Real bounds: both archives' rectangles cover both sides of the Alps' border.
+  const de = { ...box(5, 47, 16, 56, 5187), country: 'de' }, at = { ...box(9, 46, 18, 50, 1900), country: 'at' }
+  it('asks the archive of the country the point lies in, whatever the order', async () => {
+    for (const dems of [[de, at], [at, de]]) {
+      const dem = new CompositeDem(dems)
+      expect(await dem.elevationFt(47.2602, 11.3439)).toBe(1900) // Innsbruck
+      expect(await dem.elevationFt(47.856, 12.128)).toBe(5187) // Rosenheim
+    }
+  })
+  it('is unknown on the land of a country whose archive is not there (a neighbour only has made-up heights)', async () => {
+    expect(await new CompositeDem([de]).elevationFt(47.2602, 11.3439)).toBeNull()
+  })
+  it('still answers next to the border (coarse outlines) and over the sea', async () => {
+    expect(await new CompositeDem([de]).elevationFt(47.58, 12.17)).toBe(5187) // Kufstein, ~2 km inside Austria
+    expect(await new CompositeDem([de]).elevationFt(54.6, 13.0)).toBe(5187) // Baltic
+  })
+  it('reads the country from the archive name', () => {
+    expect(demCountryOf('https://t/se-hillshade.pmtiles?v=1')).toBe('se')
+    expect(demCountryOf('file:///data/next-at-hillshade.pmtiles')).toBe('at')
+    expect(demCountryOf('/srv/my-dem.pmtiles')).toBeUndefined()
   })
 })

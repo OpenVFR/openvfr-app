@@ -29,6 +29,7 @@
 
 import { PMTiles, EtagMismatch, type Source, type RangeResponse } from 'pmtiles'
 import { unzlibSync } from 'fflate'
+import { countriesWithin, countryAt } from './countryShapes'
 
 export type RangeSource = Source
 export type { RangeResponse }
@@ -153,10 +154,14 @@ export class PmtilesDem implements ElevationLookup {
   private readonly pending = new Map<string, Promise<Int16Array | null>>()
   private readonly cacheSize: number
 
+  /** Whose archive this is (lower-case code): its heights are only real inside that country, see demsForPoint. */
+  readonly country: string | undefined
+
   /** `cacheSize`: decoded tiles kept (128 KB each). Apps keep the small default;
    *  the API server, answering many users, passes a larger one. */
-  constructor(source: RangeSource, opts?: { cacheSize?: number }) {
+  constructor(source: RangeSource, opts?: { cacheSize?: number; country?: string }) {
     this.source = source
+    this.country = opts?.country
     this.pm = new PMTiles(source)
     this.cacheSize = Math.max(1, opts?.cacheSize ?? TILE_CACHE_SIZE)
   }
@@ -234,13 +239,45 @@ export class PmtilesDem implements ElevationLookup {
   }
 }
 
-/** A DEM that also says whether it covers a point (PmtilesDem does). */
-export type CoveringDem = ElevationLookup & { covers(lat: number, lng: number): Promise<boolean> }
+/** How far (km) the coarse country outlines (countryShapes, ~3-4 km simplification) may be off the real border. */
+const BORDER_TOLERANCE_KM = 4
+
+/** The country of a `<cc>-hillshade.pmtiles` path or URL (its `next-` twin too), undefined for any other name. */
+export function demCountryOf(location: string): string | undefined {
+  return /(?:^|\/)(?:next-)?([a-z]{2})-hillshade\.pmtiles(?:$|[?#])/.exec(location)?.[1]
+}
 
 /**
- * Several countries' DEM archives as one lookup: the first archive that covers the point and has a value answers.
- * Archives overlap at borders (each continues a strip past its border), so a null from one (outside its data, a
- * failed read) falls through to the next instead of ending the lookup. Native: every downloaded country's terrain.
+ * The archives whose height at the point is real, best first.
+ *
+ * An archive holds real terrain only inside its own country. Past the border the pipeline fills it with a smooth made-up
+ * continuation (so relief shading has no cliff there), and its bounds are a rectangle reaching far into the neighbours:
+ * Germany's archive answers 1581 m at Innsbruck airport (581 m). So the country the point lies in decides, not coverage:
+ *  1. that country's archive;
+ *  2. archives of countries within the outlines' error of the point (it may really lie there);
+ *  3. over the sea (no outline): any other archive;
+ *  4. archives of unknown country (a self-hoster's own file).
+ * On land with none of these the ground is unknown: a neighbour's archive is never asked for it.
+ */
+export function* demsForPoint<T extends { readonly country?: string }>(dems: readonly T[], lat: number, lng: number): Generator<T> {
+  const here = countryAt(lat, lng)
+  if (here) for (const d of dems) if (d.country === here) yield d
+  const rest = dems.filter((d) => d.country && d.country !== here)
+  if (rest.length > 0) {
+    const near = countriesWithin(lat, lng, BORDER_TOLERANCE_KM)
+    for (const d of rest) if (near.includes(d.country!)) yield d
+    if (!here) for (const d of rest) if (!near.includes(d.country!)) yield d
+  }
+  for (const d of dems) if (!d.country) yield d
+}
+
+/** A DEM that also says whether it covers a point (PmtilesDem does), and whose it is. */
+export type CoveringDem = ElevationLookup & { readonly country?: string; covers(lat: number, lng: number): Promise<boolean> }
+
+/**
+ * Several countries' DEM archives as one lookup: the first archive that is real at the point (demsForPoint), covers it
+ * and has a value answers. A null from one (outside its data, a failed read) falls through to the next.
+ * Native: every downloaded country's terrain. Web: every served country's.
  */
 export class CompositeDem implements ElevationLookup {
   constructor(private readonly dems: readonly CoveringDem[]) {}
@@ -255,7 +292,7 @@ export class CompositeDem implements ElevationLookup {
   }
 
   async elevationFt(lat: number, lng: number): Promise<number | null> {
-    for (const dem of this.dems) {
+    for (const dem of demsForPoint(this.dems, lat, lng)) {
       let inside = false
       try { inside = await dem.covers(lat, lng) } catch (err) { this.failed(dem, 'header read', err); inside = false }
       if (!inside) continue
