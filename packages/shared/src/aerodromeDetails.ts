@@ -449,12 +449,13 @@ export function circuitNotes(features: readonly DetailFeature[], aerodrome: stri
 const HAND_GLYPH = { left: '\u21B6', right: '\u21B7' } as const
 
 /**
- * The circuits of an aerodrome grouped by runway end (in runway order), each entry "↶ left-hand · gliders", for the card. When two or more circuits give a height and all give the same one, the
- * height is stated once in `summary` ("Circuit height 1300 ft QNH") and left off the entries; otherwise each entry carries its own. Circuits for heavy aircraft only are listed (they are not drawn).
+ * The circuits of an aerodrome grouped by runway end (in runway order), each entry "↶ left-hand · gliders", for the card. When every circuit gives the same height, the
+ * height is stated once in `summary` ("Circuit height 1300 ft QNH") and left off the entries; otherwise each entry carries its own (a gliders' circuit without a height must not
+ * read as flown at the aeroplanes'). Circuits for heavy aircraft only are listed (they are not drawn).
  */
 export function circuitEndGroups(circuits: readonly CircuitInfo[]): { summary: string | null; ends: CircuitEndGroup[] } {
   const heights = circuits.map(heightOf).filter((h): h is string => !!h)
-  const shared = heights.length >= 2 && new Set(heights).size === 1 ? heights[0]! : null
+  const shared = heights.length >= 2 && heights.length === circuits.length && new Set(heights).size === 1 ? heights[0]! : null
   const by = new Map<string, CircuitEntry[]>()
   const groupedEnds = new Set(circuits.filter(c => c.aircraft).map(c => c.runway.toUpperCase().replace(/^RWY\s*/, '').trim()))
   for (const c of circuits) {

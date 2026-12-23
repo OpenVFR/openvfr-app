@@ -277,6 +277,17 @@ describe('circuitEndGroups', () => {
     expect(g.ends.map(e => e.runway)).toEqual(['12', '30'])
     expect(g.ends[0]!.entries.map(e => e.text)).toEqual(['\u21B7 right-hand \u00B7 glider', '\u21B6 left-hand \u00B7 other aircraft'])
   })
+  it('a circuit without a height does not take the height of the others', () => {
+    const c = (runway: string, direction: 'left' | 'right', altitude_ft: number | null, aircraft: string | null) =>
+      ({ runway, direction, altitude_ft, altitude_ref: altitude_ft ? 'QNH' : null, aircraft })
+    const g = circuitEndGroups([c('08', 'left', 1400, null), c('26', 'right', 1400, null), c('08', 'right', null, 'glider')])
+    expect(g.summary).toBeNull()
+    expect(g.ends[0]!.entries.map(e => e.text)).toEqual(['\u21B7 right-hand \u00B7 glider', '\u21B6 left-hand \u00B7 1400 ft AMSL \u00B7 other aircraft'])
+  })
+  it('an end can have a left-hand and a right-hand circuit', () => {
+    const c = (direction: 'left' | 'right') => ({ runway: '08', direction, altitude_ft: 1000, altitude_ref: 'QNH', aircraft: null })
+    expect(circuitEndGroups([c('left'), c('right')]).ends[0]!.entries).toHaveLength(2)
+  })
 
   it('keeps each height on its own entry when they differ, and with a single circuit', () => {
     const g = circuitEndGroups([c('12', 'left', 1000), c('30', 'right', 1300)])
