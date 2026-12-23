@@ -125,6 +125,8 @@ export interface AerodromeFeatureProps {
   model_flying?: boolean
   type: string               // 'AD' | 'HP' | 'AH'
   elevation_ft: number | null
+  /** 'terrain': no source gives a usable figure, this one is read from the terrain model. */
+  elevation_src?: string
   frequencies: Frequency[]
   fuel: string[]             // e.g. ['AVGAS', 'A1']
   ppr: boolean
@@ -692,7 +694,7 @@ export default function AerodromePopup({
             <div className={css.name}>{p.name}</div>
             {(p.elevation_ft != null || headerGlance) && (
               <div className={css.elev}>
-                {p.elevation_ft != null && `${p.elevation_ft} ft AMSL`}
+                {p.elevation_ft != null && `${p.elevation_ft} ft AMSL${p.elevation_src === 'terrain' ? ' (terrain model)' : ''}`}
                 {p.elevation_ft != null && headerGlance && ' · '}
                 {headerGlance}
               </div>

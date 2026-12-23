@@ -148,6 +148,8 @@ export interface AerodromeFeatureProps {
   name:         string
   type?:        string
   elevation_ft?: number
+  /** 'terrain': no source gives a usable figure, this one is read from the terrain model. */
+  elevation_src?: string
   frequencies?: Frequency[]
   fuel?:        string[]
   ppr?:         boolean
@@ -376,7 +378,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
           {activeTab === 'info' && (
             <>
               {feature.elevation_ft !== undefined && (
-                <Row label="Elevation" value={`${feature.elevation_ft} ft AMSL`} />
+                <Row label="Elevation" value={`${feature.elevation_ft} ft AMSL${feature.elevation_src === 'terrain' ? ' (terrain model)' : ''}`} />
               )}
               {feature.type && <Row label="Type" value={aerodromeTypeLabel(feature.type)} />}
               {pprBadge(pprMode) && (
