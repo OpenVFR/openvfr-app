@@ -8,6 +8,7 @@ import { useMsaMargins, useAlertBanners, useAlternate } from '../db/useSettings'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
 import { computeWarnings, type PreflightUnavailable, type PreflightWarning } from '@open-vfr/shared/preflightWarnings'
 import { computePrompts } from '@open-vfr/shared/preflightPrompts'
+import { useSettled } from '../hooks/useSettled'
 import { ROUTE_SETTLE_MS } from '@open-vfr/shared/routeSettle'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
@@ -89,16 +90,6 @@ interface Props {
   weatherStations?: RouteWeatherStation[]
   /** The linked saved route was written by an AI assistant and not yet saved by the pilot. */
   routeReview?: AssistantReview | null
-}
-
-/** Value that follows `value` only after it has been still for `ms`. */
-function useSettled<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
 }
 
 export default function PreflightWarnings(props: Props) {

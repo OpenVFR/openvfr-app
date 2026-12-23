@@ -24,7 +24,7 @@
  *  - unset: `${TILES_BASE_URL}/<cc>-hillshade.pmtiles` for every country the
  *    registry lists as available (none when TILES_BASE_URL is unset), or its
  *    `next-<cc>-hillshade.pmtiles` twin when the tile manifest lists one
- *    (countryArchiveFile, the apps' rule; plain names while no manifest
+ *    (countryTerrainFile, the apps' rule; plain names while no manifest
  *    could be loaded);
  *  - `off`: disabled;
  *  - otherwise a comma-separated list of archive URLs (http/https) and/or
@@ -36,8 +36,8 @@
 
 import { open, type FileHandle } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { PmtilesDem, EtagMismatch, demCountryOf, demsForPoint, type RangeSource, type RangeResponse } from '@open-vfr/shared/terrainDem'
-import { countryArchiveFile } from '@open-vfr/shared/countryData'
+import { PmtilesDem, EtagMismatch, demCountryOf, demRealAbroad, demsForPoint, type RangeSource, type RangeResponse } from '@open-vfr/shared/terrainDem'
+import { countryTerrainFile } from '@open-vfr/shared/countryData'
 
 const REFRESH_MS = 60 * 60 * 1000
 /** Decoded tiles kept per archive (128 KB each): ~25 MB per country at most. */
@@ -143,6 +143,7 @@ export class FileRangeSource implements RangeSource {
 export interface DemArchive {
   /** Whose archive (see demsForPoint in @open-vfr/shared/terrainDem); undefined = unknown, used anywhere. */
   readonly country?: string
+  readonly realAbroad?: boolean
   covers(lat: number, lng: number): Promise<boolean>
   elevationM(lat: number, lng: number): Promise<number | null>
 }
@@ -216,7 +217,7 @@ export type Archive = { dem: PmtilesDem; source: HttpRangeSource | FileRangeSour
 
 function archiveFor(location: string): Archive {
   const source = /^https?:\/\//i.test(location) ? new HttpRangeSource(location) : new FileRangeSource(location)
-  return { dem: new PmtilesDem(source, { cacheSize: SERVER_TILE_CACHE, country: demCountryOf(location) }), source }
+  return { dem: new PmtilesDem(source, { cacheSize: SERVER_TILE_CACHE, country: demCountryOf(location), realAbroad: demRealAbroad(location) }), source }
 }
 
 /** Retry soon after a failed or partial build (registry or tile host down). */
@@ -261,7 +262,7 @@ export function createDemElevation(opts: {
         return
       }
       await opts.manifestReady?.().catch(() => {})
-      locations = codes.map((c) => `${opts.tilesBaseUrl}/${countryArchiveFile(c, 'hillshade')}`)
+      locations = codes.map((c) => `${opts.tilesBaseUrl}/${countryTerrainFile(c)}`)
     } else {
       locations = opts.sources as string[]
     }

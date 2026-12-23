@@ -8,6 +8,7 @@ import type { MapOrientation } from '@open-vfr/shared/gpsTypes'
 import { CRUISE_SCALE_DEFAULT, CRUISE_SCALE_MIN, CRUISE_SCALE_MAX } from '@open-vfr/shared/followZoom'
 import { type Units, DEFAULT_UNITS } from '../utils/units'
 import { AUTO_FLY_MODES, AUTO_FLY_DEFAULT, type AutoFlyMode } from '@open-vfr/shared/autoFlyDetect'
+import { VIEW3D_DEFAULTS, parseView3dSettings, type View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
 
 const HOME_KEY  = 'home_airfield'
 const UNITS_KEY = 'units'
@@ -816,4 +817,33 @@ export function useAlertBanners(): [AlertBanners, (v: Partial<AlertBanners>) => 
     () => alertBanners,
   )
   return [val, setAlertBanners]
+}
+
+// ── 3D view options (one JSON setting; parsing in @open-vfr/shared/scene3d/view3dSettings) ──
+const VIEW3D_KEY = 'ovfr:view3d'
+let view3d: View3dSettings = VIEW3D_DEFAULTS
+let view3dLoaded = false
+const view3dListeners = new Set<(v: View3dSettings) => void>()
+
+export function useView3dSettings(): [View3dSettings, (patch: Partial<View3dSettings>) => void] {
+  const [val, setValState] = useState<View3dSettings>(view3d)
+  useEffect(() => {
+    view3dListeners.add(setValState)
+    setValState(view3d)
+    if (!view3dLoaded) {
+      view3dLoaded = true
+      getDb().then(async (db) => {
+        const doc = await db.settings.findOne(VIEW3D_KEY).exec()
+        if (doc) { view3d = parseView3dSettings(doc.value); view3dListeners.forEach(fn => fn(view3d)) }
+      }).catch(() => {})
+    }
+    return () => { view3dListeners.delete(setValState) }
+  }, [])
+  const set = useCallback((patch: Partial<View3dSettings>) => {
+    view3d = parseView3dSettings({ ...view3d, ...patch })
+    view3dListeners.forEach(fn => fn(view3d))
+    const value = JSON.stringify(view3d)
+    getDb().then(async (db) => { await db.settings.upsert({ id: VIEW3D_KEY, value }) }).catch(() => {})
+  }, [])
+  return [val, set]
 }

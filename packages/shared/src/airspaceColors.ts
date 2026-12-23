@@ -239,3 +239,35 @@ export function airspaceOutlineColor(color: string, darkSheet: boolean): string 
   const ch = (v: string | undefined) => Math.round(Number(v) + (255 - Number(v)) * mix)
   return `rgb(${ch(m[1])}, ${ch(m[2])}, ${ch(m[3])})`
 }
+
+/**
+ * Colour of an airspace drawn as a 3D volume (walls, outlines): the border
+ * colour the 2D map gives the same polygon, so a volume reads as the shape on
+ * the chart. RMZ / ATZ / TMZ go by type (the data files them under various
+ * classes), danger areas with the restricted ones.
+ */
+export function airspaceVolumeColor(cls: string, type: string): string {
+  const A = AIRSPACE_COLORS
+  if ((ZONE_TYPES as readonly string[]).includes(type)) return A.gBorder
+  const d = airspaceDisplayClass(cls, type)
+  if ((CONTROLLED_CLASSES as readonly string[]).includes(d)) return controlledStyle(d, type).border
+  switch (d) {
+    case 'R': case 'P': return A.rBorder
+    case 'TRA': return A.traBorder
+    case 'GLDR': return A.gldrBorder
+    case 'MODEL': return A.modelBorder
+    case 'NRA': return A.nraBorder
+    case 'PARA': return A.paraBorder
+    case 'LFA': return A.lfaBorder
+    default: return A.gBorder
+  }
+}
+
+/** [r, g, b, a] in 0..1 of an rgba()/rgb() or #rrggbb palette string (for GPU colour attributes). */
+export function rgbaUnit(color: string): [number, number, number, number] {
+  const h = color.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i)
+  if (h) return [parseInt(h[1]!, 16) / 255, parseInt(h[2]!, 16) / 255, parseInt(h[3]!, 16) / 255, h[4] ? parseInt(h[4], 16) / 255 : 1]
+  const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)/)
+  if (!m) return [0.5, 0.5, 0.5, 1]
+  return [Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255, m[4] != null ? Number(m[4]) : 1]
+}

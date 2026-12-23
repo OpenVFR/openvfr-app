@@ -18,7 +18,7 @@ import {
 } from '@open-vfr/shared/runwayWind'
 import { TILES_BASE_URL } from '../utils/env'
 import { CIRCUIT_LAYER_IDS, HOLDING_ORBIT_LAYER, REPORTING_POINT_LAYER_IDS, LABEL_ANCHORS } from '@open-vfr/shared/aerodromeDetailsStyle'
-import { versionedTileUrl } from '@open-vfr/shared/tileManifest'
+import { archiveMaxzoom, versionedTileUrl } from '@open-vfr/shared/tileManifest'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
 import { countryDatasetFile, countryArchiveFile, type CountryDataset } from '@open-vfr/shared/countryData'
 import { BASEMAP_TOGGLE_LAYERS, basemapStack, basemapSourceId, hillshadeWaterCover, interleaveStacks, landuseSourceId } from './basemapStack'
@@ -159,8 +159,9 @@ export function getContoursSource(country: string) {
     // works after panning" instead of hillshade's total, deterministic
     // failure -- panning happens to change which zoom/tile is requested,
     // occasionally landing within the real 6-12 range.
+    // The depth comes from the manifest; 12 is what archives had before it was listed.
     minzoom: 6,
-    maxzoom: 12,
+    maxzoom: archiveMaxzoom(countryArchiveFile(country, 'contours'), 12),
     attribution:
       `Copernicus DEM GLO-30, ${COPERNICUS_GLO30_NOTICE}`,
   }

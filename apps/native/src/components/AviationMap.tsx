@@ -45,7 +45,7 @@ import { regionsForIcaos } from '@open-vfr/shared/notamRegionScope'
 import { API_BASE, TILE_BASE } from '../config'
 import { LIGHT } from '@protomaps/basemaps'
 import { NativeSheet } from './NativeSheet'
-import { waitForTileManifest, getCachedTileManifest, manifestFetchedThisSession } from '@open-vfr/shared/tileManifest'
+import { archiveMaxzoom, waitForTileManifest, getCachedTileManifest, manifestFetchedThisSession } from '@open-vfr/shared/tileManifest'
 import { authHeaders } from '../utils/authClient'
 import {
   buildRunwayWindHighlight,
@@ -2835,7 +2835,7 @@ export const AviationMap = React.memo(function AviationMap({
       contours:  countryArchivePmtilesUrl(cc, 'contours', resolveFileUri),
       // a downloaded copy cut to an offline detail level has no deeper tiles: overzoom from its max zoom
       landuseMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'landuse')) ?? 12,
-      contoursMaxzoom: localMaxzoom(countryArchiveFile(cc, 'contours')) ?? 12,
+      contoursMaxzoom: localMaxzoom(countryArchiveFile(cc, 'contours')) ?? archiveMaxzoom(countryArchiveFile(cc, 'contours'), 12),
       basemap:         countryArchivePmtilesUrl(cc, 'basemap', resolveFileUri),
       basemapMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'basemap')) ?? 12,
       basemapRemote:   countryArchivePmtilesUrl(cc, 'basemap'),

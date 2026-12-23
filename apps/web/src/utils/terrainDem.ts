@@ -10,25 +10,25 @@
  */
 
 import { FetchSource } from 'pmtiles'
-import { CompositeDem, PmtilesDem, type ElevationLookup } from '@open-vfr/shared/terrainDem'
+import { CompositeDem, PmtilesDem, demRealAbroad, type ElevationLookup } from '@open-vfr/shared/terrainDem'
 import { getCachedTileManifest, versionedTileUrl } from '@open-vfr/shared/tileManifest'
-import { countryArchiveFile, getServedCountries } from '@open-vfr/shared/countryData'
+import { countryTerrainFile, getServedCountries } from '@open-vfr/shared/countryData'
 import { TILES_BASE_URL } from './env'
 
 /** Countries that publish a DEM (per the tile manifest; all served ones before it has loaded). */
 export function demCountries(): string[] {
   const files = getCachedTileManifest()?.files
-  return getServedCountries().filter((cc) => !files || !!files[countryArchiveFile(cc, 'hillshade')])
+  return getServedCountries().filter((cc) => !files || !!files[countryTerrainFile(cc)])
 }
 
 let _perUrl = new Map<string, PmtilesDem>()
 let _dem: { key: string; dem: ElevationLookup } | null = null
 
 export function getRemoteDem(): ElevationLookup {
-  const refs = demCountries().map((cc) => ({ cc, url: versionedTileUrl(TILES_BASE_URL, countryArchiveFile(cc, 'hillshade')) }))
+  const refs = demCountries().map((cc) => ({ cc, url: versionedTileUrl(TILES_BASE_URL, countryTerrainFile(cc)) }))
   const key = refs.map((r) => r.url).join(',')
   if (_dem?.key !== key) {
-    _perUrl = new Map(refs.map(({ cc, url }) => [url, _perUrl.get(url) ?? new PmtilesDem(new FetchSource(url), { country: cc })]))
+    _perUrl = new Map(refs.map(({ cc, url }) => [url, _perUrl.get(url) ?? new PmtilesDem(new FetchSource(url), { country: cc, realAbroad: demRealAbroad(url) })]))
     _dem = { key, dem: new CompositeDem([..._perUrl.values()]) }
   }
   return _dem.dem

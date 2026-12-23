@@ -34,4 +34,10 @@ describe('countryArchiveFile: temporary next- twins (staging vs production)', ()
     files = { 'next-se-basemap.pmtiles': { sha256: 'a', bytes: 1 }, 'dk-basemap.pmtiles': { sha256: 'b', bytes: 1 } }
     expect(countryArchiveFile('dk', 'basemap')).toBe('dk-basemap.pmtiles')
   })
+
+  it('the terrain archive before either hillshade name', () => {
+    files = { 'se-terrain.pmtiles': { sha256: 'a', bytes: 1 }, 'next-se-hillshade.pmtiles': { sha256: 'b', bytes: 1 }, 'se-hillshade.pmtiles': { sha256: 'c', bytes: 1 } }
+    expect(countryArchiveFile('se', 'hillshade')).toBe('se-terrain.pmtiles')
+    expect(countryArchiveFile('dk', 'hillshade')).toBe('dk-hillshade.pmtiles')
+  })
 })

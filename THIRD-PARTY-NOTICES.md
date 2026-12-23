@@ -246,7 +246,7 @@ Licences: MIT (632), ISC (39), Apache-2.0 (16), BSD-3-Clause (13), BSD-2-Clause 
 | @types/istanbul-reports | 3.0.4 | MIT | native |
 | @types/json-schema | 7.0.11 | MIT | web |
 | @types/node | 26.6.12 | MIT | native, web |
-| @types/react | 19.3.3 | MIT | native |
+| @types/react | 19.3.3 | MIT | native, web |
 | @types/react-test-renderer | 19.3.1 | MIT | native |
 | @types/simple-peer | 9.11.9 | MIT | web |
 | @types/source-map | 0.5.2 | MIT | native |
@@ -342,7 +342,7 @@ Licences: MIT (632), ISC (39), Apache-2.0 (16), BSD-3-Clause (13), BSD-2-Clause 
 | css-select | 5.2.2 | BSD-2-Clause | native |
 | css-tree | 1.1.3 | MIT | native |
 | css-what | 6.2.2 | BSD-2-Clause | native |
-| csstype | 3.2.3 | MIT | native |
+| csstype | 3.2.3 | MIT | native, web |
 | custom-idle-queue | 5.0.2 | Apache-2.0 | web |
 | debug | 2.6.9 | MIT | native |
 | debug | 3.2.7 | MIT | native |

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { zlibSync } from 'fflate'
-import { PmtilesDem, CompositeDem, demCountryOf, decodeTerrariumPng, latLngToTilePixel, type RangeSource } from './terrainDem'
+import { PmtilesDem, CompositeDem, demCountryOf, demRealAbroad, decodeTerrariumPng, latLngToTilePixel, type RangeSource } from './terrainDem'
 
 // ── Synthetic PNG helpers ─────────────────────────────────────────────────
 function crc32(buf: Uint8Array): number {
@@ -156,6 +156,11 @@ describe('CompositeDem', () => {
   it('is unknown on the land of a country whose archive is not there (a neighbour only has made-up heights)', async () => {
     expect(await new CompositeDem([de]).elevationFt(47.2602, 11.3439)).toBeNull()
   })
+  it('uses a terrain archive past its border, after the archive of the country there', async () => {
+    const atTerrain = { ...at, realAbroad: true }
+    expect(await new CompositeDem([atTerrain]).elevationFt(47.856, 12.128)).toBe(1900) // Rosenheim, only Austria stored
+    expect(await new CompositeDem([atTerrain, de]).elevationFt(47.856, 12.128)).toBe(5187)
+  })
   it('still answers next to the border (coarse outlines) and over the sea', async () => {
     expect(await new CompositeDem([de]).elevationFt(47.58, 12.17)).toBe(5187) // Kufstein, ~2 km inside Austria
     expect(await new CompositeDem([de]).elevationFt(54.6, 13.0)).toBe(5187) // Baltic
@@ -163,6 +168,42 @@ describe('CompositeDem', () => {
   it('reads the country from the archive name', () => {
     expect(demCountryOf('https://t/se-hillshade.pmtiles?v=1')).toBe('se')
     expect(demCountryOf('file:///data/next-at-hillshade.pmtiles')).toBe('at')
+    expect(demCountryOf('https://t/dk-terrain.pmtiles?v=1')).toBe('dk')
     expect(demCountryOf('/srv/my-dem.pmtiles')).toBeUndefined()
+    expect(['https://t/at-terrain.pmtiles?v=1', 'next-at-hillshade.pmtiles'].map(demRealAbroad)).toEqual([true, false])
+  })
+})
+
+describe('PmtilesDem after a failed read', () => {
+  /** A one-tile archive (z0) whose root directory points to a leaf directory. */
+  function archive(tile: Uint8Array): { file: Uint8Array; leafAt: number } {
+    const varint = (v: number) => { const o: number[] = []; for (; v > 127; v >>>= 7) o.push((v & 127) | 128); o.push(v); return o }
+    const dir = (run: number, len: number) => new Uint8Array([1, 0, run, ...varint(len), 1]) // one entry: id 0, offset 0
+    const leaf = dir(1, tile.length), root = dir(0, leaf.length)
+    const leafAt = 127 + root.length, dataAt = leafAt + leaf.length
+    const file = new Uint8Array(Math.max(20_000, dataAt + tile.length)) // longer than the header read, so the leaf is its own
+    const dv = new DataView(file.buffer)
+    file.set([...'PMTiles'].map((c) => c.charCodeAt(0))); file[7] = 3
+    const u64 = (o: number, v: number) => dv.setBigUint64(o, BigInt(v), true)
+    u64(8, 127); u64(16, root.length); u64(40, leafAt); u64(48, leaf.length); u64(56, dataAt); u64(64, tile.length)
+    file[96] = 1; file[97] = 1; file[98] = 1; file[99] = 2; file[100] = 0; file[101] = 0
+    for (const [o, v] of [[102, -180], [106, -85], [110, 180], [114, 85]] as const) dv.setInt32(o, v * 1e7, true)
+    file.set(root, 127); file.set(leaf, leafAt); file.set(tile, dataAt)
+    return { file, leafAt }
+  }
+  it('reads the directory again instead of keeping the failure', async () => {
+    const { file, leafAt } = archive(terrariumPng(() => 1234))
+    let fail = true
+    const dem = new PmtilesDem({
+      getKey: () => 'a',
+      getBytes: async (offset, length) => {
+        if (offset === leafAt && fail) throw new Error('network')
+        return { data: file.slice(offset, offset + length).buffer }
+      },
+    })
+    await expect(dem.elevationM(47, 11)).rejects.toThrow('network')
+    fail = false
+    expect(await dem.elevationM(47, 11)).toBe(1234)
+    expect(new Uint8Array((await dem.rawTile(0, 0, 0))!)).toEqual(terrariumPng(() => 1234))
   })
 })
