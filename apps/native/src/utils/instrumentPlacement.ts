@@ -26,6 +26,23 @@ export const isDefaultPlace = (p: InstrumentPlace) => p.fx === DEFAULT_INSTRUMEN
  *  under it. Only a stack of red cards reaches further down. */
 export const ALERT_ROOM = 164
 
+/** Below this diameter the instrument is not shown at all (and its sensors stay off). */
+export const INSTRUMENT_MIN_SIZE = 96
+
+/** About a third of the map's shorter side, 110-200 dp, never taller than the map leaves room for (landscape phones
+ *  with the profile open). */
+export function instrumentSizeFor(o: { mapH: number; windowW: number; gap: number; bottomClearance: number }): number {
+  const room = o.mapH - o.bottomClearance - o.gap * 2
+  return Math.round(Math.min(room, Math.max(110, Math.min(200, Math.min(o.windowW, o.mapH) * 0.34))))
+}
+
+/** Where the alert cards are when the controls are a row (NotificationCenter `controlsInset`): centred, at most `maxW`. */
+export function alertExtent(o: { mapW: number; railRight: number; margin: number; maxW: number }): { x0: number; x1: number } {
+  const room = o.mapW - o.margin * 2 - o.railRight
+  const x0 = Math.round(o.margin + Math.max(0, room - o.maxW) / 2)
+  return { x0, x1: Math.round(x0 + Math.min(room, o.maxW)) }
+}
+
 export function instrumentArea(o: {
   mapW: number
   mapH: number
@@ -59,6 +76,9 @@ export function instrumentArea(o: {
   if (left && right) area.hole = { x0, x1 }
   else if (left) area.maxX = Math.min(maxX, x0)
   else if (right) area.minX = x1
+  // Room at neither side: the edge with more of it, where the cards cover the least of the instrument.
+  else if (o.alerts.x0 - minX >= maxX + size - o.alerts.x1) area.maxX = minX
+  else area.minX = maxX
   return area
 }
 

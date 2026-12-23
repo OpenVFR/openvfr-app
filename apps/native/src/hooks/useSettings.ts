@@ -171,12 +171,12 @@ const DEFAULTS: AppSettings = {
   terrainColorRefAltFt:     2000,
   onlineMapInFlight:        false,
   instrumentEnabled:        false,
-  instrumentShown:        false,
-  instrumentAcknowledged:     false,
+  instrumentShown:          false,
+  instrumentAcknowledged:   false,
   attitudeMount:            null,
-  instrumentKind:       'turn',
-  turnBall:             false,
-  instrumentPlaces:     {},
+  instrumentKind:           'turn',
+  turnBall:                 false,
+  instrumentPlaces:         {},
 }
 
 export function useSettings() {

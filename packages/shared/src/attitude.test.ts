@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  MAX_PLAUSIBLE_RATE, newSlipBall, slipBallStep, turnBarFraction, mountYawFromRun, YAW_RUN_SECONDS, fixSequence, agedAid, AID_STALE_MS, levelCaptureStep, gravityAngleDeg, MOUNT_TURNED_DEG, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
+  MAX_PLAUSIBLE_RATE, checkLevel, newSlipBall, slipBallStep, turnBarFraction, mountYawFromRun, YAW_RUN_SECONDS, fixSequence, agedAid, AID_STALE_MS, levelCaptureStep, gravityAngleDeg, MOUNT_TURNED_DEG, turnIndicatorAngleDeg, turnHealth, TURN_MARK_DEG, TURN_MAX_DEG,
   ALIGN_SECONDS, G0, attitudeHealth, attitudeStep, coordinatedBankDeg, healthDrawsAttitude, levelErrorDeg,
   mountFromGravity, newAttitudeState, newMiscompare, parseXatt, pitchOf, rollOf, trackRateDegS, updateMiscompare,
   type AttitudeMount, type AttitudeState, type HealthInputs,
@@ -254,6 +254,25 @@ describe('levelErrorDeg', () => {
   })
 })
 
+describe('checkLevel', () => {
+  const s = { atMs: 1_000, still: 3, lpx: 0, lpy: 9.7, lpz: 1.4 }
+  it('takes a fresh, still, upright sample, parked or in straight flight', () => {
+    expect(checkLevel(s, 1_500, null)).toEqual({ ok: true, level: { gx: 0, gy: 9.7, gz: 1.4 } })
+    expect(checkLevel(s, 1_500, { speedKts: 0, rateDegS: null }).ok).toBe(true)
+    expect(checkLevel(s, 1_500, { speedKts: 90, rateDegS: 0.3 }).ok).toBe(true)
+  })
+  it('says why not', () => {
+    const why = (...a: Parameters<typeof checkLevel>) => { const r = checkLevel(...a); return r.ok ? null : r.reason }
+    expect(why(null, 0, null)).toBe('no-sample')
+    expect(why(s, 4_000, null)).toBe('no-sample')
+    expect(why({ ...s, still: 1 }, 1_500, null)).toBe('moving')
+    expect(why(s, 1_500, { speedKts: 25, rateDegS: 3 })).toBe('turning')
+    expect(why(s, 1_500, { speedKts: 90, rateDegS: null })).toBe('turning')
+    expect(why({ ...s, lpy: 1, lpz: 9.7 }, 1_500, null)).toBe('flat')
+    expect(why({ ...s, lpy: 4, lpz: 0 }, 1_500, null)).toBe('no-gravity')
+  })
+})
+
 describe('slipBallStep', () => {
   const feel = (m: AttitudeMount, b: V3, seconds: number, s = newSlipBall()) => {
     const a = toDevice(m, b)
@@ -312,6 +331,11 @@ describe('parseXatt', () => {
     expect(parseXatt('XATTMSFS,353.06,-2.16,-0.21,,,0,,,,0.025,,')).toMatchObject({ pitchDeg: -2.16, rollDeg: -0.21 })
     expect(parseXatt('XATTMSFS,353,06,-2,16,-0,21,,,0,,,,0,025,,')).toBeNull()
     expect(parseXatt('XATTMSFS,353,-2,16,0,,,0,,,,0,,')).toBeNull()
+    // The short line, and one of unknown length: seven fields could be either, so without a decimal point neither.
+    expect(parseXatt('XATTx,353,06,-2,16,-0,21')).toBeNull()
+    expect(parseXatt('XATTx,353.06,-2.16,-0.21')).toMatchObject({ pitchDeg: -2.16, rollDeg: -0.21 })
+    expect(parseXatt('XATTx,353.1,-2.2,0,1,2,3')).toMatchObject({ pitchDeg: -2.2, rollDeg: 0 })
+    expect(parseXatt('XATT v1.2,353,06,-2,16,-0,21')).toBeNull()
     expect(parseXatt('XATTMSFS,353,-2,0,,,0,,,,0,,')).toEqual({ headingDeg: 353, pitchDeg: -2, rollDeg: 0 })
   })
 })
@@ -340,7 +364,7 @@ describe('GPS turn reference', () => {
     expect(st.active).toBe(true)
     for (let i = 0; i < 10; i++) st = updateMiscompare(st, 0, null, 100, 1)
     expect(st.active).toBe(true)
-    for (let i = 0; i < 10; i++) st = updateMiscompare(st, 0, 0, 20, 1)
+    for (let i = 0; i < 10; i++) st = updateMiscompare(st, 0, 0, 15, 1)
     expect(st.active).toBe(true)
   })
   it('a short slip does not flag', () => {
@@ -374,6 +398,9 @@ describe('attitudeHealth', () => {
     expect(attitudeHealth({ ...base, lastFixMs: 90_000 })).toEqual({ state: 'no-gps' })
     expect(attitudeHealth({ ...base, lastFixMs: 30_000 })).toEqual({ state: 'fail', reason: 'gps-lost' })
     expect(attitudeHealth({ ...base, lastFixMs: 30_000, lastFixSpeedKts: 0 })).toEqual({ state: 'ok' })
+    // Slow over the ground is not parked: an ultralight into a strong wind still loses its aiding.
+    expect(attitudeHealth({ ...base, lastFixMs: 90_000, lastFixSpeedKts: 25 })).toEqual({ state: 'no-gps' })
+    expect(attitudeHealth({ ...base, lastFixMs: 30_000, lastFixSpeedKts: 25 })).toEqual({ state: 'fail', reason: 'gps-lost' })
     expect(attitudeHealth({ ...base, gpsFlight: false, lastFixMs: 0 })).toEqual({ state: 'ok' })
   })
   it('simulator attitude only while packets arrive', () => {

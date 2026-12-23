@@ -17,7 +17,7 @@ import { useSharedValue } from 'react-native-reanimated'
 import { View, Text, TouchableOpacity } from 'react-native'
 import Svg, { Line, Path, Circle, Text as SvgText } from 'react-native-svg'
 import {
-  coordinatedBankDeg, turnIndicatorAngleDeg, TURN_MARK_DEG, TURN_MIN_SPEED_KTS, AIRBORNE_SPEED_KTS, mountFromGravity,
+  coordinatedBankDeg, turnIndicatorAngleDeg, TURN_MARK_DEG, TURN_MIN_SPEED_KTS, checkLevel, mountFromGravity,
   type StoredAttitudeMount, type TurnHealth,
 } from '@open-vfr/shared/attitude'
 import type { GpsPosition } from '../utils/gpsTypes'
@@ -26,7 +26,7 @@ import { useAppActive } from '../hooks/useAppActive'
 import { SlipBallEngine, SlipBallView, type BallSnapshot } from './SlipBall'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
-import { INSTRUMENT, INSTRUMENT_HOLD_MS, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
+import { INSTRUMENT, INSTRUMENT_HOLD_MS, LEVEL_REFUSED, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 const { BEZEL: FACE, MARK, SYMBOL, DEAD, RED } = INSTRUMENT
 
@@ -71,10 +71,18 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
   const ballOn = ballCfg?.on === true && mount != null
   const [ballAvailable, setBallAvailable] = useState(true)
   const [ballMsg, setBallMsg] = useState<string | null>(null)
-  const snapRef = useRef<BallSnapshot | null>(null)
+  const snapRef = useRef<(BallSnapshot & { atMs: number }) | null>(null)
+  // One engine run per level (it starts without the old "moved") and per on / off. Snapshots carry the run's key: one
+  // a finished run had already queued must not turn the ball off right after a new level.
+  const runKey = `${stored?.at ?? 0}:${ballOn}`
+  const runKeyRef = useRef(runKey)
+  runKeyRef.current = runKey
+  const movedKeyRef = useRef<string | null>(null)
   const onSnapshot = useCallback((s: BallSnapshot) => {
+    if (s.key !== runKeyRef.current) return
     snapRef.current = { ...s, atMs: Date.now() }
-    if (!s.moved) return
+    if (!s.moved || movedKeyRef.current === s.key) return
+    movedKeyRef.current = s.key  // once per run: the setting takes a moment to come back
     // Out of its mount: off until the pilot levels it again, not back by itself on a knee that happens to match.
     onBallChange(false)
     setBallMsg('The ball went off: the device was moved out of its mount. Set the level again.')
@@ -82,16 +90,9 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
   // Off (or gone to the background): the next picture starts from the centre and from fresh samples.
   useEffect(() => { if (!ballOn) ball.value = 0 }, [ballOn, ball])
   const setBallLevel = useCallback(() => {
-    const s = snapRef.current
-    if (!s || Date.now() - s.atMs > 2_000) { setBallMsg('Reading the motion sensors: hold still and try again in two seconds.'); return }
-    if (s.still < 2) { setBallMsg('Hold still: the device (and aircraft) must be steady for two seconds.'); return }
-    if (sourceLabel === 'GPS' && speedKts >= AIRBORNE_SPEED_KTS && (rate == null || Math.abs(rate) > 1)) {
-      setBallMsg('Fly straight and level (constant track), then set the level.')
-      return
-    }
-    const m = mountFromGravity(s.lpx, s.lpy, s.lpz)
-    if (!m.ok) { setBallMsg('The device lies too flat for a fixed mount. On a knee or lap the ball would show your leg.'); return }
-    onBallChange(true, { gx: s.lpx, gy: s.lpy, gz: s.lpz, pitchTrimDeg: stored?.pitchTrimDeg ?? 0, at: Date.now() })
+    const r = checkLevel(snapRef.current, Date.now(), sourceLabel === 'GPS' ? { speedKts, rateDegS: rate } : null)
+    if (!r.ok) { setBallMsg(LEVEL_REFUSED[r.reason]); return }
+    onBallChange(true, { ...r.level, pitchTrimDeg: stored?.pitchTrimDeg ?? 0, at: Date.now() })
     setBallMsg('Level set.')
   }, [onBallChange, rate, sourceLabel, speedKts, stored])
   const marks = useMemo(() => <TurnMarks size={size} />, [size])
@@ -100,9 +101,8 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
 
   return (
     <>
-      {/* Keyed by the level: a new one starts without the old state (the moved latch). */}
       {ballCfg != null && appActive && (ballOn || open) && (
-        <SlipBallEngine key={`${stored?.at ?? 0}:${ballOn}`} mount={ballOn ? mount : null} ball={ball} onSnapshot={onSnapshot} onAvailable={setBallAvailable} />
+        <SlipBallEngine key={runKey} runKey={runKey} mount={ballOn ? mount : null} ball={ball} onSnapshot={onSnapshot} onAvailable={setBallAvailable} />
       )}
       <TouchableOpacity
         activeOpacity={0.85}

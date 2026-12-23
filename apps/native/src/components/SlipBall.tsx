@@ -30,10 +30,14 @@ export function SlipBallView({ r, top, ball }: { r: number; top: number; ball: S
 }
 
 /** What the engine tells the JS side every SNAPSHOT_MS: the level sample and whether the device left its mount. */
-export type BallSnapshot = { atMs: number; lpx: number; lpy: number; lpz: number; still: number; moved: boolean }
+export type BallSnapshot = {
+  /** The engine run that sent it: one from a run that has ended is dropped. */
+  key: string; lpx: number; lpy: number; lpz: number; still: number; moved: boolean
+}
 
 /** Runs only while mounted. Without a mount it only takes the level sample. */
-export const SlipBallEngine = memo(function SlipBallEngine({ mount, ball, onSnapshot, onAvailable }: {
+export const SlipBallEngine = memo(function SlipBallEngine({ runKey, mount, ball, onSnapshot, onAvailable }: {
+  runKey: string
   mount: AttitudeMount | null
   ball: SharedValue<number>
   onSnapshot: (s: BallSnapshot) => void
@@ -62,7 +66,7 @@ export const SlipBallEngine = memo(function SlipBallEngine({ mount, ball, onSnap
       }
       if (now - s.push >= SNAPSHOT_MS) {
         state.modify((v) => { 'worklet'; v.push = now; return v }, false)
-        scheduleOnRN(onSnapshot, { atMs: now, lpx: s.lpx, lpy: s.lpy, lpz: s.lpz, still: s.still, moved: s.moved })
+        scheduleOnRN(onSnapshot, { key: runKey, lpx: s.lpx, lpy: s.lpy, lpz: s.lpz, still: s.still, moved: s.moved })
       }
     },
   )

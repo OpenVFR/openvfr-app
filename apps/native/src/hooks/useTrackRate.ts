@@ -4,7 +4,7 @@
  * indicator, so both always say the same. Changes state at most once per fix, and only for a visible change.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fixSequence, trackRateDegS, turnHealth, turnIndicatorAngleDeg, type AidFix, type TurnHealth } from '@open-vfr/shared/attitude'
 import type { GpsPosition } from '../utils/gpsTypes'
 
@@ -44,14 +44,20 @@ export function useTrackRate(position: GpsPosition | null): { rate: number | nul
     setSpeedKts(Math.round(position.noSpeed ? 0 : position.speedKts))
   }, [position])
 
-  // Health once a second (a lost fix must show even when nothing re-renders this).
+  // Health at every change, and once a second (a lost fix must show even when nothing re-renders this). The timer
+  // reads the current values from a ref, so it is not restarted by every fix.
   const [health, setHealth] = useState<TurnHealth>('no-data')
+  const live = useRef({ speedKts, rate })
+  live.current = { speedKts, rate }
+  const evaluate = useCallback(() => {
+    const { speedKts: v, rate: r } = live.current
+    setHealth(turnHealth({ nowMs: Date.now(), lastFixMs: lastFixRef.current, speedKts: v, rateKnown: r != null }))
+  }, [])
+  useEffect(evaluate, [evaluate, speedKts, rate])
   useEffect(() => {
-    const evaluate = () => setHealth(turnHealth({ nowMs: Date.now(), lastFixMs: lastFixRef.current, speedKts, rateKnown: rate != null }))
-    evaluate()
     const id = setInterval(evaluate, 1000)
     return () => clearInterval(id)
-  }, [speedKts, rate])
+  }, [evaluate])
 
   return { rate, speedKts, health }
 }

@@ -62,7 +62,6 @@ import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { MovableInstrument } from '../components/MovableInstrument'
-import { instrumentArea, isDefaultPlace, placeToPosition, type InstrumentPlace } from '../utils/instrumentPlacement'
 import { NotificationCenter, ALERT_CARD_MAX_W, ALERT_HISTORY_PILL_H } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { homeCountry, tileFileUrlReady } from '../config'
@@ -83,9 +82,6 @@ const ROUTE_HINT_H = 64
 /** The flight instrument (bottom left of the map) sits this far above the map's bottom edge: over the alert-history
  *  pill ("n recent", same corner) with a gap. */
 const INSTRUMENT_BOTTOM_CLEARANCE = ALERT_HISTORY_PILL_H + 8
-/** The instrument is about a third of the map's shorter side, 110-200 dp, never taller than the map leaves room for
- *  (landscape phones with the profile open); below this it is not shown at all (and its sensors stay off). */
-const INSTRUMENT_MIN_SIZE = 96
 
 /** How long a tapped point waits for the airspace lookup before it opens without it. */
 const AIRSPACE_LOOKUP_TIMEOUT_MS = 1500
@@ -189,9 +185,8 @@ import IconNotes from '@tabler/icons-react-native/IconNotes'
 import { Notepad, useNotepadHasNotes } from '../components/Notepad'
 import IconPlaneTilt from '@tabler/icons-react-native/IconPlaneTilt'
 import { AttitudeIndicator } from '../components/AttitudeIndicator'
-import { useGyroAvailable } from '../hooks/useGyroAvailable'
+import { useFlightInstrument } from '../hooks/useFlightInstrument'
 import { TurnIndicator } from '../components/TurnIndicator'
-import type { StoredAttitudeMount } from '@open-vfr/shared/attitude'
 import { MapToolbar, type ToolGroupDef } from '../components/MapToolbar'
 import { StatusScrim } from '../components/StatusScrim'
 import { ReservedRegionsProvider, useReservedRegions } from 'react-native-reserved-regions'
@@ -1883,64 +1878,49 @@ function MapScreenForCountry() {
   const toolIcon = (Icon: import("@tabler/icons-react-native").Icon) => (color: string) => <Icon size={22} strokeWidth={2} color={color} />
   const navigation = useNavigation()
   const voiceMute = useVoiceMuted()
-  // Flight instrument: turned on in Settings (on the ground, with its explanation); in flight the tile only shows or
-  // hides it, with no dialog: a pilot reaching for it may be entering cloud.
-  const toggleInstrument = useCallback(() => { void update({ instrumentShown: !settings.instrumentShown }) }, [settings.instrumentShown, update])
-  const setAttitudeMount = useCallback((m: StoredAttitudeMount | null) => { void update({ attitudeMount: m }) }, [update])
-  const hideInstrument = useCallback(() => { void update({ instrumentShown: false }) }, [update])
-  // No gyroscope (common on cheap tablets): the device source cannot work, only a simulator feed can. Unknown
-  // (still checking) counts as possible, so the instrument does not flicker in.
-  const gyroAvailable = useGyroAvailable()
-  const attitudePossible = gyroAvailable !== false || extConnected
-  // The slot shows the attitude indicator when chosen and possible, otherwise the GPS turn indicator (a device on a
-  // knee or lap, or one without a gyroscope): the turn indicator needs no motion sensor, so it is always possible.
-  const slotInstrument: 'attitude' | 'turn' = settings.instrumentKind === 'attitude' && attitudePossible ? 'attitude' : 'turn'
-  // From the attitude indicator's "on a knee or lap?": no ball there.
-  const chooseTurnInstrument = useCallback(() => { void update({ instrumentKind: 'turn', turnBall: false }) }, [update])
-  const setTurnBall = useCallback((on: boolean, mount?: StoredAttitudeMount) => {
-    void update(mount ? { turnBall: on, attitudeMount: mount } : { turnBall: on })
-  }, [update])
-  const turnBall = useMemo(
-    () => (extConnected ? null : { on: settings.turnBall, mount: settings.attitudeMount }),
-    [extConnected, settings.turnBall, settings.attitudeMount],
-  )
-  const chooseAttitudeInstrument = useCallback(() => { void update({ instrumentKind: 'attitude' }) }, [update])
+  const instrument = useFlightInstrument({
+    settings, update, flying: flightModeStatus !== 'off', extConnected,
+    windowW: windowWidth, windowH: windowHeight, mapW: mapAreaW, mapH: mapAreaH, insets,
+    gap: scaledTheme.space2, alertMargin: scaledTheme.space4, alertMaxW: ALERT_CARD_MAX_W,
+    bottomClearance: INSTRUMENT_BOTTOM_CLEARANCE,
+    controls: {
+      columnW: CONTROL_COLUMN_W, row: controlsRow, rowBottom: topRightTopOffset - insets.top + CONTROL_BTN,
+      rowContentW, rowMaxW: topRightMaxWidth,
+    },
+  })
   // Aiding comes from the real GPS only: a simulator's position says nothing about how this device moves.
   const gpsFlightActive = flying && !simFlight.active && !simPosition
-  const instrumentRoom = (mapAreaH ?? windowHeight) - INSTRUMENT_BOTTOM_CLEARANCE - scaledTheme.space2 * 2
-  const instrumentSize = Math.round(Math.min(instrumentRoom, Math.max(110, Math.min(200, Math.min(windowWidth, mapAreaH ?? windowHeight) * 0.34))))
-  const instrumentVisible = settings.instrumentEnabled && settings.instrumentShown && flightModeStatus !== 'off' && instrumentSize >= INSTRUMENT_MIN_SIZE
-  const instrumentBottom = scaledTheme.space2 + INSTRUMENT_BOTTOM_CLEARANCE
-  // The instrument is placed inside the map container, which starts inside the safe-area insets.
-  const instrumentMapW = mapAreaW ?? windowWidth - insets.left - insets.right
-  const instrumentMapH = mapAreaH ?? windowHeight
-  const controlsRowBottom = topRightTopOffset - insets.top + CONTROL_BTN
-  // The alert cards' extent in row layout (NotificationCenter `controlsInset`); in column layout they span the width.
-  const alertRoomW = instrumentMapW - scaledTheme.space4 * 2 - insets.railRight
-  const alertsX0 = Math.round(scaledTheme.space4 + Math.max(0, alertRoomW - ALERT_CARD_MAX_W) / 2)
-  const alertsX1 = Math.round(alertsX0 + Math.min(alertRoomW, ALERT_CARD_MAX_W))
-  const instrumentRoomArea = useMemo(() => instrumentArea({
-    mapW: instrumentMapW, mapH: instrumentMapH, size: instrumentSize, gap: scaledTheme.space2, bottom: instrumentBottom,
-    columnW: insets.railRight + scaledTheme.space2 + CONTROL_COLUMN_W,
-    controlsRow, rowBottom: controlsRowBottom,
-    rowW: rowContentW > 0 ? insets.railRight + scaledTheme.space2 + Math.min(rowContentW, topRightMaxWidth) : 0,
-    alerts: { x0: alertsX0, x1: alertsX1 },
-  }), [instrumentMapW, instrumentMapH, instrumentSize, scaledTheme.space2, instrumentBottom, insets.railRight, controlsRow,
-    controlsRowBottom, rowContentW, topRightMaxWidth, alertsX0, alertsX1])
-  const placeKey = isLandscape ? 'landscape' : 'portrait'
-  const instrumentPlace = settings.instrumentPlaces?.[placeKey] ?? null
-  const setInstrumentPlace = useCallback(
-    (p: InstrumentPlace | null) => { void update({ instrumentPlaces: { ...settings.instrumentPlaces, [placeKey]: p && isDefaultPlace(p) ? null : p } }) },
-    [settings.instrumentPlaces, placeKey, update],
-  )
-  const resetInstrumentPlace = useCallback(() => setInstrumentPlace(null), [setInstrumentPlace])
-  const instrumentAt = placeToPosition(instrumentPlace, instrumentRoomArea)
-  // The followed aircraft never sits under the instrument, wherever the pilot put it (updated on the drop, not
-  // during a drag).
-  const instrumentBox = useMemo(
-    () => (instrumentVisible ? { left: instrumentAt.x, bottom: instrumentMapH - instrumentAt.y - instrumentSize, width: instrumentSize, height: instrumentSize } : null),
-    [instrumentVisible, instrumentAt.x, instrumentAt.y, instrumentMapH, instrumentSize],
-  )
+  const aidPosition = gpsFlightActive ? position : null
+  // Stable between fixes: MovableInstrument is memoized, so other changes of this screen do not touch it.
+  const renderInstrument = useCallback((unlock: () => void) => (instrument.kind === 'attitude' ? (
+    <AttitudeIndicator
+      size={instrument.size}
+      simAttitude={extConnected ? simAttitude : null}
+      mount={settings.attitudeMount}
+      onMountChange={instrument.setMount}
+      aidPosition={aidPosition}
+      gpsFlight={gpsFlightActive}
+      turnPosition={activePosition}
+      onHide={instrument.hide}
+      onMove={unlock}
+      onResetPlace={instrument.resetPlace}
+      onUseTurn={instrument.chooseTurn}
+    />
+  ) : (
+    <TurnIndicator
+      size={instrument.size}
+      position={activePosition}
+      sourceLabel={gpsFlightActive ? 'GPS' : 'SIM'}
+      onUseAttitude={instrument.attitudePossible ? instrument.chooseAttitude : undefined}
+      ball={instrument.ball}
+      onBallChange={instrument.setBall}
+      onHide={instrument.hide}
+      onMove={unlock}
+      onResetPlace={instrument.resetPlace}
+    />
+  )), [instrument.kind, instrument.size, instrument.setMount, instrument.hide, instrument.resetPlace, instrument.chooseTurn,
+    instrument.attitudePossible, instrument.chooseAttitude, instrument.ball, instrument.setBall,
+    extConnected, simAttitude, settings.attitudeMount, aidPosition, gpsFlightActive, activePosition])
   const toolGroups: ToolGroupDef[] = [
     { id: 'fly', label: 'Flying', items: [toolFlying
       ? { id: 'stop', label: 'Stop flying', description: 'End flying mode and close the flight log', icon: toolIcon(IconPlaneArrival),
@@ -1955,12 +1935,12 @@ function MapScreenForCountry() {
             : 'The map keeps your zoom level while following you. Tap to zoom automatically, keeping your departure or destination in view.',
         icon: toolIcon(IconZoomScan), active: settings.autoZoom && !autoZoomPaused, keepOpen: true,
         onSelect: () => { if (settings.autoZoom && autoZoomPaused) setAutoZoomResumeNonce((n) => n + 1); else update({ autoZoom: !settings.autoZoom }) } }] : []),
-      ...(toolFlying && settings.instrumentEnabled ? [{ id: 'attitude', label: slotInstrument === 'turn' ? 'Turn' : 'Attitude',
-        description: slotInstrument === 'turn'
+      ...(toolFlying && settings.instrumentEnabled ? [{ id: 'attitude', label: instrument.kind === 'turn' ? 'Turn' : 'Attitude',
+        description: instrument.kind === 'turn'
           ? (settings.instrumentShown ? 'Hide the GPS turn indicator.' : 'Show the GPS turn indicator. Supplementary only, not for flight in cloud.')
           : (settings.instrumentShown ? 'Hide the attitude indicator (experimental).' : 'Show the attitude indicator (experimental). Supplementary only, not for flight in cloud.'),
         icon: toolIcon(IconPlaneTilt), active: settings.instrumentShown, keepOpen: true,
-        onSelect: toggleInstrument }] : []),
+        onSelect: instrument.toggle }] : []),
       ...(toolFlying ? [{ id: 'direct', label: 'Direct to',
         description: 'Fly direct to an aerodrome, place or coordinate from your present position. Legs already flown are kept; a point further along the route is a shortcut.',
         icon: toolIcon(IconNavigation),
@@ -2375,7 +2355,7 @@ function MapScreenForCountry() {
           onViewportChange={handleViewportChange}
           bleedTop={insets.top}
           bleedBottom={bottomStackPresent ? 0 : insets.bottom}
-          followAvoid={instrumentBox}
+          followAvoid={instrument.box}
           overlayRight={insets.railRight}
         />
 
@@ -2573,35 +2553,9 @@ function MapScreenForCountry() {
         {/* Flight instrument (opt-in, flying modes): bottom left of the map or where the pilot put it, always clear
             of the button column, the compass and the bottom pills (instrumentArea). Alerts and banners draw above
             it (their zIndex). Outside the MapLibre view, so map gestures never reach it. */}
-        {instrumentVisible && (
-          <MovableInstrument layout={placeKey} size={instrumentSize} area={instrumentRoomArea} place={instrumentPlace} onPlaceChange={setInstrumentPlace}>
-            {(unlock) => slotInstrument === 'attitude' ? (
-              <AttitudeIndicator
-                size={instrumentSize}
-                simAttitude={extConnected ? simAttitude : null}
-                mount={settings.attitudeMount}
-                onMountChange={setAttitudeMount}
-                aidPosition={gpsFlightActive ? position : null}
-                gpsFlight={gpsFlightActive}
-                turnPosition={activePosition}
-                onHide={hideInstrument}
-                onMove={unlock}
-                onResetPlace={instrumentPlace ? resetInstrumentPlace : undefined}
-                onUseTurn={chooseTurnInstrument}
-              />
-            ) : (
-              <TurnIndicator
-                size={instrumentSize}
-                position={activePosition}
-                sourceLabel={gpsFlightActive ? 'GPS' : 'SIM'}
-                onUseAttitude={attitudePossible ? chooseAttitudeInstrument : undefined}
-                ball={turnBall}
-                onBallChange={setTurnBall}
-                onHide={hideInstrument}
-                onMove={unlock}
-                onResetPlace={instrumentPlace ? resetInstrumentPlace : undefined}
-              />
-            )}
+        {instrument.visible && (
+          <MovableInstrument layout={instrument.layoutKey} size={instrument.size} area={instrument.area} place={instrument.place} onPlaceChange={instrument.setPlace}>
+            {renderInstrument}
           </MovableInstrument>
         )}
       </View>

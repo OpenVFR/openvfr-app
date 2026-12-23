@@ -10,7 +10,7 @@
  * transform on a mounted view, never a remount: the attitude filter must not restart because the instrument moved.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo, Pressable, Text, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -29,11 +29,11 @@ type Props = {
   area: InstrumentArea
   place: InstrumentPlace | null
   onPlaceChange: (place: InstrumentPlace) => void
-  /** Draws the instrument; `unlock` (stable) starts moving it. */
+  /** Draws the instrument; `unlock` (stable) starts moving it. Pass a stable function: this is memoized. */
   children: (unlock: () => void) => React.ReactNode
 }
 
-export function MovableInstrument({ layout, size, area, place, onPlaceChange, children }: Props) {
+export const MovableInstrument = memo(function MovableInstrument({ layout, size, area, place, onPlaceChange, children }: Props) {
   const [unlocked, setUnlocked] = useState(false)
   const at = placeToPosition(place, area)
   const x = useSharedValue(at.x)
@@ -138,4 +138,4 @@ export function MovableInstrument({ layout, size, area, place, onPlaceChange, ch
       </Animated.View>
     </GestureDetector>
   )
-}
+})

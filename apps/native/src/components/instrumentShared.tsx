@@ -6,6 +6,7 @@
 import React from 'react'
 import { Text, TouchableOpacity, type TextStyle } from 'react-native'
 import Svg, { Line } from 'react-native-svg'
+import type { LevelRefusal } from '@open-vfr/shared/attitude'
 import { theme, useThemedStyles } from '../styles/theme'
 
 /** Instrument colours: fixed, not themed. An instrument reads the same in every theme. */
@@ -42,6 +43,15 @@ export function annunciationStyle(color: string, fontSize: number): TextStyle {
 
 /** A hold this long on the instrument unlocks it for moving (MovableInstrument). */
 export const INSTRUMENT_HOLD_MS = 600
+
+/** Why "set level" was refused: the same words on both instruments (checkLevel). */
+export const LEVEL_REFUSED: Record<LevelRefusal, string> = {
+  'no-sample': 'Reading the motion sensors: hold still and try again in two seconds.',
+  moving: 'Hold still: the device (and aircraft) must be steady for two seconds.',
+  turning: 'Fly straight and level (constant track and altitude), then set the level.',
+  flat: 'The device lies too flat for a fixed mount (screen less than 40° above horizontal). On a knee or lap it would show your leg, not the aircraft: use the GPS turn indicator there, without the ball. In a cradle, mount it more upright.',
+  'no-gravity': 'The motion sensor reading is not steady. Try again.',
+}
 
 /** The sheet rows about the instrument's place on the map. */
 export function PlaceButtons({ onMove, onResetPlace }: { onMove: () => void; onResetPlace?: () => void }) {

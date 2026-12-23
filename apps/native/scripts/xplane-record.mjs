@@ -42,6 +42,7 @@ const names = Object.keys(COLUMNS)
 const csvNames = names.filter((n) => n !== 'paused')
 const sock = createSocket('udp4')
 const file = createWriteStream(out)
+file.on('error', (e) => { console.error(`cannot write ${out}: ${e.message}`); process.exit(1) })
 file.write(csvNames.join(',') + '\n')
 
 /** X-Plane answers from port 49001, not from the port it was asked on, so a firewall on this computer drops the answers

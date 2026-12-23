@@ -590,26 +590,30 @@ export function turnHealth(i: { nowMs: number; lastFixMs: number; speedKts: numb
 
 export type SimAttitude = { pitchDeg: number; rollDeg: number; headingDeg: number }
 
-/** Fields of a full XATT line, the name included. */
-const XATT_MAX_FIELDS = 13
+/** Fields of the short and the full XATT line, the name included. */
+const XATT_SHORT_FIELDS = 4
+const XATT_FULL_FIELDS = 13
 
 /**
  * The attitude line of the simulator UDP broadcast that also carries the XGPS
  * position: `XATT<name>,<true heading>,<pitch>,<roll>[,...]`, degrees, pitch
  * nose up and roll right wing down positive. Further fields (rates, loads)
  * vary between senders and are ignored. Null for anything else, any
- * out-of-range number, or more than XATT_MAX_FIELDS fields.
+ * out-of-range number, or a line that may have decimal commas.
  *
  * That last check matters: an FS2FF build on a computer with a decimal comma
  * sends `XATTMSFS,353,06,-2,16,-0,21,...` for heading 353.06, pitch -2.16, bank
  * -0.21, which would read as pitch 6, bank -2: a believable, wrong picture.
- * Every decimal comma adds a field to a full line, so a line that is too long is
- * refused; whole numbers have no comma and stay readable.
+ * Such a line has no decimal point anywhere. Without one, only the two known
+ * lengths are read (whole numbers have no comma to go wrong): every decimal
+ * comma would have made them longer.
  */
 export function parseXatt(line: string): SimAttitude | null {
   if (!line.startsWith('XATT')) return null
   const f = line.replace(/\0+$/, '').split(',')
-  if (f.length < 4 || f.length > XATT_MAX_FIELDS) return null
+  if (f.length < XATT_SHORT_FIELDS || f.length > XATT_FULL_FIELDS) return null
+  const knownLength = f.length === XATT_SHORT_FIELDS || f.length === XATT_FULL_FIELDS
+  if (!knownLength && !f.slice(1).some((x) => x.includes('.'))) return null
   const headingDeg = parseFloat(f[1])
   const pitchDeg = parseFloat(f[2])
   const rollDeg = parseFloat(f[3])
@@ -658,8 +662,16 @@ export const SIM_ATTITUDE_STALE_MS = 2_000
 export const GPS_AID_STALE_MS = 5_000
 /** ... and for this long: the picture is removed (an unaided phone gyro in a turn cannot be trusted for minutes). */
 export const GPS_AID_LOST_MS = 60_000
-/** Below this ground speed the aircraft is taxiing or parked: no turn-rate comparison, no aiding needed. */
-export const AIRBORNE_SPEED_KTS = 40
+/**
+ * From this ground speed the GPS track is good enough for a turn rate, and the drawn bank is compared with the bank it
+ * implies. Ground speed, not airspeed: a slow aircraft flying into a strong wind stays well under its takeoff speed.
+ */
+export const TRACK_RATE_MIN_KTS = 20
+/**
+ * Moving at the last fix, so further fixes must come: from this ground speed their absence is a lost GPS, not a parked
+ * receiver. Low on purpose (slow flight into the wind); a taxiing aircraft then gets the warning too, which is right.
+ */
+export const GPS_MOVING_KTS = 10
 
 /** One GPS fix as the integrity monitor needs it. */
 export type AidFix = { tMs: number; speedKts: number; trackDeg: number }
@@ -717,7 +729,7 @@ export function aidFromFix(history: readonly AidFix[], fix: AidFix): {
   // Up to 6 s between fixes (a busy JS thread, a missed fix): still the mean acceleration over that span.
   // Standing (under STANDING_KTS): no acceleration, whatever the last speed change (the braking to a stop).
   const accel = prev && dtS > 0.5 && dtS <= 6 && fix.speedKts >= STANDING_KTS ? ((fix.speedKts - prev.speedKts) * KT_TO_MPS) / dtS : 0
-  const rateDegS = fix.speedKts >= AIRBORNE_SPEED_KTS / 2 ? trackRateDegS(fixes) : null
+  const rateDegS = fix.speedKts >= TRACK_RATE_MIN_KTS ? trackRateDegS(fixes) : null
   return {
     fixes, rateDegS, dtS,
     aid: {
@@ -741,7 +753,7 @@ export const newMiscompare = (): MiscompareState => ({ badS: 0, goodS: 0, active
 
 /**
  * Feed once per GPS fix: drawn bank against the bank the GPS turn rate implies
- * (only while airborne). Returns the updated state; `active` is the amber
+ * (from TRACK_RATE_MIN_KTS). Returns the updated state; `active` is the amber
  * miscompare annunciation. A wrong-but-confident instrument is the dangerous
  * failure, so this compares with an independent source the whole flight.
  */
@@ -750,7 +762,7 @@ export function updateMiscompare(
 ): MiscompareState {
   // Nothing to compare (a gap in the fixes, slow): no evidence either way, so nothing changes. An active
   // miscompare clears only on agreement actually seen, never on a gap.
-  if (gpsBankDeg == null || speedKts < AIRBORNE_SPEED_KTS || !Number.isFinite(drawnRollDeg)) return st
+  if (gpsBankDeg == null || speedKts < TRACK_RATE_MIN_KTS || !Number.isFinite(drawnRollDeg)) return st
   const diff = Math.abs(drawnRollDeg - gpsBankDeg)
   const badS = diff > MISCOMPARE_DEG ? st.badS + dtS : Math.max(0, st.badS - dtS)
   const goodS = diff < MISCOMPARE_CLEAR_DEG ? st.goodS + dtS : 0
@@ -779,6 +791,30 @@ export function gravityAngleDeg(ax: number, ay: number, az: number, bx: number, 
   if (!(na > 0) || !(nb > 0)) return null
   const c = (ax * bx + ay * by + az * bz) / (na * nb)
   return Math.acos(Math.max(-1, Math.min(1, c))) / RAD
+}
+
+/** A still sample for "set level" (LevelCapture's low-pass) and when it was received, epoch ms. */
+export type LevelSample = { atMs: number; still: number; lpx: number; lpy: number; lpz: number }
+export type LevelRefusal = 'no-sample' | 'moving' | 'turning' | 'no-gravity' | 'flat'
+/** Sample age, stillness (s) and track rate (deg/s) "set level" accepts. */
+const LEVEL_SAMPLE_MS = 2_000
+const LEVEL_STILL_S = 2
+const LEVEL_MAX_TURN_DEG_S = 1
+
+/**
+ * May this sample become the level? One rule for both instruments. `flight` is the real GPS flight's speed and track
+ * rate (null: none, e.g. a simulator, where the device sits on a desk): in the air only straight flight will do.
+ */
+export function checkLevel(
+  s: LevelSample | null, nowMs: number, flight: { speedKts: number; rateDegS: number | null } | null,
+): { ok: true; level: { gx: number; gy: number; gz: number } } | { ok: false; reason: LevelRefusal } {
+  if (!s || nowMs - s.atMs > LEVEL_SAMPLE_MS) return { ok: false, reason: 'no-sample' }
+  if (s.still < LEVEL_STILL_S) return { ok: false, reason: 'moving' }
+  if (flight && flight.speedKts >= TRACK_RATE_MIN_KTS && (flight.rateDegS == null || Math.abs(flight.rateDegS) > LEVEL_MAX_TURN_DEG_S)) {
+    return { ok: false, reason: 'turning' }
+  }
+  const m = mountFromGravity(s.lpx, s.lpy, s.lpz)
+  return m.ok ? { ok: true, level: { gx: s.lpx, gy: s.lpy, gz: s.lpz } } : { ok: false, reason: m.reason }
 }
 
 export type HealthInputs = {
@@ -825,7 +861,7 @@ export function attitudeHealth(i: HealthInputs): AttitudeHealth {
   if (i.gpsFlight) {
     const age = i.lastFixMs > 0 ? i.nowMs - i.lastFixMs : Infinity
     // Moving at the last fix (or no fix at all): the aiding is gone while it is needed.
-    const wasMoving = i.lastFixMs === 0 || i.lastFixSpeedKts >= AIRBORNE_SPEED_KTS
+    const wasMoving = i.lastFixMs === 0 || i.lastFixSpeedKts >= GPS_MOVING_KTS
     if (wasMoving && age > GPS_AID_LOST_MS) return { state: 'fail', reason: 'gps-lost' }
     if (wasMoving && age > GPS_AID_STALE_MS) return { state: 'no-gps' }
   }

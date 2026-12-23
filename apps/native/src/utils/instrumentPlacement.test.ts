@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  ALERT_ROOM, DEFAULT_INSTRUMENT_PLACE, clampToArea, instrumentArea, placeToPosition, positionToPlace,
+  ALERT_ROOM, DEFAULT_INSTRUMENT_PLACE, alertExtent, clampToArea, instrumentArea, instrumentSizeFor, placeToPosition, positionToPlace,
 } from './instrumentPlacement'
 
 const phone = { mapW: 411, mapH: 560, size: 140, gap: 8, bottom: 42, columnW: 56, controlsRow: false, rowBottom: 48, rowW: 0,
@@ -36,10 +36,32 @@ describe('instrumentArea', () => {
   it('tall enough for alerts and instrument: no part of the width is closed', () => {
     expect(instrumentArea({ ...phone, mapW: 860, mapH: 440, controlsRow: true, rowW: 230, alerts: { x0: 250, x1: 610 } }).hole).toBeNull()
   })
+  it('room at neither side of the alerts: held at the edge where they cover least', () => {
+    const narrow = { ...phone, mapW: 560, mapH: 255, size: 110, controlsRow: true, rowW: 0, columnW: 56 }
+    const a = instrumentArea({ ...narrow, rowBottom: 40, alerts: { x0: 100, x1: 460 } })
+    expect(a.minX).toBe(a.maxX)
+    expect(a.minX).toBe(phone.gap)
+    const b = instrumentArea({ ...narrow, rowBottom: 40, alerts: { x0: 20, x1: 400 } })
+    expect(b.minX).toBe(b.maxX)
+    expect(b.maxX).toBe(560 - 56 - phone.gap - 110)
+  })
   it('never yields an inverted area', () => {
     const a = instrumentArea({ ...phone, mapW: 120, mapH: 100 })
     expect(a.maxX).toBeGreaterThanOrEqual(a.minX)
     expect(a.maxY).toBeGreaterThanOrEqual(a.minY)
+  })
+})
+
+describe('size and alert extent', () => {
+  it('a third of the shorter side within 110-200, and never more than the map has room for', () => {
+    const o = { windowW: 411, gap: 8, bottomClearance: 34 }
+    expect(instrumentSizeFor({ ...o, mapH: 560 })).toBe(140)
+    expect(instrumentSizeFor({ ...o, windowW: 900, mapH: 1200 })).toBe(200)
+    expect(instrumentSizeFor({ ...o, windowW: 860, mapH: 120 })).toBe(70)
+  })
+  it('cards are centred and capped', () => {
+    expect(alertExtent({ mapW: 860, railRight: 0, margin: 16, maxW: 360 })).toEqual({ x0: 250, x1: 610 })
+    expect(alertExtent({ mapW: 340, railRight: 0, margin: 16, maxW: 360 })).toEqual({ x0: 16, x1: 324 })
   })
 })
 

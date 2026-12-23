@@ -38,7 +38,7 @@ import {
   agedAid, aidFromFix, turnBarFraction, BALL_MAX_YAW_DEG, fixSequence, levelCaptureStep, ATTITUDE_DRAW_MIN_MS,
   attitudeHealth, attitudeStep, coordinatedBankDeg, mountYawFromRun, YAW_REPORT_DEG, healthDrawsAttitude, healthExplanation, healthLabel,
   levelErrorDeg, mountFromGravity, newAttitudeState, newMiscompare, pitchOf, rollOf, trackRateDegS, updateMiscompare,
-  AIRBORNE_SPEED_KTS, ALIGN_SECONDS, MAX_PLAUSIBLE_RATE, SNAPSHOT_MS, MOUNT_MOVED_PITCH_DEG, MOUNT_MOVED_ROLL_DEG,
+  checkLevel, ALIGN_SECONDS, MAX_PLAUSIBLE_RATE, SNAPSHOT_MS, MOUNT_MOVED_PITCH_DEG, MOUNT_MOVED_ROLL_DEG,
   MOUNT_TURNED_DEG, gravityAngleDeg,
   type AidFix, type AttitudeAid, type AttitudeHealth, type AttitudeMount, type MiscompareState, type StoredAttitudeMount,
 } from '@open-vfr/shared/attitude'
@@ -51,7 +51,7 @@ import type { SimAttitudeSample } from '../hooks/useSimInput'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
 import { BALL_FULL, SlipBallView } from './SlipBall'
-import { INSTRUMENT, INSTRUMENT_HOLD_MS, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
+import { INSTRUMENT, INSTRUMENT_HOLD_MS, LEVEL_REFUSED, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 
 const { SKY, GROUND, MARK, SYMBOL, BEZEL, DEAD, RED, AMBER, TURN } = INSTRUMENT
@@ -59,16 +59,18 @@ const { SKY, GROUND, MARK, SYMBOL, BEZEL, DEAD, RED, AMBER, TURN } = INSTRUMENT
 /** Smallest attitude change that is drawn, degrees (about one dp of horizon movement at the largest size). */
 const DRAW_STEP_DEG = 0.2
 const BANK_TICKS = [10, 20, 30, 45, 60]
-/** Snapshot of the filter for the JS side, sent from the UI thread every SNAPSHOT_MS. `atMs` is when the JS side
- *  received it (set in onSnapshot): staleness is judged on the thread that judges it. */
+/** Snapshot of the filter for the JS side, sent from the UI thread every SNAPSHOT_MS. */
 type EngineSnapshot = {
   /** The engine run that sent it (see runKey). */
   key: string
-  atMs: number; roll: number; pitch: number; aligning: boolean; implausible: boolean
+  roll: number; pitch: number; aligning: boolean; implausible: boolean
   still: number; lpx: number; lpy: number; lpz: number
   /** Ground-run sums for the mount-yaw measurement (see @open-vfr/shared/attitude mountYawFromRun). */
   runX: number; runY: number; runDv: number; runT: number
 }
+
+/** With when the JS side received it: staleness is judged on the thread that judges it. */
+type ReceivedSnapshot = EngineSnapshot & { atMs: number }
 
 /** Pitch trim limit, degrees (the miniature-aircraft adjustment). */
 const TRIM_LIMIT = 10
@@ -150,7 +152,7 @@ export const AttitudeIndicator = memo(function AttitudeIndicator({
   const fixesRef = useRef<readonly AidFix[]>([])
   const lastFixRef = useRef<{ tMs: number; speedKts: number }>({ tMs: 0, speedKts: 0 })
   const miscompareRef = useRef<MiscompareState>(newMiscompare())
-  const snapRef = useRef<EngineSnapshot | null>(null)
+  const snapRef = useRef<ReceivedSnapshot | null>(null)
   /** When the device sensors were last (re)started, for the start grace. */
   const startedRef = useRef(Date.now())
   useEffect(() => {
@@ -275,24 +277,12 @@ export const AttitudeIndicator = memo(function AttitudeIndicator({
   const [sheetOpen, setSheetOpen] = useState(false)
   const [levelMsg, setLevelMsg] = useState<string | null>(null)
   const setLevel = useCallback(() => {
-    const snap = snapRef.current
-    if (!snap || Date.now() - snap.atMs > 2_000) { setLevelMsg('Reading the motion sensors: hold still and try again in two seconds.'); return }
-    if (snap.still < 2) { setLevelMsg('Hold still: the device (and aircraft) must be steady for two seconds.'); return }
     const fixes = fixesRef.current
     const last = fixes[fixes.length - 1]
-    if (gpsFlight && last && last.speedKts >= AIRBORNE_SPEED_KTS) {
-      const rate = trackRateDegS(fixes)
-      if (rate == null || Math.abs(rate) > 1) { setLevelMsg('Fly straight and level (constant track and altitude), then set level.'); return }
-    }
-    const r = mountFromGravity(snap.lpx, snap.lpy, snap.lpz)
-    if (!r.ok) {
-      setLevelMsg(r.reason === 'flat'
-        ? 'The device lies too flat for a fixed mount (screen less than 40° above horizontal). On a knee or lap it moves with your leg, and the attitude would follow your leg, not the aircraft: use the GPS turn indicator there. In a cradle, mount it more upright.'
-        : 'The motion sensor reading is not steady. Try again.')
-      return
-    }
+    const r = checkLevel(snapRef.current, Date.now(), gpsFlight && last ? { speedKts: last.speedKts, rateDegS: trackRateDegS(fixes) } : null)
+    if (!r.ok) { setLevelMsg(LEVEL_REFUSED[r.reason]); return }
     // A new level is a new position: any mount-yaw correction is dropped and measured again on the next takeoff.
-    onMountChange({ gx: snap.lpx, gy: snap.lpy, gz: snap.lpz, pitchTrimDeg: mount?.pitchTrimDeg ?? 0, at: Date.now() })
+    onMountChange({ ...r.level, pitchTrimDeg: mount?.pitchTrimDeg ?? 0, at: Date.now() })
     setLevelMsg('Level set. The horizon aligns in a few seconds.')
   }, [gpsFlight, mount, onMountChange])
 
@@ -420,7 +410,7 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ runKey, mount,
       if (now - lastPush.value >= SNAPSHOT_MS) {
         lastPush.value = now
         scheduleOnRN(onSnapshot, {
-          key: runKey, atMs: now, roll: r, pitch: pt, aligning: s.aligned < ALIGN_SECONDS,
+          key: runKey, roll: r, pitch: pt, aligning: s.aligned < ALIGN_SECONDS,
           implausible: s.peakRate > MAX_PLAUSIBLE_RATE, still: s.still, lpx: s.lpx, lpy: s.lpy, lpz: s.lpz,
           runX: s.runX, runY: s.runY, runDv: s.runDv, runT: s.runT,
         })
@@ -459,7 +449,7 @@ const LevelSampler = memo(function LevelSampler({ runKey, onSnapshot, onAvailabl
       if (now - c.push >= SNAPSHOT_MS) {
         cap.modify((v) => { 'worklet'; v.push = now; return v }, false)
         scheduleOnRN(onSnapshot, {
-          key: runKey, atMs: now, roll: 0, pitch: 0, aligning: true, implausible: false,
+          key: runKey, roll: 0, pitch: 0, aligning: true, implausible: false,
           still: c.still, lpx: c.lpx, lpy: c.lpy, lpz: c.lpz, runX: 0, runY: 0, runDv: 0, runT: 0,
         })
       }
