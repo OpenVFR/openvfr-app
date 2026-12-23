@@ -121,3 +121,23 @@ describe('an archive the tile host renamed (next-se-basemap -> se-basemap)', () 
     expect([...disk.keys()].filter(k => k.endsWith('.pmtiles'))).toEqual([`file:///doc/ovfr-offline/${PLAIN}`])
   })
 })
+
+describe('the terrain archive replaces the older hillshade one', () => {
+  it('the stored hillshade file is used until terrain is downloaded, then it is gone', async () => {
+    const lists = (...names: string[]): void => { manifest = { files: Object.fromEntries(names.map(n => [n, { sha256: `sha-${n}`, bytes: V1.byteLength }])) } }
+    lists('next-se-hillshade.pmtiles')
+    const m = await import('./offlineCache')
+    const relief = m.assetsFor('se').find(a => a.key === 'hillshade')!
+    await m.downloadAssets([relief])
+    lists('next-se-hillshade.pmtiles', 'se-terrain.pmtiles')
+    expect(relief.fileName).toBe('se-terrain.pmtiles')
+    expect(m.isCached(relief)).toBe(true)
+    expect(m.isStale(relief)).toBe(true)
+    expect(m.countryOnDevice('se').terrain).toBe(true)
+    expect(m.cachedCountryFiles('hillshade')).toEqual(['file:///doc/ovfr-offline/next-se-hillshade.pmtiles'])
+    await m.downloadAssets([relief])
+    expect(m.isStale(relief)).toBe(false)
+    expect(m.cachedCountryFiles('hillshade')).toEqual(['file:///doc/ovfr-offline/se-terrain.pmtiles'])
+    expect([...disk.keys()].filter(k => k.includes('hillshade'))).toEqual([])
+  })
+})
