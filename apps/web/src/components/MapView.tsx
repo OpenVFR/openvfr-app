@@ -4325,7 +4325,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // every layer on a basemap source (overview + each country's `protomaps@cc`)
       for (const l of map.getStyle()?.layers ?? []) {
         const src = (l as { source?: string }).source ?? ''
-        if (src.startsWith('protomaps') && !layersWithBaseId([l], 'hillshade-water-cover').length) {
+        // ov-background has no source, but it is painted above the satellite raster and would cover it
+        if ((src.startsWith('protomaps') || l.id === 'ov-background') && !layersWithBaseId([l], 'hillshade-water-cover').length) {
           map.setLayoutProperty(l.id, 'visibility', isSat ? 'none' : 'visible')
         }
       }
