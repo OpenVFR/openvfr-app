@@ -174,12 +174,15 @@ export class PmtilesDem implements ElevationLookup {
 
   /** Whose archive this is (lower-case code): its heights are only real inside that country, see demsForPoint. */
   readonly country: string | undefined
+  /** Real heights past that country's border too (demRealAbroad). */
+  readonly realAbroad: boolean
 
   /** `cacheSize`: decoded tiles kept (128 KB each). Apps keep the small default;
    *  the API server, answering many users, passes a larger one. */
-  constructor(source: RangeSource, opts?: { cacheSize?: number; country?: string }) {
+  constructor(source: RangeSource, opts?: { cacheSize?: number; country?: string; realAbroad?: boolean }) {
     this.source = source
     this.country = opts?.country
+    this.realAbroad = opts?.realAbroad ?? false
     this.pm = new PMTiles(source)
     this.cacheSize = Math.max(1, opts?.cacheSize ?? TILE_CACHE_SIZE)
   }
@@ -301,32 +304,39 @@ export function demCountryOf(location: string): string | undefined {
   return /(?:^|\/)(?:next-)?([a-z]{2})-(?:terrain|hillshade)\.pmtiles(?:$|[?#])/.exec(location)?.[1]
 }
 
+/** Whether an archive has real heights past its country's border too: the terrain archives do, hillshade ones do not. */
+export function demRealAbroad(location: string): boolean {
+  return /-terrain\.pmtiles(?:$|[?#])/.test(location)
+}
+
 /**
  * The archives whose height at the point is real, best first.
  *
- * An archive holds real terrain only inside its own country. Past the border the pipeline fills it with a smooth made-up
+ * A hillshade archive holds real terrain only inside its own country. Past the border the pipeline fills it with a smooth made-up
  * continuation (so relief shading has no cliff there), and its bounds are a rectangle reaching far into the neighbours:
  * Germany's archive answers 1581 m at Innsbruck airport (581 m). So the country the point lies in decides, not coverage:
  *  1. that country's archive;
  *  2. archives of countries within the outlines' error of the point (it may really lie there);
- *  3. over the sea (no outline): any other archive;
- *  4. archives of unknown country (a self-hoster's own file).
- * On land with none of these the ground is unknown: a neighbour's archive is never asked for it.
+ *  3. a neighbour's terrain archive (`realAbroad`: real heights as far as it reaches);
+ *  4. over the sea (no outline): any other archive;
+ *  5. archives of unknown country (a self-hoster's own file).
+ * On land with none of these the ground is unknown: a neighbour's hillshade archive is never asked for it.
  */
-export function* demsForPoint<T extends { readonly country?: string }>(dems: readonly T[], lat: number, lng: number): Generator<T> {
+export function* demsForPoint<T extends { readonly country?: string; readonly realAbroad?: boolean }>(dems: readonly T[], lat: number, lng: number): Generator<T> {
   const here = countryAt(lat, lng)
   if (here) for (const d of dems) if (d.country === here) yield d
   const rest = dems.filter((d) => d.country && d.country !== here)
   if (rest.length > 0) {
     const near = countriesWithin(lat, lng, BORDER_TOLERANCE_KM)
     for (const d of rest) if (near.includes(d.country!)) yield d
-    if (!here) for (const d of rest) if (!near.includes(d.country!)) yield d
+    for (const d of rest) if (d.realAbroad && !near.includes(d.country!)) yield d
+    if (!here) for (const d of rest) if (!d.realAbroad && !near.includes(d.country!)) yield d
   }
   for (const d of dems) if (!d.country) yield d
 }
 
 /** A DEM that also says whether it covers a point (PmtilesDem does), and whose it is. */
-export type CoveringDem = ElevationLookup & { readonly country?: string; covers(lat: number, lng: number): Promise<boolean> }
+export type CoveringDem = ElevationLookup & { readonly country?: string; readonly realAbroad?: boolean; covers(lat: number, lng: number): Promise<boolean> }
 
 /**
  * Several countries' DEM archives as one lookup: the first archive that is real at the point (demsForPoint), covers it

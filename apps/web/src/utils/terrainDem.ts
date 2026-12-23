@@ -10,7 +10,7 @@
  */
 
 import { FetchSource } from 'pmtiles'
-import { CompositeDem, PmtilesDem, type ElevationLookup } from '@open-vfr/shared/terrainDem'
+import { CompositeDem, PmtilesDem, demRealAbroad, type ElevationLookup } from '@open-vfr/shared/terrainDem'
 import { getCachedTileManifest, versionedTileUrl } from '@open-vfr/shared/tileManifest'
 import { countryArchiveFile, getServedCountries } from '@open-vfr/shared/countryData'
 import { TILES_BASE_URL } from './env'
@@ -28,7 +28,7 @@ export function getRemoteDem(): ElevationLookup {
   const refs = demCountries().map((cc) => ({ cc, url: versionedTileUrl(TILES_BASE_URL, countryArchiveFile(cc, 'hillshade')) }))
   const key = refs.map((r) => r.url).join(',')
   if (_dem?.key !== key) {
-    _perUrl = new Map(refs.map(({ cc, url }) => [url, _perUrl.get(url) ?? new PmtilesDem(new FetchSource(url), { country: cc })]))
+    _perUrl = new Map(refs.map(({ cc, url }) => [url, _perUrl.get(url) ?? new PmtilesDem(new FetchSource(url), { country: cc, realAbroad: demRealAbroad(url) })]))
     _dem = { key, dem: new CompositeDem([..._perUrl.values()]) }
   }
   return _dem.dem

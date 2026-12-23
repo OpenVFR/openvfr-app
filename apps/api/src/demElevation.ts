@@ -36,7 +36,7 @@
 
 import { open, type FileHandle } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { PmtilesDem, EtagMismatch, demCountryOf, demsForPoint, type RangeSource, type RangeResponse } from '@open-vfr/shared/terrainDem'
+import { PmtilesDem, EtagMismatch, demCountryOf, demRealAbroad, demsForPoint, type RangeSource, type RangeResponse } from '@open-vfr/shared/terrainDem'
 import { countryArchiveFile } from '@open-vfr/shared/countryData'
 
 const REFRESH_MS = 60 * 60 * 1000
@@ -143,6 +143,7 @@ export class FileRangeSource implements RangeSource {
 export interface DemArchive {
   /** Whose archive (see demsForPoint in @open-vfr/shared/terrainDem); undefined = unknown, used anywhere. */
   readonly country?: string
+  readonly realAbroad?: boolean
   covers(lat: number, lng: number): Promise<boolean>
   elevationM(lat: number, lng: number): Promise<number | null>
 }
@@ -216,7 +217,7 @@ export type Archive = { dem: PmtilesDem; source: HttpRangeSource | FileRangeSour
 
 function archiveFor(location: string): Archive {
   const source = /^https?:\/\//i.test(location) ? new HttpRangeSource(location) : new FileRangeSource(location)
-  return { dem: new PmtilesDem(source, { cacheSize: SERVER_TILE_CACHE, country: demCountryOf(location) }), source }
+  return { dem: new PmtilesDem(source, { cacheSize: SERVER_TILE_CACHE, country: demCountryOf(location), realAbroad: demRealAbroad(location) }), source }
 }
 
 /** Retry soon after a failed or partial build (registry or tile host down). */

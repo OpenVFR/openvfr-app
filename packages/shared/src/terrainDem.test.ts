@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { zlibSync } from 'fflate'
-import { PmtilesDem, CompositeDem, demCountryOf, decodeTerrariumPng, latLngToTilePixel, type RangeSource } from './terrainDem'
+import { PmtilesDem, CompositeDem, demCountryOf, demRealAbroad, decodeTerrariumPng, latLngToTilePixel, type RangeSource } from './terrainDem'
 
 // ── Synthetic PNG helpers ─────────────────────────────────────────────────
 function crc32(buf: Uint8Array): number {
@@ -156,6 +156,11 @@ describe('CompositeDem', () => {
   it('is unknown on the land of a country whose archive is not there (a neighbour only has made-up heights)', async () => {
     expect(await new CompositeDem([de]).elevationFt(47.2602, 11.3439)).toBeNull()
   })
+  it('uses a terrain archive past its border, after the archive of the country there', async () => {
+    const atTerrain = { ...at, realAbroad: true }
+    expect(await new CompositeDem([atTerrain]).elevationFt(47.856, 12.128)).toBe(1900) // Rosenheim, only Austria stored
+    expect(await new CompositeDem([atTerrain, de]).elevationFt(47.856, 12.128)).toBe(5187)
+  })
   it('still answers next to the border (coarse outlines) and over the sea', async () => {
     expect(await new CompositeDem([de]).elevationFt(47.58, 12.17)).toBe(5187) // Kufstein, ~2 km inside Austria
     expect(await new CompositeDem([de]).elevationFt(54.6, 13.0)).toBe(5187) // Baltic
@@ -165,5 +170,6 @@ describe('CompositeDem', () => {
     expect(demCountryOf('file:///data/next-at-hillshade.pmtiles')).toBe('at')
     expect(demCountryOf('https://t/dk-terrain.pmtiles?v=1')).toBe('dk')
     expect(demCountryOf('/srv/my-dem.pmtiles')).toBeUndefined()
+    expect(['https://t/at-terrain.pmtiles?v=1', 'next-at-hillshade.pmtiles'].map(demRealAbroad)).toEqual([true, false])
   })
 })
