@@ -34,6 +34,7 @@
         "@expo/ui",
         "expo-file-system",
         "expo-secure-store",
+        "expo-sensors",
         "expo-sharing",
         "expo-splash-screen",
         "expo-task-manager",
