@@ -9,7 +9,7 @@ import { mercX, mercY } from './mercator'
 import type { Scene3dLayer } from './glLayer'
 
 /** Class names of the tag parts (each app styles them: web CSS module, native DOM view inline CSS). */
-export interface SceneLabelClasses { labels: string; tag: string; tagTitle: string; tagSub: string; tagHot: string }
+export interface SceneLabelClasses { labels: string; tag: string; tagTitle: string; tagSub: string; tagHot: string; tagSmall: string }
 
 export interface SceneLabel {
   key: string
@@ -21,6 +21,8 @@ export interface SceneLabel {
   color: string
   /** Emphasised (being entered / ahead). */
   hot?: boolean
+  /** Far away or less important: the name only. */
+  small?: boolean
 }
 
 /** Gap kept between two tags on screen (px). */
@@ -58,6 +60,7 @@ export class SceneLabels {
       ;(el.children[1] as HTMLElement).textContent = it.sub
       el.style.setProperty('--tag-color', it.color)
       el.classList.toggle(this.css.tagHot, !!it.hot)
+      el.classList.toggle(this.css.tagSmall, !!it.small && !it.hot)
     }
     this.place()
   }
@@ -76,9 +79,10 @@ export class SceneLabels {
       if (!p) { el.style.display = 'none'; continue }
       el.style.display = ''
       let w = Number(el.dataset.w), h = Number(el.dataset.h)
-      if (!w || el.dataset.for !== it.title + it.sub) {
+      const text = `${it.title}|${it.sub}|${it.small ? 1 : 0}${it.hot ? 1 : 0}`
+      if (!w || el.dataset.for !== text) {
         w = el.offsetWidth; h = el.offsetHeight
-        el.dataset.w = String(w); el.dataset.h = String(h); el.dataset.for = it.title + it.sub
+        el.dataset.w = String(w); el.dataset.h = String(h); el.dataset.for = text
       }
       const box = { l: p.x - w / 2 - TAG_GAP, r: p.x + w / 2 + TAG_GAP, t: p.y - h - TAG_GAP, b: p.y + TAG_GAP }
       if (!it.hot && placed.some((q) => box.l < q.r && box.r > q.l && box.t < q.b && box.b > q.t)) { el.style.display = 'none'; continue }

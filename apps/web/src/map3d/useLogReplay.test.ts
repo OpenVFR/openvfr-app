@@ -5,7 +5,7 @@ describe('routePreviewPlayer', () => {
   it('maps the route preview onto the generic player and cycles the speed', () => {
     let speed: 1 | 5 | 20 = 5
     const p: RoutePreview = {
-      position: null, playing: false, distNm: 12.4, totalNm: 40.2, speed,
+      path: [], position: null, playing: false, distNm: 12.4, totalNm: 40.2, speed,
       play: () => {}, pause: () => {}, stop: () => {}, seek: () => {}, setSpeed: (s) => { speed = s },
     }
     const pl = routePreviewPlayer(p)

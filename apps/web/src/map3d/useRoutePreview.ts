@@ -7,7 +7,7 @@
  * does nothing.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { routePath3d, pointAlongPath } from '@open-vfr/shared/scene3d/pathMesh'
+import { routePath3d, pointAlongPath, type Path3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import type { LegOverride } from '@open-vfr/shared/types'
@@ -19,6 +19,8 @@ export type PreviewSpeed = (typeof PREVIEW_SPEEDS)[number]
 const PREVIEW_HZ = 8
 
 export interface RoutePreview {
+  /** The planned path (stable while the route is unchanged). */
+  path: readonly Path3dPoint[]
   position: GpsPosition | null
   playing: boolean
   /** NM along the route. */
@@ -79,6 +81,7 @@ export function useRoutePreview(
   const position: GpsPosition | null = p ? { lat: p.lat, lng: p.lng, altFt: p.altFt, speedKts: cruiseKts, trackDeg: p.trackDeg, accuracy: 0 } : null
 
   return {
+    path: pts,
     position,
     playing: state.playing,
     distNm: state.d,

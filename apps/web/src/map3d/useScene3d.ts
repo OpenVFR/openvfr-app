@@ -16,23 +16,25 @@
  * - in flight the map renders at a lower pixel ratio.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type * as maplibregl from 'maplibre-gl'
+import * as maplibregl from 'maplibre-gl'
 import { planAirspaceMesh, buildAirspaceMesh, type VolumeMeta } from '@open-vfr/shared/scene3d/airspaceMesh'
 import { routePath3d, pathRibbon, dropLines, aircraftSymbol, masts, pathCurtain, densifyPath, landmarkModels, MODELLED_LANDMARKS, flownPath3d, type Mast3d, type Landmark3d, type Flown3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
+import { airspaceVolumes, distanceToPathM, volumeTitle, type AirspaceVolume } from '@open-vfr/shared/scene3d/pathAirspace'
 import { effectiveHeight } from '@open-vfr/shared/obstacleHeights'
-import { OBSTACLE_COLORS } from '@open-vfr/shared/featureColors'
+import { AERODROME_COLORS, OBSTACLE_COLORS } from '@open-vfr/shared/featureColors'
 import { airspaceVolumeColor } from '@open-vfr/shared/airspaceColors'
 import { onServedCountriesChange } from '@open-vfr/shared/countryData'
 import { SceneLabels, type SceneLabel } from '@open-vfr/shared/scene3d/glLabels'
 import labelCss from './Scene3dControls.module.css'
 import { ensureBasemap3d, removeBasemap3d } from '@open-vfr/shared/scene3d/glBasemap'
-import { cameraPose, cameraTrack, lerpPose, type CameraPose } from '@open-vfr/shared/scene3d/camera3d'
+import { cameraPose, cameraTrack, lerpPose, metresPerPxAtAircraft, poseCentre, type CameraPose } from '@open-vfr/shared/scene3d/camera3d'
 import { mercX, mercY, localDistanceM } from '@open-vfr/shared/scene3d/mercator'
 import { levelBandM, type View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
 import { FT_TO_M } from '@open-vfr/shared/scene3d/limits3d'
 import { loadCountryGeojson, onActiveCountriesChange } from '@open-vfr/shared/countryData'
 import { onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { PLAN_COLOR, FLOWN_COLOR, SKY_TOP, SKY_BOTTOM } from '@open-vfr/shared/radarStyle'
+import { formatNumber } from '@open-vfr/shared/formatNumber'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import type { LegOverride } from '@open-vfr/shared/types'
@@ -55,7 +57,9 @@ export const FOLLOW_PAUSE_MS = 20_000
 /** In-between camera frames per second with smooth motion on. */
 const SMOOTH_FPS = 4
 /** Own-aircraft symbol span (m): big enough to see from the chase camera. */
-const AIRCRAFT_SPAN_M = 90
+const AIRCRAFT_SPAN_M = 110
+/** Route ribbon [width, height] (m) while following: narrower than the wings, wider from the high camera. */
+const FOLLOW_RIBBON_M: Record<View3dSettings['view'], [number, number]> = { chase: [26, 14], pilot: [26, 14], overview: [110, 60] }
 /** In flight, render at most at this device-pixel ratio (fewer pixels: less GPU work and heat). */
 const FLIGHT_PIXEL_RATIO = 1.5
 export const PILOT_PITCH = 84
@@ -63,7 +67,20 @@ export const PILOT_PITCH = 84
 const MAX_MASTS = 600
 /** Landmark models drawn at most (nearest the view centre first). */
 const MAX_LANDMARKS = 1200
-const MAX_VOLUME_TAGS = 7
+const MAX_VOLUME_TAGS = 10
+/** The first few tags show limits; the rest, and those farther than TAG_FULL_M, the name only. */
+const FULL_VOLUME_TAGS = 4
+const TAG_FULL_M = 25_000
+const MAX_AERODROME_TAGS = 6
+/** Clean view: obstacles and landmarks within this of the planned route, or of the view centre, are drawn. */
+const CLEAN_ROUTE_M = 9_260
+const CLEAN_CENTRE_M = 8_000
+/** In flight the view centre lies ahead of the aircraft: keep obstacles well past it. */
+const CLEAN_CENTRE_FLYING_M = 20_000
+/** Flat 2D symbols that only clutter a tilted view (their 3D counterpart or tag stands in, or they are planning detail).
+ *  Made transparent, not hidden: a tap still finds them. Mandatory reporting points and NOTAM marks stay. */
+const CLEAN_HIDDEN = ['airspace-label-', 'landmarks-label', 'obstacles-', 'navaids-', 'waypoints-rp-', 'waypoints-hold-', 'ad-holding-',
+  'ad-reporting-point-', 'aerodromes-label', 'taxiway-label', 'windsock', 'model-field-osm', 'power-', 'aerialway']
 const MAX_TRAFFIC_TAGS = 6
 const TRAFFIC_COLOR = '#22d3ee'
 /** Own aircraft: white like the 2D own-ship symbol. */
@@ -89,6 +106,26 @@ function tagRank(v: VolumeMeta): number {
 function tagAltM(v: VolumeMeta): number {
   const floor = Number.isFinite(v.bottomM) ? v.bottomM : 800
   return Math.min(Number.isFinite(v.topM) ? v.topM : floor + 2500, floor + 2500)
+}
+
+interface AerodromeTag { id: string; lng: number; lat: number; elevM: number; title: string; sub: string; rank: number }
+
+/** Aerodromes worth a tag (no heliports), the ones with a tower first. */
+function aerodromeTags(fc: GeoJSON.FeatureCollection): AerodromeTag[] {
+  const out: AerodromeTag[] = []
+  for (const f of fc.features) {
+    const p = f.properties as Record<string, unknown> | null
+    if (!p || f.geometry?.type !== 'Point' || p.type === 'HP') continue
+    const [lng, lat] = f.geometry.coordinates as [number, number]
+    const icao = String(p.icao ?? ''), name = String(p.name ?? ''), ft = Number(p.elevation_ft)
+    if (!icao && !name) continue
+    const elev = p.elevation_ft != null && Number.isFinite(ft) ? `${formatNumber(Math.round(ft))} ft` : ''
+    out.push({
+      id: `${icao}|${lng}|${lat}`, lng, lat, elevM: elev ? ft * FT_TO_M : 0, title: icao || name,
+      sub: [icao ? name : '', elev].filter(Boolean).join(' · '), rank: p.towered === true ? 0 : 1,
+    })
+  }
+  return out
 }
 
 export interface AlertLike {
@@ -121,7 +158,8 @@ export interface Scene3dInput {
 }
 
 export interface Scene3dState {
-  volumeCount: number
+  /** The airspace drawn. */
+  volumes: readonly AirspaceVolume[]
   /** Some volume heights are approximate (no QNH for flight levels, missing terrain for AGL limits). */
   approx: boolean
   qnh: QnhNear | null
@@ -137,8 +175,9 @@ export interface Scene3dState {
 
 type Map = maplibregl.Map
 
-/** Ground metres per CSS pixel at the map centre (near the camera this is smaller, far away larger). */
-function metresPerPx(map: Map): number {
+/** Metres per CSS pixel, for sizing symbols: at the map centre, or at the aircraft while the camera follows one. */
+function metresPerPx(map: Map, follow: View3dSettings['view'] | null = null): number {
+  if (follow) return metresPerPxAtAircraft(follow, map.getCanvas().clientHeight)
   const c = map.getCenter()
   return (40075016.686 * Math.cos((c.lat * Math.PI) / 180)) / (512 * Math.pow(2, map.getZoom()))
 }
@@ -191,7 +230,7 @@ function enter3d(map: Map, layer: Scene3dLayer, s: View3dSettings, satellite: bo
   map.setMaxPitch(85)
   map.touchPitch.enable()
   mousePitch(map)?.enable()
-  ensureBasemap3d(map, { buildings: s.buildings, peaks: s.peaks })
+  ensureBasemap3d(map, { buildings: s.buildings, peaks: s.peaks, satellite })
   if (!map.getLayer(LAYER_ID)) map.addLayer(layer)
 }
 
@@ -226,7 +265,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
   const tracking = !!position
   const layerRef = useRef<Scene3dLayer | null>(null)
   const [active, setActive] = useState(false)
-  const [volumes, setVolumes] = useState<VolumeMeta[]>([])
+  const [volumes, setVolumes] = useState<AirspaceVolume[]>([])
   const [building, setBuilding] = useState(false)
   const [followPausedUntil, setFollowPausedUntil] = useState<number | null>(null)
   const followPausedRef = useRef<number | null>(null)
@@ -367,7 +406,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
         const origin = originAround(focus.lng, focus.lat)
         const mesh = buildAirspaceMesh(plan, ground, origin)
         layer.setGeometry({ airspaceTriangles: mesh.triangles, wallVertexCount: mesh.wallVertexCount, airspaceLines: mesh.lines }, origin)
-        setVolumes(mesh.volumes)
+        setVolumes(airspaceVolumes(mesh.volumes, feats as never))
         if (import.meta.env.DEV) console.debug(`[3d] ${mesh.volumes.length} volumes, ${plan.groundPoints.length / 2} terrain samples, ${Math.round(performance.now() - t0)} ms`)
       } catch (err) {
         if (!ac.signal.aborted) console.warn('[3d] airspace volumes failed', err)
@@ -398,7 +437,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
         const origin = layer ? (focus ? originAround(focus.lng, focus.lat) : [0, 0] as [number, number]) : [0, 0] as [number, number]
         if (waypoints.length < 2) { layer.setGeometry({ route: new Float32Array(0), drops: new Float32Array(0), curtain: new Float32Array(0) }, origin); return }
         const pts = routePath3d(waypoints, legOverrides, defaultAltFt)
-        const px = map ? metresPerPx(map) : 30
+        const px = map ? metresPerPx(map, tracking ? settings.view : null) : 30
         const turn = waypoints.map((w) => ({ lng: w.lng, lat: w.lat, altM: 0 }))
         // drop lines at the turning points, from the planned height (the highest path point there)
         for (const t of turn) for (const p of pts) if (Math.abs(p.lng - t.lng) < 1e-9 && Math.abs(p.lat - t.lat) < 1e-9) t.altM = Math.max(t.altM, p.altM)
@@ -410,7 +449,9 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
         if (ac.signal.aborted) return
         const gTurn = g.subarray(0, turn.length), gDense = g.subarray(turn.length)
         layer.setGeometry({
-          route: pathRibbon(pts, origin, PLAN_COLOR, { widthM: Math.max(60, px * ROUTE_PX), heightM: Math.max(30, px * ROUTE_PX * 0.7) }),
+          route: pathRibbon(pts, origin, PLAN_COLOR, tracking
+            ? { widthM: FOLLOW_RIBBON_M[settings.view][0], heightM: FOLLOW_RIBBON_M[settings.view][1] }
+            : { widthM: Math.max(60, px * ROUTE_PX), heightM: Math.max(30, px * ROUTE_PX * 0.7) }),
           drops: dropLines(turn, gTurn, origin, PLAN_COLOR, Math.max(12, px * 2)),
           curtain: pathCurtain(dense, gDense, origin, PLAN_COLOR, 0.2),
         }, origin)
@@ -419,7 +460,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     return () => { clearTimeout(timer); ac.abort() }
     // the origin follows the airspace focus, so the route is rebuilt with it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, routeKey, focus, rebuildTick, zoomStep])
+  }, [active, routeKey, focus, rebuildTick, zoomStep, tracking, settings.view])
 
   // ── a flight log's track at its recorded altitudes ────────────────────
   const { flown } = input
@@ -439,7 +480,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     }
     const ac = new AbortController()
     const pieces = flownPath3d(flown, 2500)
-    const px = metresPerPx(map)
+    const px = metresPerPx(map, tracking ? settings.view : null)
     const ribbons: Float32Array[] = [], curtains: Float32Array[] = []
     void (async () => {
       for (const piece of pieces) {
@@ -447,7 +488,9 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
         for (const q of piece) flat.push(q.lng, q.lat)
         const g = await groundElevationsM(flat, ac.signal)
         if (ac.signal.aborted) return
-        ribbons.push(pathRibbon(piece, origin, FLOWN_COLOR, { widthM: Math.max(50, px * 6), heightM: Math.max(25, px * 4) }))
+        ribbons.push(pathRibbon(piece, origin, FLOWN_COLOR, tracking
+          ? { widthM: FOLLOW_RIBBON_M[settings.view][0], heightM: FOLLOW_RIBBON_M[settings.view][1] }
+          : { widthM: Math.max(50, px * 6), heightM: Math.max(25, px * 4) }))
         curtains.push(pathCurtain(piece, g, origin, FLOWN_COLOR, 0.18))
       }
       const cat = (a: Float32Array[]) => { const o = new Float32Array(a.reduce((n2, x) => n2 + x.length, 0)); let k = 0; for (const x of a) { o.set(x, k); k += x.length } return o }
@@ -455,7 +498,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     })().catch((err) => { if (!ac.signal.aborted) console.warn('[3d] flown track failed', err) })
     return () => ac.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, active, flown, focus, zoomStep])
+  }, [map, active, flown, focus, zoomStep, tracking, settings.view])
 
   // ── highlight, level band ─────────────────────────────────────────────
   const { alerts } = input
@@ -471,10 +514,26 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
   // ── basemap extras (buildings, peaks) ─────────────────────────────────
   useEffect(() => {
     if (!map || !active) return
-    const apply = () => { try { ensureBasemap3d(map, { buildings: settings.buildings, peaks: settings.peaks }) } catch (err) { console.warn('[3d] basemap extras', err) } }
+    const apply = () => { try { ensureBasemap3d(map, { buildings: settings.buildings, peaks: settings.peaks, satellite: input.satellite }) } catch (err) { console.warn('[3d] basemap extras', err) } }
     apply()
     return onServedCountriesChange(() => setTimeout(apply, 0))
-  }, [map, active, settings.buildings, settings.peaks])
+  }, [map, active, settings.buildings, settings.peaks, input.satellite])
+
+  // ── clean view: flat map symbols made transparent ─────────────────────
+  useEffect(() => {
+    if (!map || !active || !settings.clean) return
+    const undo: (() => void)[] = []
+    for (const l of map.getStyle()?.layers ?? []) {
+      if (!CLEAN_HIDDEN.some((p) => l.id.startsWith(p))) continue
+      const props = l.type === 'symbol' ? ['text-opacity', 'icon-opacity'] : l.type === 'line' ? ['line-opacity'] : l.type === 'circle' ? ['circle-opacity', 'circle-stroke-opacity'] : []
+      for (const prop of props) {
+        const before = map.getPaintProperty(l.id, prop as never)
+        map.setPaintProperty(l.id, prop as never, 0 as never)
+        undo.push(() => { if (map.getLayer(l.id)) map.setPaintProperty(l.id, prop as never, before as never) })
+      }
+    }
+    return () => { for (const u of undo) u() }
+  }, [map, active, settings.clean])
 
   // ── obstacles as masts at their real height (what the 2D obstacle layer shows in view) ──
   useEffect(() => {
@@ -494,13 +553,16 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
       const ids = (map.getStyle()?.layers ?? []).filter((l) => l.id.startsWith('obstacles-circle')).map((l) => l.id)
       const feats = ids.length ? map.queryRenderedFeatures(undefined, { layers: ids }) : []
       const c = map.getCenter()
+      const centreM = flying ? CLEAN_CENTRE_FLYING_M : CLEAN_CENTRE_M
+      const wanted = (lng: number, lat: number) => !settings.clean
+        || localDistanceM(c.lng, c.lat, lng, lat) <= centreM || distanceToPathM(lng, lat, waypoints) <= CLEAN_ROUTE_M
       const seen = new Set<string>()
       const items: (Mast3d & { d: number })[] = []
       for (const f of feats) {
         if (f.geometry.type !== 'Point') continue
         const [lng, lat] = f.geometry.coordinates as [number, number]
         const k = `${lng.toFixed(5)},${lat.toFixed(5)}`
-        if (seen.has(k)) continue
+        if (seen.has(k) || !wanted(lng, lat)) continue
         seen.add(k)
         const p = f.properties as Record<string, unknown>
         const kind = String(p.kind ?? '')
@@ -524,7 +586,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
         const [lng, lat] = f.geometry.coordinates as [number, number]
         const kind = String((f.properties as Record<string, unknown>).kind ?? '')
         const k = `${lng.toFixed(5)},${lat.toFixed(5)}`
-        if (lseen.has(k) || seen.has(k) || !(MODELLED_LANDMARKS as readonly string[]).includes(kind)) continue
+        if (lseen.has(k) || seen.has(k) || !(MODELLED_LANDMARKS as readonly string[]).includes(kind) || !wanted(lng, lat)) continue
         lseen.add(k)
         const p = f.properties as Record<string, unknown>
         const t = map.queryTerrainElevation([lng, lat])
@@ -535,14 +597,14 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
       const key = keep.map((m) => `${m.lng},${m.lat},${Math.round(m.baseM)}`).join('|') + '#' + lkeep.map((m) => `${m.lng},${m.lat}`).join('|') + '#' + zoomStep
       if (key === lastKey) return
       lastKey = key
-      const px = metresPerPx(map)
+      const px = metresPerPx(map, tracking ? settings.view : null)
       layer.setGeometry({
         masts: masts(keep, origin, Math.max(10, px * 2.5)),
         landmarks: landmarkModels(lkeep, origin, Math.min(4, Math.max(1, px / 3))),
       }, origin)
     }
     const iconIds = (map.getStyle()?.layers ?? []).filter((l) => l.id.startsWith('landmarks-icon')).map((l) => l.id)
-    const hide = ['case', ['in', ['get', 'kind'], ['literal', [...MODELLED_LANDMARKS]]], 0, 1]
+    const hide = settings.clean ? 0 : ['case', ['in', ['get', 'kind'], ['literal', [...MODELLED_LANDMARKS]]], 0, 1]
     for (const id of iconIds) map.setPaintProperty(id, 'icon-opacity', hide as never)
     update()
     map.on('idle', update)
@@ -551,7 +613,20 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
       layer.setGeometry({ masts: new Float32Array(0), landmarks: new Float32Array(0) }, origin)
       for (const id of iconIds) if (map.getLayer(id)) map.setPaintProperty(id, 'icon-opacity', undefined)
     }
-  }, [map, active, focus, settings.exaggeration, zoomStep])
+    // the route by content (routeKey), as above
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, active, focus, settings.exaggeration, settings.clean, flying, routeKey, zoomStep, tracking, settings.view])
+
+  // ── aerodromes for the name tags ──────────────────────────────────────
+  const aerodromesOn = input.visibility.aerodromes ?? true
+  const [aerodromes, setAerodromes] = useState<AerodromeTag[]>([])
+  useEffect(() => {
+    if (!active || !aerodromesOn) { setAerodromes([]); return }
+    let alive = true
+    loadCountryGeojson('aerodromes').then((fc) => { if (alive) setAerodromes(aerodromeTags(fc)) })
+      .catch((err) => console.warn('[3d] aerodrome tags failed', err))
+    return () => { alive = false }
+  }, [active, aerodromesOn, dataTick])
 
   // ── live traffic at its altitude ──────────────────────────────────────
   const { traffic } = input
@@ -565,19 +640,19 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     for (const t of air) parts.push(aircraftSymbol(t.lon, t.lat, t.altFt * FT_TO_M, t.trackDeg, origin, TRAFFIC_COLOR, AIRCRAFT_SPAN_M * 0.8, null))
     const ground = new Float32Array(air.length).fill(NaN)
     air.forEach((t, i) => { const e = map.queryTerrainElevation([t.lon, t.lat]); if (e != null) ground[i] = e / settings.exaggeration })
-    parts.push(dropLines(air.map((t) => ({ lng: t.lon, lat: t.lat, altM: t.altFt * FT_TO_M })), ground, origin, TRAFFIC_COLOR, Math.max(6, metresPerPx(map) * 1.5)))
+    parts.push(dropLines(air.map((t) => ({ lng: t.lon, lat: t.lat, altM: t.altFt * FT_TO_M })), ground, origin, TRAFFIC_COLOR, Math.max(6, metresPerPx(map, tracking ? settings.view : null) * 1.5)))
     const n = parts.reduce((a, p) => a + p.length, 0)
     const all = new Float32Array(n)
     let o = 0
     for (const p of parts) { all.set(p, o); o += p.length }
     layer.setGeometry({ traffic: all }, origin)
-  }, [map, active, focus, traffic, settings.exaggeration, zoomStep])
+  }, [map, active, focus, traffic, settings.exaggeration, zoomStep, tracking, settings.view])
 
   // ── name tags: nearest volumes and traffic ────────────────────────────
   const labelsRef = useRef<SceneLabels | null>(null)
   useEffect(() => {
     if (!map || !active || !layerRef.current) return
-    const l = new SceneLabels(map, layerRef.current, { labels: labelCss.labels!, tag: labelCss.tag!, tagTitle: labelCss.tagTitle!, tagSub: labelCss.tagSub!, tagHot: labelCss.tagHot! })
+    const l = new SceneLabels(map, layerRef.current, { labels: labelCss.labels!, tag: labelCss.tag!, tagTitle: labelCss.tagTitle!, tagSub: labelCss.tagSub!, tagHot: labelCss.tagHot!, tagSmall: labelCss.tagSmall! })
     labelsRef.current = l
     return () => { l.remove(); labelsRef.current = null }
   }, [map, active])
@@ -602,10 +677,22 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
         names.add(key)
         out.push({
           key: `v${v.index}`, lng: v.labelLng, lat: v.labelLat, altM: tagAltM(v),
-          title: v.name, sub: `${fmt(v.lowerText)} – ${fmt(v.upperText)}${v.approx ? ' ≈' : ''}`,
+          title: volumeTitle(v).title, sub: `${fmt(v.lowerText)} – ${fmt(v.upperText)}${v.approx ? ' ≈' : ''}`,
           color: airspaceVolumeColor(v.cls, v.type), hot: hot.has(v.index),
+          small: out.length >= FULL_VOLUME_TAGS || d > TAG_FULL_M,
         })
       }
+      // Tags earlier in the list win where they overlap: what is being entered, the nearest aerodromes with a tower, the
+      // nearest airspace, other aerodromes, then the rest.
+      const ads = aerodromes
+        .map((a) => ({ a, d: localDistanceM(c.lng, c.lat, a.lng, a.lat) }))
+        .filter((x) => x.d <= TAG_RANGE_M)
+        .sort((x, y) => x.a.rank - y.a.rank || x.d - y.d)
+        .slice(0, MAX_AERODROME_TAGS)
+        .map(({ a, d }) => ({ main: a.rank === 0, label: { key: `a${a.id}`, lng: a.lng, lat: a.lat, altM: a.elevM + 40, title: a.title, sub: a.sub, color: AERODROME_COLORS.default, small: d > TAG_FULL_M } as SceneLabel }))
+      const main = ads.filter((a) => a.main && !a.label.small).map((a) => a.label)
+      out.splice(Math.min(out.length, FULL_VOLUME_TAGS), 0, ...ads.map((a) => a.label).filter((l) => !main.includes(l)))
+      out.splice(out.filter((l) => l.hot).length, 0, ...main)
       const near = traffic.filter((t) => !t.onGround).map((t) => ({ t, d: localDistanceM(c.lng, c.lat, t.lon, t.lat) }))
         .sort((a, b) => a.d - b.d).slice(0, MAX_TRAFFIC_TAGS)
       for (const { t } of near) {
@@ -616,7 +703,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     update()
     map.on('moveend', update)
     return () => { map.off('moveend', update) }
-  }, [map, active, volumes, alerts, traffic, position ? Math.round(position.lat * 50) : null, position ? Math.round(position.lng * 50) : null])
+  }, [map, active, volumes, alerts, traffic, aerodromes, position ? Math.round(position.lat * 50) : null, position ? Math.round(position.lng * 50) : null])
 
   // ── own aircraft + follow camera ──────────────────────────────────────
   const lastTrackRef = useRef<number | null>(null)
@@ -624,6 +711,14 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
   const lastPoseKeyRef = useRef('')
   const smoothTimerRef = useRef(0)
   const following = active && tracking && followPausedUntil == null
+
+  // MapLibre keeps the view centre on the ground and corrects its height as terrain tiles arrive, which moves the camera
+  // away from the pose set below (the aircraft slid out of the picture over mountains). Off while a camera is set by pose.
+  useEffect(() => {
+    if (!map || !active || !tracking) return
+    map.setCenterClampedToGround(false)
+    return () => { map.setCenterClampedToGround(true) }
+  }, [map, active, tracking])
 
   useEffect(() => {
     if (!map || !active) return
@@ -650,7 +745,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     const altM = Math.max(position.altFt * FT_TO_M, gHere != null ? gHere + AIRCRAFT_SPAN_M * 0.12 : -Infinity)
     // pilot view: the camera is the aircraft, so no symbol in front of the lens
     layer.setGeometry({
-      aircraft: settings.view === 'pilot' ? new Float32Array(0) : aircraftSymbol(position.lng, position.lat, altM, track, origin, OWN_COLOR, Math.max(AIRCRAFT_SPAN_M, metresPerPx(map) * 26), gHere),
+      aircraft: settings.view === 'pilot' ? new Float32Array(0) : aircraftSymbol(position.lng, position.lat, altM, track, origin, OWN_COLOR, Math.max(AIRCRAFT_SPAN_M, metresPerPx(map, settings.view) * 26), gHere),
     }, origin)
 
     if (!following) return
@@ -664,7 +759,8 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     const apply = (p: CameraPose) => {
       programmaticRef.current = true
       try {
-        map.jumpTo(map.calculateCameraOptionsFromCameraLngLatAltRotation([p.lng, p.lat], p.altM * ex, p.bearing, p.pitch))
+        const from = { ...p, altM: p.altM * ex }, to = poseCentre(settings.view, from)
+        map.jumpTo(map.calculateCameraOptionsFromTo(new maplibregl.LngLat(from.lng, from.lat), from.altM, new maplibregl.LngLat(to.lng, to.lat), to.altM))
       } finally {
         programmaticRef.current = false
       }
@@ -720,7 +816,7 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
   }, [map, tracking, resumeFollow])
 
   return {
-    volumeCount: volumes.length,
+    volumes,
     approx: volumes.some((v) => v.approx),
     qnh,
     building,

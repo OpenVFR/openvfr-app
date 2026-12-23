@@ -224,7 +224,10 @@ export function densifyPath(pts: readonly Path3dPoint[], maxM: number): Path3dPo
     const n = Math.max(1, Math.ceil(d / maxM))
     for (let j = 0; j < n; j++) {
       const f = j / n
-      out.push({ lng: a.lng + (b.lng - a.lng) * f, lat: a.lat + (b.lat - a.lat) * f, altM: a.altM + (b.altM - a.altM) * f })
+      out.push({
+        lng: a.lng + (b.lng - a.lng) * f, lat: a.lat + (b.lat - a.lat) * f, altM: a.altM + (b.altM - a.altM) * f,
+        ...(a.distNm != null && b.distNm != null ? { distNm: a.distNm + (b.distNm - a.distNm) * f } : {}),
+      })
     }
   }
   if (pts.length) out.push({ ...pts[pts.length - 1]! })

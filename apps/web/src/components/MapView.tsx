@@ -126,7 +126,7 @@ import { magneticBearingDeg, bearingDeg, advancePosition } from '../utils/routeC
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { usePersistedRoute, waitForSavedRoute } from '../db/useRouteDb'
 import { isRouteDirty } from '@open-vfr/shared/routeDirty'
-import { useHomeAirfield, useUnits, useAlternate, useTheme, useAutoZoom, useMapOrientation, useCruiseMapScale, useTrajectoryMode, useAirspaceWarnLookahead, useAirspaceWarnVerticalFt, useTerrainColoring, useTrafficVertFilter, useLayerVisibility, useAirspaceCeiling, useSelectedAircraftId, useParkTimeout, useAutoFlyMode, useRecordSimulatedFlights, useAlertBanners, useFlownTrail } from '../db/useSettings'
+import { useHomeAirfield, useUnits, useAlternate, useTheme, useAutoZoom, useMapOrientation, useCruiseMapScale, useTrajectoryMode, useAirspaceWarnLookahead, useAirspaceWarnVerticalFt, useTerrainColoring, useTrafficVertFilter, useLayerVisibility, useAirspaceCeiling, useSelectedAircraftId, useParkTimeout, useAutoFlyMode, useRecordSimulatedFlights, useAlertBanners, useFlownTrail, useView3dSettings } from '../db/useSettings'
 import { useAircraftProfiles } from '../db/useAircraftProfiles'
 import { useUserWaypoints } from '../db/useUserWaypoints'
 import { nextPlaceName } from '../utils/places'
@@ -854,6 +854,10 @@ export default function MapView({ auth }: { auth: AuthState }) {
   useEffect(() => {
     if (satelliteLocked && basemapMode === 'satellite') setBasemapMode('vector')
   }, [satelliteLocked, basemapMode])
+  // The 3D view has its own ground setting (satellite by default) and leaves the 2D choice alone; same lock in flight.
+  const [view3d, setView3d] = useState(false)
+  const [view3dSettings] = useView3dSettings()
+  const satelliteShown = basemapMode === 'satellite' || (view3d && view3dSettings.satellite && !satelliteLocked)
   // Airfield Brief panel's aerodrome picker -- route-buffer > GPS-radius >
   // home-airfield fallback, see useVicinityAerodromes.ts doc comment.
   const vicinityAerodromes = useVicinityAerodromes({
@@ -1449,7 +1453,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // one terrain-color@cc per country (its hillshade DEM), see the styledata handler. By the served list and getLayer,
     // not getStyle(): that serialises the whole style (every country's basemap stack), and this runs per GPS altitude.
     const ids = ['terrain-color', ...getServedCountries().map(cc => `terrain-color@${cc}`)].filter(id => map.getLayer(id))
-    if (!terrainColoring.enabled || basemapMode === 'satellite') {
+    if (!terrainColoring.enabled || satelliteShown) {
       for (const id of ids) map.setLayoutProperty(id, 'visibility', 'none')
       return
     }
@@ -1462,7 +1466,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       map.setPaintProperty(id, 'color-relief-color', expr)
       map.setLayoutProperty(id, 'visibility', 'visible')
     }
-  }, [terrainColoring, mapReady, flyingMode, gpsPosition?.altFt, basemapMode])
+  }, [terrainColoring, mapReady, flyingMode, gpsPosition?.altFt, satelliteShown])
 
   // The route being flown, kept with a new flight log (a closed route is gone, so any route counts).
   const plannedRouteRef = useRef<FlightLogRoute | null>(null)
@@ -1650,7 +1654,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
   useEffect(() => { trafficTargetsRef.current = trafficTargets }, [trafficTargets])
 
   // ── 3D view (map3d/Scene3dView): its own component, so its state never re-renders this screen ──
-  const [view3d, setView3d] = useState(false)
   const view3dRef = useRef(false)
   view3dRef.current = view3d
   const exit3d = useCallback(() => setView3d(false), [])
@@ -4272,7 +4275,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
         // over it. Terrain colour is gated the same way in its own effect.
         const on =
           (visibility[group.id] ?? group.defaultOn) &&
-          !(basemapMode === 'satellite' && group.section === 'Terrain')
+          !(satelliteShown && group.section === 'Terrain')
         // a base id also covers its per-country copies (`landuse-fill@se`, see basemapStack.ts)
         const styleLayers = map.getStyle()?.layers ?? []
         group.layerIds.flatMap((id) => layersWithBaseId(styleLayers, id)).forEach((layerId) => {
@@ -4318,7 +4321,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // ready, with no dependency on any toggle actually changing.
     apply()
     if (!map.isStyleLoaded()) map.once('styledata', apply)
-  }, [visibility, basemapMode, mapReady])
+  }, [visibility, satelliteShown, mapReady])
 
   // Switch between vector (Protomaps) and satellite (ESRI) basemap.
   // Uses MapLibre runtime API — no full style reload, all aviation layers preserved.
@@ -4327,7 +4330,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     if (!map) return
 
     const apply = () => {
-      const isSat = basemapMode === 'satellite'
+      const isSat = satelliteShown
 
       // Toggle satellite raster layer at the bottom of the stack
       if (map.getLayer('satellite-raster')) {
@@ -4338,6 +4341,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // every layer on a basemap source (overview + each country's `protomaps@cc`)
       for (const l of map.getStyle()?.layers ?? []) {
         const src = (l as { source?: string }).source ?? ''
+        // the 3D view's own buildings and peaks (also basemap data) belong on the image too
+        if (l.id.startsWith('scene3d-')) continue
         // ov-background has no source, but it is painted above the satellite raster and would cover it
         if ((src.startsWith('protomaps') || l.id === 'ov-background') && !layersWithBaseId([l], 'hillshade-water-cover').length) {
           map.setLayoutProperty(l.id, 'visibility', isSat ? 'none' : 'visible')
@@ -4378,7 +4383,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // gated behind waitForTileManifest()), so it does nothing; basemapMode
     // doesn't change again on its own, so the map stays stuck in vector mode
     // (with the Layers panel showing satellite selected) until manually toggled.
-  }, [basemapMode, mapReady])
+  }, [satelliteShown, mapReady])
 
   // Sync extending → ref so the click handler closure always reads current value.
   useEffect(() => {
@@ -5524,7 +5529,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
             flying={flyingMode !== 'off'}
             position={flyingMode !== 'off' ? gpsPosition : null}
             alerts={flyingMode !== 'off' ? airspaceAlerts : NO_ALERTS}
-            satellite={basemapMode === 'satellite'}
+            satellite={satelliteShown}
             traffic={trafficEnabled ? trafficTargets : NO_TRAFFIC}
             log={log3d}
             onExit={exit3d}

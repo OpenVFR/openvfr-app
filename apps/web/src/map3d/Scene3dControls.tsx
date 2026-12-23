@@ -82,7 +82,9 @@ export default function Scene3dControls({ state, settings, onSettings, preview, 
             )}
           </div>
           <div className={css.section}>
-            <div className={css.heading}>Terrain</div>
+            <div className={css.heading}>Ground</div>
+            <Toggle label="Satellite ground" hint="Satellite image on the terrain while planning. In flight the map is used." on={settings.satellite} onChange={(v) => onSettings({ satellite: v })} />
+            <Toggle label="Clean view" hint="Hides flat map symbols, and obstacles and landmarks away from the route and the middle of the view" on={settings.clean} onChange={(v) => onSettings({ clean: v })} />
             <Toggle label="Relief shading" on={settings.relief} onChange={(v) => onSettings({ relief: v })} />
             <Toggle label="Buildings" hint="Buildings from the basemap at their height, when zoomed in. Heights are often estimated." on={settings.buildings} onChange={(v) => onSettings({ buildings: v })} />
             <Toggle label="Peaks" hint="Mountain peaks with their elevation" on={settings.peaks} onChange={(v) => onSettings({ peaks: v })} />

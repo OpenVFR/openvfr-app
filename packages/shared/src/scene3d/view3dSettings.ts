@@ -22,6 +22,10 @@ export interface View3dSettings {
   view: CameraView3d
   /** Smooth camera between GPS fixes (a few extra frames per second; more battery). */
   smooth: boolean
+  /** Satellite image on the ground while planning (never in flight, see MapView's satellite lock). */
+  satellite: boolean
+  /** Quiet picture: flat map symbols hidden, obstacles and landmarks only near the route and the view centre. */
+  clean: boolean
   /** Relief shading on the 3D terrain. */
   relief: boolean
   /** Buildings from the basemap, extruded to their height (close in). */
@@ -38,6 +42,8 @@ export const VIEW3D_DEFAULTS: View3dSettings = {
   exaggeration: 1,
   view: 'chase',
   smooth: false,
+  satellite: true,
+  clean: true,
   relief: true,
   buildings: true,
   peaks: true,
@@ -62,6 +68,8 @@ export function parseView3dSettings(raw: unknown): View3dSettings {
     exaggeration: ex,
     view,
     smooth: bool('smooth'),
+    satellite: bool('satellite'),
+    clean: bool('clean'),
     relief: bool('relief'),
     buildings: bool('buildings'),
     peaks: bool('peaks'),

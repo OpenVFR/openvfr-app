@@ -50,6 +50,28 @@
   font-size: 12px; line-height: 1.35;
   pointer-events: none;
 }
+/* Status card: beside the menu buttons, left of the note. */
+.status {
+  position: absolute; left: 48px; top: 10px; z-index: 6; width: 272px;
+  display: flex; flex-direction: column;
+  background: var(--surface-overlay); color: var(--text-primary);
+  border: 1px solid var(--border-default); border-radius: 10px; box-shadow: var(--shadow-panel);
+  max-height: 45%; overflow-y: auto;
+}
+.asHead {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; padding: 6px 8px;
+  background: transparent; color: inherit; border: 0; text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.asHead:disabled { cursor: default; }
+.asHead + .asHead { border-top: 1px solid var(--border-default); }
+.asBody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.asRow { display: flex; flex-direction: column; border-left: 3px solid; padding-left: 7px; min-width: 0; }
+.asName { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asKind { font-weight: 500; color: var(--text-secondary); }
+.asSub { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.asSub b { color: var(--text-primary); }
+.asMore { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 700; color: var(--text-secondary); }
+
 .note strong { color: var(--text-primary); }
 
 .sheet {
@@ -70,6 +92,9 @@
 .rowLabel { color: var(--text-secondary); }
 .fine { grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); line-height: 1.4; }
 
+/* Too narrow for card and note side by side: the card goes under the note. */
+@media (max-width: 1160px) { .status { top: 48px; } }
+
 /* Phone / narrow portrait: the bar takes the full width, the note shortens. */
 @media (max-width: 700px) {
   .bar { max-width: calc(100% - 70px); bottom: 44px; }
@@ -89,4 +114,7 @@
 }
 .tagTitle { font-weight: 700; letter-spacing: 0.01em; }
 .tagSub { color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tagSmall { padding: 1px 5px; border-left-width: 2px; opacity: 0.85; }
+.tagSmall .tagTitle { font-size: 11px; font-weight: 600; }
+.tagSmall .tagSub { display: none; }
 .tagHot { outline: 2px solid var(--accent-red); }

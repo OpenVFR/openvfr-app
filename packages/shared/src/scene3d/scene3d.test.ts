@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { limit3d, limitHeightM, flightLevelToAltitudeFt, GROUND_FLOOR_M, UNLIMITED_M, FT_TO_M } from './limits3d'
 import { planAirspaceMesh, buildAirspaceMesh, VOLUME_STRIDE, type VolumeFeature } from './airspaceMesh'
-import { cameraPose, lerpPose, headingDelta, cameraTrack, CAMERA_MIN_AGL_M } from './camera3d'
+import { cameraPose, lerpPose, headingDelta, cameraTrack, metresPerPxAtAircraft, poseCentre, CAMERA_MIN_AGL_M } from './camera3d'
 import { routePath3d, pathRibbon, dropLines, aircraftSymbol, pathCurtain, densifyPath } from './pathMesh'
 import { mercX, mercY, latFromMercY, lngFromMercX, localDistanceM, offsetLngLat } from './mercator'
+import { airspaceVolumes, crossingsAt, distanceToPathM, pathCrossings, volumeStack, volumeTitle } from './pathAirspace'
+import { fadeDistancesM } from './glLayer'
 import { PmtilesDem } from '../terrainDem'
 import { AIRSPACE_COLORS, airspaceVolumeColor, rgbaUnit } from '../airspaceColors'
 
@@ -164,9 +166,9 @@ describe('camera3d', () => {
     expect(p.altM).toBeGreaterThan(ac.altM)
     expect(p.bearing).toBe(90)
   })
-  it('pilot view is at the aircraft', () => {
+  it('pilot view is at the aircraft, just above it (not inside the route ribbon)', () => {
     const p = cameraPose('pilot', ac)
-    expect(p.lng).toBe(ac.lng); expect(p.altM).toBe(ac.altM)
+    expect(p.lng).toBe(ac.lng); expect(p.altM - ac.altM).toBeGreaterThan(5); expect(p.altM - ac.altM).toBeLessThan(30)
   })
   it('stays above the ground under the camera', () => {
     expect(cameraPose('chase', ac, { groundAtCameraM: 2500 }).altM).toBe(2500 + CAMERA_MIN_AGL_M)
@@ -322,5 +324,85 @@ describe('flown track in 3D', () => {
     expect(flownAtTime(pts, 1e9)!.lat).toBe(47.21)
     // across a gap: holds the last point before it
     expect(flownAtTime(pts, 500_000)!.lat).toBe(47.04)
+  })
+})
+
+describe('pathAirspace', () => {
+  const box = (name: string, w: number, e: number, lower: string, lowerFt: number, upper: string, upperFt: number, freq?: number): VolumeFeature => ({
+    geometry: { type: 'Polygon', coordinates: [[[w, 47], [e, 47], [e, 48], [w, 48], [w, 47]]] },
+    properties: { name, class: 'D', type: 'CTR', lower, lower_ft: lowerFt, upper, upper_ft: upperFt, ...(freq ? { frequencies: [{ freq_mhz: freq }] } : {}) },
+  })
+  const feats = [
+    box('CTR', 11.2, 11.4, 'SFC', 0, '4500ft MSL', 4500, 120.1),
+    box('TMA', 11.1, 11.8, '4000ft MSL', 4000, 'FL100', 10000),
+    box('LOW', 11.6, 11.7, 'SFC', 0, '1000ft AGL', 1000),
+    box('CTR', 11.2, 11.4, 'SFC', 0, '4500ft MSL', 4500, 120.1), // the same area, published twice
+  ]
+  const vols = airspaceVolumes(buildAirspaceMesh(planAirspaceMesh(feats), null, [0, 0]).volumes, feats)
+  const path = (altFt: number) => densifyPath([{ lng: 11, lat: 47.5, altM: altFt * FT_TO_M, distNm: 0 }, { lng: 12, lat: 47.5, altM: altFt * FT_TO_M, distNm: 40 }], 300)
+
+  it('keeps the outline and the frequency', () => {
+    expect(vols.map((v) => v.freq)).toEqual(['120.100', undefined, undefined, '120.100'])
+  })
+  it('finds what a path enters at its altitude, in order', () => {
+    const p = path(3000)
+    const c = pathCrossings(p, [], vols)
+    expect(c.map((x) => x.volume.name)).toEqual(['CTR', 'CTR'])
+    expect(c[0]!.enterAt).toBeGreaterThanOrEqual(8); expect(c[0]!.enterAt).toBeLessThan(8.3)
+    expect(crossingsAt(c, 0)).toMatchObject({ inside: [], next: { volume: { name: 'CTR' } } })
+    expect(crossingsAt(c, 12).inside).toHaveLength(1) // not listed twice
+    expect(crossingsAt(c, 12).next).toBeNull()
+  })
+  it('counts the exact floor as inside, and names the next one beyond the current', () => {
+    const c = pathCrossings(path(4000), [], vols)
+    expect(crossingsAt(c, 5)).toMatchObject({ inside: [{ name: 'TMA' }], next: { volume: { name: 'CTR' } } })
+  })
+  it('lifts AGL limits by the terrain under the path', () => {
+    const p = path(3000)
+    const names = (g: number) => pathCrossings(p, new Float32Array(p.length).fill(g), vols).map((x) => x.volume.name)
+    expect(names(0)).not.toContain('LOW')
+    expect(names(700)).toContain('LOW') // 700 m + 1,000 ft is above 3,000 ft
+  })
+  it('stacks what lies over a point from the top down', () => {
+    expect(volumeStack(vols, 11.3, 47.5, null).map((v) => v.name)).toEqual(['TMA', 'CTR'])
+    expect(volumeStack(vols, 10, 47.5, null)).toEqual([])
+  })
+  it('names a volume by type and class when its name is only a letter', () => {
+    expect(volumeTitle({ name: 'LOWI 1', type: 'TMA', cls: 'D' })).toEqual({ title: 'LOWI 1', kind: 'TMA D' })
+    expect(volumeTitle({ name: 'C', type: 'CTA', cls: 'E' })).toEqual({ title: 'CTA E', kind: '' })
+    expect(volumeTitle({ name: 'NORDPARK', type: 'TRA', cls: 'TRA' }).kind).toBe('TRA')
+  })
+  it('measures the distance to a route', () => {
+    const route = [{ lng: 11, lat: 47 }, { lng: 12, lat: 47 }]
+    expect(distanceToPathM(11.5, 47.1, route) / 1000).toBeCloseTo(11.05, 1)
+    expect(distanceToPathM(11.5, 47.1, [])).toBe(Infinity)
+  })
+})
+
+describe('far airspace fade', () => {
+  it('never starts before the view centre, however far out the camera is', () => {
+    for (const m of [0, 3_000, 50_000, 400_000]) {
+      const [a, b, c, d] = fadeDistancesM(m)
+      expect(a).toBeGreaterThan(m); expect(b).toBeGreaterThan(a); expect(c).toBeGreaterThanOrEqual(m); expect(d).toBeGreaterThan(c)
+    }
+  })
+})
+
+describe('camera lifted over terrain', () => {
+  it('looks down so that the aircraft keeps its place in the picture', () => {
+    const ac = { lng: 11.5, lat: 47.3, altM: 1000, trackDeg: 60 }
+    const free = cameraPose('chase', ac, { groundAtCameraM: 500 })
+    const lifted = cameraPose('chase', ac, { groundAtCameraM: 1900 })
+    const depression = (c: { altM: number }) => (Math.atan2(c.altM - ac.altM, 1400) * 180) / Math.PI
+    expect(free.pitch).toBe(80)
+    expect(lifted.altM).toBe(1900 + CAMERA_MIN_AGL_M)
+    expect(depression(lifted) - (90 - lifted.pitch)).toBeCloseTo(depression(free) - (90 - free.pitch), 5)
+  })
+  it('the map centre lies on the view axis', () => {
+    const pose = cameraPose('chase', { lng: 11.5, lat: 47.3, altM: 1000, trackDeg: 90 })
+    const c = poseCentre('chase', pose)
+    const along = localDistanceM(pose.lng, pose.lat, c.lng, c.lat)
+    expect((Math.atan2(along, pose.altM - c.altM) * 180) / Math.PI).toBeCloseTo(pose.pitch, 1)
+    expect(metresPerPxAtAircraft('overview', 500)).toBeGreaterThan(metresPerPxAtAircraft('chase', 500))
   })
 })

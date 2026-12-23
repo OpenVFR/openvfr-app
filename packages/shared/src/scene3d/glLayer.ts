@@ -16,6 +16,13 @@
  */
 import type { CustomLayerInterface, Map as MLMap } from 'maplibre-gl'
 import { VOLUME_STRIDE } from './airspaceMesh'
+import { mercX, mercY } from './mercator'
+
+/** View depths (m) where airspace starts and has finished fading, then the same for the 1,000 ft wall lines, for a view
+ *  centre `centreM` away from the camera. */
+export function fadeDistancesM(centreM: number): [number, number, number, number] {
+  return [Math.max(20_000, 1.3 * centreM), Math.max(75_000, 4 * centreM), Math.max(6_000, centreM), Math.max(22_000, 2 * centreM)]
+}
 
 const VS = `#version 300 es
 precision highp float;
@@ -25,8 +32,9 @@ uniform vec2 u_band;          // only-my-levels band (m); x > y = off
 uniform float u_hiVol[8];     // volumes being entered / ahead (index, -1 = unused)
 uniform float u_inVol[8];     // volumes the aircraft is in
 uniform float u_selVol;       // tapped / selected volume
+uniform vec4 u_far;           // view depth where airspace starts / has finished fading, and the same for the 1,000 ft lines
 in vec3 a_pos; in vec4 a_col; in float a_t; in float a_vol; in vec2 a_range;
-out vec4 v_col; out float v_t; out float v_emph; out float v_z;
+out vec4 v_col; out float v_t; out float v_emph; out float v_z; out vec2 v_near;
 void main() {
   v_col = a_col; v_t = a_t; v_z = a_pos.z;
   float emph = 0.0;
@@ -41,13 +49,17 @@ void main() {
   }
   v_emph = emph;
   gl_Position = u_matrix * vec4(a_pos.xy, a_pos.z * u_exag, 1.0);
+  // Far airspace fades out, or it piles up into a solid band at the horizon. Per fragment (a wall can be 50 km long);
+  // the route, obstacles and aircraft (a_vol < 0) do not fade.
+  v_near = a_vol >= 0.0 ? vec2(gl_Position.w, 1.0) : vec2(0.0);
 }`
 
 const FS = `#version 300 es
 precision highp float;
 uniform float u_alpha;
+uniform vec4 u_far;
 uniform int u_mode;           // 0 glass wall, 1 flat (caps, lines, route)
-in vec4 v_col; in float v_t; in float v_emph; in float v_z; out vec4 fragColor;
+in vec4 v_col; in float v_t; in float v_emph; in float v_z; in vec2 v_near; out vec4 fragColor;
 void main() {
   float a = u_alpha * v_col.a;
   if (u_mode == 0) {
@@ -56,10 +68,11 @@ void main() {
     float zz = v_z / 304.8;
     float d = 0.5 - abs(fract(zz) - 0.5);
     float line = 1.0 - smoothstep(0.0, fwidth(zz) * 1.2, d);
-    a += line * 0.22 * u_alpha;
+    a += line * 0.22 * u_alpha * (1.0 - smoothstep(u_far.z, u_far.w, v_near.x));
   }
   if (v_emph > 0.0) a = min(1.0, a * (1.0 + 2.5 * v_emph) + 0.12 * v_emph);
   if (v_emph < 0.0) a *= 0.18;
+  if (v_near.y > 0.0 && v_emph <= 0.0) a *= 1.0 - 0.96 * smoothstep(u_far.x, u_far.y, v_near.x);
   vec3 c = v_col.rgb;
   if (v_emph >= 1.0) c = mix(c, vec3(1.0, 0.25, 0.2), 0.35);
   fragColor = vec4(c * a, a);
@@ -145,7 +158,7 @@ export class Scene3dLayer implements CustomLayerInterface {
     gl.linkProgram(p)
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`scene3d program: ${gl.getProgramInfoLog(p) ?? ''}`)
     this.prog = p
-    for (const n of ['u_matrix', 'u_exag', 'u_band', 'u_hiVol', 'u_inVol', 'u_selVol', 'u_alpha', 'u_mode']) this.loc[n] = gl.getUniformLocation(p, n)
+    for (const n of ['u_matrix', 'u_exag', 'u_band', 'u_hiVol', 'u_inVol', 'u_selVol', 'u_far', 'u_alpha', 'u_mode']) this.loc[n] = gl.getUniformLocation(p, n)
     // Re-upload whatever was set before the layer was added.
     const pending = this.pending
     this.pending = null
@@ -259,6 +272,13 @@ export class Scene3dLayer implements CustomLayerInterface {
     gl.uniform1fv(this.loc.u_hiVol!, pad8(st.highlight))
     gl.uniform1fv(this.loc.u_inVol!, pad8(st.inside))
     gl.uniform1f(this.loc.u_selVol!, st.selected)
+    // Clip-space w is the view depth in world pixels. Zoomed out, the camera itself is far away: the distances grow
+    // with the depth of the view centre, so what the user looks at never fades.
+    const c = map.getCenter()
+    const mPerPx = 40075016.686 * Math.cos((c.lat * Math.PI) / 180) / ws
+    const centreM = Math.max(0, M[3]! * mercX(c.lng) * ws + M[7]! * mercY(c.lat) * ws + M[15]!) * mPerPx
+    const f = fadeDistancesM(centreM)
+    gl.uniform4f(this.loc.u_far!, f[0] / mPerPx, f[1] / mPerPx, f[2] / mPerPx, f[3] / mPerPx)
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
     gl.enable(gl.BLEND)

@@ -22,8 +22,8 @@ bar at the bottom, or the 3D button again, to go back to the flat map.
 
 ## What you see
 
-- **Terrain**, with relief shading and the normal map (or the satellite
-  image when you have chosen it for planning) laid over it.
+- **Terrain** with a satellite image on it while you plan. In flight, or
+  with **Satellite ground** off in the options, it carries the normal map.
 - **Airspace volumes** for the airspace the 2D map shows. The same layer
   switches and the same altitude filter apply. The walls are glass,
   strongest at the floor and ceiling. A faint line marks every 1,000 ft,
@@ -34,15 +34,24 @@ bar at the bottom, or the 3D button again, to go back to the flat map.
     at the top shows that QNH. Without one, they are placed on 1013 hPa and
     the note says so. A ≈ after a volume's limits means its height is
     approximate.
-- **Name tags** for the nearest airspace, with its limits. Restricted
-  areas and control zones come first.
+  - Airspace far away fades out, so the horizon stays readable.
+- **Name tags** for the nearest airspace, with its limits, and for the
+  nearest aerodromes (not heliports). Restricted areas and control zones
+  come first. Farther away a tag shows the name only.
+- **Status card** at the top left (not in flight, where the alerts tell
+  you this): the airspace over the middle of the map. During a route
+  preview or a replay it shows the airspace the aircraft is in and the next
+  one on its path, with limits, frequency, distance and time. Select the
+  next one to jump to where the path enters it. It covers the airspace
+  drawn, so a layer you switched off is not in it.
 - **Your route** at its leg levels, with the climb and descent of the
   vertical profile. A curtain stands under it down to the ground, and
   posts mark the turning points.
-- **Obstacles** that the obstacle layer shows, standing at their height
+- **Obstacles** near your route (5 NM) and around the middle of the view
+  (about 4 NM, 11 NM in flight), standing at their height
   above the ground, with a marker at the tip. An unknown height is
   estimated, the same way the vertical profile does it.
-- **Landmarks** that the landmark layer shows (churches, chimneys,
+- **Landmarks** in the same area (churches, chimneys,
   water towers, lighthouses, windmills, masts), as small 3D models at
   their height instead of flat map symbols. Tap one for its details as
   on the 2D map. Zoomed out, the models are drawn larger than life so
@@ -118,7 +127,12 @@ Select the sliders button in the bottom bar.
   - **Fade other levels:** fade airspace more than ±1,000, ±1,500 or
     ±2,500 ft away from your altitude. On the ground, the band is around
     your route's planned levels instead.
-- **Terrain:**
+- **Ground:**
+  - **Satellite ground:** the satellite image while planning.
+  - **Clean view:** hides the flat map symbols (navaids, VFR reporting
+    points, power lines, map labels of airspace) and the obstacles and
+    landmarks away from your route and the view. Turn it off to see
+    everything the 2D map shows. A mandatory reporting point always shows.
   - **Relief shading.**
   - **Buildings.**
   - **Peaks.**

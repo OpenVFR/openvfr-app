@@ -34,12 +34,15 @@ interface ViewParams { backM: number; upM: number; pitch: number }
  */
 export const VIEW_PARAMS: Readonly<Record<CameraView3d, ViewParams>> = {
   chase: { backM: 1400, upM: 380, pitch: 80 },
-  pilot: { backM: 0, upM: 0, pitch: 84 },
+  // a little above the aircraft: at its exact height the planned route's ribbon is seen edge-on, a line across the picture
+  pilot: { backM: 0, upM: 15, pitch: 84 },
   overview: { backM: 9000, upM: 4500, pitch: 70 },
 }
 
 /** Least height of the camera above the ground under it. */
 export const CAMERA_MIN_AGL_M = 60
+/** The steepest a camera lifted over terrain looks down. */
+const MIN_LIFTED_PITCH = 40
 
 export function cameraPose(
   view: CameraView3d,
@@ -53,7 +56,28 @@ export function cameraPose(
   let altM = aircraft.altM + up
   const g = opts.groundAtCameraM
   if (g != null && Number.isFinite(g)) altM = Math.max(altM, g + CAMERA_MIN_AGL_M)
-  return { lng, lat, altM, bearing: ((aircraft.trackDeg % 360) + 360) % 360, pitch: p.pitch }
+  // Lifted over high ground behind the aircraft, the camera looks down by as much as the aircraft sank in the picture,
+  // or it would slide out at the bottom.
+  const below = (camM: number) => (Math.atan2(camM - aircraft.altM, back) * 180) / Math.PI
+  const pitch = back > 0 ? Math.max(MIN_LIFTED_PITCH, p.pitch - (below(altM) - below(aircraft.altM + up))) : p.pitch
+  return { lng, lat, altM, bearing: ((aircraft.trackDeg % 360) + 360) % 360, pitch }
+}
+
+/** How far ahead (m) the map's view centre is put for a pose: it sets the map zoom, so the detail drawn (buildings and
+ *  close labels need about z13). */
+const CENTRE_AHEAD_M: Readonly<Record<CameraView3d, number>> = { chase: 4000, pilot: 4000, overview: 11000 }
+
+/** The point on the view axis to hand the map as its centre, with its altitude; `altM` of the pose already exaggerated. */
+export function poseCentre(view: CameraView3d, pose: CameraPose): { lng: number; lat: number; altM: number } {
+  const d = CENTRE_AHEAD_M[view], a = (pose.pitch * Math.PI) / 180
+  const [lng, lat] = offsetLngLat(pose.lng, pose.lat, pose.bearing, d * Math.sin(a))
+  return { lng, lat, altM: pose.altM - d * Math.cos(a) }
+}
+
+/** Metres per screen pixel at the followed aircraft (MapLibre's camera sits 1.5 screen heights from its centre). */
+export function metresPerPxAtAircraft(view: CameraView3d, screenHeightPx: number): number {
+  const p = VIEW_PARAMS[view]
+  return Math.max(1000, Math.hypot(p.backM, p.upM)) / (1.5 * Math.max(200, screenHeightPx))
 }
 
 /** Shortest signed difference b - a between two headings, in -180..180. */

@@ -355,6 +355,15 @@ Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre glue
   matrix units). Highlights (entering/inside from the airspace alerts, the level band) are uniforms, so they need no
   rebuild. Name tags (`sceneLabels.ts`) are a few DOM elements, moved on MapLibre's `render` event with simple screen
   declutter.
+- **Quiet picture:** `settings.clean` makes the flat symbols in `CLEAN_HIDDEN` transparent (opacity, not visibility: taps
+  still find them; previous values restored) and limits obstacles / landmarks to the route and the view centre. Airspace
+  fades with view depth in the shader (`fadeDistancesM`, scaled by the depth of the view centre), the 1,000 ft wall lines
+  sooner. Ground: `satelliteShown` in `MapView` (the 3D view's own setting, never in flight).
+- **Status card** (`useAirspaceStatus`, `Scene3dStatus`; pure part `scene3d/pathAirspace.ts`): crossings of the preview /
+  replay path with the volumes drawn, or the stack over the map centre. Not in flight: the alerts are the one source there.
+- **Follow camera:** the pose is applied with `calculateCameraOptionsFromTo` to a point a fixed distance ahead (it sets the
+  zoom, so the detail) and `centerClampedToGround` off while following: with it on, MapLibre moves the camera whenever
+  terrain tiles arrive. Lifted over high ground, the camera tilts down so that the aircraft keeps its place.
 - **Other 3D content:** the route from `routePath3d` (the vertical profile's `plannedAltitudeLine`), with ribbon,
   curtain and drop lines; the obstacles the 2D obstacle layer shows in view (`queryRenderedFeatures`) as masts, using
   `effectiveHeight` for unknown heights; the landmarks the landmark layer shows as small models (`landmarkModels`; their

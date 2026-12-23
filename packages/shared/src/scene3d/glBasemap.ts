@@ -27,7 +27,7 @@ function firstAviationLayer(map: MLMap): string | undefined {
   return (map.getStyle()?.layers ?? []).find((l) => l.id.startsWith('airspace-'))?.id
 }
 
-export function ensureBasemap3d(map: MLMap, opts: { buildings: boolean; peaks: boolean }): void {
+export function ensureBasemap3d(map: MLMap, opts: { buildings: boolean; peaks: boolean; satellite?: boolean }): void {
   const before = firstAviationLayer(map)
   for (const src of basemapSources(map)) {
     const cc = src.slice(SOURCE_PREFIX.length)
@@ -68,6 +68,11 @@ export function ensureBasemap3d(map: MLMap, opts: { buildings: boolean; peaks: b
         },
         paint: { 'text-color': '#4a2f17', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4 },
       } as unknown as LayerSpecification)
+    }
+    if (map.getLayer(l)) {
+      // dark brown reads on the map, not on forest and rock
+      map.setPaintProperty(l, 'text-color', opts.satellite ? '#ffffff' : '#4a2f17')
+      map.setPaintProperty(l, 'text-halo-color', opts.satellite ? 'rgba(20,20,20,0.85)' : 'rgba(255,255,255,0.9)')
     }
     if (!opts.peaks) for (const id of [l, d]) if (map.getLayer(id)) map.removeLayer(id)
   }
