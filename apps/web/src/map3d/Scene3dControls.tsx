@@ -1,6 +1,6 @@
 /**
- * On-map controls of the 3D view, laid out for a tablet held in the cockpit:
- * one bar at the bottom centre with large touch targets, an options sheet
+ * On-map controls of the 3D view (web, so mostly a desktop browser): one bar
+ * at the bottom left with targets large enough for touch, an options sheet
  * above it, and a short note saying what the picture is (and is not).
  *
  * - Flying: camera (Behind / Cockpit / High), Follow after a hand gesture.

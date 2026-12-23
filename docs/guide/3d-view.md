@@ -149,5 +149,5 @@ The 3D view draws only when something changes. With nothing moving, it
 uses no more power than the flat map. In flight it updates once per GPS
 fix and draws at a slightly lower resolution on high-density screens.
 
-The 3D view works best on a tablet with a recent browser. On an older or
+The 3D view is made for a computer with a recent browser. On an older or
 slower device, turn off buildings and ceilings, or go back to 2D.

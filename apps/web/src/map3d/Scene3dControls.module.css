@@ -1,4 +1,4 @@
-/* 3D view controls: tablet first (44 px touch targets), bottom centre above the scale pill. */
+/* 3D view controls: for a desktop browser; 44 px targets, so that a touch screen works too. */
 .bar {
   /* bottom left: the middle of the picture (the aircraft, the terrain ahead) stays clear */
   position: absolute; left: 10px; bottom: 46px; z-index: 6;
