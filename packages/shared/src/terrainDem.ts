@@ -1,28 +1,28 @@
 /**
- * terrainDem — ground elevation from the self-hosted hillshade archive
- * (`se-hillshade.pmtiles`, Copernicus GLO-30, Terrarium-encoded PNG raster-dem
- * tiles), as an offline fallback for the OpenTopoData elevation API used by
+ * terrainDem — ground elevation from the self-hosted terrain archive
+ * (`se-terrain.pmtiles`, or the older `se-hillshade.pmtiles`; Copernicus GLO-30,
+ * Terrarium-encoded WebP or PNG raster-dem tiles), as an offline fallback for the OpenTopoData elevation API used by
  * the vertical profile (terrain line, MSA, AGL airspace bands) and the live
  * AGL readout / AGL airspace limits.
  *
  * Memory contract (this app has crashed from oversized tile reads before;
  * see the PMTiles/OOM gotchas in AGENTS.md):
  *  - Only ranged reads ever happen: header + directories (a few KB) and one
- *    256x256 PNG tile (~130 KB) at a time. The archive itself is never read
+ *    256x256 tile (10-130 KB) at a time. The archive itself is never read
  *    whole. Callers supply a `RangeSource`; on native that is a local
  *    `file://` handle, never the network.
  *  - Decoded tiles are stored as Int16 metres (128 KB each) in a small LRU
  *    (TILE_CACHE_SIZE), so the steady-state footprint is well under 1 MB.
  *    PNG bytes and the inflated RGB plane are transient and dropped at once.
- *  - The PNG decoder below is deliberately minimal: 8-bit RGB/RGBA,
+ *  - WebP: lossless only (./webpLossless). The PNG decoder below is deliberately minimal: 8-bit RGB/RGBA,
  *    non-interlaced, which is what the pipeline produces (gdal_translate
  *    -co TILE_FORMAT=PNG, nearest resampling). Anything else returns null
  *    rather than attempting a general decode.
  *
- * Resolution: the archive's max zoom (10 for Sweden) is ~75-150 m per pixel,
- * coarser than the 25 m API, but with nearest-neighbour overviews (no
- * averaging) each pixel is a real DEM value. Fine for MSA (+1000 ft) and AGL
- * limit lifting, which is what this is for.
+ * Resolution: always the archive's deepest zoom. A terrain archive has real
+ * heights there (z11, 35-50 m per pixel, area means); its shallower zooms are
+ * smoothed for relief shading and must not be used for heights. The older
+ * hillshade archive is smoothed at every zoom: ridges read tens of metres low.
  *
  * Terrarium: elevation_m = R * 256 + G + B / 256 - 32768.
  */
@@ -30,6 +30,7 @@
 import { PMTiles, EtagMismatch, type Source, type RangeResponse } from 'pmtiles'
 import { unzlibSync } from 'fflate'
 import { countriesWithin, countryAt } from './countryShapes'
+import { decodeWebpLossless, isWebp } from './webpLossless'
 
 export type RangeSource = Source
 export type { RangeResponse }
@@ -128,6 +129,23 @@ export function decodeTerrariumPng(png: Uint8Array): Int16Array | null {
   return out
 }
 
+/** Decode a Terrarium tile, PNG or lossless WebP, to Int16 metres (row-major, TILE_PX²); null for anything else. */
+export function decodeTerrariumTile(bytes: Uint8Array): Int16Array | null {
+  if (!isWebp(bytes)) return decodeTerrariumPng(bytes)
+  const img = decodeWebpLossless(bytes, TILE_PX)
+  if (!img || img.width !== TILE_PX || img.height !== TILE_PX) return null
+  const out = new Int16Array(TILE_PX * TILE_PX)
+  for (let i = 0; i < out.length; i++) {
+    const p = img.argb[i]!
+    const m = ((p >> 8) & 0xffff) + (p & 255) / 256 - 32768
+    out[i] = Math.min(32767, Math.round(m))
+  }
+  return out
+}
+
+/** PMTiles tile types a terrain archive may have: 2 = PNG, 4 = WebP. */
+export const isDemTileType = (tileType: number): boolean => tileType === 2 || tileType === 4
+
 // ── Tile maths ──────────────────────────────────────────────────────────────
 
 /** Web-Mercator tile + pixel for a coordinate at zoom z. */
@@ -166,10 +184,10 @@ export class PmtilesDem implements ElevationLookup {
     this.cacheSize = Math.max(1, opts?.cacheSize ?? TILE_CACHE_SIZE)
   }
 
-  /** True when the point lies inside the archive's bounds (a PNG raster-dem archive). */
+  /** True when the point lies inside the archive's bounds (a PNG or WebP raster-dem archive). */
   async covers(lat: number, lng: number): Promise<boolean> {
     const h = await this.getHeader()
-    return h.tileType === 2 && lng >= h.minLon && lng <= h.maxLon && lat >= h.minLat && lat <= h.maxLat
+    return isDemTileType(h.tileType) && lng >= h.minLon && lng <= h.maxLon && lat >= h.minLat && lat <= h.maxLat
   }
 
   private getHeader() {
@@ -206,7 +224,7 @@ export class PmtilesDem implements ElevationLookup {
     const p = (async () => {
       try {
         const res = await this.pm.getZxy(z, x, y)
-        const dem = res ? decodeTerrariumPng(new Uint8Array(res.data)) : null
+        const dem = res ? decodeTerrariumTile(new Uint8Array(res.data)) : null
         this.cache.set(key, dem)
         while (this.cache.size > this.cacheSize) {
           const oldest = this.cache.keys().next().value
@@ -225,7 +243,7 @@ export class PmtilesDem implements ElevationLookup {
   /** Ground elevation in metres, or null outside coverage / on decode failure. */
   async elevationM(lat: number, lng: number): Promise<number | null> {
     const h = await this.getHeader()
-    if (h.tileType !== 2 /* PNG */) return null
+    if (!isDemTileType(h.tileType)) return null
     if (lng < h.minLon || lng > h.maxLon || lat < h.minLat || lat > h.maxLat) return null
     const { x, y, px, py } = latLngToTilePixel(lat, lng, h.maxZoom)
     const dem = await this.tile(h.maxZoom, x, y)
@@ -249,7 +267,7 @@ export class PmtilesDem implements ElevationLookup {
     const out = new Float32Array(n).fill(NaN)
     if (n === 0) return out
     const h = await this.getHeader()
-    if (h.tileType !== 2 /* PNG */) return out
+    if (!isDemTileType(h.tileType)) return out
     const z = Math.min(h.maxZoom, opts.maxZoom ?? h.maxZoom)
     const groups = new Map<string, { x: number; y: number; idx: number[]; px: number[] }>()
     for (let i = 0; i < n; i++) {
@@ -278,9 +296,9 @@ export class PmtilesDem implements ElevationLookup {
 /** How far (km) the coarse country outlines (countryShapes, ~3-4 km simplification) may be off the real border. */
 const BORDER_TOLERANCE_KM = 4
 
-/** The country of a `<cc>-hillshade.pmtiles` path or URL (its `next-` twin too), undefined for any other name. */
+/** The country of a `<cc>-terrain.pmtiles` or `<cc>-hillshade.pmtiles` path or URL (`next-` too), else undefined. */
 export function demCountryOf(location: string): string | undefined {
-  return /(?:^|\/)(?:next-)?([a-z]{2})-hillshade\.pmtiles(?:$|[?#])/.exec(location)?.[1]
+  return /(?:^|\/)(?:next-)?([a-z]{2})-(?:terrain|hillshade)\.pmtiles(?:$|[?#])/.exec(location)?.[1]
 }
 
 /**

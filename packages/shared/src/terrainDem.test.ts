@@ -163,6 +163,7 @@ describe('CompositeDem', () => {
   it('reads the country from the archive name', () => {
     expect(demCountryOf('https://t/se-hillshade.pmtiles?v=1')).toBe('se')
     expect(demCountryOf('file:///data/next-at-hillshade.pmtiles')).toBe('at')
+    expect(demCountryOf('https://t/dk-terrain.pmtiles?v=1')).toBe('dk')
     expect(demCountryOf('/srv/my-dem.pmtiles')).toBeUndefined()
   })
 })

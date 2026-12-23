@@ -17,7 +17,7 @@
  * (`groundElevationsM`), batched per tile.
  */
 import { PMTiles, FetchSource, type Source } from 'pmtiles'
-import { PmtilesDem } from '../terrainDem'
+import { PmtilesDem, isDemTileType } from '../terrainDem'
 import { countryAt } from '../countryShapes'
 
 /** Finest zoom every DEM archive has (some have z11; z10 is ~100 m/px, plenty for a draped 3D view). */
@@ -89,7 +89,7 @@ export function createSceneDem(
       cc: ref.cc, url: ref.url, pm,
       dem: new PmtilesDem(makeSource(ref.url), { cacheSize: 24 }),
       header: pm.getHeader().then(
-        (h) => (h.tileType === 2 ? { minLon: h.minLon, minLat: h.minLat, maxLon: h.maxLon, maxLat: h.maxLat } : null),
+        (h) => (isDemTileType(h.tileType) ? { minLon: h.minLon, minLat: h.minLat, maxLon: h.maxLon, maxLat: h.maxLat } : null),
         () => null,
       ),
     }

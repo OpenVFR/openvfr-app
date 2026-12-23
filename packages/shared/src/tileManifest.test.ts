@@ -215,6 +215,16 @@ describe('robustness', () => {
     expect(mod.versionedTileUrl(BASE, 'se-airspace.geojson')).toBe(`${BASE}/se-airspace.geojson?v=${'ab'.repeat(6)}`)
   })
 
+  it('archiveMaxzoom: the published depth, the fallback when it is absent or nonsense', async () => {
+    const f = deferredFetch()
+    vi.stubGlobal('fetch', f.fetchMock)
+    const p = mod.loadTileManifest(BASE)
+    const e = { sha256: 'ab'.repeat(32), bytes: 1 }
+    f.respond({ files: { 'se-contours.pmtiles': { ...e, maxzoom: 11 }, 'dk-contours.pmtiles': e, 'de-contours.pmtiles': { ...e, maxzoom: 'x' } } })
+    await p
+    expect(['se', 'dk', 'de', 'at'].map((c) => mod.archiveMaxzoom(`${c}-contours.pmtiles`, 12))).toEqual([11, 12, 12, 12])
+  })
+
   it('a refresh that names other content notifies `update`, an identical one does not', async () => {
     let f = deferredFetch()
     vi.stubGlobal('fetch', f.fetchMock)
@@ -299,5 +309,16 @@ describe('offline detail levels', () => {
     expect(levelPrefix(e, 'medium')).toBeNull()
     expect(levelPrefix(e, 'high')).toBeNull()
     expect(levelPrefix({ sha256: e.sha256, bytes: 5 }, 'low')).toBeNull()
+  })
+})
+
+describe('archiveNames', () => {
+  it('every name an archive was published under, newest first', async () => {
+    const { archiveNames } = await import('./tileManifest')
+    const relief = ['se-terrain.pmtiles', 'next-se-hillshade.pmtiles', 'se-hillshade.pmtiles']
+    for (const n of relief) expect(archiveNames(n)).toEqual(relief)
+    expect(archiveNames('se-basemap.pmtiles')).toEqual(['next-se-basemap.pmtiles', 'se-basemap.pmtiles'])
+    expect(archiveNames('se-contours.pmtiles')).toEqual(['se-contours.pmtiles'])
+    expect(archiveNames('se-airspace.geojson')).toEqual(['se-airspace.geojson'])
   })
 })

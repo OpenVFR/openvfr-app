@@ -62,9 +62,14 @@ export function countryDatasetFile(country: string, kind: CountryDataset): strin
 export { NEXT_ARCHIVE_PREFIX }
 const NEXT_ARCHIVES: ReadonlySet<CountryArchive> = new Set<CountryArchive>(['basemap', 'landuse', 'hillshade'])
 
-/** File name of one country's PMTiles archive, e.g. ('se', 'basemap') -> 'se-basemap.pmtiles' (or its next- twin, above). */
+/** File name of one country's PMTiles archive, e.g. ('se', 'basemap') -> 'se-basemap.pmtiles' (or its next- twin, above).
+ *  'hillshade' is the country's terrain archive: `<cc>-terrain.pmtiles` when published, else the older hillshade one. */
 export function countryArchiveFile(country: string, kind: CountryArchive): string {
   const plain = `${country}-${kind}.pmtiles`
+  if (kind === 'hillshade') {
+    const terrain = `${country}-terrain.pmtiles`
+    if (getCachedTileManifest()?.files?.[terrain]) return terrain
+  }
   if (!NEXT_ARCHIVE_PREFIX || !NEXT_ARCHIVES.has(kind)) return plain
   const next = `${NEXT_ARCHIVE_PREFIX}${plain}`
   return getCachedTileManifest()?.files?.[next] ? next : plain

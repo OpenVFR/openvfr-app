@@ -24,7 +24,7 @@
 
 import { AppState, Platform } from 'react-native'
 import { File, Directory, Paths, FileMode } from 'expo-file-system'
-import { ARCHIVE_TWIN_PREFIX, getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
+import { archiveNames, getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
 import { tileFileUrl, tileFileUrlReady, homeCountry } from '../config'
 import { countryDatasetFile, countryArchiveFile, countryMefFile, countryDisplayTilesFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
 import type { DeviceCountryAviation } from '@open-vfr/shared/deviceAviationData'
@@ -225,13 +225,8 @@ function storedFile(fileName: string): File | null {
   return f.exists && (f.size ?? 0) > 0 ? f : null
 }
 
-const TWIN_ARCHIVE = new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?[a-z]{2}-(?:basemap|landuse|hillshade)\\.pmtiles$`)
-
-/** The other name a country archive is or was published under (next- vs plain, see NEXT_ARCHIVE_PREFIX), else null. */
-function archiveTwin(fileName: string): string | null {
-  if (!TWIN_ARCHIVE.test(fileName)) return null
-  return fileName.startsWith(ARCHIVE_TWIN_PREFIX) ? fileName.slice(ARCHIVE_TWIN_PREFIX.length) : `${ARCHIVE_TWIN_PREFIX}${fileName}`
-}
+/** The other names a country archive is or was published under (archiveNames), newest first; empty for other files. */
+const archiveTwins = (fileName: string): string[] => archiveNames(fileName).filter(n => n !== fileName)
 
 /**
  * The name a file is stored under: the name itself when stored, else its archive twin when THAT is stored (a basemap
@@ -240,8 +235,7 @@ function archiveTwin(fileName: string): string | null {
  */
 export function storedName(fileName: string): string {
   if (storedFile(fileName)) return fileName
-  const twin = archiveTwin(fileName)
-  return twin && storedFile(twin) ? twin : fileName
+  return archiveTwins(fileName).find(n => storedFile(n)) ?? fileName
 }
 
 /** On the device (under its name or its archive twin's). */
@@ -251,8 +245,7 @@ export function isStored(fileName: string): boolean {
 
 /** Deletes a stored file and its archive twin, with their bookkeeping. */
 function deleteStored(fileName: string): void {
-  for (const n of [fileName, archiveTwin(fileName)]) {
-    if (!n) continue
+  for (const n of [fileName, ...archiveTwins(fileName)]) {
     const f = new File(getCacheDir(), n)
     if (f.exists) { try { f.delete() } catch (err) { console.warn(`[offlineCache] ${n} not deleted:`, err) } }
     setLocalLevel(n, null)
@@ -457,9 +450,8 @@ async function downloadAssetsNow(
       dest.moveSync(final)
       changed = true
       setLocalLevel(asset.fileName, prefix && !gotWhole ? { maxzoom: prefix.maxzoom, level } : null)
-      // A copy of this archive under its twin name (next- vs plain) is replaced by this one.
-      const twin = archiveTwin(asset.fileName)
-      if (twin) { const t = new File(dir, twin); if (t.exists) t.delete(); setLocalLevel(twin, null) }
+      // A copy of this archive under another of its names (next- vs plain, hillshade vs terrain) is replaced by this one.
+      for (const twin of archiveTwins(asset.fileName)) { const t = new File(dir, twin); if (t.exists) t.delete(); setLocalLevel(twin, null) }
       // No hash known for these bytes: any earlier record is dropped (it described the replaced file).
       const sidecar = { ...readSidecar() }
       if (entry?.sha256) sidecar[asset.fileName] = entry.sha256
@@ -971,15 +963,15 @@ export function aviationAssets(country: string): OfflineAsset[] {
 
 /** URIs of one kind of per-country file on the device (non-empty), every country, the home country's first. */
 export function cachedCountryFiles(kind: 'hillshade' | 'mef'): string[] {
-  // a hillshade may be stored under its archive twin's name (next- vs plain): one per country, the current name's first
-  const re = kind === 'mef' ? /^([a-z]{2})-mef\.mef$/ : new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?([a-z]{2})-hillshade\\.pmtiles$`)
+  // terrain may be stored under an older name (archiveNames): one per country, the one storedName picks
+  const re = kind === 'mef' ? /^([a-z]{2})-mef\.mef$/ : /^(?:next-)?([a-z]{2})-(?:terrain|hillshade)\.pmtiles$/
   const home = homeCountry()
   const byCc = new Map<string, string>()
   for (const e of getCacheDir().list()) {
     const m = re.exec(e.name)
     if (!m || !(e instanceof File) || (e.size ?? 0) === 0) continue
     const cc = m[1]!
-    if (!byCc.has(cc) || kind === 'mef' || e.name === countryArchiveFile(cc, 'hillshade')) byCc.set(cc, e.uri)
+    if (!byCc.has(cc) || kind === 'mef' || e.name === storedName(countryArchiveFile(cc, 'hillshade'))) byCc.set(cc, e.uri)
   }
   const out = [...byCc].map(([cc, uri]) => ({ cc, uri }))
   return out.sort((a, b) => (a.cc === home ? -1 : b.cc === home ? 1 : a.cc.localeCompare(b.cc))).map(x => x.uri)

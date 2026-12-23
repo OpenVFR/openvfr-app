@@ -307,8 +307,16 @@ download costs no detail online. iOS check pending (staging update): component l
 setters, which aborted iOS on data-driven colours (GeoJSON layers), and the theme has many.
 
 Terrain on native: the offline DEM is one `CompositeDem` (`@open-vfr/shared/terrainDem`) over every downloaded
-country's hillshade archive (home first; a null from one falls through to the next, archives overlap at borders), and
+country's terrain archive (the country the point lies in decides, `demsForPoint`: past its own border an archive's heights
+are made up), and
 the minimum-altitude grids (MEF) are those of the active countries; the MEF file is part of the automatically saved set.
+
+Terrain archive: `<cc>-terrain.pmtiles` (lossless WebP) when the manifest lists it, else the older
+`<cc>-hillshade.pmtiles` (PNG); `countryArchiveFile(cc, 'hillshade')` picks, `archiveNames` finds a stored copy under any
+of the names. Zooms up to 10 are smoothed and only for relief shading; the deepest zoom (11) has real heights, also just
+past the border, and is what every height lookup reads. WebP tiles are decoded by `webpLossless.ts`, plain TypeScript
+because Hermes has neither an image API nor WebAssembly (same speed as the PNG path). Map sources take an archive's depth
+from the manifest (`archiveMaxzoom`), so contours can be published at another depth.
 
 Terrain gaps (both apps, `@open-vfr/shared/virtualRadarCalc`): a route sample with no elevation (the elevation API's
 `null`, a DEM without the tile) is unknown ground, never 0 ft. `fetchTerrainProfile` marks it `noData` with the higher
@@ -333,8 +341,8 @@ Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre glue
   Turning it off removes all of it. There is no style reload.
 - **Terrain:** MapLibre takes one `raster-dem` source, but the DEM archives are per country. The `ovfr-dem://` protocol
   (`terrainDem3d.ts`) answers each tile from the archive of the country under the tile's centre, then any other
-  covering archive, else a flat sea-level tile. The DEM is the hillshade archive (Terrarium, Copernicus GLO-30). It is
-  smoothed for shading and downsampled, so peaks read low: the 3D view says it is not for clearance.
+  covering archive, else a flat sea-level tile. The DEM is the terrain archive (Terrarium, Copernicus GLO-30) up to
+  z10, where it is smoothed for shading, so peaks read low: the 3D view says it is not for clearance.
 - **Airspace volumes:** `planAirspaceMesh` → terrain heights for AGL edges (`groundElevationsM`, batched per DEM tile
   at z9) → `buildAirspaceMesh`. The result is typed arrays: walls, caps and outlines, in mercator offsets from a local
   origin, z in metres. Limits go through `scene3d/limits3d`: GND/SFC below the terrain, AGL on the terrain, FL with
