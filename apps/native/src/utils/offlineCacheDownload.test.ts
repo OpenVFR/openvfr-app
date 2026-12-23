@@ -99,3 +99,25 @@ describe('downloadAssets records the version it downloaded', () => {
     expect(m.deviceAviation().find(d => d.country === 'se')?.cycle).toBe('2601')
   })
 })
+
+describe('an archive the tile host renamed (next-se-basemap -> se-basemap)', () => {
+  const NEXT = 'next-se-basemap.pmtiles', PLAIN = 'se-basemap.pmtiles'
+  const lists = (name: string, sha256: string): void => { manifest = { files: { [name]: { sha256, bytes: V1.byteLength } } } }
+
+  it('the stored copy is current while its content is the published one, outdated after that', async () => {
+    lists(NEXT, 'map-v1')
+    const m = await import('./offlineCache')
+    const basemap = m.assetsFor('se').find(a => a.key === 'basemap')!
+    expect(basemap.fileName).toBe(NEXT)
+    await m.downloadAssets([basemap])
+    lists(PLAIN, 'map-v1')
+    expect(basemap.fileName).toBe(PLAIN)
+    expect(m.isCached(basemap)).toBe(true)
+    expect(m.isStale(basemap)).toBe(false)
+    lists(PLAIN, 'map-v2')
+    expect(m.isStale(basemap)).toBe(true)
+    await m.downloadAssets([basemap])
+    expect(m.isStale(basemap)).toBe(false)
+    expect([...disk.keys()].filter(k => k.endsWith('.pmtiles'))).toEqual([`file:///doc/ovfr-offline/${PLAIN}`])
+  })
+})

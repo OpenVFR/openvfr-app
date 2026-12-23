@@ -651,11 +651,11 @@ export function isStale(asset: OfflineAsset): boolean {
   const manifest = getCachedTileManifest()
   const serverHash = manifest?.files?.[asset.fileName]?.sha256
   if (!serverHash) return false
-  // stored under its archive twin's name: another file than the one published now
-  if (storedName(asset.fileName) !== asset.fileName) return true
-  const sidecar = readSidecar()
-  const localHash = sidecar[asset.fileName]
-  if (!localHash) return false
+  // Stored under its archive twin's name: outdated unless it is known to be the very file published now (the tile host
+  // renamed it; downloading hundreds of MB again would change nothing).
+  const name = storedName(asset.fileName)
+  const localHash = readSidecar()[name]
+  if (!localHash) return name !== asset.fileName
   return localHash !== serverHash
 }
 
