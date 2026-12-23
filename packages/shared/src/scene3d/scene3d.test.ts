@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { limit3d, limitHeightM, flightLevelToAltitudeFt, GROUND_FLOOR_M, UNLIMITED_M, FT_TO_M } from './limits3d'
-import { planAirspaceMesh, buildAirspaceMesh, VOLUME_STRIDE, type VolumeFeature } from './airspaceMesh'
+import { planAirspaceMesh, buildAirspaceMesh, featureNear, VOLUME_STRIDE, type VolumeFeature, type VolumeMeta } from './airspaceMesh'
 import { cameraPose, lerpPose, headingDelta, cameraTrack, metresPerPxAtAircraft, poseCentre, CAMERA_MIN_AGL_M } from './camera3d'
-import { routePath3d, pathRibbon, dropLines, aircraftSymbol, pathCurtain, densifyPath } from './pathMesh'
+import { routePath3d, pointAlongPath, pathRibbon, dropLines, aircraftSymbol, pathCurtain, densifyPath } from './pathMesh'
+import { aerodromeTags, sceneTags } from './sceneTags'
+import { nearestSpots } from './spots'
 import { mercX, mercY, latFromMercY, lngFromMercX, localDistanceM, offsetLngLat } from './mercator'
-import { airspaceVolumes, crossingsAt, distanceToPathM, pathCrossings, volumeStack, volumeTitle } from './pathAirspace'
-import { fadeDistancesM } from './glLayer'
+import { airspaceVolumes, crossingsAt, distanceToPathM, limitsText, pathCrossings, volumeStack, volumeTitle } from './pathAirspace'
+import { fadeDistancesM, Scene3dLayer } from './glLayer'
 import { PmtilesDem } from '../terrainDem'
 import { AIRSPACE_COLORS, airspaceVolumeColor, rgbaUnit } from '../airspaceColors'
 
@@ -114,11 +116,10 @@ describe('airspaceMesh', () => {
     expect(n).toBeGreaterThan(4)
     const ground = new Float32Array(n).map((_, i) => 400 + i)
     const m = buildAirspaceMesh(plan, ground, origin)
-    expect(m.volumes[0]!.approx).toBe(false)
+    expect(m.volumes[0]!.approx).toBe(true) // stands on the smoothed, drawn terrain
     expect(m.volumes[0]!.topM).toBeCloseTo(400 + n - 1 + 2000 * FT_TO_M, 3)
-    // unknown ground → approximate
-    const m2 = buildAirspaceMesh(plan, null, origin)
-    expect(m2.volumes[0]!.approx).toBe(true)
+    // unknown ground: over sea level
+    expect(buildAirspaceMesh(plan, null, origin).volumes[0]!.topM).toBeCloseTo(2000 * FT_TO_M, 3)
   })
 
   it('include() filters features; colours come from the shared palette', () => {
@@ -173,11 +174,6 @@ describe('camera3d', () => {
   it('stays above the ground under the camera', () => {
     expect(cameraPose('chase', ac, { groundAtCameraM: 2500 }).altM).toBe(2500 + CAMERA_MIN_AGL_M)
   })
-  it('zoom scales the distance, within limits', () => {
-    const near = cameraPose('chase', ac, { zoom: 0.5 }), far = cameraPose('chase', ac, { zoom: 5 })
-    expect(localDistanceM(near.lng, near.lat, ac.lng, ac.lat)).toBeCloseTo(700, -1)
-    expect(localDistanceM(far.lng, far.lat, ac.lng, ac.lat)).toBeCloseTo(2800, -1)
-  })
   it('lerp takes the short way round', () => {
     const a = cameraPose('chase', { ...ac, trackDeg: 350 }), b = cameraPose('chase', { ...ac, trackDeg: 10 })
     expect(lerpPose(a, b, 0.5).bearing).toBeCloseTo(0, 6)
@@ -186,7 +182,7 @@ describe('camera3d', () => {
   it('track: GPS when moving, else the last one', () => {
     expect(cameraTrack(80, 123, 10)).toBe(123)
     expect(cameraTrack(1, 300, 10)).toBe(10)
-    expect(cameraTrack(1, 300, null, 45)).toBe(45)
+    expect(cameraTrack(1, 300, null)).toBe(0)
   })
 })
 
@@ -203,7 +199,7 @@ describe('pathMesh', () => {
     const maxFt = Math.max(...pts.map((p) => p.altM / FT_TO_M))
     expect(maxFt).toBeCloseTo(6500, 0)
     // distances never go backwards
-    for (let i = 1; i < pts.length; i++) expect(pts[i]!.distNm!).toBeGreaterThanOrEqual(pts[i - 1]!.distNm!)
+    for (let i = 1; i < pts.length; i++) expect(pts[i]!.at!).toBeGreaterThanOrEqual(pts[i - 1]!.at!)
     // the second turning point is on the route
     expect(pts.some((p) => Math.abs(p.lng - 11.5) < 1e-6 && Math.abs(p.lat - 47.1) < 1e-6)).toBe(true)
   })
@@ -339,7 +335,7 @@ describe('pathAirspace', () => {
     box('CTR', 11.2, 11.4, 'SFC', 0, '4500ft MSL', 4500, 120.1), // the same area, published twice
   ]
   const vols = airspaceVolumes(buildAirspaceMesh(planAirspaceMesh(feats), null, [0, 0]).volumes, feats)
-  const path = (altFt: number) => densifyPath([{ lng: 11, lat: 47.5, altM: altFt * FT_TO_M, distNm: 0 }, { lng: 12, lat: 47.5, altM: altFt * FT_TO_M, distNm: 40 }], 300)
+  const path = (altFt: number) => densifyPath([{ lng: 11, lat: 47.5, altM: altFt * FT_TO_M, at: 0 }, { lng: 12, lat: 47.5, altM: altFt * FT_TO_M, at: 40 }], 300)
 
   it('keeps the outline and the frequency', () => {
     expect(vols.map((v) => v.freq)).toEqual(['120.100', undefined, undefined, '120.100'])
@@ -352,6 +348,8 @@ describe('pathAirspace', () => {
     expect(crossingsAt(c, 0)).toMatchObject({ inside: [], next: { volume: { name: 'CTR' } } })
     expect(crossingsAt(c, 12).inside).toHaveLength(1) // not listed twice
     expect(crossingsAt(c, 12).next).toBeNull()
+    // highest floor first, whatever was entered last
+    expect(crossingsAt(pathCrossings(path(4200), [], vols), 12).inside.map((v) => v.name)).toEqual(['TMA', 'CTR'])
   })
   it('counts the exact floor as inside, and names the next one beyond the current', () => {
     const c = pathCrossings(path(4000), [], vols)
@@ -404,5 +402,98 @@ describe('camera lifted over terrain', () => {
     const along = localDistanceM(pose.lng, pose.lat, c.lng, c.lat)
     expect((Math.atan2(along, pose.altM - c.altM) * 180) / Math.PI).toBeCloseTo(pose.pitch, 1)
     expect(metresPerPxAtAircraft('overview', 500)).toBeGreaterThan(metresPerPxAtAircraft('chase', 500))
+  })
+})
+
+describe('pointAlongPath (route preview position)', () => {
+  const pts = [
+    { lng: 11, lat: 47, altM: 600, at: 0 },
+    { lng: 11.1, lat: 47, altM: 2000, at: 4 },
+    { lng: 11.1, lat: 47, altM: 2500, at: 4 },   // level step at a turning point
+    { lng: 11.1, lat: 47.1, altM: 2500, at: 10 },
+  ]
+  it('interpolates position and altitude', () => {
+    const p = pointAlongPath(pts, 2)!
+    expect(p.lng).toBeCloseTo(11.05, 6)
+    expect(p.altFt).toBeCloseTo(1300 / 0.3048, 3)
+    expect(p.trackDeg).toBeCloseTo(90, 0)
+  })
+  it('after a level step the track is the next leg, not the zero-length step', () => {
+    const p = pointAlongPath(pts, 6)!
+    expect(p.trackDeg).toBeLessThan(5)
+    expect(p.altFt).toBeCloseTo(2500 / 0.3048, 3)
+  })
+  it('clamps to the ends; too short a path gives nothing', () => {
+    expect(pointAlongPath(pts, 99)!.lat).toBeCloseTo(47.1, 6)
+    expect(pointAlongPath([pts[0]!], 0)).toBeNull()
+  })
+})
+
+describe('featureNear', () => {
+  const f: VolumeFeature = { geometry: { type: 'MultiPolygon', coordinates: [[[[11, 47], [11.1, 47], [11.1, 47.1], [11, 47]]], [[[12, 47], [12.1, 47], [12.1, 47.1], [12, 47]]]] } }
+  it('counts every polygon, and the inside of the box', () => {
+    expect(featureNear(f, 12.2, 47.05, 10_000)).toBe(true)
+    expect(featureNear(f, 12.5, 47.05, 10_000)).toBe(false)
+    expect(featureNear(f, 11.5, 47.05, 0)).toBe(true)
+  })
+  it('uses the feature bbox when there is one; no polygon is never near', () => {
+    expect(featureNear({ ...f, bbox: [20, 47, 21, 48] }, 11, 47, 1000)).toBe(false)
+    expect(featureNear({ geometry: { type: 'Point', coordinates: [11, 47] } }, 11, 47, 1e6)).toBe(false)
+  })
+})
+
+describe('nearestSpots', () => {
+  const at = (lng: number, kind = 'tower') => ({ geometry: { type: 'Point', coordinates: [lng, 47] }, properties: { kind } })
+  it('nearest first, each position once, and asks no further than needed', () => {
+    let asked = 0
+    const out = nearestSpots([at(11.3), at(11.1), at(11.1), at(11.2), at(11.4)], { lng: 11, lat: 47 }, 2, (s) => { asked++; return s.lng !== 11.1 })
+    expect(out.map((s) => s.lng)).toEqual([11.2, 11.3])
+    expect(asked).toBe(4) // both at 11.1, 11.2, 11.3: never 11.4
+  })
+})
+
+describe('sceneTags', () => {
+  const vol = (index: number, name: string, type: string, cls: string, lng: number): VolumeMeta => ({
+    index, name, type, cls, lowerText: 'SFC', upperText: '4500ft MSL', lower: limit3d('SFC', 0, null), upper: limit3d('4500ft MSL', 4500, null),
+    bottomM: -Infinity, topM: 1400, approx: false, labelLng: lng, labelLat: 47, bbox: [lng, 47, lng, 47], featureIndex: index,
+  })
+  const ads = aerodromeTags([
+    { geometry: { type: 'Point', coordinates: [11.05, 47] }, properties: { icao: 'LOWI', name: 'INNSBRUCK', type: 'AD', elevation_ft: 1907, towered: true } },
+    { geometry: { type: 'Point', coordinates: [11.01, 47] }, properties: { icao: '', name: 'Meadow', type: 'AD' } },
+    { geometry: { type: 'Point', coordinates: [11.01, 47] }, properties: { icao: 'LOXX', name: 'Hospital', type: 'HP' } },
+  ])
+  const tags = (hot: number[]) => sceneTags({
+    centre: { lng: 11, lat: 47 }, hot: new Set(hot), aerodromes: ads, traffic: [],
+    volumes: [vol(0, 'TMA', 'TMA', 'C', 11), vol(1, 'CTR', 'CTR', 'D', 11.1), vol(2, 'FAR', 'CTR', 'D', 13), vol(3, 'CTR', 'CTR', 'D', 11.1)],
+  }).map((t) => t.title)
+  it('towered aerodromes, then airspace by what restricts, then other fields; no heliports, doubles or far ones', () => {
+    expect(tags([])).toEqual(['LOWI', 'CTR', 'TMA', 'Meadow'])
+  })
+  it('what is being entered comes first, however far', () => {
+    expect(tags([2])[0]).toBe('FAR')
+  })
+  it('limits read the same everywhere', () => {
+    expect(limitsText({ lowerText: '7000ft MSL', upperText: 'FL125', approx: true })).toBe('7000 ft MSL – FL125 ≈')
+    expect(limitsText({ lowerText: '1000 ft AGL', upperText: '2500FT AMSL', approx: false })).toBe('1000 ft AGL – 2500 ft AMSL')
+  })
+})
+
+describe('Scene3dLayer after a lost WebGL context', () => {
+  /** A WebGL stand-in: every call works; uploads are recorded. */
+  const fakeGl = () => {
+    const uploads: number[] = []
+    const gl = new Proxy({}, { get: (_t, k) => (k === 'bufferData' ? (_a: unknown, d: Float32Array) => { uploads.push(d.length) } : typeof k === 'string' && k === k.toUpperCase() ? 1 : () => ({})) })
+    return { gl: gl as WebGL2RenderingContext, uploads }
+  }
+  const map = { triggerRepaint: () => {} } as never
+  it('uploads all geometry again when the same layer is added to the new context', () => {
+    const layer = new Scene3dLayer()
+    layer.setGeometry({ route: new Float32Array(VOLUME_STRIDE * 3) }, [0, 0]) // before it is on the map
+    const first = fakeGl(), second = fakeGl()
+    layer.onAdd(map, first.gl)
+    layer.setGeometry({ airspaceTriangles: new Float32Array(VOLUME_STRIDE * 9), wallVertexCount: 6, aircraft: new Float32Array(0) }, [0, 0])
+    expect(first.uploads).toEqual([3, 6, 3].map((n) => n * VOLUME_STRIDE))
+    layer.onAdd(map, second.gl)
+    expect(second.uploads).toEqual([3, 6, 3].map((n) => n * VOLUME_STRIDE))
   })
 })

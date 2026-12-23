@@ -1,7 +1,7 @@
 /**
  * camera3d — where the 3D camera sits for each view, as plain numbers
  * (position, altitude, heading, pitch) that a renderer turns into its own
- * camera (MapLibre: calculateCameraOptionsFromCameraLngLatAltRotation).
+ * camera (MapLibre: calculateCameraOptionsFromTo, see poseCentre).
  *
  *   chase    behind and above the aircraft, looking along the track
  *   pilot    at the aircraft, looking ahead and slightly down
@@ -13,6 +13,8 @@
 import { offsetLngLat } from './mercator'
 
 export type CameraView3d = 'chase' | 'pilot' | 'overview'
+/** In the order the controls offer them. */
+export const CAMERA_VIEWS = ['chase', 'pilot', 'overview'] as const satisfies readonly CameraView3d[]
 
 export interface CameraPose {
   lng: number
@@ -28,7 +30,7 @@ export interface CameraPose {
 interface ViewParams { backM: number; upM: number; pitch: number }
 
 /**
- * Per view: distance behind, height above the aircraft and the camera pitch. `zoom` (0.5..2) scales distance.
+ * Per view: distance behind, height above the aircraft and the camera pitch.
  * The pitch looks a few degrees above the aircraft, so it sits in the lower part of the picture with the
  * terrain ahead above it (where in-flight panels and alerts cover least).
  */
@@ -47,11 +49,10 @@ const MIN_LIFTED_PITCH = 40
 export function cameraPose(
   view: CameraView3d,
   aircraft: { lng: number; lat: number; altM: number; trackDeg: number },
-  opts: { zoom?: number; groundAtCameraM?: number | null } = {},
+  opts: { groundAtCameraM?: number | null } = {},
 ): CameraPose {
   const p = VIEW_PARAMS[view]
-  const z = Math.min(2, Math.max(0.5, opts.zoom ?? 1))
-  const back = p.backM * z, up = p.upM * z
+  const back = p.backM, up = p.upM
   const [lng, lat] = back > 0 ? offsetLngLat(aircraft.lng, aircraft.lat, aircraft.trackDeg + 180, back) : [aircraft.lng, aircraft.lat]
   let altM = aircraft.altM + up
   const g = opts.groundAtCameraM
@@ -102,9 +103,9 @@ export function lerpPose(a: CameraPose, b: CameraPose, f: number): CameraPose {
 
 /**
  * Track for the camera: the GPS track while moving, else the last one (a
- * stopped aircraft's track is noise), else the route course.
+ * stopped aircraft's track is noise), else north.
  */
-export function cameraTrack(speedKts: number, trackDeg: number, lastTrackDeg: number | null, fallbackDeg = 0): number {
+export function cameraTrack(speedKts: number, trackDeg: number, lastTrackDeg: number | null): number {
   if (speedKts >= 5 && Number.isFinite(trackDeg)) return trackDeg
-  return lastTrackDeg ?? fallbackDeg
+  return lastTrackDeg ?? 0
 }

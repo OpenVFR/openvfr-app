@@ -29,7 +29,8 @@ bar at the bottom, or the 3D button again, to go back to the flat map.
   strongest at the floor and ceiling. A faint line marks every 1,000 ft,
   so you can read heights off a wall.
   - GND or SFC floors meet the ground.
-  - AGL limits follow the terrain.
+  - AGL limits follow the terrain, and are marked ≈: the terrain drawn is
+    generalised.
   - Flight levels are placed with the QNH from the nearest METARs. The note
     at the top shows that QNH. Without one, they are placed on 1013 hPa and
     the note says so. A ≈ after a volume's limits means its height is

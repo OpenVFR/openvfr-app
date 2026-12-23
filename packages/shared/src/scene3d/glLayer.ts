@@ -16,7 +16,7 @@
  */
 import type { CustomLayerInterface, Map as MLMap } from 'maplibre-gl'
 import { VOLUME_STRIDE } from './airspaceMesh'
-import { mercX, mercY } from './mercator'
+import { mercX, mercY, metresPerMercUnit } from './mercator'
 
 /** View depths (m) where airspace starts and has finished fading, then the same for the 1,000 ft wall lines, for a view
  *  centre `centreM` away from the camera. */
@@ -31,7 +31,6 @@ uniform float u_exag;
 uniform vec2 u_band;          // only-my-levels band (m); x > y = off
 uniform float u_hiVol[8];     // volumes being entered / ahead (index, -1 = unused)
 uniform float u_inVol[8];     // volumes the aircraft is in
-uniform float u_selVol;       // tapped / selected volume
 uniform vec4 u_far;           // view depth where airspace starts / has finished fading, and the same for the 1,000 ft lines
 in vec3 a_pos; in vec4 a_col; in float a_t; in float a_vol; in vec2 a_range;
 out vec4 v_col; out float v_t; out float v_emph; out float v_z; out vec2 v_near;
@@ -43,7 +42,6 @@ void main() {
       if (abs(u_hiVol[i] - a_vol) < 0.5) emph = max(emph, 1.0);
       if (abs(u_inVol[i] - a_vol) < 0.5) emph = max(emph, 0.6);
     }
-    if (abs(u_selVol - a_vol) < 0.5) emph = max(emph, 0.8);
     // outside the level band: faded (never hidden: it is still airspace)
     if (u_band.x <= u_band.y && (a_range.x > u_band.y || a_range.y < u_band.x) && emph == 0.0) emph = -1.0;
   }
@@ -78,6 +76,7 @@ void main() {
   fragColor = vec4(c * a, a);
 }`
 
+type Part = 'walls' | 'caps' | 'lines' | 'route' | 'drops' | 'aircraft' | 'masts' | 'traffic' | 'curtain' | 'landmarks' | 'flown' | 'flownCurtain'
 type Gpu = { vao: WebGLVertexArrayObject; buf: WebGLBuffer; count: number; origin: [number, number] }
 
 export interface SceneGeometry {
@@ -104,12 +103,11 @@ export interface SceneStyle {
   band: [number, number] | null
   highlight: number[]
   inside: number[]
-  selected: number
   /** Overall airspace opacity factor (0..1). */
   opacity: number
 }
 
-const DEFAULT_STYLE: SceneStyle = { exaggeration: 1, showCaps: true, band: null, highlight: [], inside: [], selected: -1, opacity: 1 }
+const DEFAULT_STYLE: SceneStyle = { exaggeration: 1, showCaps: true, band: null, highlight: [], inside: [], opacity: 1 }
 
 export class Scene3dLayer implements CustomLayerInterface {
   readonly id: string
@@ -119,21 +117,28 @@ export class Scene3dLayer implements CustomLayerInterface {
   private gl: WebGL2RenderingContext | null = null
   private prog: WebGLProgram | null = null
   private loc: Record<string, WebGLUniformLocation | null> = {}
-  private gpu: Partial<Record<'walls' | 'caps' | 'lines' | 'route' | 'drops' | 'aircraft' | 'masts' | 'traffic' | 'curtain' | 'landmarks' | 'flown' | 'flownCurtain', Gpu>> = {}
+  private gpu: Partial<Record<Part, Gpu>> = {}
+  /** What is drawn, kept so that the layer can be added again after a lost WebGL context (onAdd uploads it). */
+  private data: Partial<Record<Part, { a: Float32Array; origin: [number, number] }>> = {}
   private style: SceneStyle = { ...DEFAULT_STYLE }
+
+  /** Volume indices for the shader, -1 = unused; filled by setStyle. */
+  private readonly hi = new Float32Array(8).fill(-1)
+  private readonly inside = new Float32Array(8).fill(-1)
+  private readonly matrix = new Float32Array(16)
 
   constructor(id = 'scene3d') { this.id = id }
 
   /** Camera of the last frame drawn, for placing screen labels at a 3D point (see project()). */
-  private lastFrame: { M: number[]; ws: number; exag: number } | null = null
+  private readonly lastFrame = { drawn: false, M: new Float64Array(16), ws: 1, exag: 1 }
 
   /**
    * Screen position (CSS px) of a point at altitude `altM` (m AMSL) in the last
    * frame drawn, or null when it is behind the camera / off screen.
    */
-  project(lng: number, lat: number, altM: number, mercX: (l: number) => number, mercY: (l: number) => number): { x: number; y: number; depth: number } | null {
+  project(lng: number, lat: number, altM: number): { x: number; y: number; depth: number } | null {
     const f = this.lastFrame, map = this.map
-    if (!f || !map) return null
+    if (!f.drawn || !map) return null
     const v = [mercX(lng) * f.ws, mercY(lat) * f.ws, altM * f.exag, 1]
     const c = [0, 1, 2, 3].map((r) => f.M[r]! * v[0]! + f.M[4 + r]! * v[1]! + f.M[8 + r]! * v[2]! + f.M[12 + r]! * v[3]!)
     if (c[3]! <= 0) return null
@@ -158,23 +163,21 @@ export class Scene3dLayer implements CustomLayerInterface {
     gl.linkProgram(p)
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`scene3d program: ${gl.getProgramInfoLog(p) ?? ''}`)
     this.prog = p
-    for (const n of ['u_matrix', 'u_exag', 'u_band', 'u_hiVol', 'u_inVol', 'u_selVol', 'u_far', 'u_alpha', 'u_mode']) this.loc[n] = gl.getUniformLocation(p, n)
-    // Re-upload whatever was set before the layer was added.
-    const pending = this.pending
-    this.pending = null
-    if (pending) this.setGeometry(pending.geom, pending.origin)
+    for (const n of ['u_matrix', 'u_exag', 'u_band', 'u_hiVol', 'u_inVol', 'u_far', 'u_alpha', 'u_mode']) this.loc[n] = gl.getUniformLocation(p, n)
+    // Everything set so far: before the layer was added, or in a context that was lost (its buffers are gone with it).
+    this.gpu = {}
+    for (const k of Object.keys(this.data) as Part[]) this.upload(k)
   }
 
   onRemove(_map: MLMap, gl: WebGL2RenderingContext): void {
-    for (const k of Object.keys(this.gpu) as (keyof typeof this.gpu)[]) this.free(gl, this.gpu[k])
+    for (const k of Object.keys(this.gpu) as Part[]) this.free(gl, this.gpu[k])
     this.gpu = {}
     if (this.prog) gl.deleteProgram(this.prog)
     this.prog = null
     this.gl = null
     this.map = null
+    this.lastFrame.drawn = false
   }
-
-  private pending: { geom: SceneGeometry; origin: [number, number] } | null = null
 
   private free(gl: WebGL2RenderingContext, g: Gpu | undefined) {
     if (!g) return
@@ -182,18 +185,17 @@ export class Scene3dLayer implements CustomLayerInterface {
     gl.deleteVertexArray(g.vao)
   }
 
-  private uploadOrigin: [number, number] = [0, 0]
-
-  private upload(data: Float32Array, from = 0, count?: number): Gpu | undefined {
-    const gl = this.gl, p = this.prog
-    if (!gl || !p) return undefined
-    const n = count ?? data.length / VOLUME_STRIDE - from
-    if (n <= 0) return undefined
+  private upload(part: Part): void {
+    const gl = this.gl, p = this.prog, d = this.data[part]
+    if (!gl || !p) return
+    this.free(gl, this.gpu[part])
+    delete this.gpu[part]
+    if (!d || d.a.length === 0) return
     const vao = gl.createVertexArray()!
     gl.bindVertexArray(vao)
     const buf = gl.createBuffer()!
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
-    gl.bufferData(gl.ARRAY_BUFFER, data.subarray(from * VOLUME_STRIDE, (from + n) * VOLUME_STRIDE), gl.STATIC_DRAW)
+    gl.bufferData(gl.ARRAY_BUFFER, d.a, gl.STATIC_DRAW)
     const S = VOLUME_STRIDE * 4
     const attr = (name: string, size: number, offset: number) => {
       const l = gl.getAttribLocation(p, name)
@@ -203,7 +205,7 @@ export class Scene3dLayer implements CustomLayerInterface {
     }
     attr('a_pos', 3, 0); attr('a_col', 4, 3); attr('a_t', 1, 7); attr('a_vol', 1, 8); attr('a_range', 2, 9)
     gl.bindVertexArray(null)
-    return { vao, buf, count: n, origin: this.uploadOrigin }
+    this.gpu[part] = { vao, buf, count: d.a.length / VOLUME_STRIDE, origin: d.origin }
   }
 
   /**
@@ -212,35 +214,30 @@ export class Scene3dLayer implements CustomLayerInterface {
    * airspace.
    */
   setGeometry(geom: SceneGeometry, origin: [number, number]): void {
-    if (!this.gl) {
-      const prev = this.pending?.geom ?? {}
-      this.pending = { geom: { ...prev, ...geom }, origin }
-      return
+    const { airspaceTriangles: tris, wallVertexCount, airspaceLines, ...rest } = geom
+    const parts: Partial<Record<Part, Float32Array>> = { ...rest }
+    if (tris) {
+      const walls = (wallVertexCount ?? tris.length / VOLUME_STRIDE) * VOLUME_STRIDE
+      parts.walls = tris.subarray(0, walls)
+      parts.caps = tris.subarray(walls)
     }
-    const gl = this.gl
-    // Each buffer keeps the origin it was built around, so parts rebuilt at different times never shift.
-    this.uploadOrigin = [origin[0], origin[1]]
-    const replace = (key: keyof typeof this.gpu, g: Gpu | undefined) => { this.free(gl, this.gpu[key]); this.gpu[key] = g }
-    if (geom.airspaceTriangles) {
-      const wc = geom.wallVertexCount ?? geom.airspaceTriangles.length / VOLUME_STRIDE
-      replace('walls', this.upload(geom.airspaceTriangles, 0, wc))
-      replace('caps', this.upload(geom.airspaceTriangles, wc))
+    if (airspaceLines) parts.lines = airspaceLines
+    for (const k of Object.keys(parts) as Part[]) {
+      const a = parts[k]
+      if (!a) continue
+      // Each part keeps the origin it was built around, so parts rebuilt at different times never shift.
+      this.data[k] = { a, origin: [origin[0], origin[1]] }
+      this.upload(k)
     }
-    if (geom.airspaceLines) replace('lines', this.upload(geom.airspaceLines))
-    if (geom.route) replace('route', this.upload(geom.route))
-    if (geom.drops) replace('drops', this.upload(geom.drops))
-    if (geom.aircraft) replace('aircraft', this.upload(geom.aircraft))
-    if (geom.masts) replace('masts', this.upload(geom.masts))
-    if (geom.traffic) replace('traffic', this.upload(geom.traffic))
-    if (geom.curtain) replace('curtain', this.upload(geom.curtain))
-    if (geom.landmarks) replace('landmarks', this.upload(geom.landmarks))
-    if (geom.flown) replace('flown', this.upload(geom.flown))
-    if (geom.flownCurtain) replace('flownCurtain', this.upload(geom.flownCurtain))
     this.map?.triggerRepaint()
   }
 
   setStyle(s: Partial<SceneStyle>): void {
     this.style = { ...this.style, ...s }
+    for (let i = 0; i < 8; i++) {
+      this.hi[i] = this.style.highlight[i] ?? -1
+      this.inside[i] = this.style.inside[i] ?? -1
+    }
     this.map?.triggerRepaint()
   }
 
@@ -249,8 +246,9 @@ export class Scene3dLayer implements CustomLayerInterface {
     if (!p || !map) return
     const M = options.modelViewProjectionMatrix
     const ws = 512 * Math.pow(2, map.getZoom())
-    this.lastFrame = { M: Array.from(M), ws, exag: this.style.exaggeration }
-    const m = new Float32Array(16)
+    const frame = this.lastFrame
+    frame.M.set(M); frame.ws = ws; frame.exag = this.style.exaggeration; frame.drawn = true
+    const m = this.matrix
     let mo: [number, number] | null = null
     const setOrigin = (o: [number, number]) => {
       if (mo && mo[0] === o[0] && mo[1] === o[1]) return
@@ -268,14 +266,12 @@ export class Scene3dLayer implements CustomLayerInterface {
     gl.useProgram(p)
     gl.uniform1f(this.loc.u_exag!, st.exaggeration)
     gl.uniform2f(this.loc.u_band!, st.band ? st.band[0] : 1, st.band ? st.band[1] : 0)
-    const pad8 = (a: number[]) => { const o = new Float32Array(8).fill(-1); a.slice(0, 8).forEach((v, i) => { o[i] = v }); return o }
-    gl.uniform1fv(this.loc.u_hiVol!, pad8(st.highlight))
-    gl.uniform1fv(this.loc.u_inVol!, pad8(st.inside))
-    gl.uniform1f(this.loc.u_selVol!, st.selected)
+    gl.uniform1fv(this.loc.u_hiVol!, this.hi)
+    gl.uniform1fv(this.loc.u_inVol!, this.inside)
     // Clip-space w is the view depth in world pixels. Zoomed out, the camera itself is far away: the distances grow
     // with the depth of the view centre, so what the user looks at never fades.
     const c = map.getCenter()
-    const mPerPx = 40075016.686 * Math.cos((c.lat * Math.PI) / 180) / ws
+    const mPerPx = metresPerMercUnit(c.lat) / ws
     const centreM = Math.max(0, M[3]! * mercX(c.lng) * ws + M[7]! * mercY(c.lat) * ws + M[15]!) * mPerPx
     const f = fadeDistancesM(centreM)
     gl.uniform4f(this.loc.u_far!, f[0] / mPerPx, f[1] / mPerPx, f[2] / mPerPx, f[3] / mPerPx)

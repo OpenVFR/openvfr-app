@@ -1,41 +1,42 @@
 /**
- * One seamless 3D terrain over every country's DEM archive, for MapLibre GL JS
- * (web map, native app's 3D view).
+ * One seamless 3D terrain over every country's DEM archive, for MapLibre GL JS.
  *
  * MapLibre takes ONE raster-dem source for 3D terrain, but the DEM is
- * published per country (`<cc>-hillshade.pmtiles`, a bounding rectangle each,
- * overlapping at borders). A custom protocol answers each terrain tile from
- * the first archive that has it: the archive of the country under the tile's
- * centre, then any other covering archive. A tile no archive has is answered
- * with a flat sea-level tile (never an error: an errored DEM tile leaves a
- * hole in the terrain mesh).
+ * published per country (`<cc>-terrain.pmtiles` or `<cc>-hillshade.pmtiles`,
+ * a bounding rectangle each, overlapping at borders). A custom protocol
+ * answers each terrain tile from the first archive that has it: the archive of
+ * the country under the tile's centre, then any other covering archive (its
+ * made-up fill past the border: smooth, which is all a drawn landscape needs).
+ * A tile no archive has is answered with a flat sea-level tile (an error would
+ * leave a hole in the terrain mesh); a tile that could not be READ is an error,
+ * so that MapLibre draws the coarser parent and asks again, never sea level.
  *
- * Reads go through pmtiles' FetchSource (HTTP Range; it refuses a 200 that
- * ignores Range, see AGENTS.md). The caller supplies the archive URLs
+ * Reads go through a pmtiles Source (HTTP Range; FetchSource refuses a 200
+ * that ignores Range, see AGENTS.md). The caller supplies the archive URLs
  * (versioned, with the tile key where needed) and MapLibre's addProtocol.
  * The same archives answer point lookups for AGL airspace limits
- * (`groundElevationsM`), batched per tile.
+ * (`groundElevationsM`): there a height must be real, so the country decides
+ * (demsForPoint) and unknown ground stays unknown.
  */
-import { PMTiles, FetchSource, type Source } from 'pmtiles'
-import { PmtilesDem, isDemTileType } from '../terrainDem'
+import { FetchSource, type Source } from 'pmtiles'
+import { PmtilesDem, elevationsByCountryM } from '../terrainDem'
 import { countryAt } from '../countryShapes'
 
 /** Finest zoom every DEM archive has (some have z11; z10 is ~100 m/px, plenty for a draped 3D view). */
 export const DEM_MAX_ZOOM = 10
-/** Zoom for AGL wall heights (~300 m/px at 47°N, finer than the 500 m wall edges; half the tiles of z10). */
+/**
+ * Zoom of the heights under AGL limits and curtains (~300 m/px at 47°N; half the tiles of z10). These are the smoothed
+ * heights, on purpose: the terrain drawn is smoothed too (z10 at most), and walls must stand on what is drawn; real
+ * heights (z11) would mean sixteen times the tiles for one view. Volumes placed with them are marked approximate
+ * (airspaceMesh). Nothing that warns a pilot uses them.
+ */
 export const DEM_SAMPLE_ZOOM = 9
+/** Decoded tiles kept per archive (128 KB each, freed by release()): one airspace build needs 25-50. */
+const TILE_CACHE = 64
 /** Coarsest zoom every DEM archive has. */
 export const DEM_MIN_ZOOM = 5
 
 export interface DemArchiveRef { cc: string; url: string }
-
-interface Archive {
-  cc: string
-  url: string
-  pm: PMTiles
-  dem: PmtilesDem
-  header: Promise<{ minLon: number; minLat: number; maxLon: number; maxLat: number } | null>
-}
 
 type AddProtocol = (
   name: string,
@@ -58,13 +59,15 @@ let flatTile: Promise<ArrayBuffer> | null = null
 /** A 256×256 Terrarium PNG at 0 m (RGB 128,0,0). */
 function flatPng(): Promise<ArrayBuffer> {
   if (!flatTile) {
-    flatTile = (async () => {
+    const mine = (async () => {
       const c = new OffscreenCanvas(256, 256)
       const ctx = c.getContext('2d')!
       ctx.fillStyle = 'rgb(128,0,0)'
       ctx.fillRect(0, 0, 256, 256)
       return (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()
     })()
+    flatTile = mine
+    mine.catch(() => { if (flatTile === mine) flatTile = null }) // not remembered: the next tile tries again
   }
   return flatTile
 }
@@ -76,39 +79,18 @@ function flatPng(): Promise<ArrayBuffer> {
 export function createSceneDem(
   protocol: string,
   archives: () => readonly DemArchiveRef[],
-  /** How an archive is read (default: HTTP Range from the browser; the native app reads through its own fetch). */
+  /** How an archive is read (default: plain HTTP Range; the web app adds its retries, tests a file in memory). */
   makeSource: (url: string) => Source = (url) => new FetchSource(url),
 ) {
-  let cache = new Map<string, Archive>()
+  let cache = new Map<string, { url: string; dem: PmtilesDem }>()
 
-  const archiveOf = (ref: DemArchiveRef): Archive => {
+  const demOf = (ref: DemArchiveRef): PmtilesDem => {
     const have = cache.get(ref.cc)
-    if (have && have.url === ref.url) return have
-    const pm = new PMTiles(makeSource(ref.url))
-    const a: Archive = {
-      cc: ref.cc, url: ref.url, pm,
-      dem: new PmtilesDem(makeSource(ref.url), { cacheSize: 24 }),
-      header: pm.getHeader().then(
-        (h) => (isDemTileType(h.tileType) ? { minLon: h.minLon, minLat: h.minLat, maxLon: h.maxLon, maxLat: h.maxLat } : null),
-        () => null,
-      ),
-    }
-    cache.set(ref.cc, a)
-    return a
-  }
-
-  /** Archives to try for a point: the country there first, then every other whose rectangle covers it. */
-  const candidates = async (lng: number, lat: number): Promise<Archive[]> => {
-    const refs = archives()
-    const here = countryAt(lat, lng)
-    const ordered = [...refs].sort((a, b) => (a.cc === here ? -1 : b.cc === here ? 1 : 0))
-    const out: Archive[] = []
-    for (const r of ordered) {
-      const a = archiveOf(r)
-      const h = await a.header
-      if (h && lng >= h.minLon && lng <= h.maxLon && lat >= h.minLat && lat <= h.maxLat) out.push(a)
-    }
-    return out
+    if (have?.url === ref.url) return have.dem
+    // Never `realAbroad` here: that holds for a terrain archive's deepest zoom only, and DEM_SAMPLE_ZOOM is above it.
+    const dem = new PmtilesDem(makeSource(ref.url), { cacheSize: TILE_CACHE, country: ref.cc })
+    cache.set(ref.cc, { url: ref.url, dem })
+    return dem
   }
 
   let registered = false
@@ -123,16 +105,22 @@ export function createSceneDem(
         if (!m) throw new Error(`bad dem url ${params.url}`)
         const z = Number(m[1]), x = Number(m[2]), y = Number(m[3])
         const [lng, lat] = tileCentre(z, x, y)
-        for (const a of await candidates(lng, lat)) {
+        const here = countryAt(lat, lng)
+        const dems = archives().map(demOf).sort((a, b) => Number(b.country === here) - Number(a.country === here))
+        let failure: unknown = null
+        for (const dem of dems) {
           if (abort.signal.aborted) throw new DOMException('aborted', 'AbortError')
           try {
-            const t = await a.pm.getZxy(z, x, y, abort.signal)
-            if (t?.data) return { data: t.data }
+            const data = (await dem.covers(lat, lng)) ? await dem.rawTile(z, x, y, abort.signal) : null
+            if (data) return { data }
           } catch (err) {
             if (abort.signal.aborted) throw err
-            // one archive failing (network blip) falls through to the next, then to flat
+            failure ??= err
+            // The country's own terrain could not be read: a neighbour only has made-up heights for it.
+            if (dem.country === here) break
           }
         }
+        if (failure) throw failure
         return { data: await flatPng() }
       })
     },
@@ -152,36 +140,10 @@ export function createSceneDem(
       }
     },
 
-    /**
-     * Terrain heights (m AMSL) of many points (lng, lat pairs), NaN where no
-     * archive has a value. An archive continues its terrain past the border
-     * only as a fade-out, so a point is first asked of the archive of the
-     * country it lies in; whatever is left of any archive covering it.
-     */
-    async groundElevationsM(lngLat: ArrayLike<number>, signal?: AbortSignal): Promise<Float32Array> {
-      const n = Math.floor(lngLat.length / 2)
-      const out = new Float32Array(n).fill(NaN)
-      if (n === 0) return out
-      const refs = archives()
-      const home = new Array<string | null>(n)
-      for (let i = 0; i < n; i++) home[i] = countryAt(lngLat[2 * i + 1]!, lngLat[2 * i]!)
-      const ask = async (ref: DemArchiveRef, pick: (i: number) => boolean) => {
-        const todo: number[] = []
-        const pts: number[] = []
-        for (let i = 0; i < n; i++) if (Number.isNaN(out[i]!) && pick(i)) { todo.push(i); pts.push(lngLat[2 * i]!, lngLat[2 * i + 1]!) }
-        if (todo.length === 0) return
-        const a = archiveOf(ref)
-        if (!(await a.header)) return
-        const v = await a.dem.elevationsM(pts, { maxZoom: DEM_SAMPLE_ZOOM, concurrency: 6, signal }).catch(() => null)
-        if (!v) return
-        todo.forEach((i, k) => { const e = v[k]!; if (Number.isFinite(e)) out[i] = e })
-      }
-      await Promise.all(refs.map((r) => ask(r, (i) => home[i] === r.cc)))
-      for (const r of refs) {
-        if (signal?.aborted) break
-        await ask(r, () => true)
-      }
-      return out
+    /** Terrain heights (m AMSL, smoothed: see DEM_SAMPLE_ZOOM) of many points (lng, lat pairs), NaN where unknown: no
+     *  archive of the country there, or not readable. */
+    groundElevationsM(lngLat: ArrayLike<number>, signal?: AbortSignal): Promise<Float32Array> {
+      return elevationsByCountryM(archives().map(demOf), lngLat, { maxZoom: DEM_SAMPLE_ZOOM, concurrency: 6, signal })
     },
 
     /** Drop cached archives (frees memory on leaving 3D). */

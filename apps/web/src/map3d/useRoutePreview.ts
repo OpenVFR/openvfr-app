@@ -7,25 +7,21 @@
  * does nothing.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { routePath3d, pointAlongPath, type Path3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
+import { pointAlongPath, type Path3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
-import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
-import type { LegOverride } from '@open-vfr/shared/types'
 import type { Player3d } from './player'
 
-export { pointAlongPath as pointAlong }
 export const PREVIEW_SPEEDS = [1, 5, 20] as const
 export type PreviewSpeed = (typeof PREVIEW_SPEEDS)[number]
 const PREVIEW_HZ = 8
 
 export interface RoutePreview {
-  /** The planned path (stable while the route is unchanged). */
-  path: readonly Path3dPoint[]
   position: GpsPosition | null
   playing: boolean
   /** NM along the route. */
   distNm: number
   totalNm: number
+  cruiseKts: number
   speed: PreviewSpeed
   play: () => void
   pause: () => void
@@ -37,27 +33,26 @@ export interface RoutePreview {
 /** The preview as the generic player the 3D controls show. */
 export function routePreviewPlayer(p: RoutePreview): Player3d {
   return {
-    kind: 'route', position: p.position, playing: p.playing, active: !!p.position,
+    position: p.position, playing: p.playing, active: !!p.position,
     value: p.distNm, max: Math.max(0.1, p.totalNm), step: 0.1,
     valueLabel: `${Math.round(p.distNm)} / ${Math.round(p.totalNm)} NM`,
-    speedLabel: `${p.speed}×`, playLabel: 'Fly the planned route in 3D',
+    speedLabel: `${p.speed}×`,
+    labels: {
+      play: 'Play route preview', hint: 'Fly the planned route in 3D', pause: 'Pause route preview', stop: 'Stop route preview',
+      position: 'Position along the route',
+    },
+    aheadLabel: (at) => {
+      const nm = at - p.distNm
+      return `${nm.toFixed(1)} NM · ${Math.max(1, Math.round((nm / p.cruiseKts) * 60))} min`
+    },
     play: p.play, pause: p.pause, stop: p.stop, seek: p.seek,
     nextSpeed: () => p.setSpeed(PREVIEW_SPEEDS[(PREVIEW_SPEEDS.indexOf(p.speed) + 1) % PREVIEW_SPEEDS.length]!),
   }
 }
 
-export function useRoutePreview(
-  waypoints: readonly RouteWaypoint[],
-  legOverrides: readonly LegOverride[],
-  defaultAltFt: number,
-  cruiseKts: number,
-  enabled: boolean,
-): RoutePreview {
-  // keyed by content: a sync that hands back an equal route as new arrays must not restart the preview
-  const key = enabled ? JSON.stringify([waypoints.map((w) => [w.lng, w.lat, w.elevationFt ?? null]), legOverrides.map((o) => o?.altFt ?? null), defaultAltFt]) : ''
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const pts = useMemo(() => (enabled ? routePath3d(waypoints, legOverrides, defaultAltFt) : []), [key])
-  const totalNm = pts.length ? pts[pts.length - 1]!.distNm ?? 0 : 0
+/** `path`: the route at its planned altitudes (plannedRoute.ts), the same array while it is unchanged; empty = no preview. */
+export function useRoutePreview(path: readonly Path3dPoint[], cruiseKts: number): RoutePreview {
+  const totalNm = path[path.length - 1]?.at ?? 0
   const [state, setState] = useState<{ on: boolean; playing: boolean; d: number }>({ on: false, playing: false, d: 0 })
   const [speed, setSpeed] = useState<PreviewSpeed>(5)
   const speedRef = useRef(speed)
@@ -75,17 +70,19 @@ export function useRoutePreview(
   }, [state.playing, totalNm, cruiseKts])
 
   // A changed route or leaving 3D ends the preview.
-  useEffect(() => { setState({ on: false, playing: false, d: 0 }) }, [pts])
+  useEffect(() => { setState({ on: false, playing: false, d: 0 }) }, [path])
 
-  const p = state.on ? pointAlongPath(pts, state.d) : null
-  const position: GpsPosition | null = p ? { lat: p.lat, lng: p.lng, altFt: p.altFt, speedKts: cruiseKts, trackDeg: p.trackDeg, accuracy: 0 } : null
+  const position = useMemo<GpsPosition | null>(() => {
+    const p = state.on ? pointAlongPath(path, state.d) : null
+    return p ? { lat: p.lat, lng: p.lng, altFt: p.altFt, speedKts: cruiseKts, trackDeg: p.trackDeg, accuracy: 0 } : null
+  }, [path, state.on, state.d, cruiseKts])
 
   return {
-    path: pts,
     position,
     playing: state.playing,
     distNm: state.d,
     totalNm,
+    cruiseKts,
     speed,
     play: useCallback(() => setState((s) => ({ on: true, playing: true, d: s.d >= totalNm ? 0 : s.d })), [totalNm]),
     pause: useCallback(() => setState((s) => ({ ...s, playing: false })), []),

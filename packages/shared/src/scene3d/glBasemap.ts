@@ -20,11 +20,13 @@ export const BUILDINGS_MINZOOM = 12
 const DEFAULT_BUILDING_M = 8
 
 function basemapSources(map: MLMap): string[] {
-  return Object.keys(map.getStyle()?.sources ?? {}).filter((k) => k.startsWith(SOURCE_PREFIX))
+  // from the layers: getStyle() would serialise the whole style for this
+  const ids = map.getLayersOrder().map((id) => map.getLayer(id)?.source).filter((s): s is string => !!s?.startsWith(SOURCE_PREFIX))
+  return [...new Set(ids)]
 }
 
 function firstAviationLayer(map: MLMap): string | undefined {
-  return (map.getStyle()?.layers ?? []).find((l) => l.id.startsWith('airspace-'))?.id
+  return map.getLayersOrder().find((id) => id.startsWith('airspace-'))
 }
 
 export function ensureBasemap3d(map: MLMap, opts: { buildings: boolean; peaks: boolean; satellite?: boolean }): void {
@@ -79,7 +81,7 @@ export function ensureBasemap3d(map: MLMap, opts: { buildings: boolean; peaks: b
 }
 
 export function removeBasemap3d(map: MLMap): void {
-  for (const l of map.getStyle()?.layers ?? []) {
-    if (l.id.startsWith(BUILDINGS_PREFIX) || l.id.startsWith(PEAK_DOT_PREFIX) || l.id.startsWith(PEAK_LABEL_PREFIX)) map.removeLayer(l.id)
+  for (const id of map.getLayersOrder()) {
+    if (id.startsWith(BUILDINGS_PREFIX) || id.startsWith(PEAK_DOT_PREFIX) || id.startsWith(PEAK_LABEL_PREFIX)) map.removeLayer(id)
   }
 }

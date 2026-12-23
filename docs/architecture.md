@@ -312,7 +312,7 @@ are made up), and
 the minimum-altitude grids (MEF) are those of the active countries; the MEF file is part of the automatically saved set.
 
 Terrain archive: `<cc>-terrain.pmtiles` (lossless WebP) when the manifest lists it, else the older
-`<cc>-hillshade.pmtiles` (PNG); `countryArchiveFile(cc, 'hillshade')` picks, `archiveNames` finds a stored copy under any
+`<cc>-hillshade.pmtiles` (PNG); `countryTerrainFile(cc)` picks, `archiveNames` finds a stored copy under any
 of the names. Zooms up to 10 are smoothed and only for relief shading; the deepest zoom (11) has real heights, also just
 past the border, and is what every height lookup reads. WebP tiles are decoded by `webpLossless.ts`, plain TypeScript
 because Hermes has neither an image API nor WebAssembly (same speed as the PNG path). Map sources take an archive's depth
@@ -336,15 +336,21 @@ The `pois` layer in Protomaps v4 (wind turbines, churches, towers…) starts at 
 Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre glue) and `packages/shared/src/scene3d/`
 (pure geometry, unit-tested, ready for a native renderer).
 
-- **Turning it on** (`useScene3d`): `setTerrain` + `setSky` + a raised `maxPitch`, its own DEM source and relief layer,
-  basemap extras (`basemap3d.ts`) and one custom WebGL2 layer (`Scene3dLayer`). Everything goes through the runtime API.
-  Turning it off removes all of it. There is no style reload.
+- **Parts** (`apps/web/src/map3d/`): `useScene3d` holds what is shared (one `Scene3dLayer`, focus point, zoom and data
+  steps) and composes one hook per job: `useSceneLifecycle`, `useAirspaceVolumes`, `usePathGeometry`, `useSceneObstacles`,
+  `useSceneTags`, `useFollowCamera`. What needs no map is pure and tested in `packages/shared/src/scene3d/`.
+- **Turning it on** (`useSceneLifecycle`): `setTerrain` + `setSky` + a raised `maxPitch`, its own DEM source and relief
+  layer, basemap extras (`glBasemap.ts`) and one custom WebGL2 layer (`Scene3dLayer`). Everything goes through the runtime
+  API. Turning it off removes all of it, each step on its own, and puts the bearing back. There is no style reload. After
+  a lost WebGL context the same layer object is added again: it keeps its geometry and uploads it.
 - **Terrain:** MapLibre takes one `raster-dem` source, but the DEM archives are per country. The `ovfr-dem://` protocol
-  (`terrainDem3d.ts`) answers each tile from the archive of the country under the tile's centre, then any other
-  covering archive, else a flat sea-level tile. The DEM is the terrain archive (Terrarium, Copernicus GLO-30) up to
-  z10, where it is smoothed for shading, so peaks read low: the 3D view says it is not for clearance.
-- **Airspace volumes:** `planAirspaceMesh` → terrain heights for AGL edges (`groundElevationsM`, batched per DEM tile
-  at z9) → `buildAirspaceMesh`. The result is typed arrays: walls, caps and outlines, in mercator offsets from a local
+  (`scene3d/glDem.ts`) answers each tile from the archive of the country under the tile's centre, then any other
+  covering archive, else a flat sea-level tile; a tile that could not be read is an error (MapLibre then draws its parent),
+  never sea level. The DEM is the terrain archive (Terrarium, Copernicus GLO-30) up to z10, where it is smoothed for
+  shading, so peaks read low: the 3D view says it is not for clearance. MapLibre's `queryTerrainElevation` answers 0 where
+  no tile has loaded: use `terrainHeightM` (`sceneMap.ts`).
+- **Airspace volumes:** `planAirspaceMesh` → terrain heights for AGL edges (`groundElevationsM`: the country's own
+  archive only, z9, smoothed like the drawn terrain, so these volumes are marked approximate) → `buildAirspaceMesh`. The result is typed arrays: walls, caps and outlines, in mercator offsets from a local
   origin, z in metres. Limits go through `scene3d/limits3d`: GND/SFC below the terrain, AGL on the terrain, FL with
   the QNH (`useQnhNear`, METARs of the nearest aerodromes, else 1013 hPa and marked approximate). The 2D layers' own
   filters decide which polygons are drawn (`airspaceFilter3d.ts` evaluates `AIRSPACE_BASE_FILTERS` with the style-spec's

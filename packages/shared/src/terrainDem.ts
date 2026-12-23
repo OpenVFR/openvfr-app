@@ -214,6 +214,23 @@ export class PmtilesDem implements ElevationLookup {
     await this.getHeader()
   }
 
+  /** One read through the archive. pmtiles keeps a failed header or directory read for good, so after a failure the next
+   *  read starts with a fresh instance. */
+  private async read(z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {
+    const pm = this.pm
+    try {
+      return (await pm.getZxy(z, x, y, signal))?.data ?? null
+    } catch (err) {
+      if (!signal?.aborted && this.pm === pm) this.pm = new PMTiles(this.source)
+      throw err
+    }
+  }
+
+  /** The tile as stored (PNG / WebP), for a map that decodes it itself; null when the archive has none there. */
+  async rawTile(z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {
+    return isDemTileType((await this.getHeader()).tileType) ? this.read(z, x, y, signal) : null
+  }
+
   private async tile(z: number, x: number, y: number): Promise<Int16Array | null> {
     const key = `${z}/${x}/${y}`
     const hit = this.cache.get(key)
@@ -226,8 +243,8 @@ export class PmtilesDem implements ElevationLookup {
     if (inflight) return inflight
     const p = (async () => {
       try {
-        const res = await this.pm.getZxy(z, x, y)
-        const dem = res ? decodeTerrariumTile(new Uint8Array(res.data)) : null
+        const data = await this.read(z, x, y)
+        const dem = data ? decodeTerrariumTile(new Uint8Array(data)) : null
         this.cache.set(key, dem)
         while (this.cache.size > this.cacheSize) {
           const oldest = this.cache.keys().next().value
@@ -333,6 +350,36 @@ export function* demsForPoint<T extends { readonly country?: string; readonly re
     if (!here) for (const d of rest) if (!d.realAbroad && !near.includes(d.country!)) yield d
   }
   for (const d of dems) if (!d.country) yield d
+}
+
+/**
+ * Heights (m) of many points (lng, lat pairs), each from the archive that is real there (demsForPoint, in its order until
+ * one has a value); NaN where none is. An archive that cannot be read counts as having no value.
+ */
+export async function elevationsByCountryM(
+  dems: readonly PmtilesDem[], lngLat: ArrayLike<number>,
+  opts: { maxZoom?: number; concurrency?: number; signal?: AbortSignal } = {},
+): Promise<Float32Array> {
+  const n = Math.floor(lngLat.length / 2)
+  const out = new Float32Array(n).fill(NaN)
+  const order = Array.from({ length: n }, (_, i) => demsForPoint(dems, lngLat[2 * i + 1]!, lngLat[2 * i]!))
+  let open = Array.from({ length: n }, (_, i) => i)
+  while (open.length > 0 && !opts.signal?.aborted) {
+    const asked = new Map<PmtilesDem, number[]>()
+    for (const i of open) {
+      const dem = order[i]!.next()
+      if (dem.done) continue
+      const list = asked.get(dem.value)
+      if (list) list.push(i); else asked.set(dem.value, [i])
+    }
+    open = []
+    await Promise.all([...asked].map(async ([dem, idx]) => {
+      const v = await dem.elevationsM(idx.flatMap((i) => [lngLat[2 * i]!, lngLat[2 * i + 1]!]), opts)
+        .catch((err) => { console.warn(`[terrainDem] ${dem.country ?? 'terrain'} archive not readable:`, err); return null })
+      idx.forEach((i, k) => { const e = v ? v[k]! : NaN; if (Number.isFinite(e)) out[i] = e; else open.push(i) })
+    }))
+  }
+  return out
 }
 
 /** A DEM that also says whether it covers a point (PmtilesDem does), and whose it is. */

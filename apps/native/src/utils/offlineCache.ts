@@ -24,9 +24,10 @@
 
 import { AppState, Platform } from 'react-native'
 import { File, Directory, Paths, FileMode } from 'expo-file-system'
+import { demCountryOf } from '@open-vfr/shared/terrainDem'
 import { archiveNames, getCachedTileManifest, levelPrefix, type OfflineDetailLevel } from '@open-vfr/shared/tileManifest'
 import { tileFileUrl, tileFileUrlReady, homeCountry } from '../config'
-import { countryDatasetFile, countryArchiveFile, countryMefFile, countryDisplayTilesFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
+import { countryDatasetFile, countryArchiveFile, countryMefFile, countryTerrainFile, countryDisplayTilesFile, type CountryDataset, type CountryArchive } from '@open-vfr/shared/countryData'
 import type { DeviceCountryAviation } from '@open-vfr/shared/deviceAviationData'
 import type { CountryOnDevice } from '@open-vfr/shared/offlineReadiness'
 
@@ -964,14 +965,13 @@ export function aviationAssets(country: string): OfflineAsset[] {
 /** URIs of one kind of per-country file on the device (non-empty), every country, the home country's first. */
 export function cachedCountryFiles(kind: 'hillshade' | 'mef'): string[] {
   // terrain may be stored under an older name (archiveNames): one per country, the one storedName picks
-  const re = kind === 'mef' ? /^([a-z]{2})-mef\.mef$/ : /^(?:next-)?([a-z]{2})-(?:terrain|hillshade)\.pmtiles$/
+  const countryOf = (name: string) => (kind === 'mef' ? /^([a-z]{2})-mef\.mef$/.exec(name)?.[1] : demCountryOf(name))
   const home = homeCountry()
   const byCc = new Map<string, string>()
   for (const e of getCacheDir().list()) {
-    const m = re.exec(e.name)
-    if (!m || !(e instanceof File) || (e.size ?? 0) === 0) continue
-    const cc = m[1]!
-    if (!byCc.has(cc) || kind === 'mef' || e.name === storedName(countryArchiveFile(cc, 'hillshade'))) byCc.set(cc, e.uri)
+    const cc = countryOf(e.name)
+    if (!cc || !(e instanceof File) || (e.size ?? 0) === 0) continue
+    if (!byCc.has(cc) || kind === 'mef' || e.name === storedName(countryTerrainFile(cc))) byCc.set(cc, e.uri)
   }
   const out = [...byCc].map(([cc, uri]) => ({ cc, uri }))
   return out.sort((a, b) => (a.cc === home ? -1 : b.cc === home ? 1 : a.cc.localeCompare(b.cc))).map(x => x.uri)
@@ -1008,7 +1008,7 @@ export function countryOnDevice(country: string): CountryOnDevice {
     country,
     aviation: hasAviationOnDevice(country),
     map: countryLevel(country),
-    terrain: isStored(countryArchiveFile(country, 'hillshade')),
+    terrain: isStored(countryTerrainFile(country)),
   }
 }
 

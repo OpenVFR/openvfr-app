@@ -44,10 +44,11 @@ export function useLogReplay(points: readonly Flown3dPoint[] | null, enabled: bo
   const nextSpeed = useCallback(() => setSpeed((v) => REPLAY_SPEEDS[(REPLAY_SPEEDS.indexOf(v) + 1) % REPLAY_SPEEDS.length]!), [])
   if (!enabled || !points || points.length < 2) return null
   return {
-    kind: 'log', position, playing: st.playing, active: st.on,
+    position, playing: st.playing, active: st.on,
     value: st.t, max: total, step: 1000,
     valueLabel: `${fmtElapsed(st.t)} / ${fmtElapsed(total)}${p && Number.isFinite(p.altFt) ? ` · ${Math.round(p.altFt / 100) * 100} ft` : ''}`,
     speedLabel: `${speed}×`, play, pause, stop, seek, nextSpeed,
-    playLabel: 'Replay the flight', 
+    labels: { play: 'Replay the flight', hint: 'Replay the flight', pause: 'Pause replay', stop: 'Stop replay', position: 'Time in the flight' },
+    aheadLabel: (at) => `in ${fmtElapsed(at - st.t)}`,
   }
 }

@@ -7,13 +7,14 @@ import { useEffect, useMemo, useState } from 'react'
 import type * as maplibregl from 'maplibre-gl'
 import { crossingsAt, pathCrossings, volumeStack, type AirspaceCrossing, type AirspaceVolume } from '@open-vfr/shared/scene3d/pathAirspace'
 import { densifyPath, type Path3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
+import { terrainHeightM } from './sceneMap'
 import { groundElevationsM } from './terrainDem3d'
 
 /** Path sample spacing (m): an entry is found to within this distance. */
 const STEP_M = 300
 
 export interface AirspaceStatus {
-  /** 'path': `list` is what the aircraft is in; 'centre': what lies over the middle of the map, highest first. */
+  /** 'path': `list` is what the aircraft is in; 'centre': what lies over the middle of the map. Highest floor first. */
   kind: 'path' | 'centre'
   list: AirspaceVolume[]
   next: AirspaceCrossing | null
@@ -23,10 +24,12 @@ export function useAirspaceStatus(
   map: maplibregl.Map | null,
   enabled: boolean,
   volumes: readonly AirspaceVolume[],
-  /** The path in pieces (a recording has gaps), `distNm` in the player's unit; stable while unchanged. */
+  /** The path in pieces (a recording has gaps), `at` in the player's unit; stable while unchanged. */
   path: readonly (readonly Path3dPoint[])[],
   /** Where the player is on it, null when it is not started. */
   at: number | null,
+  /** Height scale of the terrain drawn. */
+  exaggeration: number,
 ): AirspaceStatus | null {
   const onPath = at != null
   const [crossings, setCrossings] = useState<AirspaceCrossing[]>([])
@@ -52,13 +55,14 @@ export function useAirspaceStatus(
     if (!map || !enabled || onPath) { setCentre([]); return }
     const update = () => {
       const c = map.getCenter()
-      const next = volumeStack(volumes, c.lng, c.lat, map.queryTerrainElevation(c))
+      const next = volumeStack(volumes, c.lng, c.lat, terrainHeightM(map, c.lng, c.lat, exaggeration))
       setCentre((old) => (old.length === next.length && old.every((v, i) => v === next[i]) ? old : next))
     }
     update()
     map.on('moveend', update)
-    return () => { map.off('moveend', update) }
-  }, [map, enabled, onPath, volumes])
+    map.on('idle', update) // the terrain there may load after the move
+    return () => { map.off('moveend', update); map.off('idle', update) }
+  }, [map, enabled, onPath, volumes, exaggeration])
 
   return useMemo(() => {
     if (!enabled || volumes.length === 0) return null

@@ -4,6 +4,7 @@
  * in flight.
  */
 import type { CameraView3d } from './camera3d'
+import { FT_TO_M } from './limits3d'
 
 export type Exaggeration3d = 1 | 1.5 | 2
 
@@ -87,8 +88,7 @@ export function levelBandM(
   plannedFt: readonly number[],
 ): [number, number] | null {
   if (!s.levelBand) return null
-  const ft = 0.3048
-  if (ownAltFt != null && Number.isFinite(ownAltFt)) return [(ownAltFt - s.levelBandFt) * ft, (ownAltFt + s.levelBandFt) * ft]
+  if (ownAltFt != null && Number.isFinite(ownAltFt)) return [(ownAltFt - s.levelBandFt) * FT_TO_M, (ownAltFt + s.levelBandFt) * FT_TO_M]
   if (plannedFt.length === 0) return null
-  return [(Math.min(...plannedFt) - s.levelBandFt) * ft, (Math.max(...plannedFt) + s.levelBandFt) * ft]
+  return [(Math.min(...plannedFt) - s.levelBandFt) * FT_TO_M, (Math.max(...plannedFt) + s.levelBandFt) * FT_TO_M]
 }

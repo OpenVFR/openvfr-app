@@ -14,15 +14,21 @@ import {
 } from '@tabler/icons-react'
 import type { View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
 import { LEVEL_BAND_OPTIONS_FT } from '@open-vfr/shared/scene3d/view3dSettings'
-import type { CameraView3d } from '@open-vfr/shared/scene3d/camera3d'
+import { CAMERA_VIEWS, type CameraView3d } from '@open-vfr/shared/scene3d/camera3d'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import type { Scene3dState } from './useScene3d'
+import type { MissingAirspace } from './useAirspaceVolumes'
 import type { Player3d } from './player'
 import css from './Scene3dControls.module.css'
 
 const VIEW_LABEL: Record<CameraView3d, string> = { chase: 'Behind', pilot: 'Cockpit', overview: 'High' }
 const NEXT_VIEW: Record<CameraView3d, CameraView3d> = { chase: 'pilot', pilot: 'overview', overview: 'chase' }
 const ICON = { size: 22, stroke: 1.8 } as const
+
+function missingText(m: MissingAirspace): string {
+  if (m === 'all') return 'airspace could not be loaded'
+  return m.length > 0 ? `airspace missing: ${m.map((cc) => cc.toUpperCase()).join(', ')}` : ''
+}
 
 function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -44,17 +50,18 @@ function Chips<T extends string | number>({ value, options, label, onChange }: {
   )
 }
 
-export default function Scene3dControls({ state, settings, onSettings, preview, flying, onExit }: {
+export default function Scene3dControls({ state, settings, onSettings, player, flying, onExit }: {
   state: Scene3dState
   settings: View3dSettings
   onSettings: (patch: Partial<View3dSettings>) => void
   /** The route preview or a flight-log replay; null when there is nothing to play. */
-  preview: Player3d | null
+  player: Player3d | null
   flying: boolean
   onExit: () => void
 }) {
   const [sheet, setSheet] = useState(false)
-  const showCamera = flying || !!preview?.active
+  const showCamera = flying || !!player?.active
+  const missing = missingText(state.missing)
   const qnhText = state.qnh
     ? `FL on QNH ${formatNumber(Math.round(state.qnh.qnhHpa))}`
     : 'FL on 1013 hPa (no QNH)'
@@ -63,6 +70,7 @@ export default function Scene3dControls({ state, settings, onSettings, preview, 
     <>
       <div className={css.note} role="note">
         <strong>3D</strong> · not for navigation{flying ? '' : ` · terrain is generalised · ${qnhText}`}
+        {missing && <span className={css.incomplete}> · {missing}</span>}
         {state.building ? ' · building…' : ''}
       </div>
 
@@ -95,7 +103,7 @@ export default function Scene3dControls({ state, settings, onSettings, preview, 
           </div>
           <div className={css.section}>
             <div className={css.heading}>Camera</div>
-            <Chips value={settings.view} options={['chase', 'pilot', 'overview'] as const} label={(v) => VIEW_LABEL[v]} onChange={(v) => onSettings({ view: v })} />
+            <Chips value={settings.view} options={CAMERA_VIEWS} label={(v) => VIEW_LABEL[v]} onChange={(v) => onSettings({ view: v })} />
             <Toggle label="Smooth motion" hint="A few extra frames between position updates. Uses more battery." on={settings.smooth} onChange={(v) => onSettings({ smooth: v })} />
           </div>
           <p className={css.fine}>
@@ -107,18 +115,18 @@ export default function Scene3dControls({ state, settings, onSettings, preview, 
 
       {/* In flight the bar sits at the bottom left, clear of the alerts and of the aircraft (lower middle) */}
       <div className={`${css.bar} ${flying ? css.barFlying : ''}`}>
-        {preview && !flying && (
+        {player && !flying && (
           <div className={css.group}>
-            {preview.playing
-              ? <button type="button" className={`${css.btn} ${css.on}`} onClick={preview.pause} aria-label={preview.kind === 'log' ? 'Pause replay' : 'Pause route preview'}><IconPlayerPauseFilled {...ICON} /></button>
-              : <button type="button" className={css.btn} onClick={preview.play} aria-label={preview.kind === 'log' ? 'Replay the flight' : 'Play route preview'} title={preview.playLabel}><IconPlayerPlayFilled {...ICON} /></button>}
-            {preview.active && (
+            {player.playing
+              ? <button type="button" className={`${css.btn} ${css.on}`} onClick={player.pause} aria-label={player.labels.pause}><IconPlayerPauseFilled {...ICON} /></button>
+              : <button type="button" className={css.btn} onClick={player.play} aria-label={player.labels.play} title={player.labels.hint}><IconPlayerPlayFilled {...ICON} /></button>}
+            {player.active && (
               <>
-                <button type="button" className={css.btn} onClick={preview.stop} aria-label={preview.kind === 'log' ? 'Stop replay' : 'Stop route preview'}><IconPlayerStopFilled {...ICON} /></button>
-                <input className={css.slider} type="range" min={0} max={preview.max} step={preview.step} value={preview.value}
-                  aria-label={preview.kind === 'log' ? 'Time in the flight' : 'Position along the route'} onChange={(e) => preview.seek(Number(e.target.value))} />
-                <span className={css.progress}>{preview.valueLabel}</span>
-                <button type="button" className={`${css.btn} ${css.speed}`} aria-label={`Speed ${preview.speedLabel}, change`} onClick={preview.nextSpeed}>{preview.speedLabel}</button>
+                <button type="button" className={css.btn} onClick={player.stop} aria-label={player.labels.stop}><IconPlayerStopFilled {...ICON} /></button>
+                <input className={css.slider} type="range" min={0} max={player.max} step={player.step} value={player.value}
+                  aria-label={player.labels.position} onChange={(e) => player.seek(Number(e.target.value))} />
+                <span className={css.progress}>{player.valueLabel}</span>
+                <button type="button" className={`${css.btn} ${css.speed}`} aria-label={`Speed ${player.speedLabel}, change`} onClick={player.nextSpeed}>{player.speedLabel}</button>
               </>
             )}
           </div>
@@ -128,7 +136,7 @@ export default function Scene3dControls({ state, settings, onSettings, preview, 
             {flying
               ? <button type="button" className={`${css.btn} ${css.wide}`} aria-label={`Camera: ${VIEW_LABEL[settings.view]}. Change`}
                   onClick={() => onSettings({ view: NEXT_VIEW[settings.view] })}><span className={css.camLabel}>{VIEW_LABEL[settings.view]}</span></button>
-              : <Chips value={settings.view} options={['chase', 'pilot', 'overview'] as const} label={(v) => VIEW_LABEL[v]} onChange={(v) => onSettings({ view: v })} />}
+              : <Chips value={settings.view} options={CAMERA_VIEWS} label={(v) => VIEW_LABEL[v]} onChange={(v) => onSettings({ view: v })} />}
             {state.followPausedUntil != null && (
               <button type="button" className={`${css.btn} ${css.wide} ${css.attn}`} onClick={state.resumeFollow}>
                 <IconFocus2 {...ICON} /><span>Follow</span>

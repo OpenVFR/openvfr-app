@@ -99,6 +99,8 @@
     "./scene3d/airspaceMesh": "./src/scene3d/airspaceMesh.ts",
     "./scene3d/pathMesh": "./src/scene3d/pathMesh.ts",
     "./scene3d/pathAirspace": "./src/scene3d/pathAirspace.ts",
+    "./scene3d/sceneTags": "./src/scene3d/sceneTags.ts",
+    "./scene3d/spots": "./src/scene3d/spots.ts",
     "./scene3d/camera3d": "./src/scene3d/camera3d.ts",
     "./scene3d/mercator": "./src/scene3d/mercator.ts",
     "./scene3d/view3dSettings": "./src/scene3d/view3dSettings.ts",

@@ -75,6 +75,9 @@ export function countryArchiveFile(country: string, kind: CountryArchive): strin
   return getCachedTileManifest()?.files?.[next] ? next : plain
 }
 
+/** The archive ground elevation is read from: the same file the relief is drawn from, `<cc>-terrain.pmtiles` when published. */
+export const countryTerrainFile = (country: string): string => countryArchiveFile(country, 'hillshade')
+
 /** The heavy point/line datasets also published as PMTiles for display (by the tile pipeline; source layer = kind). */
 export type CountryPointTiles = 'obstacles' | 'landmarks' | 'aeroways'
 

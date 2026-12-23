@@ -15,10 +15,17 @@ import {
 } from '../virtualRadarCalc'
 import { rgbaUnit } from '../airspaceColors'
 import { FT_TO_M } from './limits3d'
+import { headingDelta } from './camera3d'
 import { mercX, mercY, metresPerMercUnit } from './mercator'
-import { VOLUME_STRIDE } from './airspaceMesh'
 
-export interface Path3dPoint { lng: number; lat: number; altM: number; distNm?: number }
+export interface Path3dPoint {
+  lng: number
+  lat: number
+  altM: number
+  /** Where on the path the point is, in the path's own unit: NM from the start for a route (routePath3d), milliseconds
+   *  after the first point for a flown track (flownPath3d). The same unit as the player that moves along it. */
+  at?: number
+}
 
 /**
  * Route at its planned altitudes: the route's turning points plus every point
@@ -62,9 +69,16 @@ export function routePath3d(
     // Same distance twice (a level step at a turning point): keep both heights as a vertical step.
     const vs = line.filter((p) => Math.abs(p.distNm - d) < 1e-6).map((p) => p.altFt)
     const alts = vs.length > 1 ? vs : [altAt(d)]
-    for (const a of alts) out.push({ lng: c.lng, lat: c.lat, altM: a * FT_TO_M, distNm: d })
+    for (const a of alts) out.push({ lng: c.lng, lat: c.lat, altM: a * FT_TO_M, at: d })
   }
   return out
+}
+
+/** The route's turning points at their planned height (the highest path point there), for posts down to the ground. */
+export function routePosts(waypoints: readonly { lng: number; lat: number }[], path: readonly Path3dPoint[]): Path3dPoint[] {
+  return waypoints.map(({ lng, lat }) => ({
+    lng, lat, altM: path.reduce((m, p) => (Math.abs(p.lng - lng) < 1e-9 && Math.abs(p.lat - lat) < 1e-9 ? Math.max(m, p.altM) : m), 0),
+  }))
 }
 
 type Rgba = readonly [number, number, number, number]
@@ -79,7 +93,20 @@ class Out {
     this.v(p0[0]!, p0[1]!, p0[2]!, c, 0); this.v(p3[0]!, p3[1]!, p3[2]!, c, 1); this.v(p1[0]!, p1[1]!, p1[2]!, c, 0)
     this.v(p1[0]!, p1[1]!, p1[2]!, c, 0); this.v(p3[0]!, p3[1]!, p3[2]!, c, 1); this.v(p2[0]!, p2[1]!, p2[2]!, c, 1)
   }
+  tri(a: number[], b: number[], c: number[], col: Rgba) {
+    this.v(a[0]!, a[1]!, a[2]!, col); this.v(b[0]!, b[1]!, b[2]!, col); this.v(c[0]!, c[1]!, c[2]!, col)
+  }
+  /** A box from its corners: 0-3 around the bottom, 4-7 above them. A colour per side (0-1, 1-2, 2-3, 3-0) and the top;
+   *  the bottom only when given. */
+  box(v: number[][], c: { top: Rgba; bottom?: Rgba; s01: Rgba; s12: Rgba; s23: Rgba; s30: Rgba }) {
+    const face = (a: number, b: number, d: number, e: number, col: Rgba) => { this.tri(v[a]!, v[b]!, v[d]!, col); this.tri(v[a]!, v[d]!, v[e]!, col) }
+    face(4, 5, 6, 7, c.top)
+    if (c.bottom) face(0, 1, 2, 3, c.bottom)
+    face(0, 1, 5, 4, c.s01); face(3, 2, 6, 7, c.s23); face(1, 2, 6, 5, c.s12); face(0, 3, 7, 4, c.s30)
+  }
 }
+
+const shaded = (c: Rgba, f: number): Rgba => [c[0] * f, c[1] * f, c[2] * f, c[3]]
 
 /**
  * A path as a ribbon that reads from any angle: a horizontal band `widthM`
@@ -155,7 +182,6 @@ export function aircraftSymbol(
 ): Float32Array {
   const o = new Out()
   const base = rgbaUnit(color)
-  const shade = (f: number): Rgba => [base[0] * f, base[1] * f, base[2] * f, base[3]]
   const k = metresPerMercUnit(lat)
   const cx = mercX(lng) - origin[0], cy = mercY(lat) - origin[1]
   const r = (trackDeg * Math.PI) / 180
@@ -165,18 +191,11 @@ export function aircraftSymbol(
   const S = spanM
   const P = (f: number, rt: number, u: number, z0: number): number[] =>
     [cx + ((fx * f + sx * rt) * S) / k, cy + ((fy * f + sy * rt) * S) / k, z0 + u * S]
-  const tri = (a: number[], b: number[], c: number[], col: Rgba) => { o.v(a[0]!, a[1]!, a[2]!, col); o.v(b[0]!, b[1]!, b[2]!, col); o.v(c[0]!, c[1]!, c[2]!, col) }
   // box from (f0, s0, u0) to (f1, s1, u1), in span units
+  const sides = { top: base, bottom: shaded(base, 0.45), s01: shaded(base, 0.7), s23: shaded(base, 0.75), s12: shaded(base, 0.9), s30: shaded(base, 0.6) }
   const box = (f0: number, f1: number, s0: number, s1: number, u0: number, u1: number) => {
     const c = (f: number, rt: number, u: number) => P(f, rt, u, altM)
-    const v = [c(f0, s0, u0), c(f1, s0, u0), c(f1, s1, u0), c(f0, s1, u0), c(f0, s0, u1), c(f1, s0, u1), c(f1, s1, u1), c(f0, s1, u1)]
-    const face = (a: number, b: number, cc: number, d: number, col: Rgba) => { tri(v[a]!, v[b]!, v[cc]!, col); tri(v[a]!, v[cc]!, v[d]!, col) }
-    face(4, 5, 6, 7, shade(1))        // top
-    face(0, 1, 2, 3, shade(0.45))     // bottom
-    face(0, 1, 5, 4, shade(0.7))      // left side
-    face(3, 2, 6, 7, shade(0.75))     // right side
-    face(1, 2, 6, 5, shade(0.9))      // nose
-    face(0, 3, 7, 4, shade(0.6))      // tail
+    o.box([c(f0, s0, u0), c(f1, s0, u0), c(f1, s1, u0), c(f0, s1, u0), c(f0, s0, u1), c(f1, s0, u1), c(f1, s1, u1), c(f0, s1, u1)], sides)
   }
   box(-0.42, 0.42, -0.055, 0.055, -0.05, 0.07)   // fuselage
   box(0.02, 0.2, -0.5, 0.5, 0.06, 0.085)          // wing (high wing)
@@ -189,7 +208,7 @@ export function aircraftSymbol(
     const sh: Rgba = [0, 0, 0, 0.35 * (1 - agl / 600)]
     const q = (f0: number, f1: number, s0: number, s1: number) => {
       const a = P(f0, s0, 0, g), b = P(f1, s0, 0, g), c = P(f1, s1, 0, g), d = P(f0, s1, 0, g)
-      tri(a, b, c, sh); tri(a, c, d, sh)
+      o.tri(a, b, c, sh); o.tri(a, c, d, sh)
     }
     q(-0.42, 0.42, -0.055, 0.055); q(0.02, 0.2, -0.5, 0.5); q(-0.42, -0.32, -0.17, 0.17)
   }
@@ -226,7 +245,7 @@ export function densifyPath(pts: readonly Path3dPoint[], maxM: number): Path3dPo
       const f = j / n
       out.push({
         lng: a.lng + (b.lng - a.lng) * f, lat: a.lat + (b.lat - a.lat) * f, altM: a.altM + (b.altM - a.altM) * f,
-        ...(a.distNm != null && b.distNm != null ? { distNm: a.distNm + (b.distNm - a.distNm) * f } : {}),
+        ...(a.at != null && b.at != null ? { at: a.at + (b.at - a.at) * f } : {}),
       })
     }
   }
@@ -234,23 +253,21 @@ export function densifyPath(pts: readonly Path3dPoint[], maxM: number): Path3dPo
   return out
 }
 
-export { VOLUME_STRIDE }
-
 /** Position on a 3D path (routePath3d) at `d` NM along it, with the track of the leg there. */
 export function pointAlongPath(pts: readonly Path3dPoint[], d: number): { lng: number; lat: number; altFt: number; trackDeg: number } | null {
   if (pts.length < 2) return null
   let i = 0
-  while (i + 2 < pts.length && (pts[i + 1]!.distNm ?? 0) <= d) i++
+  while (i + 2 < pts.length && (pts[i + 1]!.at ?? 0) <= d) i++
   // skip zero-length steps (level changes at a turning point) for the track
   let a = pts[i]!, b = pts[i + 1]!
-  const da = a.distNm ?? 0, db = b.distNm ?? 0
+  const da = a.at ?? 0, db = b.at ?? 0
   const f = db > da ? Math.min(1, Math.max(0, (d - da) / (db - da))) : 1
   const lng = a.lng + (b.lng - a.lng) * f, lat = a.lat + (b.lat - a.lat) * f
   const altM = a.altM + (b.altM - a.altM) * f
   let j = i
   while (j + 1 < pts.length && pts[j]!.lng === pts[j + 1]!.lng && pts[j]!.lat === pts[j + 1]!.lat) j++
   a = pts[Math.min(j, pts.length - 2)]!; b = pts[Math.min(j + 1, pts.length - 1)]!
-  return { lng, lat, altFt: altM / 0.3048, trackDeg: bearingDeg(a, b) }
+  return { lng, lat, altFt: altM / FT_TO_M, trackDeg: bearingDeg(a, b) }
 }
 
 
@@ -304,18 +321,17 @@ const WHITE: Rgba = [0.97, 0.97, 0.97, 1]
  */
 export function landmarkModels(items: readonly Landmark3d[], origin: readonly [number, number], footScale = 1): Float32Array {
   const o = new Out()
-  const sh = (c: Rgba, f: number): Rgba => [c[0] * f, c[1] * f, c[2] * f, c[3]]
+  const sh = shaded
+  const tri = o.tri.bind(o)
   for (const it of items) {
     const k = metresPerMercUnit(it.lat)
     const cx = mercX(it.lng) - origin[0], cy = mercY(it.lat) - origin[1]
     const fs = footScale
     // local metres: e = east, n = north (mercator y grows southwards)
     const P = (e: number, n: number, z: number): number[] => [cx + (e * fs) / k, cy - (n * fs) / k, it.baseM + z]
-    const tri = (a: number[], b: number[], c: number[], col: Rgba) => { o.v(a[0]!, a[1]!, a[2]!, col); o.v(b[0]!, b[1]!, b[2]!, col); o.v(c[0]!, c[1]!, c[2]!, col) }
     const box = (e0: number, e1: number, n0: number, n1: number, z0: number, z1: number, c: Rgba) => {
-      const v = [P(e0, n0, z0), P(e1, n0, z0), P(e1, n1, z0), P(e0, n1, z0), P(e0, n0, z1), P(e1, n0, z1), P(e1, n1, z1), P(e0, n1, z1)]
-      const f = (a: number, b: number, cc: number, d: number, col: Rgba) => { tri(v[a]!, v[b]!, v[cc]!, col); tri(v[a]!, v[cc]!, v[d]!, col) }
-      f(4, 5, 6, 7, sh(c, 1)); f(0, 1, 5, 4, sh(c, 0.72)); f(3, 2, 6, 7, sh(c, 0.86)); f(1, 2, 6, 5, sh(c, 0.8)); f(0, 3, 7, 4, sh(c, 0.64))
+      o.box([P(e0, n0, z0), P(e1, n0, z0), P(e1, n1, z0), P(e0, n1, z0), P(e0, n0, z1), P(e1, n0, z1), P(e1, n1, z1), P(e0, n1, z1)],
+        { top: c, s01: sh(c, 0.72), s23: sh(c, 0.86), s12: sh(c, 0.8), s30: sh(c, 0.64) })
     }
     const pyramid = (e0: number, e1: number, n0: number, n1: number, z0: number, z1: number, c: Rgba) => {
       const a = P(e0, n0, z0), b = P(e1, n0, z0), cc = P(e1, n1, z0), d = P(e0, n1, z0), t = P((e0 + e1) / 2, (n0 + n1) / 2, z1)
@@ -386,7 +402,7 @@ export function flownPath3d(points: readonly Flown3dPoint[], maxPoints = 3000): 
     if (!Number.isFinite(p.altFt)) { close(); return }
     if (p.gapBefore) close()
     const last = i === points.length - 1 || !!points[i + 1]?.gapBefore || !Number.isFinite(points[i + 1]?.altFt ?? NaN)
-    if (k++ % step === 0 || last || cur.length === 0) cur.push({ lng: p.lng, lat: p.lat, altM: p.altFt * FT_TO_M, distNm: p.elapsedMs })
+    if (k++ % step === 0 || last || cur.length === 0) cur.push({ lng: p.lng, lat: p.lat, altM: p.altFt * FT_TO_M, at: p.elapsedMs })
   })
   close()
   return pieces
@@ -402,12 +418,11 @@ export function flownAtTime(points: readonly Flown3dPoint[], tMs: number): { lng
   const a = points[lo]!, b = points[hi]!
   const f = b.elapsedMs > a.elapsedMs && !b.gapBefore ? (tMs - a.elapsedMs) / (b.elapsedMs - a.elapsedMs) : 0
   const alt = Number.isFinite(a.altFt) && Number.isFinite(b.altFt) ? a.altFt + (b.altFt - a.altFt) * f : Number.isFinite(a.altFt) ? a.altFt : b.altFt
-  const dt = ((((b.trkDeg - a.trkDeg) % 360) + 540) % 360) - 180
   return {
     lng: a.lng + (b.lng - a.lng) * f,
     lat: a.lat + (b.lat - a.lat) * f,
     altFt: alt,
-    trackDeg: (a.trkDeg + dt * f + 360) % 360,
+    trackDeg: (a.trkDeg + headingDelta(a.trkDeg, b.trkDeg) * f + 360) % 360,
     speedKts: a.spdKts + (b.spdKts - a.spdKts) * f,
   }
 }

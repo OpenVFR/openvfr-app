@@ -72,6 +72,9 @@
 .asSub b { color: var(--text-primary); }
 .asMore { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 700; color: var(--text-secondary); }
 
+.failed { display: flex; align-items: center; gap: 8px; pointer-events: auto; color: var(--text-primary); font-size: 14px; }
+.failed .btn { border-color: var(--border-strong); white-space: nowrap; }
+.incomplete { color: var(--accent-red); font-weight: 600; }
 .note strong { color: var(--text-primary); }
 
 .sheet {

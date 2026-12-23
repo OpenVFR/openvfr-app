@@ -24,7 +24,7 @@
  *  - unset: `${TILES_BASE_URL}/<cc>-hillshade.pmtiles` for every country the
  *    registry lists as available (none when TILES_BASE_URL is unset), or its
  *    `next-<cc>-hillshade.pmtiles` twin when the tile manifest lists one
- *    (countryArchiveFile, the apps' rule; plain names while no manifest
+ *    (countryTerrainFile, the apps' rule; plain names while no manifest
  *    could be loaded);
  *  - `off`: disabled;
  *  - otherwise a comma-separated list of archive URLs (http/https) and/or
@@ -37,7 +37,7 @@
 import { open, type FileHandle } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { PmtilesDem, EtagMismatch, demCountryOf, demRealAbroad, demsForPoint, type RangeSource, type RangeResponse } from '@open-vfr/shared/terrainDem'
-import { countryArchiveFile } from '@open-vfr/shared/countryData'
+import { countryTerrainFile } from '@open-vfr/shared/countryData'
 
 const REFRESH_MS = 60 * 60 * 1000
 /** Decoded tiles kept per archive (128 KB each): ~25 MB per country at most. */
@@ -262,7 +262,7 @@ export function createDemElevation(opts: {
         return
       }
       await opts.manifestReady?.().catch(() => {})
-      locations = codes.map((c) => `${opts.tilesBaseUrl}/${countryArchiveFile(c, 'hillshade')}`)
+      locations = codes.map((c) => `${opts.tilesBaseUrl}/${countryTerrainFile(c)}`)
     } else {
       locations = opts.sources as string[]
     }

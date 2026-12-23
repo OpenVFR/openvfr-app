@@ -173,3 +173,37 @@ describe('CompositeDem', () => {
     expect(['https://t/at-terrain.pmtiles?v=1', 'next-at-hillshade.pmtiles'].map(demRealAbroad)).toEqual([true, false])
   })
 })
+
+describe('PmtilesDem after a failed read', () => {
+  /** A one-tile archive (z0) whose root directory points to a leaf directory. */
+  function archive(tile: Uint8Array): { file: Uint8Array; leafAt: number } {
+    const varint = (v: number) => { const o: number[] = []; for (; v > 127; v >>>= 7) o.push((v & 127) | 128); o.push(v); return o }
+    const dir = (run: number, len: number) => new Uint8Array([1, 0, run, ...varint(len), 1]) // one entry: id 0, offset 0
+    const leaf = dir(1, tile.length), root = dir(0, leaf.length)
+    const leafAt = 127 + root.length, dataAt = leafAt + leaf.length
+    const file = new Uint8Array(Math.max(20_000, dataAt + tile.length)) // longer than the header read, so the leaf is its own
+    const dv = new DataView(file.buffer)
+    file.set([...'PMTiles'].map((c) => c.charCodeAt(0))); file[7] = 3
+    const u64 = (o: number, v: number) => dv.setBigUint64(o, BigInt(v), true)
+    u64(8, 127); u64(16, root.length); u64(40, leafAt); u64(48, leaf.length); u64(56, dataAt); u64(64, tile.length)
+    file[96] = 1; file[97] = 1; file[98] = 1; file[99] = 2; file[100] = 0; file[101] = 0
+    for (const [o, v] of [[102, -180], [106, -85], [110, 180], [114, 85]] as const) dv.setInt32(o, v * 1e7, true)
+    file.set(root, 127); file.set(leaf, leafAt); file.set(tile, dataAt)
+    return { file, leafAt }
+  }
+  it('reads the directory again instead of keeping the failure', async () => {
+    const { file, leafAt } = archive(terrariumPng(() => 1234))
+    let fail = true
+    const dem = new PmtilesDem({
+      getKey: () => 'a',
+      getBytes: async (offset, length) => {
+        if (offset === leafAt && fail) throw new Error('network')
+        return { data: file.slice(offset, offset + length).buffer }
+      },
+    })
+    await expect(dem.elevationM(47, 11)).rejects.toThrow('network')
+    fail = false
+    expect(await dem.elevationM(47, 11)).toBe(1234)
+    expect(new Uint8Array((await dem.rawTile(0, 0, 0))!)).toEqual(terrariumPng(() => 1234))
+  })
+})

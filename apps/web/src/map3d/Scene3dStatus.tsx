@@ -5,18 +5,16 @@
 import { useState } from 'react'
 import { IconChevronDown, IconChevronUp, IconPlayerTrackNext } from '@tabler/icons-react'
 import { airspaceVolumeColor } from '@open-vfr/shared/airspaceColors'
-import { volumeTitle, type AirspaceVolume } from '@open-vfr/shared/scene3d/pathAirspace'
+import { limitsText, volumeTitle, type AirspaceVolume } from '@open-vfr/shared/scene3d/pathAirspace'
 import type { AirspaceStatus } from './useAirspaceStatus'
 import css from './Scene3dControls.module.css'
-
-const limits = (v: AirspaceVolume) => `${v.lowerText} – ${v.upperText}`.replace(/\s*ft\s*/gi, ' ft ').replace(/\s+/g, ' ').trim()
 
 function Row({ v }: { v: AirspaceVolume }) {
   const { title, kind } = volumeTitle(v)
   return (
     <div className={css.asRow} style={{ borderLeftColor: airspaceVolumeColor(v.cls, v.type) }}>
       <span className={css.asName}>{title}{kind && <span className={css.asKind}> {kind}</span>}</span>
-      <span className={css.asSub}>{limits(v)}{v.approx ? ' ≈' : ''}{v.freq ? <> · <b>{v.freq}</b></> : null}</span>
+      <span className={css.asSub}>{limitsText(v)}{v.freq ? <> · <b>{v.freq}</b></> : null}</span>
     </div>
   )
 }
@@ -30,7 +28,7 @@ export default function Scene3dStatus({ status, aheadLabel, onGoTo }: {
   const [open, setOpen] = useState(false)
   const { list, next, kind } = status
   const more = list.length > 1
-  // Closed: on a path the lowest-reaching one is what the pilot deals with; over the map centre the one from the ground up.
+  // Closed: the one with the lowest floor (both lists come highest floor first), what a VFR flight deals with first.
   const first = list[list.length - 1]
   return (
     <section className={css.status} aria-label={kind === 'path' ? 'Airspace along the route' : 'Airspace at the middle of the map'}>

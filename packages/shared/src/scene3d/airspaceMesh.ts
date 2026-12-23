@@ -23,6 +23,7 @@ import { localDistanceM, mercX, mercY } from './mercator'
 export const VOLUME_STRIDE = 11
 
 export interface VolumeFeature {
+  bbox?: number[]
   geometry: { type: string; coordinates: unknown }
   properties?: Record<string, unknown> | null
 }
@@ -39,7 +40,7 @@ export interface VolumeMeta {
   /** Lowest floor / highest ceiling drawn (m AMSL), for level filtering. */
   bottomM: number
   topM: number
-  /** Some height is approximate (FL without QNH, AGL without terrain). */
+  /** Some height is approximate (FL without QNH, any height above ground). */
   approx: boolean
   /** Representative point for a label: a ring vertex-average inside the bbox, at the ceiling. */
   labelLng: number
@@ -92,6 +93,18 @@ export interface AirspaceMesh {
 
 const str = (v: unknown): string => (v == null ? '' : String(v))
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+/** Does the feature's bounding box (its own, or that of all its rings) reach within `radiusM` of the point? */
+export function featureNear(f: VolumeFeature, lng: number, lat: number, radiusM: number): boolean {
+  let [w, s, e, n] = f.bbox && f.bbox.length === 4 ? f.bbox as [number, number, number, number] : [Infinity, Infinity, -Infinity, -Infinity]
+  if (w > e) {
+    for (const ring of polygonsOf(f.geometry).flat()) {
+      for (const [x, y] of ring as [number, number][]) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y) }
+    }
+  }
+  if (w > e) return false
+  return localDistanceM(lng, lat, Math.max(w, Math.min(lng, e)), Math.max(s, Math.min(lat, n))) <= radiusM
+}
 
 /** Rings of a Polygon / MultiPolygon geometry; anything else yields nothing. */
 function polygonsOf(geom: VolumeFeature['geometry']): number[][][][] {
@@ -198,8 +211,7 @@ class Buf {
 
 /**
  * Build the GPU arrays. `groundM[k]` is the terrain height (m AMSL) of
- * plan.groundPoints pair k, NaN when unknown (the volume is then marked
- * approximate and drawn over sea level). `origin` = mercator [x, y].
+ * plan.groundPoints pair k, NaN when unknown (drawn over sea level then). `origin` = mercator [x, y].
  */
 export function buildAirspaceMesh(
   plan: AirspaceMeshPlan,
@@ -214,7 +226,8 @@ export function buildAirspaceMesh(
   for (const vol of plan.volumes) {
     const { lower, upper } = vol.meta
     const c = vol.color
-    let approx = vol.meta.approx
+    // Heights above ground stand on the drawn, smoothed terrain (glDem DEM_SAMPLE_ZOOM): approximate even when known.
+    const approx = vol.meta.approx || vol.needsGround
     let bottom = Infinity, top = -Infinity
     // Heights per ring vertex first (needed for the volume's bottom/top before emitting).
     const ringData: { pts: number[]; xs: number[]; ys: number[]; lo: number[]; hi: number[] }[][] = []
@@ -230,7 +243,6 @@ export function buildAirspaceMesh(
           if (ring.groundOffset >= 0) {
             const v = groundM ? groundM[ring.groundOffset + i] : NaN
             if (v != null && Number.isFinite(v)) g = v
-            else approx = true
           }
           lo[i] = limitHeightM(lower, g)
           hi[i] = Math.max(limitHeightM(upper, g), lo[i]! + 1)

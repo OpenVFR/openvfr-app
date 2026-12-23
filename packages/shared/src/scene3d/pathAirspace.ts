@@ -18,7 +18,7 @@ export interface AirspaceVolume extends VolumeMeta {
   freq?: string
 }
 
-/** One stretch of a path inside a volume; `enterAt` / `exitAt` in the path's own unit (Path3dPoint.distNm). */
+/** One stretch of a path inside a volume; `enterAt` / `exitAt` in the path's own unit (Path3dPoint.at). */
 export interface AirspaceCrossing { volume: AirspaceVolume; enterAt: number; exitAt: number }
 
 /** What to call a volume: its name with type and class ("LOWI", "TMA D"); a name that is only the class letter (Austria's
@@ -58,7 +58,7 @@ const EDGE_M = 1
 
 /**
  * The path's stretches inside each volume, in order of entry. Sampled at the path's points (densify first); `groundM`
- * holds the terrain height under each. A point without `distNm` is skipped.
+ * holds the terrain height under each. A point without `at` is skipped.
  */
 export function pathCrossings(path: readonly Path3dPoint[], groundM: ArrayLike<number>, volumes: readonly AirspaceVolume[]): AirspaceCrossing[] {
   const out: AirspaceCrossing[] = []
@@ -66,15 +66,15 @@ export function pathCrossings(path: readonly Path3dPoint[], groundM: ArrayLike<n
     let open: AirspaceCrossing | null = null
     for (let i = 0; i < path.length; i++) {
       const p = path[i]!
-      if (p.distNm == null) continue
+      if (p.at == null) continue
       let inside = false
       if (volumeCovers(volume, p.lng, p.lat)) {
         const [lo, hi] = volumeLimitsM(volume, groundM[i])
         inside = p.altM >= lo - EDGE_M && p.altM <= hi + EDGE_M
       }
       if (inside) {
-        if (open) open.exitAt = p.distNm
-        else { open = { volume, enterAt: p.distNm, exitAt: p.distNm }; out.push(open) }
+        if (open) open.exitAt = p.at
+        else { open = { volume, enterAt: p.at, exitAt: p.at }; out.push(open) }
       } else open = null
     }
   }
@@ -83,12 +83,21 @@ export function pathCrossings(path: readonly Path3dPoint[], groundM: ArrayLike<n
 
 const sameAirspace = (a: VolumeMeta, b: VolumeMeta) => a.name === b.name && a.lowerText === b.lowerText && a.upperText === b.upperText
 
-/** The volumes the path is in at `at`, and the next one entered after it (not one it is already in). */
+/** Highest floor first, as a stack read from the top. */
+const byFloor = (a: readonly [number, number], b: readonly [number, number]) => b[0] - a[0] || b[1] - a[1]
+
+/** Published limits for a label: "7000 ft MSL – FL125", with ≈ when the drawn height is approximate. */
+export function limitsText(v: Pick<VolumeMeta, 'lowerText' | 'upperText' | 'approx'>): string {
+  return `${v.lowerText} – ${v.upperText}${v.approx ? ' ≈' : ''}`.replace(/\s*ft\b\s*/gi, ' ft ').replace(/\s+/g, ' ').trim()
+}
+
+/** The volumes the path is in at `at` (highest floor first), and the next one entered after it (not one it is already in). */
 export function crossingsAt(crossings: readonly AirspaceCrossing[], at: number): { inside: AirspaceVolume[]; next: AirspaceCrossing | null } {
   const inside: AirspaceVolume[] = []
   for (const c of crossings) {
     if (c.enterAt <= at && at <= c.exitAt && !inside.some((v) => sameAirspace(v, c.volume))) inside.push(c.volume)
   }
+  inside.sort((a, b) => byFloor([a.bottomM, a.topM], [b.bottomM, b.topM]))
   const next = crossings.find((c) => c.enterAt > at && !inside.some((v) => sameAirspace(v, c.volume))) ?? null
   return { inside, next }
 }
@@ -97,10 +106,7 @@ export function crossingsAt(crossings: readonly AirspaceCrossing[], at: number):
 export function volumeStack(volumes: readonly AirspaceVolume[], lng: number, lat: number, groundM: number | null): AirspaceVolume[] {
   const out: AirspaceVolume[] = []
   for (const v of volumes) if (volumeCovers(v, lng, lat) && !out.some((o) => sameAirspace(o, v))) out.push(v)
-  return out.sort((a, b) => {
-    const [al, ah] = volumeLimitsM(a, groundM), [bl, bh] = volumeLimitsM(b, groundM)
-    return bl - al || bh - ah
-  })
+  return out.sort((a, b) => byFloor(volumeLimitsM(a, groundM), volumeLimitsM(b, groundM)))
 }
 
 /** Distance (m) from a point to a line of points, Infinity for an empty one. Flat-earth: good to well under 1 % at 50 km. */

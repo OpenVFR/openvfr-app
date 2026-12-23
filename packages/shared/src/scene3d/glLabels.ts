@@ -5,10 +5,9 @@
  * the caller picks the nearest few.
  */
 import type { Map as MLMap } from 'maplibre-gl'
-import { mercX, mercY } from './mercator'
 import type { Scene3dLayer } from './glLayer'
 
-/** Class names of the tag parts (each app styles them: web CSS module, native DOM view inline CSS). */
+/** Class names of the tag parts (styled by the app). */
 export interface SceneLabelClasses { labels: string; tag: string; tagTitle: string; tagSub: string; tagHot: string; tagSmall: string }
 
 export interface SceneLabel {
@@ -75,7 +74,7 @@ export class SceneLabels {
     for (const it of this.items) {
       const el = this.els.get(it.key)
       if (!el) continue
-      const p = this.layer.project(it.lng, it.lat, it.altM, mercX, mercY)
+      const p = this.layer.project(it.lng, it.lat, it.altM)
       if (!p) { el.style.display = 'none'; continue }
       el.style.display = ''
       let w = Number(el.dataset.w), h = Number(el.dataset.h)
