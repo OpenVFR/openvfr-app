@@ -8,7 +8,8 @@ import { View } from 'react-native'
 import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { ATTITUDE_DRAW_MIN_MS, SNAPSHOT_MS, newSlipBall, slipBallStep, type AttitudeMount } from '@open-vfr/shared/attitude'
-import { hasSample, useSpecificForce } from '../hooks/useSpecificForce'
+import { useSpecificForce } from '../hooks/useSpecificForce'
+import { specificForce } from '../utils/specificForce'
 import { INSTRUMENT } from './instrumentShared'
 
 /** Ball value (tan of the slip angle) at the end of its travel: 10 degrees. */
@@ -49,14 +50,14 @@ export const SlipBallEngine = memo(function SlipBallEngine({ runKey, mount, ball
   useAnimatedReaction(
     () => acc.value,
     (l) => {
-      const g = grav.value
-      if (!hasSample(l, g)) return
+      const f = specificForce(l, grav && grav.value)
+      if (!f) return
       const now = Date.now()
       state.modify((s) => {
         'worklet'
         const dt = s.t === 0 ? 0 : Math.min(0.25, (now - s.t) / 1000)
         s.t = now
-        slipBallStep(s, mount, -(l.x + g.x), -(l.y + g.y), -(l.z + g.z), dt)
+        slipBallStep(s, mount, f.x, f.y, f.z, dt)
         return s
       }, false)
       const s = state.value

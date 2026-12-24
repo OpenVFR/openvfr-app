@@ -104,7 +104,7 @@ export const MAX_MOUNT_TILT_DEG = 50
  */
 export function mountFromGravity(gx: number, gy: number, gz: number, yawDeg = 0): MountResult {
   const n = Math.hypot(gx, gy, gz)
-  // Android reports m/s^2 (~9.8), iOS g (~1.0). Anything else is not a still device.
+  // m/s^2 (~9.8, what the app feeds on both platforms) or g (~1.0). Anything else is not a still device.
   const plausible = (n > 0.85 && n < 1.15) || (n > 0.85 * G0 && n < 1.15 * G0)
   if (!Number.isFinite(n) || !plausible) return { ok: false, reason: 'no-gravity' }
   const ux = gx / n, uy = gy / n, uz = gz / n

@@ -21,7 +21,7 @@ function lateReferences(source: string): string[] {
 }
 
 describe('worklets only use what is declared above them', () => {
-  for (const file of ['./attitude.ts', '../../../apps/native/src/utils/instrumentPlacement.ts', '../../../apps/native/src/hooks/useSpecificForce.ts']) {
+  for (const file of ['./attitude.ts', '../../../apps/native/src/utils/instrumentPlacement.ts', '../../../apps/native/src/utils/specificForce.ts']) {
     it(file, () => {
       expect(lateReferences(readFileSync(new URL(file, import.meta.url), 'utf8'))).toEqual([])
     })

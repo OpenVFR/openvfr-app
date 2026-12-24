@@ -47,7 +47,8 @@ import type { ValueStore } from '../utils/valueStore'
 import { useAppActive } from '../hooks/useAppActive'
 import { useTrackRate } from '../hooks/useTrackRate'
 import { useLevelWait } from '../hooks/useLevelWait'
-import { hasSample, SENSOR_CFG, useSpecificForce } from '../hooks/useSpecificForce'
+import { SENSOR_CFG, useSpecificForce } from '../hooks/useSpecificForce'
+import { specificForce } from '../utils/specificForce'
 import type { SimAttitudeSample } from '../hooks/useSimInput'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
@@ -362,7 +363,7 @@ function useAttitudeSensors() {
   return { gyro, acc, grav, available: gyro.isAvailable && available }
 }
 
-/** Reports whether all three sensors registered (a device without a gyroscope cannot show attitude). */
+/** Reports whether all sensors registered (a device without a gyroscope cannot show attitude). */
 function useReportAvailable(available: boolean, onAvailable: (a: boolean) => void) {
   useEffect(() => { onAvailable(available) }, [available, onAvailable])
 }
@@ -388,15 +389,15 @@ const DeviceAttitudeEngine = memo(function DeviceAttitudeEngine({ runKey, mount,
       const prevT = lastT.value
       lastT.value = now
       if (prevT === 0) return
-      const l = acc.value, gr = grav.value
-      if (!g || !hasSample(l, gr)) return
+      const f = specificForce(acc.value, grav && grav.value)
+      if (!g || !f) return
       // Without a new fix for AID_STALE_MS the last acceleration and turn rate stop applying (dropout; parked).
       const a = agedAid(aid.value, now)
       const dt = (now - prevT) / 1000
       // In place: the state object lives on the UI thread and is never copied per sample.
       state.modify((st) => {
         'worklet'
-        attitudeStep(st, mount, g.x, g.y, g.z, -(l.x + gr.x), -(l.y + gr.y), -(l.z + gr.z), dt, a)
+        attitudeStep(st, mount, g.x, g.y, g.z, f.x, f.y, f.z, dt, a)
         return st
       }, false)
       const s = state.value
@@ -433,9 +434,9 @@ const LevelSampler = memo(function LevelSampler({ runKey, onSnapshot, onAvailabl
     () => gyro.sensor.value,
     (g) => {
       const now = Date.now()
-      const l = accel.value, gr = grav.value
-      if (!g || !hasSample(l, gr)) return
-      const ax = -(l.x + gr.x), ay = -(l.y + gr.y), az = -(l.z + gr.z)
+      const f = specificForce(accel.value, grav && grav.value)
+      if (!g || !f) return
+      const ax = f.x, ay = f.y, az = f.z
       const rate = Math.hypot(g.x, g.y, g.z)
       cap.modify((c) => {
         'worklet'

@@ -443,14 +443,14 @@ Altitude source priority (`src/hooks/useAltitudeSource.ts`, pure logic in
 
 **Attitude indicator** (opt-in, `components/AttitudeIndicator.tsx`, math in
 `packages/shared/src/attitude.ts`, see docs/architecture.md "Attitude indicator"):
-gyroscope + accelerometer (linear acceleration + gravity) through Reanimated's
+gyroscope + accelerometer (on Android linear acceleration + gravity) through Reanimated's
 sensor API at 50 Hz, no native change, filtered on the UI thread, only while the instrument is shown and the app is in front. Devices
 without a gyroscope get the simulator source only. No
 permission on Android (50 Hz is under the 200 Hz cap that would need
-`HIGH_SAMPLING_RATE_SENSORS`). On iOS Core Motion's device motion needs no
-prompt; the iOS path has not been run on a device yet (axes and units are
-Reanimated's, the same convention as Android, and the mount calibration
-measures the accelerometer's 1 g in whatever unit it reports).
+`HIGH_SAMPLING_RATE_SENSORS`). On iOS Core Motion's gyroscope and accelerometer
+need no prompt. There Reanimated's accelerometer already includes gravity and
+is used alone (`hooks/useSpecificForce.ts`); axes, signs and units are the same
+as on Android.
 
 **QNH** (`packages/shared/src/qnhResolve.ts`), in auto mode:
 

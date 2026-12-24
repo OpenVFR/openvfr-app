@@ -53,7 +53,7 @@ export const LEVEL_REFUSED: Record<LevelRefusal, string> = {
   moving: 'Level not set: the device (and aircraft) must be steady for two seconds. Try again.',
   turning: 'Fly straight and level (constant track and altitude), then set the level.',
   flat: 'The device lies too flat for a fixed mount (screen less than 40° above horizontal). On a knee or lap it would show your leg, not the aircraft: use the GPS turn indicator there, without the ball. In a cradle, mount it more upright.',
-  'no-gravity': 'The motion sensor reading is not steady. Try again.',
+  'no-gravity': 'Level not set: the motion sensor does not show normal gravity. Try again with the device at rest; if it stays, please report it.',
 }
 
 /** The sheet rows about the instrument's place on the map. */
