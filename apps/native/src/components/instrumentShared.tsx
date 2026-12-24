@@ -44,10 +44,13 @@ export function annunciationStyle(color: string, fontSize: number): TextStyle {
 /** A hold this long on the instrument unlocks it for moving (MovableInstrument). */
 export const INSTRUMENT_HOLD_MS = 600
 
+/** Shown while a tap on "set level" waits for the device to be steady (utils/levelWait). */
+export const LEVEL_WAITING = 'Hands off: the level is set by itself once the device has been steady for two seconds.'
+
 /** Why "set level" was refused: the same words on both instruments (checkLevel). */
 export const LEVEL_REFUSED: Record<LevelRefusal, string> = {
-  'no-sample': 'Reading the motion sensors: hold still and try again in two seconds.',
-  moving: 'Hold still: the device (and aircraft) must be steady for two seconds.',
+  'no-sample': 'No reading from the motion sensors. Try again.',
+  moving: 'Level not set: the device (and aircraft) must be steady for two seconds. Try again.',
   turning: 'Fly straight and level (constant track and altitude), then set the level.',
   flat: 'The device lies too flat for a fixed mount (screen less than 40° above horizontal). On a knee or lap it would show your leg, not the aircraft: use the GPS turn indicator there, without the ball. In a cradle, mount it more upright.',
   'no-gravity': 'The motion sensor reading is not steady. Try again.',

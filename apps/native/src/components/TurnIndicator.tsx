@@ -22,11 +22,12 @@ import {
 } from '@open-vfr/shared/attitude'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { useTrackRate } from '../hooks/useTrackRate'
+import { useLevelWait } from '../hooks/useLevelWait'
 import { useAppActive } from '../hooks/useAppActive'
 import { SlipBallEngine, SlipBallView, type BallSnapshot } from './SlipBall'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
-import { INSTRUMENT, INSTRUMENT_HOLD_MS, LEVEL_REFUSED, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
+import { INSTRUMENT, INSTRUMENT_HOLD_MS, LEVEL_REFUSED, LEVEL_WAITING, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 const { BEZEL: FACE, MARK, SYMBOL, DEAD, RED } = INSTRUMENT
 
@@ -89,12 +90,12 @@ export const TurnIndicator = memo(function TurnIndicator({ size, position, sourc
   }, [onBallChange])
   // Off (or gone to the background): the next picture starts from the centre and from fresh samples.
   useEffect(() => { if (!ballOn) ball.value = 0 }, [ballOn, ball])
-  const setBallLevel = useCallback(() => {
+  const setBallLevel = useLevelWait(open, () => {
     const r = checkLevel(snapRef.current, Date.now(), sourceLabel === 'GPS' ? { speedKts, rateDegS: rate } : null)
-    if (!r.ok) { setBallMsg(LEVEL_REFUSED[r.reason]); return }
+    if (!r.ok) return r.reason
     onBallChange(true, { ...r.level, pitchTrimDeg: stored?.pitchTrimDeg ?? 0, at: Date.now() })
-    setBallMsg('Level set.')
-  }, [onBallChange, rate, sourceLabel, speedKts, stored])
+    return null
+  }, (e) => setBallMsg(e.state === 'set' ? 'Level set.' : e.state === 'waiting' ? LEVEL_WAITING : LEVEL_REFUSED[e.reason]))
   const marks = useMemo(() => <TurnMarks size={size} />, [size])
   const symbol = useMemo(() => <RearSymbol size={size} />, [size])
   const labelSize = Math.max(9, Math.round(size * 0.075))

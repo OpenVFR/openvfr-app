@@ -240,9 +240,11 @@ For a usable picture from the device:
    indicator (below) on a knee or lap.
 2. Tap the instrument and **Set level now** with the aircraft level: parked
    on level ground for a nosewheel aircraft, or in steady straight-and-level
-   cruise for a tailwheel aircraft (it sits nose-high on the ground). Hold
-   still for two seconds. The level is kept on this device until you set it
-   again or forget it in Settings.
+   cruise for a tailwheel aircraft (it sits nose-high on the ground). Tap
+   once and take your hand away: the level is set by itself once the device
+   has been steady for two seconds. If that does not happen within 15
+   seconds, OpenVFR says so and you can try again. The level is kept on this
+   device until you set it again or forget it in Settings.
 3. **Aircraft symbol − / +** moves the pitch reference by a degree, like the
    adjustment knob on a real instrument.
 4. The device should face straight back from the nose. On every takeoff

@@ -46,12 +46,13 @@ import type { GpsPosition } from '../utils/gpsTypes'
 import type { ValueStore } from '../utils/valueStore'
 import { useAppActive } from '../hooks/useAppActive'
 import { useTrackRate } from '../hooks/useTrackRate'
+import { useLevelWait } from '../hooks/useLevelWait'
 import { hasSample, SENSOR_CFG, useSpecificForce } from '../hooks/useSpecificForce'
 import type { SimAttitudeSample } from '../hooks/useSimInput'
 import { NativeSheet } from './NativeSheet'
 import { theme, useThemedStyles } from '../styles/theme'
 import { BALL_FULL, SlipBallView } from './SlipBall'
-import { INSTRUMENT, INSTRUMENT_HOLD_MS, LEVEL_REFUSED, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
+import { INSTRUMENT, INSTRUMENT_HOLD_MS, LEVEL_REFUSED, LEVEL_WAITING, FailCross, PlaceButtons, annunciationStyle, makeInstrumentSheetStyles } from './instrumentShared'
 
 
 const { SKY, GROUND, MARK, SYMBOL, BEZEL, DEAD, RED, AMBER, TURN } = INSTRUMENT
@@ -276,15 +277,16 @@ export const AttitudeIndicator = memo(function AttitudeIndicator({
 
   const [sheetOpen, setSheetOpen] = useState(false)
   const [levelMsg, setLevelMsg] = useState<string | null>(null)
-  const setLevel = useCallback(() => {
+  const setLevel = useLevelWait(sheetOpen, () => {
     const fixes = fixesRef.current
     const last = fixes[fixes.length - 1]
     const r = checkLevel(snapRef.current, Date.now(), gpsFlight && last ? { speedKts: last.speedKts, rateDegS: trackRateDegS(fixes) } : null)
-    if (!r.ok) { setLevelMsg(LEVEL_REFUSED[r.reason]); return }
+    if (!r.ok) return r.reason
     // A new level is a new position: any mount-yaw correction is dropped and measured again on the next takeoff.
     onMountChange({ ...r.level, pitchTrimDeg: mount?.pitchTrimDeg ?? 0, at: Date.now() })
-    setLevelMsg('Level set. The horizon aligns in a few seconds.')
-  }, [gpsFlight, mount, onMountChange])
+    return null
+  }, (e) => setLevelMsg(e.state === 'set' ? 'Level set. The horizon aligns in a few seconds.'
+    : e.state === 'waiting' ? LEVEL_WAITING : LEVEL_REFUSED[e.reason]))
 
   const adjustTrim = useCallback((d: number) => {
     if (!mount) return
