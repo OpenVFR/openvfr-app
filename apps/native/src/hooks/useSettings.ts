@@ -113,7 +113,8 @@ export type AppSettings = {
    *  the flying tools menu. Turned on only in Settings, on the ground, after the explanation: never a dialog in
    *  flight, where the pilot reaching for it may be entering cloud. */
   instrumentEnabled: boolean
-  /** The instrument is shown over the map in flying mode (the tools tile and the instrument's Hide toggle it). */
+  /** The instrument is shown over the map in flying mode (the tools tile and the instrument's Hide toggle it).
+   *  Hidden lasts for one flight: useFlightInstrument sets it again when not flying. */
   instrumentShown: boolean
   /** The pilot has read what the instrument is and is not (Settings, once). */
   instrumentAcknowledged: boolean

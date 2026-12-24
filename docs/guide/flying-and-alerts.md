@@ -194,7 +194,9 @@ references or the aircraft's own instruments.
 Turn it on **on the ground** in Settings → Flight instrument, where OpenVFR
 explains once what it is and is not, and choose the instrument there. From
 then on the Flying tools menu has a **Turn** (or **Attitude**) tile that
-shows or hides it in flight with one tap, without any dialog. Until it is
+shows or hides it in flight with one tap, without any dialog. Hiding lasts for
+that flight: the next one starts with the instrument shown. While it is hidden,
+Settings says **Hidden for this flight**; tap there to show it. Until it is
 turned on in Settings, the tile does not appear: nothing to read or accept
 can ever open in flight, where a pilot reaching for it may be entering cloud.
 

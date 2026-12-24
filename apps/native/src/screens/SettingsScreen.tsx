@@ -687,6 +687,11 @@ export function SettingsScreen() {
             }}
           />
         </View>
+        {settings.instrumentEnabled && !settings.instrumentShown && (
+          <TouchableOpacity onPress={() => update({ instrumentShown: true })} accessibilityRole="button" accessibilityLabel="Hidden for this flight. Show the flight instrument">
+            <InfoRow label="Hidden for this flight" value="Show ›" />
+          </TouchableOpacity>
+        )}
         <RowToggle
           label="Instrument"
           left="GPS turn"

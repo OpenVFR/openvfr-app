@@ -4,9 +4,9 @@
  * is in utils/instrumentPlacement (pure, tested).
  *
  * Turned on in Settings (on the ground, with its explanation); in flight the tile only shows or hides it, with no
- * dialog: a pilot reaching for it may be entering cloud.
+ * dialog: a pilot reaching for it may be entering cloud. Hiding lasts for that flight only.
  */
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import type { StoredAttitudeMount } from '@open-vfr/shared/attitude'
 import type { AppSettings } from './useSettings'
 import { useGyroAvailable } from './useGyroAvailable'
@@ -54,6 +54,10 @@ export function useFlightInstrument(i: Inputs) {
   const kind: 'attitude' | 'turn' = settings.instrumentKind === 'attitude' && attitudePossible ? 'attitude' : 'turn'
 
   const shown = settings.instrumentShown
+  // Hidden is for one flight: kept, it looked like a broken instrument on the next one (Settings still said on). Reset
+  // while not flying instead of at takeoff, so it does not depend on the settings being loaded when a flight starts.
+  const resetHidden = !i.flying && settings.instrumentEnabled && !shown
+  useEffect(() => { if (resetHidden) void update({ instrumentShown: true }) }, [resetHidden, update])
   const toggle = useCallback(() => { void update({ instrumentShown: !shown }) }, [shown, update])
   const hide = useCallback(() => { void update({ instrumentShown: false }) }, [update])
   const setMount = useCallback((m: StoredAttitudeMount | null) => { void update({ attitudeMount: m }) }, [update])
