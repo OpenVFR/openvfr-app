@@ -125,6 +125,18 @@ describe('subscribePoll', () => {
     offA(); offB(); offC()
   })
 
+  it('gives a returning subscriber the answer of the request that was still out when it came back', async () => {
+    const answers = [100, 300]
+    const fetcher = vi.fn(() => { const ms = answers.shift()!; return new Promise<number>(r => setTimeout(() => r(ms), ms)) })
+    subscribePoll('k-back', fetcher, 60_000, () => {})()
+    await vi.advanceTimersByTimeAsync(50)
+    const onData = vi.fn()
+    const off = subscribePoll('k-back', fetcher, 60_000, onData)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(onData).toHaveBeenCalledTimes(1)
+    off()
+  })
+
   it('pollNow asks at once, and does nothing without subscribers', async () => {
     const fetcher = vi.fn(async () => 1)
     const off = subscribePoll('k-now', fetcher, 60_000, () => {})

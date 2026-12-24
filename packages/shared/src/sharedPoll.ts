@@ -65,7 +65,15 @@ export function subscribePoll<T>(
       try {
         const d = await created.fetcher()
         // An older request must not overwrite a newer result (an entry that was dropped and made again).
-        if ((lastKnown.get(key)?.at ?? 0) > startedAt) return
+        // That result came after this entry was made, so its listeners have not had it: give it to them, or they wait a whole interval.
+        const newer = lastKnown.get(key)
+        if (newer && newer.at > startedAt) {
+          created.data = newer.data as T
+          created.at = newer.at
+          created.lastError = null
+          if (entries.get(key) === created) created.listeners.forEach((l) => l(created.data as T, created.at))
+          return
+        }
         created.data = d
         created.at = Date.now()
         created.lastError = null
