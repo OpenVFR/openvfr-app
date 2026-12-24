@@ -9,3 +9,12 @@ export function formatEtaZ(baseMins: number, offsetMins: number): string {
   const ofDay = ((total % 1440) + 1440) % 1440
   return `${String(Math.floor(ofDay / 60)).padStart(2, '0')}:${String(ofDay % 60).padStart(2, '0')}Z`
 }
+
+/** Minutes after midnight from a typed time of day: "2210", "22:10", "22.10", "930"; null when it is not one. Samsung's number
+ *  keyboard has no colon, so a time must never need one. */
+export function parseClockMins(text: string): number | null {
+  const m = text.trim().match(/^(\d{1,2})[:.,]?(\d{2})$/)
+  if (!m) return null
+  const h = Number(m[1]), min = Number(m[2])
+  return h < 24 && min < 60 ? h * 60 + min : null
+}

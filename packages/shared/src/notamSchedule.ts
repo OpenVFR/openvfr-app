@@ -319,12 +319,14 @@ export function nextScheduleChange(
   const MIN = 60_000
   const at = (t: number) => scheduleOverlaps(s, t, t + MIN, pos)
   const coarse = 15 * MIN
-  for (let t = fromMs; t <= fromMs + maxMs; t += coarse) {
+  // On whole minutes: from 20:22:34 the minute 21:59:34-22:00:34 already touches a period from 22:00, which read "from 21:59Z".
+  const start = Math.floor(fromMs / MIN) * MIN
+  for (let t = start; t <= start + maxMs; t += coarse) {
     if (at(t) !== active) continue
     // The change happened in (t - coarse, t]: refine to the minute.
-    let lo = Math.max(fromMs, t - coarse)
+    let lo = Math.max(start, t - coarse)
     while (lo < t && at(lo) !== active) lo += MIN
-    return lo
+    return Math.max(lo, fromMs)
   }
   return null
 }

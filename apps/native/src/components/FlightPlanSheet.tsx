@@ -16,6 +16,7 @@ import { getAerodromes } from '../hooks/useNearbyFrequencies'
 import { normaliseIcaoType } from '@open-vfr/shared/icaoFlightPlan'
 import { NativeSheet } from './NativeSheet'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
+import { parseClockMins } from '../utils/timeFormat'
 
 const KEY = 'ovfr:fplDefaults'
 
@@ -24,13 +25,6 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const hhmmText = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
 const dayKey = (d: Date) => d.toISOString().slice(0, 10)
 const dayLabel = (d: Date) => `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
-/** The time of day from "HH:MM" or "HHMM" (UTC), or null. */
-function parseHhmm(t: string): { h: number; m: number } | null {
-  const m = t.trim().match(/^(\d{1,2}):?(\d{2})$/)
-  if (!m) return null
-  const h = +m[1]!, mm = +m[2]!
-  return h < 24 && mm < 60 ? { h, m: mm } : null
-}
 
 type Styles = ReturnType<typeof makeStyles>
 
@@ -116,7 +110,7 @@ export function FlightPlanSheet({ visible, onClose, waypoints, legOverrides, air
     return () => { live = false }
   }, [])
   const fpl = useMemo(() => buildFpl({ waypoints, legOverrides, aircraft, legWinds, flight, ...(aerodromes ? { aerodromes } : {}) }), [waypoints, legOverrides, aircraft, legWinds, flight, aerodromes])
-  const bad = parseHhmm(timeText) === null
+  const bad = parseClockMins(timeText) === null
   const toDay = (d: Date) => new Date(d.getTime() + (flight.eobt.getTime() - Date.UTC(flight.eobt.getUTCFullYear(), flight.eobt.getUTCMonth(), flight.eobt.getUTCDate())))
 
   return (
@@ -166,8 +160,8 @@ export function FlightPlanSheet({ visible, onClose, waypoints, legOverrides, air
         <TextInput accessibilityLabel="Off-block time in UTC, hours and minutes" style={[styles.input, styles.timeBox, bad && styles.inputBad]} value={timeText} keyboardType="number-pad" maxLength={5} placeholder="HHMM" autoCorrect={false}
           onChangeText={t => {
             setTimeText(t)
-            const p = parseHhmm(t)
-            if (p) set('eobt', new Date(Date.UTC(flight.eobt.getUTCFullYear(), flight.eobt.getUTCMonth(), flight.eobt.getUTCDate(), p.h, p.m)))
+            const p = parseClockMins(t)
+            if (p !== null) set('eobt', new Date(Date.UTC(flight.eobt.getUTCFullYear(), flight.eobt.getUTCMonth(), flight.eobt.getUTCDate(), 0, p)))
           }} />
         <TouchableOpacity style={styles.chip} accessibilityRole="button" accessibilityLabel="15 minutes later" onPress={() => stepEobt(15)}><Text style={styles.chipTxt}>+15</Text></TouchableOpacity>
         <TouchableOpacity style={styles.chip} accessibilityRole="button" accessibilityLabel="1 hour later" onPress={() => stepEobt(60)}><Text style={styles.chipTxt}>+1 h</Text></TouchableOpacity>

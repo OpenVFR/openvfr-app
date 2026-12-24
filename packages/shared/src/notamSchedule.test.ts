@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseNotamSchedule, scheduleOverlaps } from './notamSchedule'
+import { parseNotamSchedule, scheduleOverlaps, nextScheduleChange } from './notamSchedule'
 
 const POS = { lat: 54.3, lon: 12.2 }
 const at = (iso: string) => Date.parse(iso)
@@ -135,5 +135,18 @@ describe('days listed with commas, and half-read text', () => {
       expect(parseNotamSchedule({ text, effective: eff }), text).toBeNull()
     }
     expect(parseNotamSchedule({ text: 'DAILY 0600-1000 GUN FIRING', effective: eff })).not.toBeNull()
+  })
+})
+
+describe('nextScheduleChange from a time with seconds', () => {
+  it('gives the published minute, not the one before (EDDF A6457/26: D) DAILY 2200-0400)', () => {
+    const s = parseNotamSchedule({ itemD: 'DAILY 2200-0400', effective: '2026-12-23T22:00:00Z' })!
+    const pos = { lat: 50.03, lon: 8.57 }, H = 3_600_000
+    for (const from of ['2026-12-25T20:22:00Z', '2026-12-25T20:22:34Z', '2026-12-25T20:22:59.9Z']) {
+      expect(new Date(nextScheduleChange(s, pos, Date.parse(from), 48 * H, true)!).toISOString()).toBe('2026-12-25T22:00:00.000Z')
+    }
+    expect(new Date(nextScheduleChange(s, pos, Date.parse('2026-12-25T23:10:20Z'), 48 * H, false)!).toISOString()).toBe('2026-12-26T04:00:00.000Z')
+    const now = Date.parse('2026-12-25T23:10:20Z')
+    expect(nextScheduleChange(s, pos, now, 48 * H, true)).toBe(now)      // in force already: never before the time asked for
   })
 })

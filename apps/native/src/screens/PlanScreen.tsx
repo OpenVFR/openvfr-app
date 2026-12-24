@@ -105,7 +105,7 @@ import * as Sharing from 'expo-sharing'
 import * as DocumentPicker from 'expo-document-picker'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
-import { formatEtaZ } from '../utils/timeFormat'
+import { formatEtaZ, parseClockMins } from '../utils/timeFormat'
 import { formatDurationHm } from '@open-vfr/shared/durationFormat'
 import { autoLegWinds } from '../utils/legWinds'
 
@@ -463,15 +463,11 @@ export function PlanScreen() {
       setTakeoffStr(`${h}:${m}`)
     }
   }, [takeoffTime])
-  const takeoffMins = useMemo(() => {
-    const m = takeoffStr.match(/^(\d{1,2}):(\d{2})$/)
-    if (!m) return null
-    const h = parseInt(m[1], 10), min = parseInt(m[2], 10)
-    // Not a time of day ("25:70"): no takeoff time, rather than one silently rolled over into the next day.
-    if (h > 23 || min > 59) return null
-    return h * 60 + min
-  }, [takeoffStr])
+  // Not a time of day ("25:70"): no takeoff time, rather than one silently rolled over into the next day.
+  const takeoffMins = useMemo(() => parseClockMins(takeoffStr), [takeoffStr])
+  const [takeoffBad, setTakeoffBad] = useState(false)   // said once the field is left, not while typing
   function commitTakeoff() {
+    setTakeoffBad(takeoffMins == null && takeoffStr.trim() !== '')
     if (takeoffMins == null) { setTakeoffTime(null); return }
     // The day chosen before stays, unless it has passed: then today.
     const todayMs = utcDayStart(Date.now())
@@ -480,6 +476,7 @@ export function PlanScreen() {
     // A time more than an hour ago is tomorrow's: planned in the evening, 08:00 stored as today gave this morning's wind.
     if (d.getTime() < Date.now() - 3_600_000) d.setUTCDate(d.getUTCDate() + 1)
     setTakeoffTime(d)
+    setTakeoffStr(`${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`)   // also when the time is unchanged
   }
   const moveTakeoffDay = (days: number) => { if (takeoffTime) setTakeoffTime(new Date(shiftTakeoffDay(takeoffTime.getTime(), days))) }
 
@@ -924,25 +921,29 @@ export function PlanScreen() {
               <TextInput
                 style={styles.numberInput}
                 value={takeoffStr}
-                onChangeText={setTakeoffStr}
+                onChangeText={(t) => { setTakeoffStr(t); setTakeoffBad(false) }}
                 onBlur={commitTakeoff}
-                placeholder="HH:MM"
+                accessibilityLabel="Takeoff time in UTC, hours and minutes"
+                placeholder="HHMM"
                 placeholderTextColor={theme.textFaint}
                 keyboardType="numeric"
                 maxLength={5}
               />
-              {takeoffTime && takeoffMins !== null && (
-                <>
-                  <TouchableOpacity onPress={() => moveTakeoffDay(-1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Takeoff one day earlier">
-                    <Text style={styles.clearBtn}>◀</Text>
-                  </TouchableOpacity>
-                  <Text style={styles.inputLabel} testID="takeoff-day">{fmtUtcDay(takeoffTime.getTime())}{takeoffTime.getTime() < Date.now() ? ' (past)' : ''}</Text>
-                  <TouchableOpacity onPress={() => moveTakeoffDay(1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Takeoff one day later">
-                    <Text style={styles.clearBtn}>▶</Text>
-                  </TouchableOpacity>
-                </>
-              )}
+              {takeoffBad && <Text style={styles.takeoffBad} accessibilityRole="alert">Not a time: type e.g. 1830</Text>}
             </View>
+            {/* The day on a line of its own: beside the time its "later" arrow was off the screen on phones. */}
+            {takeoffTime && takeoffMins !== null && (
+              <View style={styles.inputRow}>
+                <Text style={styles.inputLabel}>Takeoff day</Text>
+                <TouchableOpacity onPress={() => moveTakeoffDay(-1)} hitSlop={10} style={styles.dayBtn} accessibilityRole="button" accessibilityLabel="Takeoff one day earlier">
+                  <Text style={styles.dayBtnTxt}>◀</Text>
+                </TouchableOpacity>
+                <Text style={styles.dayTxt} testID="takeoff-day">{fmtUtcDay(takeoffTime.getTime())}{takeoffTime.getTime() < Date.now() ? ' (past)' : ''}</Text>
+                <TouchableOpacity onPress={() => moveTakeoffDay(1)} hitSlop={10} style={styles.dayBtn} accessibilityRole="button" accessibilityLabel="Takeoff one day later">
+                  <Text style={styles.dayBtnTxt}>▶</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {/* Alternate destination */}
             <View style={styles.inputRow}>
@@ -1787,6 +1788,10 @@ function makeStyles(theme: ScaledTheme) {
   },
   inputRow:    { flexDirection: 'row', alignItems: 'center', gap: theme.space2 },
   inputLabel:  { color: theme.textMuted, fontSize: theme.textXs, width: theme.scale(96) },
+  takeoffBad:  { color: theme.accentRed, fontSize: theme.textXs, flexShrink: 1 },
+  dayBtn:      { paddingHorizontal: theme.space2, paddingVertical: 4, borderRadius: theme.radiusSm, borderWidth: 1, borderColor: theme.borderDefault },
+  dayBtnTxt:   { color: theme.accentBlue, fontSize: theme.textSm },
+  dayTxt:      { color: theme.textPrimary, fontSize: theme.textSm, flexShrink: 1 },
   inputHint:   { color: theme.textFaint, fontSize: theme.textXs, fontStyle: 'italic' },
   windInputs:  { flexDirection: 'row', alignItems: 'center', gap: 4 },
   inputSep:    { color: theme.textFaint, fontSize: theme.textSm },
