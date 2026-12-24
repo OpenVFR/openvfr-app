@@ -21,6 +21,8 @@ import { visTone, ceilingTone, windTone, fmtVis, fmtWind, fmtObsAge, staleWindIn
 import TafTimeline from './TafTimeline'
 import CloudProfile from './CloudProfile'
 import { fmtNotamDate, NotamNoIcaoError, type NotamItem } from '../utils/fetchNotam'
+import { NOTAM_AHEAD_H } from '@open-vfr/shared/fetchNotam'
+import { notamStatus, notInForceNote } from '@open-vfr/shared/notamValidity'
 import { fmtListAge, type NotamAvailability } from '@open-vfr/shared/notamAvailability'
 import NotamUnavailableNote from './NotamUnavailableNote'
 import { filterNotamsNearRoute, filterAndSortNotamsNearRoute, DEFAULT_ROUTE_NOTAM_BUFFER_NM, DEFAULT_VICINITY_NOTAM_NM, type RoutePoint } from '@open-vfr/shared/notamRouteFilter'
@@ -37,7 +39,6 @@ import NotamBody from './NotamBody'
 import ctlCss from './NotamViewControls.module.css'
 import RegionalNotamsPanel from './RegionalNotamsPanel'
 import { sunriseSunset, fmtSunTime } from '../utils/sunCalc'
-import { notamStatus } from '@open-vfr/shared/notamValidity'
 import { fetchCardNotams, nowNotamsNote, periodLabel } from '@open-vfr/shared/notamView'
 import { useNotamView } from '../hooks/useNotamView'
 import { aerodromeClosure, closureInWindow, closureLabel, closureWhen } from '@open-vfr/shared/aerodromeClosure'
@@ -1433,6 +1434,7 @@ export default function AerodromePopup({
                     const ok = printBriefingDoc({
                       title: `${p.icao} ${p.name}`.trim(),
                       textView,
+                      ...(notamPeriod ? { emptyText: 'None for the planned flight.' } : {}),
                       note: [
                         ...(notamPeriod ? [`NOTAMs for the planned flight, ${periodLabel(notamPeriod.window)}, not for the time of printing. Print again before departure.`] : []),
                         ...(notamsUnavailable && notamAvail.fetchedAt != null
@@ -1477,14 +1479,13 @@ export default function AerodromePopup({
             {notamError && <div className={css.wxState}>{notamError}</div>}
             <NotamUnavailableNote {...notamAvail} onRetry={retryNotams} retrying={notamLoading} />
             {!notamLoading && !notamError && !notamsUnavailable && ownRel.kept.length === 0 && (
-              <div className={css.wxState}>{notamPeriod ? 'No NOTAMs for the planned flight' : 'No active NOTAMs'}</div>
+              <div className={css.wxState}>{notamPeriod ? 'No NOTAMs for the planned flight' : `No NOTAMs now or in the next ${NOTAM_AHEAD_H} h`}</div>
             )}
             {triaged.rows.map((r) => {
               const { n } = r
               // nmsId, not display id, for expand-state/React key -- see
               // apps/api/src/notam.ts's NotamItem.nmsId comment.
               const expanded = expandedNotams.has(n.nmsId)
-              const status = notamStatus(n)
               const eff  = fmtNotamDate(n.effective)
               const exp  = fmtNotamDate(n.expires)
               const notNow = notInForceNote(notamStatus(n, minute * 60_000))
@@ -1497,7 +1498,8 @@ export default function AerodromePopup({
                   >
                     <span className={css.notamId}>{notamTitle(n)}</span>
                     {isNewNotam(n) && <span className={css.notamNew}>NEW</span>}
-                    {eff && <span className={css.notamPeriod}>{eff}{exp ? ` – ${exp}` : ''}{status.state === 'upcoming' && !notamPeriod ? ` · ${status.label}` : ''}</span>}
+                    {notNow && <span className={css.notamNotNow}>{notNow}</span>}
+                    {eff && <span className={css.notamPeriod}>{eff}{exp ? ` – ${exp}` : ''}</span>}
                     <span className={css.notamChevron}>{expanded ? <IconChevronUp size={14} aria-hidden="true" /> : <IconChevronDown size={14} aria-hidden="true" />}</span>
                   </button>
                   {expanded && (

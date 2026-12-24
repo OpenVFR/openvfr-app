@@ -12,11 +12,10 @@ import { ROUTE_SETTLE_MS } from '@open-vfr/shared/routeSettle'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { useCountries } from '../hooks/useCountries'
-import { fmtListAge } from '@open-vfr/shared/notamAvailability'
 import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
 import { useClosureNotams } from '../hooks/useClosureNotams'
 import { closureChecks, closurePoints } from '@open-vfr/shared/routeClosures'
-import { checkTime } from '@open-vfr/shared/notamPeriod'
+import { listTime } from '@open-vfr/shared/notamPeriod'
 import { notamCheckStatus, plannedTimes } from '@open-vfr/shared/preflightNotamCheck'
 import { usePlannedAhead } from '../hooks/usePlannedAhead'
 import { obstacleTipsForMsa } from '@open-vfr/shared/obstacleHeights'
@@ -44,8 +43,6 @@ import type { LegOverride, AircraftProfileDocType } from '../db/index'
 import css from './PreflightWarnings.module.css'
 import type { CountryDataset } from '@open-vfr/shared/countryData'
 import { useSafetyCountryData } from '../hooks/useSafetyCountryData'
-import { notamCheckTime } from '@open-vfr/shared/preflightNotams'
-import { useMinuteTick } from '../hooks/useMinuteTick'
 import { IconCheck } from '@tabler/icons-react'
 import type { AssistantReview } from '@open-vfr/shared/types'
 
@@ -88,8 +85,6 @@ interface Props {
   onSelectLeg?: (leg: number | null) => void
   /** METAR/TAF stations along the route: their own reported wind feeds the crosswind check. */
   weatherStations?: RouteWeatherStation[]
-  /** Planned take-off: the NOTAM check is for that time. */
-  takeoffTime?: Date | null
   /** The linked saved route was written by an AI assistant and not yet saved by the pilot. */
   routeReview?: AssistantReview | null
 }
@@ -180,7 +175,7 @@ export default function PreflightWarnings(props: Props) {
     () => plannedTimes({ takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds }),
     [takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds],
   )
-  const notamTime = checkTime(period)
+  const notamTime = listTime(period)
 
   // Regional NOTAMs for the countries the route touches (restricted areas a NOTAM creates).
   const { selected: selectedRegions, available: availableCountries } = useCountries()
@@ -219,18 +214,19 @@ export default function PreflightWarnings(props: Props) {
   })
   const unavailable = useMemo(() => {
     const u: PreflightUnavailable = {}
-    if (airspace.failed) u.airspace = true
-    if (obstacles.failed || landmarks.failed) u.obstacles = true
-    if (aerodromes.failed) u.aerodromes = true
+    if (airspace.failed || airspace.missingCountries.length > 0) u.airspace = true
+    if (obstacles.failed || landmarks.failed || obstacles.missingCountries.length > 0 || landmarks.missingCountries.length > 0) u.obstacles = true
+    if (aerodromes.failed || aerodromes.missingCountries.length > 0) u.aerodromes = true
+    // Named only when the rest was checked; a file that failed altogether is missing for every country.
+    if (!airspace.failed && !obstacles.failed && !landmarks.failed) u.countries = [...new Set([...airspace.missingCountries, ...obstacles.missingCountries, ...landmarks.missingCountries])].sort()
     if (notamCheck.notams) u.notams = notamCheck.notams
     if (notamCheck.notamWindow) u.notamWindow = true
     return u
-  }, [airspace.failed, obstacles.failed, landmarks.failed, aerodromes.failed, notamCheck.notams, notamCheck.notamWindow])
+  }, [airspace, obstacles, landmarks, aerodromes, notamCheck.notams, notamCheck.notamWindow])
 
   // Wind each aerodrome reports itself (not a neighbour's METAR), for the crosswind check.
   const { surfaceWinds, surfaceTempsC, surfaceTafs } = useMemo(() => ownSurfaceConditions(props.weatherStations ?? []), [props.weatherStations])
 
-  const minute = Math.floor(useMinuteTick() / 5) * 5   // the NOTAM check moves on with the clock, in steps of 5 min
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile) return []
     return computeWarnings(profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, resolveMsaMargins(msaMargins), { terrainPts: msaTerrain.fromGridOnly ? terrainPts : msaTerrain.pts, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: period?.window, airspace: airspaceGeo, closures, unavailable, surfaceWinds, surfaceTempsC, surfaceTafs, routeReview: props.routeReview, mefGrids, lakes })
@@ -241,7 +237,9 @@ export default function PreflightWarnings(props: Props) {
     [waypoints, legWinds, windsLoading, served, aerodromeGeo],
   )
 
-  const loading = (!terrainDone || notamCheck.pending) && waypoints.length >= 2
+  // Every file of the countries on the route has arrived or failed: until then an empty list says nothing.
+  const settled = (g: { fc: unknown; failed: boolean }) => !!g.fc || g.failed
+  const loading = waypoints.length >= 2 && (!terrainDone || notamCheck.pending || !profile || !settled(landmarks) || !settled(aerodromes))
 
   if (waypoints.length < 2) return null
 
@@ -254,7 +252,7 @@ export default function PreflightWarnings(props: Props) {
       {!loading && !warnings.some((w) => w.level !== 'info') && (
         <div className={css.ok}>
           <span className={css.okIcon}><IconCheck size={14} aria-hidden="true" /></span>
-          {warnings.some((w) => w.code === 'notams-unavailable') ? 'No issues found in what was checked (not NOTAMs)' : 'No issues found'}
+          {warnings.some((w) => w.code === 'notams-unavailable' || w.code === 'closures-unavailable') ? 'No issues found in what was checked (not all NOTAMs)' : 'No issues found'}
         </div>
       )}
 

@@ -1665,10 +1665,15 @@ export default function MapView({ auth }: { auth: AuthState }) {
     () => (notamVfrOnly ? regionalNotamsAll.filter(n => !isIfrOnly(n)) : regionalNotamsAll),
     [regionalNotamsAll, notamVfrOnly],
   )
-  const alertNotams = useMemo(
+  const nowNotams = useMemo(
     () => (notamVfrOnly ? regionalNotamsNow.notams.filter(n => !isIfrOnly(n)) : regionalNotamsNow.notams),
     [regionalNotamsNow.notams, notamVfrOnly],
   )
+  // Another region set starts without a list (it would be the wrong one to read); the alerts keep the last list until the
+  // new one is here, or crossing a border without a connection would take away the alert the aircraft is inside of.
+  const lastNotamsRef = useRef(nowNotams)
+  if (regionalNotamsNow.fetchedAt != null) lastNotamsRef.current = nowNotams
+  const alertNotams = regionalNotamsNow.fetchedAt != null ? nowNotams : lastNotamsRef.current
   const regionalNotamsRef = useRef(regionalNotams)
   useEffect(() => { regionalNotamsRef.current = regionalNotams }, [regionalNotams])
 

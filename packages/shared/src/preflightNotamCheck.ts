@@ -3,7 +3,7 @@
  * about its NOTAM part: the times it looks at, whether it is still loading,
  * and what the card says about it. Pure; the apps supply the lists.
  */
-import { notamWindowsUnsupported } from './fetchNotam'
+import { notamsOnlyForNow } from './fetchNotam'
 import { fmtListAge, type NotamAvailability } from './notamAvailability'
 import { notamPeriodText, plannedPeriod, type PlannedPeriod } from './notamPeriod'
 import type { ClosureCheck } from './routeClosures'
@@ -56,7 +56,7 @@ export function notamCheckStatus(i: {
 }): NotamCheckStatus {
   if (!i.signedIn) return { pending: false, periodText: null, notams: 'Sign in to check restricted areas and aerodrome closures by NOTAM.' }
   const nowMs = i.nowMs ?? Date.now()
-  const noWindow = notamWindowsUnsupported()
+  const noWindow = notamsOnlyForNow()
   const closuresPending = i.closureCount > 0 && !i.closures
   const pending = i.enabled && (closuresPending || (i.regional.fetchedAt === null && !i.regional.failed))
   const status: NotamCheckStatus = { pending, periodText: null }

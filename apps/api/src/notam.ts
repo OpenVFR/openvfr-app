@@ -1017,7 +1017,19 @@ export function parseNotamWindow(from: string | undefined, to: string | undefine
   if (Number.isNaN(a) || Number.isNaN(b) || b < a || b - a > MAX_WINDOW_MS) {
     return { error: 'from and to must be ISO times, to not before from, at most 72 h apart' }
   }
-  return { at: { ms: (a + b) / 2, windowMs: (b - a) / 2 }, window: { from: new Date(a).toISOString(), to: new Date(b).toISOString() } }
+  // aheadMs: these clients keep a NOTAM past its estimated end (see activeItems).
+  return { at: { ms: (a + b) / 2, windowMs: (b - a) / 2, aheadMs: 0 }, window: { from: new Date(a).toISOString(), to: new Date(b).toISOString() } }
+}
+
+/**
+ * The time a NOTAM request is for: `from` / `to`, else `ahead`, else null (in force now, as clients up to 0.25.0 expect).
+ * The answer repeats it as `window`, so a client can tell that this server understood it.
+ */
+export function notamTimeOf(from: string | undefined, to: string | undefined, ahead: string | undefined, now: number = Date.now()): ReturnType<typeof parseNotamWindow> {
+  const w = parseNotamWindow(from, to)
+  if (w) return w
+  const at = notamAheadAt(ahead, now)
+  return at ? { at, window: { from: new Date(now).toISOString(), to: new Date(now + at.aheadMs!).toISOString() } } : null
 }
 
 /** Raw cache records -> client NotamItems in force now (or at `at`). */

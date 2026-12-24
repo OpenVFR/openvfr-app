@@ -75,7 +75,8 @@ export function fmtUtcDay(ms: number): string {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
 }
 
-/** "10:00Z" on the same UTC day as `now`, "Wed 10:00Z" within the next 6 days, else "01 Jul 10:00Z". */
+/** "10:00Z" on the same UTC day as `now`, "Wed 10:00Z" within the next 6 days, else "01 Jul 10:00Z", with the year when it is
+ *  another one: on 31 December "until 31 Dec 16:00Z" read as today for an area valid a year longer. */
 export function fmtUtcDayClock(ms: number, now: number): string {
   const days = Math.floor(ms / DAY_MS) - Math.floor(now / DAY_MS)
   if (days === 0) return fmtUtcClock(ms)
@@ -85,9 +86,10 @@ export function fmtUtcDayClock(ms: number, now: number): string {
   return `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]}${year} ${fmtUtcClock(ms)}`
 }
 
-/** NOTAMs whose dates touch the window. An unreadable date never leaves one out. Schedules are not looked at. */
-export function notamsValidDuring<T extends { effective?: string | null; expires?: string | null }>(notams: readonly T[], w: { fromMs: number; toMs: number }): T[] {
-  return notams.filter(n => !(n.effective && Date.parse(n.effective) >= w.toMs) && !(n.expires && Date.parse(n.expires) <= w.fromMs))
+/** NOTAMs whose dates touch the window. An unreadable date never leaves one out, nor does an
+ *  estimated end (it stands until replaced or cancelled). Schedules are not looked at. */
+export function notamsValidDuring<T extends { effective?: string | null; expires?: string | null; icao?: { estimated?: boolean } | null }>(notams: readonly T[], w: { fromMs: number; toMs: number }): T[] {
+  return notams.filter(n => !(n.effective && Date.parse(n.effective) >= w.toMs) && !(n.expires && !n.icao?.estimated && Date.parse(n.expires) <= w.fromMs))
 }
 
 /**

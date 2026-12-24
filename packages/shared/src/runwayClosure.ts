@@ -13,7 +13,7 @@
  *    for the other checks, and the pilot gets a caution.
  *  - "Closed for landing" closes it for landings only.
  */
-import { closureInForceDuring, closureTiming, isPartialClosure, qParts, type AerodromeClosure } from './aerodromeClosure'
+import { closureCertain, closureInForceDuring, closureTiming, isPartialClosure, qParts, type AerodromeClosure } from './aerodromeClosure'
 import type { NotamItem } from './fetchNotam'
 import type { RunwayOp } from './runwayDistances'
 
@@ -113,8 +113,7 @@ export function runwayClosuresInWindow(
     if (!c || !closureInForceDuring(n, aerodrome, fromMs, toMs)) return []
     const closure = closureTiming(n, aerodrome, fromMs, c.kind === 'limited')
     if (!closure) return []
-    const unread = closure.state === 'scheduled' && closure.untilMs === null
-    return [{ ...c, closure, sure: c.kind === 'closed' && !unread }]
+    return [{ ...c, closure, sure: c.kind === 'closed' && closureCertain(closure) }]
   })
 }
 

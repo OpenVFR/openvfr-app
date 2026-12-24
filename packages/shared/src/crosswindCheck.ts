@@ -13,7 +13,7 @@
  * wind it gives from an hour before to an hour after, TEMPO and PROB included.
  */
 import { computeRunwayWind, type RunwayThresholdInput } from './runwayWind'
-import { parseMetarWind, type ParsedWind } from './fetchWx'
+import { decodeMetar, METAR_WIND_MAX_AGE_MS, parseMetarWind, type ParsedWind } from './fetchWx'
 import { parseTaf, tafWindsDuring, type TafPeriodKind } from './parseTaf'
 import { parseMetarTempC } from './runwayPerformance'
 
@@ -31,6 +31,7 @@ export function metarSurfaceWind(raw: string | null | undefined): ParsedWind | n
  */
 export function ownSurfaceConditions(
   stations: Iterable<{ icao: string; metar?: string | null; taf?: string | null; sourceIcao?: string | null }>,
+  nowMs: number = Date.now(),
 ): { surfaceWinds: Map<string, ParsedWind>; surfaceTempsC: Map<string, number>; surfaceTafs: Map<string, string> | undefined } {
   const surfaceWinds = new Map<string, ParsedWind>()
   const surfaceTempsC = new Map<string, number>()
@@ -41,6 +42,9 @@ export function ownSurfaceConditions(
     if (st.sourceIcao && st.sourceIcao !== st.icao) continue
     if (st.taf) surfaceTafs.set(st.icao.toUpperCase(), st.taf)
     if (!st.metar) continue
+    // Last night's report is no "current wind" (a report without a readable time is kept: it was just fetched).
+    const { obsMs } = decodeMetar(st.metar, nowMs)
+    if (obsMs != null && nowMs - obsMs > METAR_WIND_MAX_AGE_MS) continue
     const w = metarSurfaceWind(st.metar)
     if (w) surfaceWinds.set(st.icao.toUpperCase(), w)
     const t = parseMetarTempC(st.metar)

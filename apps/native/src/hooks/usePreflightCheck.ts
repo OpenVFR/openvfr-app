@@ -30,13 +30,11 @@ import { expiredOnDevice, routeNotOnDevice } from '@open-vfr/shared/deviceAviati
 import { deviceAviation } from '../utils/offlineCache'
 import { useOfflineGaps } from './useOfflineGaps'
 import { missingCountriesOf } from '@open-vfr/shared/countryData'
-import { notamCheckTime } from '@open-vfr/shared/preflightNotams'
-import { fmtListAge } from '@open-vfr/shared/notamAvailability'
 import { useRegionalNotamsState } from './useRegionalNotams'
 import { useClosureNotams } from './useClosureNotams'
 import { useAlternate } from './usePlanningSettings'
 import { closureChecks, closurePoints } from '@open-vfr/shared/routeClosures'
-import { checkTime } from '@open-vfr/shared/notamPeriod'
+import { listTime } from '@open-vfr/shared/notamPeriod'
 import { notamCheckStatus, plannedTimes } from '@open-vfr/shared/preflightNotamCheck'
 import { usePlannedAhead } from './usePlannedAhead'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
@@ -46,8 +44,6 @@ import { useAuthContext } from '../context/AuthContext'
 import type { RouteWaypoint, LegOverride, AircraftProfileDocType } from '../types/db'
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
-
-const NOTAM_CHECK_STEP_MS = 5 * 60_000
 
 export interface PreflightCheck {
   warnings: PreflightWarning[]
@@ -144,7 +140,7 @@ export function usePreflightCheck(opts: {
     () => plannedTimes({ takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds }),
     [takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds],
   )
-  const notamTime = checkTime(period)
+  const notamTime = listTime(period)
 
   // Regional NOTAMs for the countries the route touches (poller shared with the map).
   const notamRegions = useMemo(
@@ -171,9 +167,12 @@ export function usePreflightCheck(opts: {
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile || !msa.ready) return []
     const unavailable: PreflightUnavailable = {}
-    if (airspaceFailed) unavailable.airspace = true
-    if (msa.obstaclesFailed) unavailable.obstacles = true
-    if (aerodromesFailed) unavailable.aerodromes = true
+    const airspaceGaps = airspaceGeo ? missingCountriesOf(airspaceGeo) : []
+    if (airspaceFailed || airspaceGaps.length > 0) unavailable.airspace = true
+    if (msa.obstaclesFailed || msa.obstacleGaps.length > 0) unavailable.obstacles = true
+    if (aerodromesFailed || (aerodromeGeo && missingCountriesOf(aerodromeGeo).length > 0)) unavailable.aerodromes = true
+    // Named only when the rest was checked; a file that failed altogether is missing for every country.
+    if (!airspaceFailed && !msa.obstaclesFailed) unavailable.countries = [...new Set([...airspaceGaps, ...msa.obstacleGaps])].sort()
     if (notamCheck.notams) unavailable.notams = notamCheck.notams
     if (notamCheck.notamWindow) unavailable.notamWindow = true
     return computeWarnings(

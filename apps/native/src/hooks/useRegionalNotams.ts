@@ -21,7 +21,7 @@ import { fetchRegionalNotams, type NotamItem } from '@open-vfr/shared/fetchNotam
 import { notamsValidDuring } from '@open-vfr/shared/notamValidity'
 import { useNotamView } from './useNotamView'
 import { subscribePoll, pollNow } from '@open-vfr/shared/sharedPoll'
-import { checkTime, fetchForTime, timeKey, TIME_NOW, type NotamTime, type PlannedPeriod } from '@open-vfr/shared/notamPeriod'
+import { listTime, timeKey, timeWindow, TIME_NOW, type NotamTime, type PlannedPeriod } from '@open-vfr/shared/notamPeriod'
 import type { NotamAvailability } from '@open-vfr/shared/notamAvailability'
 import { API_BASE } from '../config'
 import { authHeaders } from '../utils/authClient'
@@ -61,7 +61,7 @@ export function useRegionalNotamsState(enabled: boolean, regions: string[], time
       pollKey,
       async () => {
         const headers = await authHeaders()
-        return (await fetchForTime(time, (window) => fetchRegionalNotams(API_BASE, undefined, headers, regionsKey ? regionsKey.split(',') : undefined, window))).notams
+        return (await fetchRegionalNotams(API_BASE, undefined, headers, regionsKey ? regionsKey.split(',') : undefined, timeWindow(time))).notams
       },
       POLL_INTERVAL_MS,
       (d, at) => { got = true; setNotams(d); setFetchedAt(at); setFailed(false); setUnavailable(false) },
@@ -88,7 +88,7 @@ export function useRegionalNotamsState(enabled: boolean, regions: string[], time
 export function useShownRegionalNotams(enabled: boolean, regions: string[]): { now: RegionalNotamsState; shown: RegionalNotamsState; period: PlannedPeriod | null } {
   const { shown: period } = useNotamView()
   const now = useRegionalNotamsState(enabled, regions)
-  const planned = useRegionalNotamsState(enabled && !!period, regions, checkTime(period))
+  const planned = useRegionalNotamsState(enabled && !!period, regions, listTime(period))
   const shown = useMemo(
     () => (period ? { ...planned, notams: notamsValidDuring(planned.notams, period.window) } : now),
     [period, planned, now],

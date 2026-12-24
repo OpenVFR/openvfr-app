@@ -26,7 +26,7 @@ import type { ParsedWind } from './fetchWx'
 import { collectRoutePois, poiBaseFt } from './routePois'
 import { routeNotamAreas } from './preflightNotams'
 import { routeDaylight } from './daylight'
-import { closureInWindow } from './aerodromeClosure'
+import { closureCertain, closureInWindow } from './aerodromeClosure'
 import { routeNmAt, type ClosureCheck } from './routeClosures'
 import { soonWindow } from './notamPeriod'
 import type { NotamItem, NotamWindow } from './fetchNotam'
@@ -255,10 +255,6 @@ export function computeWarnings(
   }
   if (unavailable?.notams) {
     warnings.push({ level: 'info', code: 'notams-unavailable', params: { reason: unavailable.notams } })
-  } else if (notamCheck?.kind === 'too-far') {
-    warnings.push({ level: 'warn', code: 'notams-unavailable', params: { reason: `NOTAMs are loaded for the next ${NOTAM_AHEAD_H} hours only, and this flight reaches beyond that. Check again closer to the flight.` } })
-  } else if (notamCheck && waypoints.length >= 2) {
-    warnings.push({ level: 'info', code: 'notams-window', params: { fromMs: notamCheck.fromMs, planned: notamCheck.kind === 'takeoff' } })
   }
 
   // ── 0. Aircraft profile referenced by this route is not here ───────────
@@ -383,7 +379,7 @@ export function computeWarnings(
         const state = runwayState(designators, runwayClosures)
         for (const r of c.roles) runwayStates.set(`${c.icao}|${r}`, state)
         // The whole aerodrome closed for certain says it all.
-        const aerodromeShut = closure && !closure.partial && !(closure.state === 'scheduled' && closure.untilMs === null)
+        const aerodromeShut = closure && !closure.partial && closureCertain(closure)
         if (!aerodromeShut) {
           const ops = new Set<RunwayOp>(c.roles.flatMap((r): RunwayOp[] => (r === 'departure' ? ['takeoff'] : r === 'fuel stop' ? ['takeoff', 'landing'] : ['landing'])))
           const shut = [...ops].filter(op => state.noneLeft(op))
@@ -399,7 +395,7 @@ export function computeWarnings(
       }
       if (!closure) continue
       // Serious only when it surely closes a place the route uses: not a restriction, not unreadable times, not the alternate.
-      const sure = !closure.partial && !(closure.state === 'scheduled' && closure.untilMs === null)
+      const sure = !closure.partial && closureCertain(closure)
       warnings.push({
         level: sure && routeUse ? 'danger' : 'warn',
         code: 'aerodrome-closed',

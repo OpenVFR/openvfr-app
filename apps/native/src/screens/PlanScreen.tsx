@@ -14,7 +14,6 @@
 
 import { groundSpeedKts } from '@open-vfr/shared/routeCalc'
 import { parseDecimal, parseDegrees } from '@open-vfr/shared/parseDecimal'
-import { fmtUtcDayClock } from '@open-vfr/shared/notamValidity'
 import React, { useMemo, useState, useEffect } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
@@ -625,7 +624,6 @@ export function PlanScreen() {
     surfaceTempsC,
     surfaceTafs,
     routeReview,
-    takeoffTime,
   })
   // Projected onto the route the warnings were computed for, not the live one.
   const showWarningOnMap = (w: { focusNm?: number }) => {
@@ -938,7 +936,7 @@ export function PlanScreen() {
                   <TouchableOpacity onPress={() => moveTakeoffDay(-1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Takeoff one day earlier">
                     <Text style={styles.clearBtn}>◀</Text>
                   </TouchableOpacity>
-                  <Text style={styles.inputLabel} testID="takeoff-day">{fmtUtcDay(takeoffTime.getTime())}</Text>
+                  <Text style={styles.inputLabel} testID="takeoff-day">{fmtUtcDay(takeoffTime.getTime())}{takeoffTime.getTime() < Date.now() ? ' (past)' : ''}</Text>
                   <TouchableOpacity onPress={() => moveTakeoffDay(1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Takeoff one day later">
                     <Text style={styles.clearBtn}>▶</Text>
                   </TouchableOpacity>

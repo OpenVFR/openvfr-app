@@ -8,7 +8,7 @@
  * Shared by web and native (aerodrome card, NOTAM lists, briefs).
  */
 import { fetchNotams, NotamNoIcaoError, notamsNotConfigured, type NotamItem } from './fetchNotam'
-import { fetchForTime, timeKey, TIME_NOW, type NotamTime } from './notamPeriod'
+import { timeKey, timeWindow, TIME_NOW, type NotamTime } from './notamPeriod'
 
 export interface NotamAvailability {
   /** The latest request failed: the list shown (if any) is the last good one, not a fresh answer. */
@@ -78,7 +78,7 @@ export async function fetchAerodromeNotamsState(
 ): Promise<AerodromeNotamState> {
   const key = `${(icao ?? '').trim().toUpperCase()}|${timeKey(time)}`
   try {
-    const { notams } = await fetchForTime(time, (window) => fetchNotams(icao, baseUrl, signal, headers, window))
+    const { notams } = await fetchNotams(icao, baseUrl, signal, headers, timeWindow(time))
     const at = now()
     keep(key, notams, at)
     return { notams, unavailable: false, fetchedAt: at }

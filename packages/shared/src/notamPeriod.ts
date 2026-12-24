@@ -3,7 +3,7 @@
  * planned flight when a takeoff time is set and still ahead, else from now to
  * 3 hours ahead.
  */
-import { NotamWindowUnsupportedError, type NotamWindow } from './fetchNotam'
+import type { NotamWindow } from './fetchNotam'
 import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
 import { fmtUtcClock, fmtUtcDay } from './notamValidity'
 
@@ -52,41 +52,25 @@ export function plannedPeriod(etaMs: readonly number[] | null): PlannedPeriod | 
   return { window: { fromMs: Math.floor(w.fromMs / MIN_MS) * MIN_MS, toMs: Math.ceil(w.toMs / MIN_MS) * MIN_MS }, fetch: flightFetchWindow(etaMs) }
 }
 
-/** The time a list is asked for: in force now, now or starting within `aheadMs`, or a planned flight's hours. */
-export type NotamTime =
-  | { mode: 'now' }
-  | { mode: 'soon'; aheadMs: number }
-  | { mode: 'planned'; window: NotamWindow }
+/** The time a list is asked for: now (with the hours ahead, NOTAM_AHEAD_H), or a planned flight's hours. */
+export type NotamTime = { mode: 'now' } | { mode: 'planned'; window: NotamWindow }
 
 export const TIME_NOW: NotamTime = { mode: 'now' }
-export const TIME_SOON: NotamTime = { mode: 'soon', aheadMs: NOTAM_MAP_HORIZON_MS }
-/** What a check asks for: the planned flight, else from now to 3 h ahead. */
-export const checkTime = (p: PlannedPeriod | null): NotamTime => (p ? { mode: 'planned', window: p.fetch } : TIME_SOON)
+/** The list for a planned period; null = now. */
+export const listTime = (p: PlannedPeriod | null): NotamTime => (p ? { mode: 'planned', window: p.fetch } : TIME_NOW)
 
-export const soonWindow = (nowMs: number, aheadMs: number = NOTAM_MAP_HORIZON_MS): NotamWindow => ({ fromMs: nowMs, toMs: nowMs + aheadMs })
+/** From now to 3 h ahead: what the checks look at without a planned flight. */
+export const soonWindow = (nowMs: number): NotamWindow => ({ fromMs: nowMs, toMs: nowMs + NOTAM_MAP_HORIZON_MS })
 
 /** Stable key of a list: one that follows the clock is one and the same list. */
-export function timeKey(t: NotamTime): string {
-  return t.mode === 'now' ? 'now' : t.mode === 'soon' ? `soon-${t.aheadMs / HOUR_MS}h` : `${t.window.fromMs}-${t.window.toMs}`
-}
-
-/**
- * Asks for a list. On a server without windows, "soon" takes the list for now
- * (all such a server can say); a planned time fails, never answered with now.
- */
-export function fetchForTime<T>(t: NotamTime, get: (window?: NotamWindow) => Promise<T>): Promise<T> {
-  if (t.mode === 'now') return get()
-  if (t.mode === 'planned') return get(t.window)
-  return get(soonWindow(Date.now(), t.aheadMs)).catch((err: unknown) => {
-    if (err instanceof NotamWindowUnsupportedError) return get()
-    throw err
-  })
-}
+export const timeKey = (t: NotamTime): string => (t.mode === 'now' ? 'now' : `${t.window.fromMs}-${t.window.toMs}`)
+/** The window to ask the server for; undefined = now and the hours ahead. */
+export const timeWindow = (t: NotamTime): NotamWindow | undefined => (t.mode === 'planned' ? t.window : undefined)
 
 /** The line on the pre-flight card: which time the NOTAMs were checked for. */
 export function notamPeriodText(
   planned: NotamWindow | null, takeoffMs: number | null | undefined, nowMs: number = Date.now(),
-  /** The server only knows the NOTAMs in force now (notamWindowsUnsupported). */
+  /** The server only knows the NOTAMs in force now (notamsOnlyForNow). */
   nowOnly = false,
 ): string {
   if (!planned && nowOnly) return 'NOTAMs in force now were checked. This server cannot look ahead: check again before departure.'

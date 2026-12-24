@@ -13,15 +13,13 @@ import { fmtNotamDate, type NotamItem } from './fetchNotam'
 import { notamTitle } from './notamQCode'
 import { fmtListAge } from './notamAvailability'
 import { notamSummary } from './preflightNotams'
-import { closureWhen, type AerodromeClosure } from './aerodromeClosure'
+import { closureCertain, closureWhen, type AerodromeClosure } from './aerodromeClosure'
 import type { TafPeriodKind } from './parseTaf'
 import type { RunwayClosure } from './runwayClosure'
 import type { RunwayOp } from './runwayDistances'
-import { fmtUtcDayClock } from './notamValidity'
 import { daylightText, type DaylightIssue } from './daylight'
 import type { PreflightWarning, WarningFix, WarningLevel } from './preflightWarnings'
 import { countryName } from './preflightPrompts'
-import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
 import { fmtUtcDayClock } from './notamValidity'
 import { formatNumber } from './formatNumber'
 import { isClasslessControlled } from './airspaceColors'
@@ -32,7 +30,6 @@ export interface WarningParamsByCode {
   'route-data-unavailable': { airspace: boolean; obstacles: boolean; countries?: readonly string[] }
   'aerodromes-unavailable': Record<string, never>
   'notams-unavailable': { reason: string }
-  'notams-window': { fromMs: number; planned: boolean }
   'aircraft-profile-missing': Record<string, never>
   'aircraft-assistant-review': { review: AssistantReview }
   'route-assistant-review': { review: AssistantReview }
@@ -152,12 +149,6 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   },
   'aerodromes-unavailable': () => ({ title: 'Aerodrome data unavailable', detail: 'Airfield proximity was not checked.' }),
   'notams-unavailable': p => ({ title: 'NOTAM restricted areas not checked', detail: p.reason }),
-  'notams-window': p => ({
-    title: p.planned ? 'NOTAM areas checked for the planned take-off' : 'NOTAM areas checked for now only',
-    detail: p.planned
-      ? `Restricted areas created by NOTAM were checked for the ${NOTAM_MAP_HORIZON_MS / 3_600_000} hours from ${fmtUtcDayClock(p.fromMs, Date.now())}. New NOTAMs can still come: check again before take-off. NOTAMs of the aerodromes, such as a closure, are on their cards and not part of this check.`
-      : `Restricted areas created by NOTAM were checked for the next ${NOTAM_MAP_HORIZON_MS / 3_600_000} hours. Flying later? Set the take-off time, and check again before take-off. NOTAMs of the aerodromes, such as a closure, are on their cards and not part of this check.`,
-  }),
   'aircraft-profile-missing': () => ({
     title: 'Aircraft not found',
     detail: 'This route was planned with an aircraft that is not in your account or on this device: it was deleted, or made on another device and never reached the server (that device\'s aircraft list says so). Fuel and weight & balance calculations are unavailable until you pick an aircraft.',
@@ -196,7 +187,7 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
     detail: `About ${Math.round(p.alongNm)} NM along the route, planned ${formatNumber(Math.round(p.plannedFt))} ft. ${notamTimes(p.notam)}${notamSummary(p.notam)}`,
   }),
   'aerodrome-closed': p => {
-    const unread = p.closure.state === 'scheduled' && p.closure.untilMs === null
+    const unread = !closureCertain(p.closure)
     return {
       title: `${p.icao} (${p.roles.join(', ')}) ${unread ? 'may be ' : ''}${p.closure.partial ? 'restricted' : 'closed'} by NOTAM`,
       detail: `${closureWhen(p.closure, p.fromMs)}. NOTAM ${p.closure.notam.id}: ${notamSummary(p.closure.notam)}`,

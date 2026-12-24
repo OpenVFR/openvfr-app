@@ -92,18 +92,28 @@ export interface NotamResult {
 /** NOTAMs in force at some moment of this time (epoch ms), instead of now. */
 export interface NotamWindow { fromMs: number; toMs: number }
 
-const windowParams = (w: NotamWindow) =>
-  `from=${encodeURIComponent(new Date(w.fromMs).toISOString())}&to=${encodeURIComponent(new Date(w.toMs).toISOString())}`
+/**
+ * How far ahead the apps ask for NOTAMs that have not started: a pilot checks before the flight, not during it, and a
+ * closure from 08:30 must show at 08:00. Whatever draws or alerts an area picks the ones in force itself
+ * (notamsInWindow); lists say when each one starts (notamStatus).
+ */
+export const NOTAM_AHEAD_H = 48
+
+/** The time asked for: a window, else now and the hours ahead. */
+const timeParams = (w: NotamWindow | undefined) => (w
+  ? `from=${encodeURIComponent(new Date(w.fromMs).toISOString())}&to=${encodeURIComponent(new Date(w.toMs).toISOString())}`
+  : `ahead=${NOTAM_AHEAD_H}`)
 
 export class NotamWindowUnsupportedError extends Error {}
 
-let serverHasNoWindows = false
-/** True when the last answer to a request with a window came without one: an API older than the parameter. */
-export function notamWindowsUnsupported(): boolean { return serverHasNoWindows }
+let serverOnlyKnowsNow = false
+/** True when the last answer did not repeat the time asked for: an API that only knows the NOTAMs in force now. */
+export function notamsOnlyForNow(): boolean { return serverOnlyKnowsNow }
 
-/** An older server ignores the window and answers for now: that is not an answer to the question. */
+/** An older server ignores the time and answers for now. For a window that is no answer to the question; without one it is
+ *  used, and what depends on the hours ahead says so (notamsOnlyForNow). */
 function checkWindow(r: NotamResult, w: NotamWindow | undefined, what: string): NotamResult {
-  if (w) serverHasNoWindows = !r.window
+  serverOnlyKnowsNow = !r.window
   if (w && !r.window) throw new NotamWindowUnsupportedError(`${what}: this server cannot look at another time than now`)
   return r
 }
@@ -143,13 +153,6 @@ function checkNotamStatus(resp: Response, what: string): void {
   if (resp.status === 502 || resp.status === 503) throw new NotamUnavailableError(what)
 }
 
-/**
- * How far ahead the apps ask for NOTAMs that have not started: a pilot checks before the flight, not during it, and a
- * closure from 08:30 must show at 08:00. Whatever draws or alerts an area picks the ones in force itself
- * (notamsInWindow); lists say when each one starts (notamStatus).
- */
-export const NOTAM_AHEAD_H = 48
-
 export async function fetchNotams(
   icao: string | null | undefined,      // an aerodrome without an ICAO code (data from other sources) has none
   baseUrl = '',
@@ -161,7 +164,7 @@ export async function fetchNotams(
   // same). Some dataset aerodromes carry a longer pseudo-ICAO (e.g. ESTAGA): no request, a distinct error.
   const code = (icao ?? '').trim().toUpperCase()
   if (!/^[A-Z]{4}$/.test(code)) throw new NotamNoIcaoError(icao ?? '')
-  const url = `${baseUrl}/api/notam?icao=${encodeURIComponent(code)}${window ? `&${windowParams(window)}` : ''}`
+  const url = `${baseUrl}/api/notam?icao=${encodeURIComponent(code)}&${timeParams(window)}`
   // Retries transient network blips / 502-504 -- see fetchWithRetry.ts. A 503 that persists past the retries is
   // an outage: it throws NotamUnavailableError, so a list that was not loaded never reads as "no NOTAMs".
   const resp = await fetchWithRetry(url, { signal, headers })
@@ -185,11 +188,10 @@ export async function fetchRegionalNotams(
   regions?: string[],
   window?: NotamWindow,
 ): Promise<NotamResult> {
-  const params = [
-    ...(regions && regions.length > 0 ? [`regions=${encodeURIComponent([...new Set(regions)].sort().join(','))}`] : []),
-    ...(window ? [windowParams(window)] : []),
-  ]
-  const url = `${baseUrl}/api/notam/regional${params.length ? `?${params.join('&')}` : ''}`
+  const scope = regions && regions.length > 0
+    ? `regions=${encodeURIComponent([...new Set(regions)].sort().join(','))}&`
+    : ''
+  const url = `${baseUrl}/api/notam/regional?${scope}${timeParams(window)}`
   const resp = await fetchWithRetry(url, { signal, headers })
   // Not loaded is not empty: the poller keeps its last list and the UI says the service is unavailable.
   checkNotamStatus(resp, 'Regional NOTAM service')

@@ -44,8 +44,6 @@ export interface TafPeriod {
   fromMs: number
   /** Exclusive end, epoch ms (validity end for the last prevailing period). */
   toMs: number
-  /** BECMG only: the change is complete by then. Until then the earlier conditions can still apply. */
-  changeEndMs?: number
   wind: ParsedWind | null
   clouds: ParsedCloudLayer[]
   /** Numeric visibility in metres for this segment (9999 for CAVOK/10km+),
@@ -133,7 +131,7 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
   }
 
   // Resolve each segment's [fromMs, toMs) and wind/clouds from its body tokens.
-  const withTimes: { kind: TafPeriodKind; fromMs: number; toMs: number; changeEndMs?: number; body: string[] }[] = []
+  const withTimes: { kind: TafPeriodKind; fromMs: number; toMs: number; body: string[]; changeEndMs?: number }[] = []
   for (let s = 0; s < segs.length; s++) {
     const seg = segs[s]!
     let fromMs: number
@@ -153,7 +151,7 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
     } else {
       continue // PROBnn with no TEMPO range and no other window — nothing to place on a timeline
     }
-    withTimes.push({ kind: seg.kind, fromMs, toMs, ...(seg.kind === 'BECMG' ? { changeEndMs: toMs } : {}), body: seg.body })
+    withTimes.push({ kind: seg.kind, fromMs, toMs, body: seg.body, ...(seg.kind === 'BECMG' ? { changeEndMs: toMs } : {}) })
   }
 
   // BASE and FM segments are sequential "prevailing conditions" — each one's
@@ -172,7 +170,7 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
   const lastPrevailing = prevailingIdx[prevailingIdx.length - 1]
   if (lastPrevailing) withTimes[lastPrevailing.idx]!.toMs = Math.max(withTimes[lastPrevailing.idx]!.toMs, validToMs)
 
-  const periods = withTimes.map(({ kind, fromMs, toMs, changeEndMs, body }) => {
+  const periods = withTimes.map(({ kind, fromMs, toMs, body, changeEndMs }) => {
     const bodyStr = body.join(' ')
     const windTok = body.find((t) => /^(\d{3}|VRB)\d{2,3}(G\d{2,3})?(KT|MPS)$/i.test(t))
     const cloudToks = body.filter((t) => /^(FEW|SCT|BKN|OVC)\d{3}(CB|TCU)?$/i.test(t) || /^VV\d{3}$/i.test(t) || t === 'CAVOK' || t === 'SKC' || t === 'NSC')
@@ -186,7 +184,7 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
       ? visTok.toUpperCase().endsWith('SM') ? Math.round(parseFloat(visTok) * 1609) : parseInt(visTok, 10)
       : null
     const period: TafPeriod = {
-      kind, fromMs, toMs, ...(changeEndMs !== undefined ? { changeEndMs } : {}),
+      kind, fromMs, toMs,
       wind:   windTok ? parseMetarWind(windTok) : null,
       clouds: cloudToks.length > 0 ? parseMetarClouds(cloudToks.map((t) => t.replace(/^VV/i, 'OVC')).join(' ')) : [],
       visM,

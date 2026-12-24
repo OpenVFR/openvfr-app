@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NotamItem } from './fetchNotam'
 import { clearAerodromeNotamCache } from './notamAvailability'
 import { computeWarnings } from './preflightWarnings'
-import { TIME_SOON } from './notamPeriod'
+import { TIME_NOW } from './notamPeriod'
 import { closureChecks, closureNotamsAfterError, closurePoints, fetchClosureNotams, type ClosureCheck, type ClosureRole } from './routeClosures'
 import type { VirtualRadarProfile } from './virtualRadarCalc'
 
@@ -49,9 +49,9 @@ describe('fetchClosureNotams', () => {
   })
   it('an outage after a good answer keeps the known closure, marked old', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ok([closed()])))
-    await settle(fetchClosureNotams(['ESBB'], TIME_SOON, 'https://x'))
+    await settle(fetchClosureNotams(['ESBB'], TIME_NOW, 'https://x'))
     vi.stubGlobal('fetch', vi.fn(async () => down))
-    const { e } = await settle(fetchClosureNotams(['ESBB'], TIME_SOON, 'https://x'))
+    const { e } = await settle(fetchClosureNotams(['ESBB'], TIME_NOW, 'https://x'))
     const after = closureNotamsAfterError(e, ['ESBB'], null)
     expect(after['ESBB']).toMatchObject({ unavailable: true, fetchedAt: expect.any(Number), notams: [{ id: 'A1/26' }] })
     expect(closureChecks([A, B], null, after, null)[1]).toMatchObject({ icao: 'ESBB', staleFromMs: expect.any(Number) })
@@ -63,7 +63,7 @@ describe('fetchClosureNotams', () => {
   })
   it('a server without windows answers for now, but not for a planned flight', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ notams: [] }) })))
-    expect((await settle(fetchClosureNotams(['ESAA'], TIME_SOON, 'https://x'))).v).toMatchObject({ ESAA: { unavailable: false } })
+    expect((await settle(fetchClosureNotams(['ESAA'], TIME_NOW, 'https://x'))).v).toMatchObject({ ESAA: { unavailable: false } })
     expect((await settle(fetchClosureNotams(['ESAA'], planned, 'https://x'))).e).toBeInstanceOf(Error)
   })
 })

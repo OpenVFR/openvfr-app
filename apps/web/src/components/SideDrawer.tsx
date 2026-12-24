@@ -445,7 +445,6 @@ function SideDrawer({
                     onSelectLeg={onSelectLeg}
                     onShowOnMap={(lng, lat) => onFlyTo({ kind: 'LL', id: '', name: '', sub: '', lng, lat })}
                     weatherStations={routeWeatherStations}
-                    takeoffTime={takeoffTime}
                     routeReview={activeRouteReview}
                   />
                 </div>

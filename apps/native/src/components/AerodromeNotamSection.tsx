@@ -173,7 +173,7 @@ export default function AerodromeNotamSection({
         {/* Not loaded is not "none": keeps the last good list (if any) with its age, and offers a retry. */}
         {!notamLoading && <UnavailableNote unavailable={!!notamFetchFailed} fetchedAt={notamFetchedAt} onRetry={onRetryNotams} />}
         {!notamLoading && !notamFetchFailed && !notamNoIcao && notams.length === 0 && (
-          <Text style={styles.muted}>{period ? 'No NOTAMs for the planned flight' : 'No NOTAMs'}</Text>
+          <Text style={styles.muted}>{period ? 'No NOTAMs for the planned flight' : `No NOTAMs now or in the next ${NOTAM_AHEAD_H} h`}</Text>
         )}
         {ownList.rows.map((r) => {
           const { n } = r
@@ -185,7 +185,7 @@ export default function AerodromeNotamSection({
             <TouchableOpacity key={n.nmsId} style={[styles.notamRow, (r.read || r.hidden) && styles.notamRowRead]} onPress={() => toggleNotam(n.nmsId, r.key)}>
               <Text style={styles.notamId}>{notamTitle(n)} {expanded ? '▴' : '▾'}{isNewNotam(n) ? '  NEW' : ''}</Text>
               {n.effective && (
-                <Text style={styles.notamDate}>{fmtNotamDate(n.effective)} → {fmtNotamDate(n.expires)}{status.state === 'scheduled' || (status.state === 'upcoming' && !period) ? ` · ${status.label}` : ''}</Text>
+                <Text style={styles.notamDate}>{fmtNotamDate(n.effective)} → {fmtNotamDate(n.expires)}{notNow ? ` · ${notNow}` : ''}</Text>
               )}
               {!expanded && <Text style={styles.notamPreview} numberOfLines={1}>{previewText(n.text)}</Text>}
               {expanded && <Text style={[styles.notamText, textView === 'raw' && styles.rawText]}><NotamBody text={notamText(n, textView)} /></Text>}

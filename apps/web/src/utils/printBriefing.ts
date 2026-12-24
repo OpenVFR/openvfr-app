@@ -30,6 +30,8 @@ export interface BriefingDoc {
   sections: BriefingSection[]
   /** Text view to print each NOTAM in (default 'full'). */
   textView?: NotamTextView
+  /** Said for a list that was loaded and is empty (default: none now or in the hours ahead). */
+  emptyText?: string
   /** Printed under the header, e.g. what relevance filters hid. */
   note?: string
 }
@@ -104,7 +106,7 @@ export function printBriefingDoc(b: BriefingDoc, now: Date = new Date()): boolea
   for (const sec of sections) {
     body.appendChild(el(d, 'h2', sec.notLoaded && sec.notams.length === 0 ? `${sec.heading} (NOT LOADED)` : `${sec.heading} (${sec.notams.length})`))
     if (sec.note) body.appendChild(el(d, 'p', sec.note, 'note'))
-    if (sec.notams.length === 0) { body.appendChild(el(d, 'div', sec.notLoaded ? 'This list could not be loaded: check these NOTAMs elsewhere.' : `None in force now or in the next ${NOTAM_AHEAD_H} h.`, 'empty')); continue }
+    if (sec.notams.length === 0) { body.appendChild(el(d, 'div', sec.notLoaded ? 'This list could not be loaded: check these NOTAMs elsewhere.' : b.emptyText ?? `None in force now or in the next ${NOTAM_AHEAD_H} h.`, 'empty')); continue }
     for (const n of sec.notams) {
       const row = el(d, 'div', undefined, 'n')
       const head = el(d, 'div')

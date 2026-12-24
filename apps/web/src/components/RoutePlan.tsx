@@ -1,3 +1,4 @@
+import { parseDecimal } from '@open-vfr/shared/parseDecimal'
 import { Fragment, useState, useRef, useEffect, useContext } from 'react'
 import { bearingDeg, magneticBearingDeg, distanceNm, type RouteWaypoint } from '../utils/routeCalc'
 import { localTimeNote, parseUtcInput, utcInputValue } from '../utils/utcInput'

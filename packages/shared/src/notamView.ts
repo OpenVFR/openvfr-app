@@ -10,7 +10,7 @@
  */
 import type { NotamWindow } from './fetchNotam'
 import { fetchAerodromeNotamsState, fmtListAge, type AerodromeNotamState, type NotamAvailability } from './notamAvailability'
-import { checkTime, type NotamTime, type PlannedPeriod } from './notamPeriod'
+import { listTime, TIME_NOW, type NotamTime, type PlannedPeriod } from './notamPeriod'
 import { fmtUtcClock, fmtUtcDay, notamsValidDuring } from './notamValidity'
 
 export interface NotamView {
@@ -54,11 +54,8 @@ export function periodLabel(w: NotamWindow): string {
 export type NotamListStatus = 'ok' | 'loading' | 'unavailable'
 export const notamListStatus = (a: NotamAvailability): NotamListStatus => (a.unavailable ? 'unavailable' : a.fetchedAt === null ? 'loading' : 'ok')
 
-/** How far ahead an aerodrome's card looks for its own NOTAMs: "Closed from ..." needs those that have not started. */
-const CARD_TIME: NotamTime = { mode: 'soon', aheadMs: 24 * 3_600_000 }
-
 export interface CardNotams {
-  /** In force now or starting within 24 hours: the closure line and the ATC hints, which are about now. */
+  /** In force now or starting within NOTAM_AHEAD_H hours: the closure line and the ATC hints, which are about now. */
   now: AerodromeNotamState
   /** The list to show: `now`, or the NOTAMs of the planned period. */
   shown: AerodromeNotamState
@@ -70,7 +67,7 @@ export async function fetchCardNotams(
   baseUrl = '', signal?: AbortSignal, headers?: Record<string, string>,
 ): Promise<CardNotams> {
   const get = (time: NotamTime) => fetchAerodromeNotamsState(icao, baseUrl, { signal, headers, time })
-  const [now, planned] = await Promise.all([get(CARD_TIME), period ? get(checkTime(period)) : null])
+  const [now, planned] = await Promise.all([get(TIME_NOW), period ? get(listTime(period)) : null])
   return { now, shown: planned && period ? { ...planned, notams: notamsValidDuring(planned.notams, period.window) } : now }
 }
 

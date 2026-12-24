@@ -143,7 +143,7 @@ export function closureTiming(
 /** Is the closure in force at some moment of [fromMs, toMs]? An unreadable schedule counts as in force. */
 export function closureInForceDuring(n: NotamItem, ad: { lat: number; lon: number }, fromMs: number, toMs: number): boolean {
   const start = n.effective ? Date.parse(n.effective) : NaN
-  const end = n.expires ? Date.parse(n.expires) : NaN
+  const end = n.expires && !n.icao?.estimated ? Date.parse(n.expires) : NaN   // an estimated end is no end
   const a = Number.isNaN(start) ? fromMs : Math.max(fromMs, start)
   const b = Number.isNaN(end) ? toMs : Math.min(toMs, end)
   if (a >= b) return false
@@ -185,9 +185,15 @@ export function closureLabel(c: AerodromeClosure, nowMs: number = Date.now()): s
   }
 }
 
+/** Its estimated end is before the time looked at: it stands until cancelled, but may well be over. */
+const closureEstPassed = (c: AerodromeClosure) => c.state === 'closed' && c.estimated && c.untilMs === null && !!c.notam.expires
+/** In force for certain at the time looked at: not unreadable times, not past an estimated end. */
+export const closureCertain = (c: AerodromeClosure): boolean => !(c.state === 'scheduled' && c.untilMs === null) && !closureEstPassed(c)
+
 /** When the closure applies. No "now": the time looked at can be a later departure or arrival. */
 export function closureWhen(c: AerodromeClosure, fromMs: number): string {
   const word = c.partial ? 'Restricted' : 'Closed'
+  if (closureEstPassed(c)) return `${word}: its estimated end (${fmtUtcDayClock(Date.parse(c.notam.expires!), fromMs)}) is before this time, but it stands until it is cancelled`
   const at = c.untilMs === null ? null : fmtUtcDayClock(c.untilMs, fromMs)
   if (c.state === 'closed') return at ? `${word} until ${at}${c.estimated ? ' (estimated)' : ''}` : `${word}, no end time given`
   if (c.state === 'soon') return `${word} from ${at}`

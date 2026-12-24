@@ -45,7 +45,7 @@ export function PreflightCheckCard({ warnings, prompts, loading, notamPeriod, on
           <Text style={styles.detail}>Checking route…</Text>
         </View>
       )}
-      {!loading && !problems && <Text style={styles.ok}>✓ No issues found</Text>}
+      {!loading && !problems && <Text style={styles.ok}>✓ {warnings.some((w) => w.code === 'notams-unavailable' || w.code === 'closures-unavailable') ? 'No issues found in what was checked (not all NOTAMs)' : 'No issues found'}</Text>}
       {notamPeriod && <Text style={styles.detail}>{notamPeriod}</Text>}
       {warnings.map((w, i) => {
         const fix = w.fix

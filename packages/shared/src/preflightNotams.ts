@@ -17,7 +17,7 @@
 import booleanIntersects from '@turf/boolean-intersects'
 import { lineString } from '@turf/helpers'
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson'
-import { NOTAM_AHEAD_H, type NotamItem } from './fetchNotam'
+import type { NotamItem } from './fetchNotam'
 import { buildAirspaceIndex, matchNotamsToAirspace, notamMapFeatures, notamsInWindow, NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
 import { notamsValidDuring } from './notamValidity'
 import { nearestRoutePoint } from './notamRouteFilter'
@@ -90,16 +90,6 @@ export function routeNotamAreas(opts: {
     })
   }
   return out.sort((a, b) => a.alongNm - b.alongNm)
-}
-
-/** Which time the NOTAM check covers. `too-far`: the take-off is beyond what the apps load (NOTAM_AHEAD_H). */
-export type NotamCheckTime = { kind: 'now' | 'takeoff' | 'too-far'; fromMs: number }
-
-/** The planned take-off when it is still ahead, else now (a take-off time left from an earlier flight says nothing). */
-export function notamCheckTime(takeoffMs: number | null | undefined, nowMs: number = Date.now()): NotamCheckTime {
-  if (takeoffMs == null || !Number.isFinite(takeoffMs) || takeoffMs <= nowMs) return { kind: 'now', fromMs: nowMs }
-  // The whole check window (NOTAM_MAP_HORIZON_MS) must lie within what was loaded.
-  return { kind: takeoffMs + NOTAM_MAP_HORIZON_MS > nowMs + NOTAM_AHEAD_H * 3_600_000 ? 'too-far' : 'takeoff', fromMs: takeoffMs }
 }
 
 /** First line of the NOTAM text, trimmed for a card. */
