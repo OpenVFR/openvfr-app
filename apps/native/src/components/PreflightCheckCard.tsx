@@ -14,6 +14,8 @@ type Props = {
   warnings: PreflightWarning[]
   prompts: PreflightPrompt[]
   loading: boolean
+  /** Which time the NOTAMs were checked for. */
+  notamPeriod: string | null
   onShowOnMap: (w: PreflightWarning) => void
   onRaiseLeg: (legIndex: number, altFt: number) => void
   /** Prompts about data not on the device: open Offline data with these countries ticked. */
@@ -27,7 +29,7 @@ function offlineCountries(p: PreflightPrompt): string[] | null {
   return null
 }
 
-export function PreflightCheckCard({ warnings, prompts, loading, onShowOnMap, onRaiseLeg, onOpenOfflineData }: Props) {
+export function PreflightCheckCard({ warnings, prompts, loading, notamPeriod, onShowOnMap, onRaiseLeg, onOpenOfflineData }: Props) {
   const theme = useScaledTheme()
   const styles = useThemedStyles(makeStyles)
   const problems = warnings.some((w) => w.level !== 'info')
@@ -43,7 +45,8 @@ export function PreflightCheckCard({ warnings, prompts, loading, onShowOnMap, on
           <Text style={styles.detail}>Checking route…</Text>
         </View>
       )}
-      {!loading && !problems && <Text style={styles.ok}>✓ {warnings.some((w) => w.code === 'notams-unavailable') ? 'No issues found in what was checked (not NOTAMs)' : 'No issues found'}</Text>}
+      {!loading && !problems && <Text style={styles.ok}>✓ No issues found</Text>}
+      {notamPeriod && <Text style={styles.detail}>{notamPeriod}</Text>}
       {warnings.map((w, i) => {
         const fix = w.fix
         return (

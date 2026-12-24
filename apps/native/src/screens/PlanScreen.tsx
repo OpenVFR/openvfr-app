@@ -57,6 +57,7 @@ import { isRouteDirty } from '@open-vfr/shared/routeDirty'
 import { useAssistantMcpUrl } from '../hooks/useAssistantMcpUrl'
 import { AssistantHelpModal } from '../components/AssistantHelpModal'
 import { useFlightLogViewContext } from '../context/FlightLogViewContext'
+import { fmtUtcDay, shiftTakeoffDay } from '@open-vfr/shared/notamPeriod'
 import { useTakeoffTime, useAlternate, useGlobalWind } from '../hooks/usePlanningSettings'
 import { getAerodromeLookup } from '../utils/aerodromeLookup'
 import type { UserWaypointDocType } from '../types/db'
@@ -470,12 +471,15 @@ export function PlanScreen() {
   }, [takeoffStr])
   function commitTakeoff() {
     if (takeoffMins == null) { setTakeoffTime(null); return }
-    const d = new Date()
+    // The day chosen before stays, unless it has passed: then today.
+    const today = new Date()
+    const d = takeoffTime && takeoffTime.getTime() > today.setUTCHours(0, 0, 0, 0) ? new Date(takeoffTime) : new Date()
     d.setUTCHours(Math.floor(takeoffMins / 60), takeoffMins % 60, 0, 0)
     // A time more than an hour ago is tomorrow's: planned in the evening, 08:00 stored as today gave this morning's wind.
     if (d.getTime() < Date.now() - 3_600_000) d.setUTCDate(d.getUTCDate() + 1)
     setTakeoffTime(d)
   }
+  const moveTakeoffDay = (days: number) => { if (takeoffTime) setTakeoffTime(new Date(shiftTakeoffDay(takeoffTime.getTime(), days))) }
 
   // Alternate destination
   const [alternate, setAlternate] = useAlternate()
@@ -627,7 +631,7 @@ export function PlanScreen() {
   }, [activeRouteId, segment, waypoints])
   const preflight = usePreflightCheck({
     msa: legMsaData, legOverrides, aircraft: profile, aircraftId: selectedId,
-    legWinds: effectiveLegWinds, windsLoading: forecastLoading, enabled: segment === 'route',
+    legWinds: effectiveLegWinds, windsLoading: forecastLoading, takeoffTime, enabled: segment === 'route',
     surfaceWinds,
     surfaceTempsC,
     routeReview,
@@ -939,8 +943,16 @@ export function PlanScreen() {
                 keyboardType="numeric"
                 maxLength={5}
               />
-              {takeoffTime && (
-                <Text style={styles.inputLabel}>{fmtUtcDayClock(takeoffTime.getTime(), Date.now())}{takeoffTime.getTime() < Date.now() ? ' (past)' : ''}</Text>
+              {takeoffTime && takeoffMins !== null && (
+                <>
+                  <TouchableOpacity onPress={() => moveTakeoffDay(-1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Takeoff one day earlier">
+                    <Text style={styles.clearBtn}>◀</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.inputLabel} testID="takeoff-day">{fmtUtcDay(takeoffTime.getTime())}</Text>
+                  <TouchableOpacity onPress={() => moveTakeoffDay(1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Takeoff one day later">
+                    <Text style={styles.clearBtn}>▶</Text>
+                  </TouchableOpacity>
+                </>
               )}
             </View>
 
@@ -1126,6 +1138,7 @@ export function PlanScreen() {
             warnings={preflight.warnings}
             prompts={preflight.prompts}
             loading={preflight.loading}
+            notamPeriod={preflight.notamPeriod}
             onShowOnMap={showWarningOnMap}
             onRaiseLeg={(i, altFt) => setLegOverride(i, { ...(legOverrides[i] ?? {}), altFt })}
             onOpenOfflineData={(countries) => (navigation as unknown as { navigate: (n: string, p: object) => void }).navigate('OfflineData', { add: countries })}

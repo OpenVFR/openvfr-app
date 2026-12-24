@@ -17,8 +17,9 @@
  * network. Times are UTC ISO strings.
  */
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
-import { distanceNm, bearingDeg, groundSpeedKts, landingPoints } from '@open-vfr/shared/routeCalc'
-import { iasToTas } from '@open-vfr/shared/airspeed'
+import { distanceNm, landingPoints } from '@open-vfr/shared/routeCalc'
+import { STOP_GROUND_MIN, legAltTas, routeEtasMs } from '@open-vfr/shared/routeEtas'
+import { flightWindow } from '@open-vfr/shared/notamPeriod'
 import { resolveStationWeather, tafChangeSoon, parseTaf } from '@open-vfr/shared/parseTaf'
 import { sunriseSunset } from '@open-vfr/shared/sunCalc'
 import { computePrompts } from '@open-vfr/shared/preflightPrompts'
@@ -42,7 +43,7 @@ import type { ParsedWind } from '@open-vfr/shared/fetchWx'
 import { ownSurfaceConditions } from '@open-vfr/shared/crosswindCheck'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
 import { notamSummary } from '@open-vfr/shared/preflightNotams'
-import { routeNmAt, type ClosureCheck } from '@open-vfr/shared/routeClosures'
+import { routeNmAt, timeAtPoint, type ClosureCheck } from '@open-vfr/shared/routeClosures'
 import { quote, pointLabel, QUOTE_NOTE } from './untrusted'
 
 type FC = GeoJSON.FeatureCollection
@@ -138,8 +139,6 @@ export const BRIEFING_DISCLAIMER =
   'Planning aid only, not an official briefing. Check the official AIP, NOTAM and weather sources before flight.'
 
 const pointName = (w: RouteWaypoint, i: number) => w.name || `WP${i + 1}`
-/** Ground time assumed at a fuel stop (same as the fuel-stop search). */
-const STOP_GROUND_MIN = 30
 const HOUR_MS = 3_600_000
 const EN_ROUTE_MAX = 6
 const EN_ROUTE_NM = 10
@@ -176,11 +175,8 @@ interface Run {
  */
 async function legWindsAndEtas(run: Run, globalWind: { dirDeg: number; speedKts: number } | null | undefined) {
   const { waypoints, legOverrides, aircraft, depMs, nLegs, limits, deps } = run
-  const legAlt = (i: number) => legOverrides[i]?.altFt ?? (aircraft?.cruiseAltFt || 3500)
-  const legTas = (i: number) => {
-    const ias = legOverrides[i]?.speedKts ?? aircraft?.cruiseIas
-    return ias && ias > 0 ? iasToTas(ias, legAlt(i)) : 100
-  }
+  const legAlt = (i: number) => legAltTas(legOverrides[i], aircraft).altFt
+  const legTas = (i: number) => legAltTas(legOverrides[i], aircraft).tasKts
   const queries: { lat: number; lng: number; altFt: number; at: Date }[] = []
   let cum = 0
   for (let i = 0; i < nLegs; i++) {
@@ -204,12 +200,7 @@ async function legWindsAndEtas(run: Run, globalWind: { dirDeg: number; speedKts:
   if (legWinds.some(w => w) && legWinds.some(w => !w)) limits.push(`No wind for ${legWinds.filter(w => !w).length} of ${nLegs} legs: still air there.`)
 
   // Time over each point (ground speed with wind; ground time at fuel stops).
-  const etaMs: number[] = [depMs]
-  for (let i = 0; i < nLegs; i++) {
-    const a = waypoints[i]!, b = waypoints[i + 1]!
-    const gs = groundSpeedKts(legTas(i), bearingDeg(a, b), legWinds[i] ?? null)
-    etaMs.push(etaMs[i]! + (distanceNm(a, b) / gs) * HOUR_MS + (a.fuelStop && i > 0 ? STOP_GROUND_MIN * 60_000 : 0))
-  }
+  const etaMs = routeEtasMs({ waypoints, legOverrides, aircraft, legWinds, depMs })
   return { legWinds, windSource, etaMs }
 }
 
@@ -273,12 +264,13 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
       for (const [k2, t] of own.surfaceTempsC) temps.set(k2, t)
     }
     // NOTAMs in force around the time the aircraft is there (an hour either side).
-    const filed = deps.aerodromeNotams(s.icao, { ms: atMs, windowMs: HOUR_MS })
+    // (Two hours for the closure check, which includes the ground time at a fuel stop; the list below keeps one.)
+    const filed = deps.aerodromeNotams(s.icao, { ms: atMs, windowMs: 2 * HOUR_MS })
     // Missing NOTAM data is already in the limits.
     if (notamState.available) {
       closures.push({
         icao: s.icao, roles: [s.role], lat: waypoints[s.idx]!.lat, lon: waypoints[s.idx]!.lng, focusNm: routeNmAt(waypoints, s.idx),
-        notams: filed, window: { fromMs: atMs - HOUR_MS, toMs: atMs + HOUR_MS },
+        notams: filed, window: timeAtPoint(s.role, atMs),
       })
     }
     const notams = filed
@@ -455,7 +447,7 @@ export async function buildRouteBriefing(
     {
       terrainPts: demPts, airspaceLevels: input.airspaceLevels,
       // Restricted areas created by NOTAM: those in force at some moment of the flight (an hour either side).
-      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (depMs + arrivalMs) / 2, windowMs: (arrivalMs - depMs) / 2 + HOUR_MS }), airspace: airspaceFc, nowMs: depMs, closures,
+      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (depMs + arrivalMs) / 2, windowMs: (arrivalMs - depMs) / 2 + HOUR_MS }), airspace: airspaceFc, nowMs: depMs, notamWindow: flightWindow(etaMs), closures,
       surfaceWinds: winds, surfaceTempsC: temps,
       mefGrids: grids, lakes: lakesFc,
     },

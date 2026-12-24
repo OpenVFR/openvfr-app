@@ -440,6 +440,7 @@ function SideDrawer({
                     legWinds={routeWinds.effective}
                     windsLoading={routeWinds.loading}
                     signedIn={!!auth.user}
+                    takeoffTime={takeoffTime}
                     onSetLegOverride={onSetLegOverride}
                     onSelectLeg={onSelectLeg}
                     onShowOnMap={(lng, lat) => onFlyTo({ kind: 'LL', id: '', name: '', sub: '', lng, lat })}

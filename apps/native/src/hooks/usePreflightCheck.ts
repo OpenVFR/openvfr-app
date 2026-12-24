@@ -35,7 +35,9 @@ import { fmtListAge } from '@open-vfr/shared/notamAvailability'
 import { useRegionalNotamsState } from './useRegionalNotams'
 import { useClosureNotams } from './useClosureNotams'
 import { useAlternate } from './usePlanningSettings'
-import { closurePoints } from '@open-vfr/shared/routeClosures'
+import { closureChecks, closurePoints } from '@open-vfr/shared/routeClosures'
+import { routeEtasMs } from '@open-vfr/shared/routeEtas'
+import { flightFetchWindow, flightWindow, isPlannedAhead, notamPeriodText } from '@open-vfr/shared/notamPeriod'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import type { LegMsa } from './useLegMsa'
 import { useSettingsContext } from '../context/SettingsContext'
@@ -51,6 +53,8 @@ export interface PreflightCheck {
   prompts:  PreflightPrompt[]
   /** Terrain and the data files are still loading. */
   loading:  boolean
+  /** Which time the NOTAMs were checked for; null when they were not (all) checked. */
+  notamPeriod: string | null
   /** The route the warnings were computed for (places in them are along this route). */
   waypoints: RouteWaypoint[]
 }
@@ -63,6 +67,8 @@ export function usePreflightCheck(opts: {
   aircraftId: string | null
   legWinds: ({ dirDeg: number; speedKts: number } | null)[]
   windsLoading: boolean
+  /** Planned takeoff: the NOTAMs are checked for that flight while it is ahead. */
+  takeoffTime: Date | null
   enabled: boolean
   /** Reported surface wind per ICAO (own METAR), for the crosswind check. */
   surfaceWinds?: ReadonlyMap<string, ParsedWind>
@@ -130,25 +136,38 @@ export function usePreflightCheck(opts: {
     [rawProfile, msa.terrain],
   )
 
+  const takeoffMs = opts.takeoffTime?.getTime() ?? null
+  // The time the NOTAM checks look at: the planned flight while its takeoff is ahead, else from now on.
+  const plannedAhead = isPlannedAhead(takeoffMs, Date.now())
+  const etaMs = useMemo(
+    () => (plannedAhead && waypoints.length >= 2 ? routeEtasMs({ waypoints, legOverrides, aircraft, legWinds, depMs: takeoffMs! }) : null),
+    [plannedAhead, takeoffMs, waypoints, legOverrides, aircraft, legWinds],
+  )
+  const planned = useMemo(() => (etaMs ? flightFetchWindow(etaMs) : null), [etaMs])
+
   // Regional NOTAMs for the countries the route touches (poller shared with the map).
   const notamRegions = useMemo(
     () => notamRegionsFor({ selected: selectedCountries, route: waypoints }),
     [selectedCountries, waypoints],
   )
   const appActive = useAppActive()
-  const regional = useRegionalNotamsState(active && signedIn && appActive, notamRegions)
+  const regional = useRegionalNotamsState(active && signedIn && appActive, notamRegions, { planned })
   const regionalNotams = regional.notams
   const vfrNotams = useMemo(() => regionalNotams.filter((n) => !isIfrOnly(n)), [regionalNotams])
 
   // NOTAMs of the aerodromes the route uses, for the closure check.
   const [alternate] = useAlternate()
   const closureAds = useMemo(() => closurePoints(waypoints, alternate), [waypoints, alternate])
-  const closureNotams = useClosureNotams(active && signedIn, closureAds.map((a) => a.icao), !appActive || !focused)
+  const closureNotams = useClosureNotams(active && signedIn, closureAds.map((a) => a.icao), planned, !appActive || !focused)
   const closures = useMemo(
-    () => (closureNotams ? closureAds.map((a) => ({ ...a, notams: closureNotams[a.icao] ?? null })) : undefined),
-    [closureAds, closureNotams],
+    () => (closureNotams ? closureChecks(waypoints, alternate, closureNotams, etaMs) : undefined),
+    [waypoints, alternate, closureNotams, etaMs],
   )
   const closuresPending = signedIn && closureAds.length > 0 && !closures
+  const notamsPending = signedIn && appActive && regional.fetchedAt === null && !regional.failed
+  // Said only when everything it covers was loaded; a part that failed has its own notice.
+  const notamPeriod = active && signedIn && regional.fetchedAt !== null && !closuresPending && !closures?.some((c) => c.notams === null)
+    ? notamPeriodText(etaMs && flightWindow(etaMs), takeoffMs) : null
 
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile || !msa.ready) return []
@@ -164,9 +183,9 @@ export function usePreflightCheck(opts: {
     return computeWarnings(
       profile, msa.msaPts, aircraft ?? undefined, waypoints, legOverrides, aircraftId ?? undefined,
       msa.terrainFailed, legWinds, resolveMsaMargins(margins),
-      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, airspace: airspaceGeo, closures, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, routeReview: opts.routeReview, mefGrids, lakes },
+      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, notamWindow: etaMs ? flightWindow(etaMs) : undefined, airspace: airspaceGeo, closures, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, routeReview: opts.routeReview, mefGrids, lakes },
     )
-  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, closures, airspaceFailed, aerodromesFailed, signedIn, regional.failed, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
+  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, closures, airspaceFailed, aerodromesFailed, signedIn, regional.failed, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
 
   // Route coverage: countries without OpenVFR data at all (served list), and served route countries whose aviation data
   // is not on the device or is stored from an ended cycle. Online, the automatic save fills the device within seconds
@@ -188,5 +207,5 @@ export function usePreflightCheck(opts: {
     [waypoints, legWinds, windsLoading, served, aerodromeGeo, device, mapGaps, settings.onlineMapInFlight],
   )
 
-  return { warnings, prompts, loading: active && (!msa.ready || !profile || closuresPending), waypoints }
+  return { warnings, prompts, loading: active && (!msa.ready || !profile || closuresPending || notamsPending), notamPeriod, waypoints }
 }

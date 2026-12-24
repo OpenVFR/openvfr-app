@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NotamItem } from './fetchNotam'
 import { clearAerodromeNotamCache } from './notamAvailability'
 import { computeWarnings } from './preflightWarnings'
-import { closurePoints, fetchClosureNotams, type ClosureCheck, type ClosureRole } from './routeClosures'
+import { closureChecks, closurePoints, fetchClosureNotams, type ClosureCheck, type ClosureRole } from './routeClosures'
 import type { VirtualRadarProfile } from './virtualRadarCalc'
 
 const A = { lat: 58, lng: 15, name: 'ESAA' }
@@ -36,19 +36,34 @@ describe('fetchClosureNotams', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
   const down = { ok: false, status: 503, json: async () => ({}) }
 
-  it('asks for the look-ahead, and marks an aerodrome that failed as null', async () => {
-    const f = vi.fn(async (url: string) => (url.includes('ESBB') ? down : { ok: true, status: 200, json: async () => ({ notams: [] }) }))
+  it('asks for the window, and marks an aerodrome that failed as null', async () => {
+    const f = vi.fn(async (url: string) => (url.includes('ESBB') ? down : { ok: true, status: 200, json: async () => ({ notams: [], window: {} }) }))
     vi.stubGlobal('fetch', f)
-    const p = fetchClosureNotams(['ESAA', 'ESBB'], 'https://x')
+    const p = fetchClosureNotams(['ESAA', 'ESBB'], { fromMs: NOW, toMs: NOW + 3_600_000 }, 'https://x')
     await vi.runAllTimersAsync()
     expect(await p).toEqual({ ESAA: [], ESBB: null })
-    expect(f.mock.calls[0]![0]).toBe('https://x/api/notam?icao=ESAA&ahead=3')
+    expect(f.mock.calls[0]![0]).toBe('https://x/api/notam?icao=ESAA&from=2026-11-10T12%3A00%3A00.000Z&to=2026-11-10T13%3A00%3A00.000Z')
+  })
+  it('a server that ignores the window has not checked it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ notams: [] }) })))
+    await expect(fetchClosureNotams(['ESAA'], null, 'https://x')).rejects.toThrow()
   })
   it('throws when nothing could be loaded', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => down))
-    const p = expect(fetchClosureNotams(['ESAA'], 'https://x')).rejects.toThrow()
+    const p = expect(fetchClosureNotams(['ESAA'], null, 'https://x')).rejects.toThrow()
     await vi.runAllTimersAsync()
     await p
+  })
+})
+
+describe('closureChecks with planned times', () => {
+  const H = 3_600_000
+  it('checks each use of an aerodrome at its own time', () => {
+    const c = closureChecks([A, B, A], { icao: 'ESCC', lat: 59, lng: 15 }, { ESAA: [], ESBB: [], ESCC: null }, [NOW, NOW + H, NOW + 6 * H])
+    expect(c.map(x => [x.icao, x.roles[0], (x.window!.fromMs - NOW) / H, (x.window!.toMs - NOW) / H])).toEqual([
+      ['ESAA', 'departure', -1, 1], ['ESAA', 'destination', 5, 7], ['ESCC', 'alternate', 6, 8]])
+    expect(c[2]!.notams).toBeNull()
+    expect(c[1]!.focusNm).toBeCloseTo(120, 0)
   })
 })
 

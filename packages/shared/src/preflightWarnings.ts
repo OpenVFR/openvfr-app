@@ -24,8 +24,8 @@ import { collectRoutePois, poiBaseFt } from './routePois'
 import { routeNotamAreas } from './preflightNotams'
 import { closureInWindow } from './aerodromeClosure'
 import type { ClosureCheck } from './routeClosures'
-import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
-import type { NotamItem } from './fetchNotam'
+import { periodWindow } from './notamPeriod'
+import type { NotamItem, NotamWindow } from './fetchNotam'
 import { legSpans, legMsaList, legBelowMsa } from './legLevelDrag'
 import { airspaceCategory, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels, type AirspaceCategory } from './airspaceAlertLevel'
 import { type RouteWaypoint, type LegOverride, type AircraftProfileDocType, type AssistantReview } from './types'
@@ -142,6 +142,8 @@ export interface PreflightExtras {
   airspace?:       GeoJSON.FeatureCollection | null
   /** Time the NOTAM check is for: now, or the planned take-off. */
   nowMs?:          number
+  /** The time the NOTAM restricted areas are checked for; default from nowMs to 3 h ahead. */
+  notamWindow?:    NotamWindow
   /** The aerodromes the route uses with their own NOTAMs, for the closure check. */
   closures?:       readonly ClosureCheck[]
   /** Reported surface wind per ICAO (the aerodrome's own METAR), for the crosswind check. */
@@ -222,7 +224,7 @@ export function computeWarnings(
   margins: MsaMargins = DEFAULT_MSA_MARGINS,
   extras: PreflightExtras = {},
 ): PreflightWarning[] {
-  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview, mefGrids, lakes } = extras
+  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, notamWindow, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview, mefGrids, lakes } = extras
   const warnings: PreflightWarningItem[] = []
 
   // ── Terrain unavailable: the MSA check below is silently skipped and AGL
@@ -337,7 +339,7 @@ export function computeWarnings(
 
   // ── 1b. Restricted areas created by NOTAM ───────────────────────────────
   if (notams && notams.length > 0 && waypoints.length >= 2) {
-    for (const a of routeNotamAreas({ notams, waypoints, airspace, nowMs })) {
+    for (const a of routeNotamAreas({ notams, waypoints, airspace, nowMs, window: notamWindow })) {
       const planned = plannedAltAt(profile, a.alongNm)
       if (planned < a.lowerFt || planned > a.upperFt) continue
       warnings.push({ level: 'danger', code: 'notam-airspace', params: { notam: a.notam, alongNm: a.alongNm, plannedFt: planned }, focusNm: a.alongNm })
@@ -346,11 +348,11 @@ export function computeWarnings(
 
   // ── 1c. Aerodromes of the route closed by NOTAM ─────────────────────────
   if (closures) {
-    const unchecked = closures.filter(c => c.notams === null).map(c => c.icao)
+    const unchecked = [...new Set(closures.filter(c => c.notams === null).map(c => c.icao))]
     if (unchecked.length > 0) warnings.push({ level: 'info', code: 'closures-unavailable', params: { icaos: unchecked } })
     const now = nowMs ?? Date.now()
     for (const c of closures) {
-      const { fromMs, toMs } = c.window ?? { fromMs: now, toMs: now + NOTAM_MAP_HORIZON_MS }
+      const { fromMs, toMs } = c.window ?? periodWindow(null, now)
       const closure = c.notams && closureInWindow(c.notams, c, fromMs, toMs)
       if (!closure) continue
       // Serious only when it surely closes a place the route uses: not a restriction, not unreadable times, not the alternate.

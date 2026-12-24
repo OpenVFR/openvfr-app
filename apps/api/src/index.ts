@@ -33,7 +33,7 @@ import OpenAI, { toFile } from 'openai'
 import { writeFileSync, createReadStream, unlinkSync } from 'node:fs'
 import { trafficConfig, registerClient, startTrafficPoller, getFreshBatch, touchActivity } from './traffic'
 import { startOgnRelay } from './ognTraffic'
-import { startNotamPoller, getNotamsForIcao, getRegionalNotams, getAerodromeNotamTexts, notamAheadAt, notamReadiness } from './notam'
+import { startNotamPoller, getNotamsForIcao, getRegionalNotams, getAerodromeNotamTexts, notamReadiness, parseNotamWindow } from './notam'
 import { parseRegionsParam } from '@open-vfr/shared/notamRegionScope'
 import { parseCellsParam } from '@open-vfr/shared/trafficCells'
 import { DEFAULT_REGION_CODES } from '@open-vfr/shared/regions'
@@ -980,11 +980,9 @@ app.get('/api/notam', async (c) => {
   const icao = (c.req.query('icao') ?? '').toUpperCase().trim()
   if (!/^[A-Z]{4}$/.test(icao)) return c.json({ error: 'Invalid ICAO identifier' }, 400)
 
-  // Optional `ahead` (hours, 1-24): also NOTAMs that start within it, not only those in force now.
-  const ahead = c.req.query('ahead')
-  if (ahead !== undefined && !/^(?:[1-9]|1\d|2[0-4])$/.test(ahead)) return c.json({ error: 'Invalid ahead (hours, 1-24)' }, 400)
-  const halfMs = Number(ahead ?? 0) * 1_800_000
-  return notamNotReady(c) ?? c.json(getNotamsForIcao(icao, { ms: Date.now() + halfMs, windowMs: halfMs }))
+  const w = parseNotamWindow(c.req.query('from'), c.req.query('to'))
+  if (w && 'error' in w) return c.json({ error: w.error }, 400)
+  return notamNotReady(c) ?? c.json({ ...getNotamsForIcao(icao, w?.at), ...(w ? { window: w.window } : {}) })
 })
 
 // ---------------------------------------------------------------------------
@@ -1008,7 +1006,9 @@ app.get('/api/notam/regional', async (c) => {
   if (!user) return c.json({ error: 'Authentication required.' }, 401)
   const regions = parseRegionsParam(c.req.query('regions'))
   if (regions && !Array.isArray(regions)) return c.json({ error: regions.error }, 400)
-  return notamNotReady(c) ?? c.json(getRegionalNotams(regions ?? [...DEFAULT_REGION_CODES], notamAheadAt(c.req.query('ahead'))))
+  const w = parseNotamWindow(c.req.query('from'), c.req.query('to'))
+  if (w && 'error' in w) return c.json({ error: w.error }, 400)
+  return notamNotReady(c) ?? c.json({ ...getRegionalNotams(regions ?? [...DEFAULT_REGION_CODES], w?.at), ...(w ? { window: w.window } : {}) })
 })
 
 // ---------------------------------------------------------------------------

@@ -10,7 +10,7 @@ import { join } from 'node:path'
 process.env['NMS_CLIENT_ID'] = 'test-id'
 process.env['NMS_CLIENT_SECRET'] = 'test-secret'
 process.env['NMS_CACHE_FILE'] = join(mkdtempSync(join(tmpdir(), 'notam-ready-')), 'cache.json')
-const { _cacheTesting: c, getNotamsForIcao, notamReadiness, NOTAM_STALE_MS } = await import('./notam.js')
+const { _cacheTesting: c, getNotamsForIcao, parseNotamWindow, notamReadiness, NOTAM_STALE_MS } = await import('./notam.js')
 
 test('configured: not loaded before the first poll, ok after it, stale when the poller stops succeeding', () => {
   c.reset()
@@ -30,5 +30,11 @@ test('an aerodrome list for a window holds a NOTAM that starts inside it, not on
   at('now', -1); at('in2h', 2); at('in5h', 5)
   const ids = (r: { notams: { nmsId: string }[] }) => r.notams.map(n => n.nmsId)
   assert.deepEqual(ids(getNotamsForIcao('ESMS')), ['now'])
-  assert.deepEqual(ids(getNotamsForIcao('ESMS', { ms: now + 1.5 * H, windowMs: 1.5 * H })), ['now', 'in2h'])
+  assert.deepEqual(ids(getNotamsForIcao('ESMS', (parseNotamWindow(iso(now), iso(now + 3 * H)) as { at: { ms: number; windowMs?: number } }).at)), ['now', 'in2h'])
+})
+
+test('the window parameters: both or none, in order, at most 72 h', () => {
+  assert.equal(parseNotamWindow(undefined, undefined), null)
+  const bad = [['2026-12-24T10:00:00Z', undefined], ['x', 'y'], ['2026-12-24T10:00:00Z', '2026-12-24T09:00:00Z'], ['2026-12-24T10:00:00Z', '2026-12-28T10:00:00Z']] as const
+  for (const [a, b] of bad) assert.ok('error' in parseNotamWindow(a, b)!)
 })

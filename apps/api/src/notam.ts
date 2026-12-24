@@ -1003,6 +1003,23 @@ export function notamAheadAt(ahead: string | undefined, now: number = Date.now()
   return ahead && Number.isFinite(h) && h > 0 ? { ms: now, aheadMs: Math.min(h, NOTAM_MAX_AHEAD_H) * 3_600_000 } : undefined
 }
 
+const MAX_WINDOW_MS = 72 * 3_600_000
+
+/**
+ * The optional `from` / `to` (ISO times) of the NOTAM endpoints: NOTAMs in
+ * force at some moment between them instead of now. Null without them. The
+ * answer repeats the window, so a client can tell it was understood.
+ */
+export function parseNotamWindow(from: string | undefined, to: string | undefined):
+  { at: NotamAt; window: { from: string; to: string } } | { error: string } | null {
+  if (from === undefined && to === undefined) return null
+  const a = Date.parse(from ?? ''), b = Date.parse(to ?? '')
+  if (Number.isNaN(a) || Number.isNaN(b) || b < a || b - a > MAX_WINDOW_MS) {
+    return { error: 'from and to must be ISO times, to not before from, at most 72 h apart' }
+  }
+  return { at: { ms: (a + b) / 2, windowMs: (b - a) / 2 }, window: { from: new Date(a).toISOString(), to: new Date(b).toISOString() } }
+}
+
 /** Raw cache records -> client NotamItems in force now (or at `at`). */
 function activeItems(raw: Iterable<NmsNotam>, at?: NotamAt): NotamItem[] {
   const from = (at?.ms ?? Date.now()) - (at?.windowMs ?? 0)

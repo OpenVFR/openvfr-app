@@ -54,11 +54,17 @@ export function routeNotamAreas(opts: {
   /** Charted airspace, to leave out areas the airspace check already covers. */
   airspace?: FeatureCollection | null
   nowMs?: number
+  /** The time to look at; default from nowMs to 3 h ahead. */
+  window?: { fromMs: number; toMs: number }
 }): RouteNotamArea[] {
   const { notams, waypoints, airspace } = opts
   if (waypoints.length < 2 || notams.length === 0) return []
   const nowMs = opts.nowMs ?? Date.now()
-  const restricted = notamsInWindow(notams, nowMs, nowMs + NOTAM_MAP_HORIZON_MS).filter((n) => {
+  const { fromMs, toMs } = opts.window ?? { fromMs: nowMs, toMs: nowMs + NOTAM_MAP_HORIZON_MS }
+  const restricted = notamsInWindow(notams, fromMs, toMs).filter((n) => {
+    // The list can cover more than the window. An unreadable date (NaN) never leaves a NOTAM out.
+    if (n.effective && Date.parse(n.effective) >= toMs) return false
+    if (n.expires && Date.parse(n.expires) <= fromMs) return false
     const q = (n.qCode ?? '').toUpperCase().replace(/^Q/, '')
     return RESTRICTED_SUBJECTS.includes(q.slice(0, 2)) && !NOT_IN_FORCE.has(q.slice(2, 4))
   })

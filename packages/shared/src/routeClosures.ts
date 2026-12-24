@@ -6,14 +6,12 @@
  * An aerodrome whose NOTAMs could not be loaded is `null`, never an empty
  * list: the check then says it did not run for that aerodrome.
  */
-import type { NotamItem } from './fetchNotam'
+import type { NotamItem, NotamWindow } from './fetchNotam'
 import { fetchAerodromeNotamsState } from './notamAvailability'
-import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
+import { ALTERNATE_HOLD_MS, NOTAM_MARGIN_MS, periodKey, periodWindow } from './notamPeriod'
 import { distanceNm, landingPoints } from './routeCalc'
+import { STOP_GROUND_MIN } from './routeEtas'
 import type { RouteWaypoint } from './types'
-
-/** How far ahead of now a closure is looked for: the same window as the NOTAM restricted areas. */
-export const CLOSURE_HORIZON_H = NOTAM_MAP_HORIZON_MS / 3_600_000
 
 export type ClosureRole = 'departure' | 'fuel stop' | 'destination' | 'alternate'
 
@@ -30,8 +28,8 @@ export interface ClosurePoint {
 /** A point with its NOTAMs (null = could not be loaded) and, when known, the time the aircraft is there. */
 export interface ClosureCheck extends ClosurePoint {
   notams:  readonly NotamItem[] | null
-  /** Default: from now to CLOSURE_HORIZON_H ahead. */
-  window?: { fromMs: number; toMs: number }
+  /** Default: from now to 3 h ahead. */
+  window?: NotamWindow
 }
 
 /** NOTAMs per ICAO code; null = could not be loaded. */
@@ -70,11 +68,48 @@ export function closurePoints(
   return [...byIcao.values()]
 }
 
-/** Each aerodrome's NOTAMs, including those that start within the horizon. Throws when none could be loaded, so the poller asks again. */
+/** When the aircraft can be at a point used as `role`, with a margin. */
+export function timeAtPoint(role: ClosureRole, atMs: number): NotamWindow {
+  if (role === 'alternate') return { fromMs: atMs, toMs: atMs + ALTERNATE_HOLD_MS }
+  const stay = role === 'fuel stop' ? STOP_GROUND_MIN * 60_000 : 0
+  return { fromMs: atMs - NOTAM_MARGIN_MS, toMs: atMs + stay + NOTAM_MARGIN_MS }
+}
+
+/**
+ * The closure checks of a route. With planned times (`etaMs`, routeEtasMs)
+ * every use of an aerodrome is checked for its own time: a field closed at
+ * midday is no problem for a round trip that leaves before and returns after.
+ */
+export function closureChecks(
+  waypoints: readonly RouteWaypoint[],
+  alternate: { icao: string; lat: number; lng: number } | null | undefined,
+  notams: NotamsByIcao,
+  etaMs: readonly number[] | null,
+): ClosureCheck[] {
+  const points = closurePoints(waypoints, alternate).map(p => ({ ...p, notams: notams[p.icao] ?? null }))
+  if (!etaMs) return points
+  const uses: { icao: string; role: ClosureRole; index: number }[] = [
+    ...landingPoints(waypoints).map(p => ({ icao: p.name, role: p.role as ClosureRole, index: p.index })),
+    ...(alternate ? [{ icao: alternate.icao, role: 'alternate' as const, index: -1 }] : []),
+  ]
+  return uses.flatMap(u => {
+    const p = points.find(x => x.icao === u.icao.trim().toUpperCase())
+    if (!p) return []
+    const { focusNm: _, ...rest } = p
+    const onRoute = u.index >= 0
+    return [{
+      ...rest, roles: [u.role], window: timeAtPoint(u.role, onRoute ? etaMs[u.index]! : etaMs[etaMs.length - 1]!),
+      ...(onRoute ? { focusNm: routeNmAt(waypoints, u.index) } : {}),
+    }]
+  })
+}
+
+/** Each aerodrome's NOTAMs for the planned time (null = now to 3 h ahead). Throws when none could be loaded, so the poller asks again. */
 export async function fetchClosureNotams(
-  icaos: readonly string[], baseUrl = '', headers?: Record<string, string>,
+  icaos: readonly string[], planned: NotamWindow | null, baseUrl = '', headers?: Record<string, string>,
 ): Promise<NotamsByIcao> {
-  const states = await Promise.all(icaos.map(i => fetchAerodromeNotamsState(i, baseUrl, undefined, headers, Date.now, CLOSURE_HORIZON_H)))
+  const period = { window: periodWindow(planned), key: periodKey(planned) }
+  const states = await Promise.all(icaos.map(i => fetchAerodromeNotamsState(i, baseUrl, undefined, headers, Date.now, period)))
   const loaded = states.map(s => (s.fetchedAt === null ? null : s.notams))
   if (loaded.length > 0 && loaded.every(n => n === null)) throw new Error('Aerodrome NOTAMs unavailable')
   return Object.fromEntries(icaos.map((icao, i) => [icao, loaded[i]!]))

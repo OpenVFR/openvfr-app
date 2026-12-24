@@ -107,14 +107,19 @@ MSA in red in the route table:
   the data does not give is listed as "unknown class" and treated as
   needing a clearance.
 - **Aerodrome closed:** a NOTAM closes the departure, a fuel stop, the
-  destination or the alternate now or within the next 3 hours. The warning
+  destination or the alternate at the time you are there. The warning
   says until when (or from when) and quotes the NOTAM. A restriction (such as
   "closed except ..." or prior permission), closing times the app cannot
   read and a closed alternate are shown as a caution instead of a serious
-  warning. The takeoff time you set is not used: for a later flight, check
-  the NOTAMs again before you go. Needs you to be signed in; aerodromes
-  without an ICAO code have no NOTAMs to check. If the NOTAMs could not be
-  loaded, the check says so.
+  warning. Aerodromes without an ICAO code have no NOTAMs to check.
+- **Time the NOTAMs are checked for:** with a takeoff time set and still
+  ahead, each aerodrome is checked from an hour before to an hour after you
+  are due there, the alternate for two hours from your arrival, and
+  restricted areas for the whole flight with an hour either side. Without a
+  takeoff time, or once it has passed, the check looks from now to 3 hours
+  ahead. The card names the period. New NOTAMs can be issued after you plan:
+  check again before departure. You need to be signed in; NOTAMs that could
+  not be loaded are listed as not checked.
 - **Below MSA:** a leg is below its minimum safe altitude (not counted near
   the departure and destination).
 - **Equipment:** the route enters a TMZ and the aircraft profile says it
@@ -181,7 +186,7 @@ On native, planning has its own screen with four segments along the top:
 ![Native app: the Plan screen, Route segment, with wind, takeoff time, alternate, the route table and totals](./images/native-plan-route.png)
 
 - **Route:** the route table with wind (manual, global or forecast), takeoff
-  time (UTC), alternate, the pre-flight warnings above, **Raise to MSA** and
+  time (UTC; the arrows beside it move the day), alternate, the pre-flight warnings above, **Raise to MSA** and
   the fuel plan. The **⋯** button in the header opens the route actions
   (route library, export, import, reverse, close route).
 - **Aircraft:** your aircraft profiles. **Add Aircraft…** creates one; each

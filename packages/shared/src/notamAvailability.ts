@@ -7,7 +7,7 @@
  * when an earlier request succeeded, keeps showing that list with its age.
  * Shared by web and native (aerodrome card, NOTAM lists, briefs).
  */
-import { fetchNotams, NotamNoIcaoError, notamsNotConfigured, type NotamItem } from './fetchNotam'
+import { fetchNotams, NotamNoIcaoError, notamsNotConfigured, type NotamItem, type NotamWindow } from './fetchNotam'
 
 export interface NotamAvailability {
   /** The latest request failed: the list shown (if any) is the last good one, not a fresh answer. */
@@ -70,12 +70,12 @@ export async function fetchAerodromeNotamsState(
   signal?: AbortSignal,
   headers?: Record<string, string>,
   now: () => number = Date.now,
-  /** See fetchNotams. Lists with and without a look-ahead are kept apart. */
-  aheadH = 0,
+  /** Another time than now. Its last good list is kept under `key`, apart from the list for now. */
+  period?: { window: NotamWindow; key: string },
 ): Promise<AerodromeNotamState> {
-  const key = `${(icao ?? '').trim().toUpperCase()}${aheadH > 0 ? `+${aheadH}` : ''}`
+  const key = `${(icao ?? '').trim().toUpperCase()}${period ? `|${period.key}` : ''}`
   try {
-    const { notams } = await fetchNotams(icao, baseUrl, signal, headers, aheadH)
+    const { notams } = await fetchNotams(icao, baseUrl, signal, headers, period?.window)
     const at = now()
     keep(key, notams, at)
     return { notams, unavailable: false, fetchedAt: at }

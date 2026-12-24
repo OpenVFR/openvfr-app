@@ -85,6 +85,20 @@ export interface NotamItem {
 
 export interface NotamResult {
   notams: NotamItem[]
+  /** Set by the server when the list is for an asked window, not for now. */
+  window?: { from: string; to: string }
+}
+
+/** NOTAMs in force at some moment of this time (epoch ms), instead of now. */
+export interface NotamWindow { fromMs: number; toMs: number }
+
+const windowParams = (w: NotamWindow) =>
+  `from=${encodeURIComponent(new Date(w.fromMs).toISOString())}&to=${encodeURIComponent(new Date(w.toMs).toISOString())}`
+
+/** An older server ignores the window and answers for now: that is not an answer to the question. */
+function checkWindow(r: NotamResult, w: NotamWindow | undefined, what: string): NotamResult {
+  if (w && !r.window) throw new Error(`${what}: this server cannot look at another time than now`)
+  return r
 }
 
 /** The aerodrome has no real ICAO code, so the per-airport NOTAM lookup does not apply (not an outage). */
@@ -134,20 +148,19 @@ export async function fetchNotams(
   baseUrl = '',
   signal?: AbortSignal,
   headers?: Record<string, string>,
-  /** Also return NOTAMs that start within this many hours (1-24); 0 = only those in force now. */
-  aheadH = 0,
+  window?: NotamWindow,
 ): Promise<NotamResult> {
   // The API only serves real 4-letter ICAO codes (400 otherwise; it trims and upper-cases first, so do the
   // same). Some dataset aerodromes carry a longer pseudo-ICAO (e.g. ESTAGA): no request, a distinct error.
   const code = (icao ?? '').trim().toUpperCase()
   if (!/^[A-Z]{4}$/.test(code)) throw new NotamNoIcaoError(icao ?? '')
-  const url = `${baseUrl}/api/notam?icao=${encodeURIComponent(code)}${aheadH > 0 ? `&ahead=${aheadH}` : ''}`
+  const url = `${baseUrl}/api/notam?icao=${encodeURIComponent(code)}${window ? `&${windowParams(window)}` : ''}`
   // Retries transient network blips / 502-504 -- see fetchWithRetry.ts. A 503 that persists past the retries is
   // an outage: it throws NotamUnavailableError, so a list that was not loaded never reads as "no NOTAMs".
   const resp = await fetchWithRetry(url, { signal, headers })
   checkNotamStatus(resp, 'NOTAM service')
   if (!resp.ok) throw new Error(`NOTAM fetch failed: HTTP ${resp.status}`)
-  return resp.json() as Promise<NotamResult>
+  return checkWindow(await resp.json() as NotamResult, window, 'NOTAM service')
 }
 
 /**
@@ -163,16 +176,18 @@ export async function fetchRegionalNotams(
   // Region codes to scope to (see ./notamRegionScope's notamRegionsFor()).
   // Empty/omitted = unscoped.
   regions?: string[],
+  window?: NotamWindow,
 ): Promise<NotamResult> {
-  const scope = regions && regions.length > 0
-    ? `regions=${encodeURIComponent([...new Set(regions)].sort().join(','))}&`
-    : ''
-  const url = `${baseUrl}/api/notam/regional?${scope}ahead=${NOTAM_AHEAD_H}`
+  const params = [
+    ...(regions && regions.length > 0 ? [`regions=${encodeURIComponent([...new Set(regions)].sort().join(','))}`] : []),
+    ...(window ? [windowParams(window)] : []),
+  ]
+  const url = `${baseUrl}/api/notam/regional${params.length ? `?${params.join('&')}` : ''}`
   const resp = await fetchWithRetry(url, { signal, headers })
   // Not loaded is not empty: the poller keeps its last list and the UI says the service is unavailable.
   checkNotamStatus(resp, 'Regional NOTAM service')
   if (!resp.ok) throw new Error(`Regional NOTAM fetch failed: HTTP ${resp.status}`)
-  return resp.json() as Promise<NotamResult>
+  return checkWindow(await resp.json() as NotamResult, window, 'Regional NOTAM service')
 }
 
 /**

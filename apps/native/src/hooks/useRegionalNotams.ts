@@ -17,8 +17,9 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { fetchRegionalNotams, type NotamItem } from '@open-vfr/shared/fetchNotam'
+import { fetchRegionalNotams, type NotamItem, type NotamWindow } from '@open-vfr/shared/fetchNotam'
 import { subscribePoll, pollNow } from '@open-vfr/shared/sharedPoll'
+import { periodKey, periodWindow } from '@open-vfr/shared/notamPeriod'
 import type { NotamAvailability } from '@open-vfr/shared/notamAvailability'
 import { API_BASE } from '../config'
 import { authHeaders } from '../utils/authClient'
@@ -39,15 +40,16 @@ export interface RegionalNotamsState extends NotamAvailability {
   retry: () => void
 }
 
-/** Like useRegionalNotams, plus whether the list could be loaded, its age and a retry. */
-export function useRegionalNotamsState(enabled: boolean, regions: string[]): RegionalNotamsState {
+/** Like useRegionalNotams, plus whether the list could be loaded, its age and a retry. `period`: NOTAMs for a planned time, or
+ *  (planned null) from now to 3 h ahead; without it only those in force now. */
+export function useRegionalNotamsState(enabled: boolean, regions: string[], period?: { planned: NotamWindow | null }): RegionalNotamsState {
   // Stable key: a new array with the same codes must not restart polling.
   const regionsKey = [...new Set(regions)].sort().join(',')
   const [notams, setNotams] = useState<NotamItem[]>(NO_NOTAMS)
   const [failed, setFailed] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   const [fetchedAt, setFetchedAt] = useState<number | null>(null)
-  const pollKey = `native-notam:${regionsKey}`
+  const pollKey = `native-notam:${regionsKey}${period ? `|${periodKey(period.planned)}` : ''}`
 
   useEffect(() => {
     setFailed(false); setUnavailable(false)
@@ -58,7 +60,7 @@ export function useRegionalNotamsState(enabled: boolean, regions: string[]): Reg
       pollKey,
       async () => {
         const headers = await authHeaders()
-        return (await fetchRegionalNotams(API_BASE, undefined, headers, regionsKey ? regionsKey.split(',') : undefined)).notams
+        return (await fetchRegionalNotams(API_BASE, undefined, headers, regionsKey ? regionsKey.split(',') : undefined, period && periodWindow(period.planned))).notams
       },
       POLL_INTERVAL_MS,
       (d, at) => { got = true; setNotams(d); setFetchedAt(at); setFailed(false); setUnavailable(false) },
@@ -70,6 +72,8 @@ export function useRegionalNotamsState(enabled: boolean, regions: string[]): Reg
     // synchronously, so `got` is already set when there was any.)
     if (!got) { setNotams(NO_NOTAMS); setFetchedAt(null) }
     return unsubscribe
+  // `pollKey` covers the period.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, regionsKey, pollKey])
 
   const retry = useCallback(() => { void pollNow(pollKey) }, [pollKey])
