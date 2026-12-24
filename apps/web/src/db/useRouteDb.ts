@@ -110,10 +110,16 @@ export function usePersistedRoute(): [
       if (doc && editedBeforeLoadRef.current) {
         localStorage.removeItem(LS_KEY)
       } else if (doc) {
-        setWaypointsState([...doc.waypoints] as RouteWaypoint[])
-        setLegOverridesState([...(doc.legOverrides ?? [])] as LegOverride[])
-        setAircraftIdState(doc.aircraftId ?? '')
-        setActiveRouteIdState(doc.linkedRouteId ?? '')
+        // The refs too, not only at the next render: a change of the aircraft right after the read
+        // saves what the refs hold, and would write an empty route over the stored one.
+        waypointsRef.current     = [...doc.waypoints] as RouteWaypoint[]
+        legOverridesRef.current  = [...(doc.legOverrides ?? [])] as LegOverride[]
+        aircraftIdRef.current    = doc.aircraftId ?? ''
+        activeRouteIdRef.current = doc.linkedRouteId ?? ''
+        setWaypointsState(waypointsRef.current)
+        setLegOverridesState(legOverridesRef.current)
+        setAircraftIdState(aircraftIdRef.current)
+        setActiveRouteIdState(activeRouteIdRef.current)
         localStorage.removeItem(LS_KEY)
       } else {
         // Migrate existing localStorage route to RxDB.
@@ -125,6 +131,7 @@ export function usePersistedRoute(): [
               await db.routes.upsert({
                 id: ROUTE_ID, name: 'Current Route', waypoints: wps, legOverrides: [], aircraftId: '', updatedAt: Date.now(),
               })
+              waypointsRef.current = wps
               setWaypointsState(wps)
             }
             localStorage.removeItem(LS_KEY)
