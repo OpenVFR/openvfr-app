@@ -65,7 +65,7 @@ precision highp float;
 uniform float u_alpha;
 uniform vec4 u_far;
 uniform vec2 u_clear;         // view depth up to which a path is see-through / from which it is solid
-uniform int u_mode;           // 0 glass wall, 1 flat (caps, lines, obstacles), 2 path (route, flown track)
+uniform int u_mode;           // 0 glass wall, 1 flat (caps, lines, obstacles), 2 path, 3 path: solid parts only, 4 path: see-through parts only
 in vec4 v_col; in float v_t; in float v_emph; in float v_z; in vec2 v_near; out vec4 fragColor;
 void main() {
   float a = u_alpha * v_col.a;
@@ -77,7 +77,11 @@ void main() {
     float line = 1.0 - smoothstep(0.0, fwidth(zz) * 1.2, d);
     a += line * 0.22 * u_alpha * (1.0 - smoothstep(u_far.z, u_far.w, v_near.x));
   }
-  if (u_mode == 2) a *= mix(0.16, 1.0, smoothstep(u_clear.x, u_clear.y, v_near.x));
+  if (u_mode >= 2) {
+    float solid = smoothstep(u_clear.x, u_clear.y, v_near.x);
+    if ((u_mode == 3 && solid < 1.0) || (u_mode == 4 && solid >= 1.0)) discard;
+    a *= mix(0.16, 1.0, solid);
+  }
   if (v_emph > 0.0) a = min(1.0, a * (1.0 + 2.5 * v_emph) + 0.12 * v_emph);
   if (v_emph < 0.0) a *= 0.18;
   if (v_near.y > 0.0 && v_emph <= 0.0) a *= 1.0 - 0.96 * smoothstep(u_far.x, u_far.y, v_near.x);
@@ -307,12 +311,17 @@ export class Scene3dLayer implements CustomLayerInterface {
     }
     // Solid things first (they write depth), glass after.
     draw(this.gpu.aircraft, 1, 1, gl.TRIANGLES, true)
-    draw(this.gpu.route, 2, 0.95, gl.TRIANGLES, !st.aircraft) // see-through parts must not hide what is drawn after
-    draw(this.gpu.flown, 2, 0.95, gl.TRIANGLES, !st.aircraft)
+    draw(this.gpu.route, 3, 0.95, gl.TRIANGLES, true)
+    draw(this.gpu.flown, 3, 0.95, gl.TRIANGLES, true)
     draw(this.gpu.drops, 1, 0.75, gl.TRIANGLES, true)
     draw(this.gpu.masts, 1, 0.95, gl.TRIANGLES, true)
     draw(this.gpu.landmarks, 1, 1, gl.TRIANGLES, true)
     draw(this.gpu.traffic, 1, 1, gl.TRIANGLES, true)
+    // The part of a path in front of the aircraft: glass, or it would hide the obstacles behind it.
+    if (st.aircraft) {
+      draw(this.gpu.route, 4, 0.95, gl.TRIANGLES, false)
+      draw(this.gpu.flown, 4, 0.95, gl.TRIANGLES, false)
+    }
     draw(this.gpu.curtain, 2, 1, gl.TRIANGLES, false)
     draw(this.gpu.flownCurtain, 2, 1, gl.TRIANGLES, false)
     if (st.showCaps) draw(this.gpu.caps, 1, 0.06 * st.opacity, gl.TRIANGLES, false)

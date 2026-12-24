@@ -140,7 +140,8 @@ export function useSceneLifecycle(
     if (!map || !active || !flying) return
     if ((window.devicePixelRatio || 1) <= FLIGHT_PIXEL_RATIO) return
     map.setPixelRatio(FLIGHT_PIXEL_RATIO)
-    return () => { map.setPixelRatio(window.devicePixelRatio || 1) }
+    // back to following the screen (undefined = MapLibre's default), also when the window moves to another one
+    return () => { map.setPixelRatio(undefined as unknown as number) }
   }, [map, active, flying])
 
   // ── basemap extras (buildings, peaks) ──
