@@ -11,7 +11,7 @@
  */
 
 export type AirspaceCategory = 'restricted' | 'classA' | 'controlled' | 'classEF' | 'zones' | 'glider' | 'gliding' | 'model' | 'parachute' | 'activity'
-import { GLIDING_SECTOR_TYPE, isClasslessControlled, isTemporaryReserved } from './airspaceColors'
+import { DRONE_RULE_TYPE, GLIDING_SECTOR_TYPE, isClasslessControlled, isTemporaryReserved } from './airspaceColors'
 
 export type AlertLevel = 'alert' | 'info' | 'ignore'
 export type AirspaceAlertLevels = Record<AirspaceCategory, AlertLevel>
@@ -104,6 +104,7 @@ export function applyAirspaceLevel<T extends { cls: string; type: string; severi
   alert: T,
   levels: AirspaceAlertLevels,
 ): T | null {
+  if (alert.type === DRONE_RULE_TYPE) return null
   const cat = airspaceCategory(alert.cls, alert.type)
   const level = levels[cat]
   if (level === 'ignore') return null
@@ -113,5 +114,6 @@ export function applyAirspaceLevel<T extends { cls: string; type: string; severi
 /** Whether entered / left notices are given for an airspace. They have no per-category setting of their own, except that a category
  *  set to "ignore" for the large soaring sectors stays quiet here too (130 of them: a notice every few minutes over Skane). */
 export function noticeWanted(cls: string, type: string, levels: AirspaceAlertLevels): boolean {
+  if (type === DRONE_RULE_TYPE) return false
   return airspaceCategory(cls, type) !== 'gliding' || levels.gliding !== 'ignore'
 }

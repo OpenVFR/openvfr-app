@@ -13,7 +13,7 @@ import {
 } from 'react-native'
 import Svg, { Path, Rect, Line } from 'react-native-svg'
 import { theme, useActiveThemeName, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { AIRSPACE_COLORS as AC, GLIDING_SECTOR_TYPE, isClasslessControlled, isControlledLayerClass, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_COLORS as AC, DRONE_RULE_TYPE, GLIDING_SECTOR_TYPE, isClasslessControlled, isControlledLayerClass, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { extractDesignators } from '@open-vfr/shared/notamDesignator'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
@@ -179,7 +179,7 @@ const classLabel = (cls: string): string => (isClasslessControlled(cls) ? 'Unkno
 const TYPE_LABEL: Record<string, string> = {
   CTR: 'CTR', TMA: 'TMA', CTA: 'CTA', FIR: 'FIR', UIR: 'UIR',
   D: 'Danger', R: 'Restricted', P: 'Prohibited',
-  TRA: 'TRA', TSA: 'TSA', GLDR: 'Glider', [GLIDING_SECTOR_TYPE]: 'Gliding sector', MODEL: 'Model', PARA: 'Parachute drop zone', NRA: 'Nature reserve', LFA: 'Low-flying area',
+  TRA: 'TRA', TSA: 'TSA', GLDR: 'Glider', [GLIDING_SECTOR_TYPE]: 'Gliding sector', [DRONE_RULE_TYPE]: 'Drones only', MODEL: 'Model', PARA: 'Parachute drop zone', NRA: 'Nature reserve', LFA: 'Low-flying area',
 }
 
 // ── polygon → SVG path ───────────────────────────────────────────────────────

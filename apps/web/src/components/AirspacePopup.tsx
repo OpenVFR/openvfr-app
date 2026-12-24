@@ -4,7 +4,7 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
 import { scrollIntoContainer } from '../utils/scrollIntoContainer'
 import css from './AirspacePopup.module.css'
-import { AIRSPACE_COLORS as AC, GLIDING_SECTOR_TYPE, isClasslessControlled, isControlledLayerClass, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_COLORS as AC, DRONE_RULE_TYPE, GLIDING_SECTOR_TYPE, isClasslessControlled, isControlledLayerClass, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { extractDesignators } from '@open-vfr/shared/notamDesignator'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
@@ -157,6 +157,7 @@ const TYPE_LABEL: Record<string, string> = {
   TSA:   'TSA',
   GLDR:  'Glider',
   [GLIDING_SECTOR_TYPE]: 'Gliding sector',
+  [DRONE_RULE_TYPE]: 'Drones only',
   MODEL: 'Model',
   PARA:  'Parachute drop zone',
   NRA:   'Nature reserve',

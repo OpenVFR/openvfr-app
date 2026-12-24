@@ -75,6 +75,15 @@ describe('resolveAirspaceLevels', () => {
   })
 })
 
+describe('rules for drones and model aircraft only (class MODEL, type DRONE)', () => {
+  it('no alert and no entered/left notice, whatever the level of model areas is', () => {
+    const loud = resolveAirspaceLevels({ model: 'alert' })
+    expect(applyAirspaceLevel(a('MODEL', 'DRONE'), loud)).toBeNull()
+    expect(noticeWanted('MODEL', 'DRONE', loud)).toBe(false)
+    expect(applyAirspaceLevel(a('MODEL', 'MODEL'), loud)?.severity).toBe('yellow')
+  })
+})
+
 describe('airspaceSeverity', () => {
   it('red for restricted and class A, yellow for clearance airspace incl. unknown class, blue otherwise', () => {
     expect(airspaceSeverity('R')).toBe('red')

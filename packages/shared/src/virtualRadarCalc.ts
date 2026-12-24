@@ -55,7 +55,7 @@ import {
 import type { Feature, Geometry, Polygon, MultiPolygon } from 'geojson'
 import type { RouteWaypoint, LegOverride } from './types'
 import { iasToTas } from './airspeed'
-import { GLIDING_SECTOR_TYPE } from './airspaceColors'
+import { DRONE_RULE_TYPE, GLIDING_SECTOR_TYPE } from './airspaceColors'
 import { apiAuthHeaders } from './apiAuth'
 import { AIRSPACE_COLORS, CONTROLLED_CLASSES, airspaceDisplayClass, controlledStyle, isClasslessControlled, isControlledLayerClass, isTemporaryReserved } from './airspaceColors'
 import { limitIsAgl } from './airspaceAltitude'
@@ -508,7 +508,7 @@ export function buildVirtualRadarProfile(
     // A federation's soaring sectors (100+ large polygons) are for the map and for glider pilots: on a route profile they are a band per
     // sector crossed with nothing to separate from, and the route check works from these bands, so it never sees them either (the
     // 'Gliding sectors' alert level governs look-ahead alerts and notices only). Glider sites (GLDR) and model areas still draw.
-    if (p.type === GLIDING_SECTOR_TYPE) continue
+    if (p.type === GLIDING_SECTOR_TYPE || p.type === DRONE_RULE_TYPE) continue
 
     const lowerFt = Number(p.lower_ft ?? 0)
     const upperFt = Number(p.upper_ft ?? 0)

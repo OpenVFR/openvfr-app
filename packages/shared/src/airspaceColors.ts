@@ -14,6 +14,10 @@
  *  pipeline writes it; the apps give these sectors their own warning category and keep them off the route profile. */
 export const GLIDING_SECTOR_TYPE = 'GLIDING'
 
+/** Area type of a rule for drones and model aircraft only (class MODEL). Drawn with the model areas, never warned about: it does not
+ *  concern the pilot of a manned aircraft. */
+export const DRONE_RULE_TYPE = 'DRONE'
+
 export const AIRSPACE_COLORS = {
   /** Class C — CTR (Control Zone, stronger) */
   cCtrFill:    'rgba(180, 50, 180, 0.12)',

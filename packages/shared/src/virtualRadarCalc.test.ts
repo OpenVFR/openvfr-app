@@ -36,6 +36,7 @@ describe('the route profile and gliding sectors', () => {
   it('draws a glider site and a model area, but not a federation\'s gliding sector (a band per sector would swamp the chart)', () => {
     expect(run(square('SITE', 'GLDR', 'GLDR'), square('MODEL', 'MODEL', 'MODEL'), square('SECTOR', 'GLDR', 'GLIDING')).sort()).toEqual(['MODEL', 'SITE'])
     expect(run(square('SECTOR', 'GLDR', 'GLIDING'))).toEqual([])
+    expect(run(square('LNG', 'MODEL', 'DRONE'))).toEqual([])   // a rule for drones only
   })
 })
 
