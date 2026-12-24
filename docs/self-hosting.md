@@ -283,7 +283,7 @@ root `.env.example` to `.env` (and `apps/native/.env.example` /
   onboarding once staging testing passes. Without these vars set, NOTAM
   lookup is disabled entirely: the NOTAM endpoints answer `501` and the apps
   say "NOTAMs are not set up on this server" (never an empty "no NOTAMs"
-  list). With them set, the endpoints answer `503` ("NOTAMs unavailable")
+  list). With them set, the endpoints answer `502` ("NOTAMs unavailable")
   until the first poll has loaded the list, and again if the poller has
   failed for about 13 minutes.
   Optional overrides `NMS_AUTH_HOST` / `NMS_API_HOST` default to the

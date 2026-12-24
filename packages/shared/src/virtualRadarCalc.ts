@@ -40,7 +40,8 @@
  */
 
 import { resolveMsaMargins, type MsaMargins } from './msaMargins'
-import { mefCellAt, segmentStripMaxFt, waypointCapMaxFt, type MefGrid } from './mefGrid'
+import { distanceNm } from './routeCalc'
+import { GRID_OVER_DEM_FT, mefCellAt, mefFtAt, segmentStripMaxFt, waypointCapMaxFt, type MefGrid } from './mefGrid'
 import along from '@turf/along'
 import length from '@turf/length'
 import booleanIntersects from '@turf/boolean-intersects'
@@ -1107,6 +1108,53 @@ export function resolveTerrainGaps(
     return p
   })
   return changed ? out : (pts as TerrainPoint[])
+}
+
+/** Spacing of the grid look-ups along the track in raiseGroundLine: shorter than a cell (~0.13 x 0.25 NM). */
+const GRID_STEP_NM = 0.08
+
+/**
+ * Terrain samples for DRAWING the ground line: every sample stays, and where the track crosses a grid cell clearly
+ * higher (GRID_OVER_DEM_FT) than the line between two samples, that cell is added as a point. A ridge or summit can lie
+ * between samples 1 NM apart, and the elevation model used in flight is smoothed (see mefGrid cautiousGroundFt); raising
+ * the samples themselves would fill the valleys. Not for lifting AGL limits, which must not err high for a floor.
+ * Returns the input itself when nothing was added.
+ */
+export function raiseGroundLine(waypoints: readonly RouteWaypoint[], pts: readonly TerrainPoint[], grids: readonly MefGrid[]): TerrainPoint[] {
+  if (grids.length === 0 || waypoints.length < 2 || pts.length < 2) return pts as TerrainPoint[]
+  const legs: { a: RouteWaypoint; b: RouteWaypoint; from: number; nm: number }[] = []
+  let total = 0
+  for (let k = 1; k < waypoints.length; k++) {
+    const nm = distanceNm(waypoints[k - 1]!, waypoints[k]!)
+    if (nm > 0) legs.push({ a: waypoints[k - 1]!, b: waypoints[k]!, from: total, nm })
+    total += nm
+  }
+  const cellMaxAt = (distNm: number): number | null => {
+    const leg = legs.find((l) => distNm <= l.from + l.nm) ?? legs[legs.length - 1]
+    if (!leg) return null
+    const t = Math.min(1, Math.max(0, (distNm - leg.from) / leg.nm))
+    const lat = leg.a.lat + t * (leg.b.lat - leg.a.lat), lng = leg.a.lng + t * (leg.b.lng - leg.a.lng)
+    let max: number | null = null
+    for (const g of grids) { const ft = mefFtAt(g, lat, lng); if (ft != null && (max == null || ft > max)) max = ft }
+    return max
+  }
+  const out: TerrainPoint[] = [pts[0]!]
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1]!, q = pts[i]!
+    const span = q.distNm - p.distNm
+    // The highest cell of each run that stands clear of the line p-q: one point per ridge, not one per look-up.
+    let peak: TerrainPoint | null = null
+    for (let d = p.distNm + GRID_STEP_NM / 2; d < q.distNm; d += GRID_STEP_NM) {
+      const ft = cellMaxAt(d)
+      const line = p.elevFt + ((d - p.distNm) / span) * (q.elevFt - p.elevFt)
+      if (ft != null && ft - line > GRID_OVER_DEM_FT) {
+        if (!peak || ft > peak.elevFt) peak = { distNm: Math.round(d * 100) / 100, elevFt: ft }
+      } else if (peak) { out.push(peak); peak = null }
+    }
+    if (peak) out.push(peak)
+    out.push(q)
+  }
+  return out.length === pts.length ? (pts as TerrainPoint[]) : out
 }
 
 /** Route distance (NM) whose terrain is unknown (`noData` samples, each counted for the half-gaps to its neighbours). */

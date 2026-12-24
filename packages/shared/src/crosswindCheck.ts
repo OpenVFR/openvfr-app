@@ -9,7 +9,7 @@
  * report has one. Variable or calm wind is not checked.
  */
 import { computeRunwayWind, type RunwayThresholdInput } from './runwayWind'
-import { parseMetarWind, type ParsedWind } from './fetchWx'
+import { decodeMetar, METAR_WIND_MAX_AGE_MS, parseMetarWind, type ParsedWind } from './fetchWx'
 import { parseMetarTempC } from './runwayPerformance'
 
 /** Surface wind from a whole METAR (its wind group, e.g. 24012G22KT), or null. */
@@ -26,11 +26,15 @@ export function metarSurfaceWind(raw: string | null | undefined): ParsedWind | n
  */
 export function ownSurfaceConditions(
   stations: Iterable<{ icao: string; metar?: string | null; sourceIcao?: string | null }>,
+  nowMs: number = Date.now(),
 ): { surfaceWinds: Map<string, ParsedWind>; surfaceTempsC: Map<string, number> } {
   const surfaceWinds = new Map<string, ParsedWind>()
   const surfaceTempsC = new Map<string, number>()
   for (const st of stations) {
     if (!st.metar || (st.sourceIcao && st.sourceIcao !== st.icao)) continue
+    // Last night's report is no "current wind" (a report without a readable time is kept: it was just fetched).
+    const { obsMs } = decodeMetar(st.metar, nowMs)
+    if (obsMs != null && nowMs - obsMs > METAR_WIND_MAX_AGE_MS) continue
     const w = metarSurfaceWind(st.metar)
     if (w) surfaceWinds.set(st.icao.toUpperCase(), w)
     const t = parseMetarTempC(st.metar)
@@ -73,6 +77,8 @@ export function thresholdsByIcao(fc: { features: { properties: Record<string, un
           designator: String(t['designator'] ?? ''),
           mag_brg:    typeof t['mag_brg'] === 'number' ? t['mag_brg'] as number : null,
           true_brg:   typeof t['true_brg'] === 'number' ? t['true_brg'] as number : null,
+          lat:        typeof t['lat'] === 'number' ? t['lat'] as number : null,
+          lon:        typeof t['lon'] === 'number' ? t['lon'] as number : null,
         })
       }
     }

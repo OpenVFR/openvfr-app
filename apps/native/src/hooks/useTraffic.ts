@@ -38,7 +38,7 @@ import { TRAFFIC_BASE } from '../config'
 import { authHeaders } from '../utils/authClient'
 import { selectTrafficIcon } from '../utils/trafficIcons'
 import { trafficQueryString } from '@open-vfr/shared/trafficCells'
-import { trafficOnGround, trafficAltitudeM } from '@open-vfr/shared/trafficState'
+import { trafficOnGround, trafficAltitudeM, trafficUrgency, isOwnTraffic } from '@open-vfr/shared/trafficState'
 
 // ── Types (mirrors server TrafficState) ───────────────────────────────────────
 
@@ -113,11 +113,7 @@ function urgency(
   const a = Math.sin(dLat / 2) ** 2 +
     Math.cos(ownLat * Math.PI / 180) * Math.cos(lat * Math.PI / 180) * Math.sin(dLon / 2) ** 2
   const distNm = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 3440.065
-  const absRel = relAltFt != null ? Math.abs(relAltFt) : 99999
-  if (distNm < 1 && absRel < 500)  return 3
-  if (distNm < 2 && absRel < 1000) return 2
-  if (distNm < 3 && absRel < 3000) return 1
-  return 0
+  return trafficUrgency(distNm, relAltFt)
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
@@ -127,6 +123,8 @@ interface Options {
   ownAltFt:  number | null
   /** Hide targets further than this above/below own altitude; 0 = show all. */
   vertFilterFt?: number
+  /** The aircraft flown: its own target is left out. */
+  own?:      { modeSHex?: string | null; registration?: string | null } | null
   ownLat?:   number | null
   ownLon?:   number | null
   /** Region codes to fetch traffic for (selected + route + position, as for NOTAMs): fallback when `cells` is empty. */
@@ -142,7 +140,7 @@ const EMPTY_TRAFFIC: FeatureCollection = { type: 'FeatureCollection', features: 
  * MapScreen state every change re-rendered the whole screen and the map (about 15 %
  * of the JS thread at idle). Only the traffic layer subscribes to it.
  */
-export function useTraffic({ enabled, ownAltFt, vertFilterFt = 0, ownLat = null, ownLon = null, regions, cells }: Options): ValueStore<FeatureCollection> {
+export function useTraffic({ enabled, ownAltFt, vertFilterFt = 0, own = null, ownLat = null, ownLon = null, regions, cells }: Options): ValueStore<FeatureCollection> {
   // area subscription when there is a position or route, else the region set (planning without either)
   // Both: a current API uses the cells, an older one the regions (trafficQueryString).
   const regionsQuery = trafficQueryString(cells, regions)
@@ -156,8 +154,8 @@ export function useTraffic({ enabled, ownAltFt, vertFilterFt = 0, ownLat = null,
   // Own position via refs so a GPS fix does not tear down and restart the
   // dead-reckon timer (that used to happen on every fix, i.e. ~1 Hz, which
   // starved / jittered the timer).
-  const ownRef = useRef({ ownAltFt, ownLat, ownLon, vertFilterFt })
-  ownRef.current = { ownAltFt, ownLat, ownLon, vertFilterFt }
+  const ownRef = useRef({ ownAltFt, ownLat, ownLon, vertFilterFt, own })
+  ownRef.current = { ownAltFt, ownLat, ownLon, vertFilterFt, own }
 
   // ── Poll server ───────────────────────────────────────────────────────────
   /** True when the server returned a batch built recently (live traffic). */
@@ -208,12 +206,13 @@ export function useTraffic({ enabled, ownAltFt, vertFilterFt = 0, ownLat = null,
     const timer = setInterval(() => {
       const batch = batchRef.current
       if (!batch) return
-      const { ownAltFt, ownLat, ownLon, vertFilterFt } = ownRef.current
+      const { ownAltFt, ownLat, ownLon, vertFilterFt, own } = ownRef.current
       const nowS = Date.now() / 1000
       const features: Feature<Point>[] = []
 
       for (const s of batch.states) {
         if (!s.lat || !s.lon) continue
+        if (isOwnTraffic(s, own)) continue
         // Seconds since the position was measured: its age when the batch
         // was built (the batch is rebuilt every few seconds, an OpenSky
         // position only once per poll) plus the time since it arrived.

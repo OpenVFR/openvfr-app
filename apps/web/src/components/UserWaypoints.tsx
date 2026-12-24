@@ -1,3 +1,4 @@
+import { parseDegrees } from '@open-vfr/shared/parseDecimal'
 import { useState, useEffect, useId, useRef, type ReactNode } from 'react'
 import type { UserWaypointDocType } from '../db/index'
 import type { RouteWaypoint } from '../utils/routeCalc'
@@ -103,10 +104,9 @@ export default function UserWaypoints({
   const existingFolders = folders.filter(Boolean)
 
   function submit() {
-    const lat = parseFloat(form.lat)
-    const lng = parseFloat(form.lng)
-    if (!form.name.trim() || isNaN(lat) || isNaN(lng)) return
-    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return
+    const lat = parseDegrees(form.lat, 90)
+    const lng = parseDegrees(form.lng, 180)
+    if (!form.name.trim() || lat == null || lng == null) return
     onSave({ name: form.name.trim(), lat, lng, folder: form.folder.trim() })
     setForm(BLANK)
     setShowForm(false)
@@ -131,8 +131,8 @@ export default function UserWaypoints({
     } catch { /* invalid GPX — ignore silently */ }
   }
 
-  const latValid = !isNaN(parseFloat(form.lat))
-  const lngValid = !isNaN(parseFloat(form.lng))
+  const latValid = parseDegrees(form.lat, 90) != null
+  const lngValid = parseDegrees(form.lng, 180) != null
   const canSave = form.name.trim().length > 0 && latValid && lngValid
 
   return (

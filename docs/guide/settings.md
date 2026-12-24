@@ -81,7 +81,7 @@ See [Flying mode and alerts](./flying-and-alerts.md#voice-alerts-native).
 | Setting | Range | Default |
 |---|---|---|
 | MSA abeam (corridor half-width) | 1 to 10 NM | 5 NM |
-| Terrain clearance | 300 to 2,000 ft | 800 ft |
+| Terrain clearance | 500 to 2,000 ft | 800 ft |
 | Obstacle clearance | 300 to 2,000 ft | 1,000 ft |
 
 See [Virtual Radar and vertical profile](./virtual-radar.md).

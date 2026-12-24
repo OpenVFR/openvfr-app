@@ -41,7 +41,7 @@ import type { LegOverride } from '../db/index'
 import { type Units, DEFAULT_UNITS, nmToDisplay, distLabel } from '../utils/units'
 import {
   buildVirtualRadarProfile, applyTerrainToBands, projectFlightPath, DEFAULT_PERF_MODEL, computeMsaProfile, terrainAt,
-  getMsaLookup, corridorTerrainAlongRoute, resolveTerrainGaps, legCorridorMsaFt, terrainForMsa, computeTrajectoryTicks, computeTrajectoryEndTick, computeVspeedTrajectory, trajectoryPitchDeg, projectWeatherMarks,
+  getMsaLookup, corridorTerrainAlongRoute, raiseGroundLine, resolveTerrainGaps, legCorridorMsaFt, terrainForMsa, computeTrajectoryTicks, computeTrajectoryEndTick, computeVspeedTrajectory, trajectoryPitchDeg, projectWeatherMarks,
   type TerrainPoint, type MsaPoint, type AircraftPerfModel,
   profileLandingsNm,
 } from '@open-vfr/shared/virtualRadarCalc'
@@ -994,6 +994,9 @@ function VirtualRadar({
   // Terrain gaps settled by the terrain grid: its cell maximum over land, 0 ft where it confirms sea.
   const mefGrids = useMefGrids()
   const terrainPts = useMemo(() => resolveTerrainGaps(waypoints, fetchedTerrainPts, mefGrids), [waypoints, fetchedTerrainPts, mefGrids])
+  // The ground as drawn: summits the samples miss or the smoothed elevation model reads low are raised to the grid. A
+  // recorded flight keeps the samples: it was flown beside the summits, not through them.
+  const groundLinePts = useMemo(() => (logMode ? terrainPts : raiseGroundLine(waypoints, terrainPts, mefGrids)), [logMode, waypoints, terrainPts, mefGrids])
   // Neither the elevation API nor the hillshade DEM could supply terrain:
   // no ground line, no MSA, AGL bands at raw height. Said on the chart.
   const [terrainFailed, setTerrainFailed] = useState(false)
@@ -1753,7 +1756,7 @@ function VirtualRadar({
     // hidden; the drag layer shows each leg as a flat line instead.
     const plannedPath = polylinePath(series.distNms.map((d, i) => ({ distNm: d, altFt: series.plannedAlts[i] })), L.xOf, L.yOf)
     const groundOutline = series.ground
-      ? polylinePath(series.distNms.map((d, i) => ({ distNm: d, altFt: series.ground![i] })), L.xOf, L.yOf)
+      ? polylinePath(groundLinePts.map((p) => ({ distNm: p.distNm, altFt: p.elevFt })), L.xOf, L.yOf)
       : ''
 
     return (
@@ -1804,7 +1807,7 @@ function VirtualRadar({
             {corridorBand && corridorPts.length > 0 && (
               <path d={groundAreaPath(corridorPts, L.xOf, L.yOf, L.totalNm)} fill={CORRIDOR_FILL} stroke={CORRIDOR_OUTLINE} strokeWidth={CORRIDOR_OUTLINE_WIDTH} />
             )}
-            <path d={groundAreaPath(terrainPts, L.xOf, L.yOf, L.totalNm)} fill="url(#terrainGrad)" />
+            <path d={groundAreaPath(groundLinePts, L.xOf, L.yOf, L.totalNm)} fill="url(#terrainGrad)" />
             <path d={groundOutline} fill="none" stroke={GROUND_OUTLINE} strokeWidth={1.5} />
           </>
         )}
@@ -2051,7 +2054,7 @@ function VirtualRadar({
         </text>
       </>
     )
-  }, [profile, layout, series, yMax, yMin, yTicks, xTicks, terrainPts, terrainStops, weatherMarks, windRow, showWindAloft, showMsa, windAloft, showTraffic, trafficMarks, abeamNm, iconMarkup, visibleWaypointTicks, units.distance, dragging, obstacleMarks, landmarkMarks, poiMarks, unreached, legSpanList, phaseMarks, flownParts, logMode, windOn, flownSpeed, showSpeed, flownPlanned])
+  }, [profile, layout, series, yMax, yMin, yTicks, xTicks, terrainPts, groundLinePts, terrainStops, weatherMarks, windRow, showWindAloft, showMsa, windAloft, showTraffic, trafficMarks, abeamNm, iconMarkup, visibleWaypointTicks, units.distance, dragging, obstacleMarks, landmarkMarks, poiMarks, unreached, legSpanList, phaseMarks, flownParts, logMode, windOn, flownSpeed, showSpeed, flownPlanned])
 
   if (!profile || !series || series.distNms.length === 0) {
     // A flight log shows its panel at once: building its profile (map data, terrain) takes a moment.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { routeNotamAreas } from './preflightNotams'
+import { notamCheckTime, routeNotamAreas } from './preflightNotams'
 import { computeWarnings } from './preflightWarnings'
 import type { NotamItem } from './fetchNotam'
 import type { VirtualRadarProfile } from './virtualRadarCalc'
@@ -61,5 +61,27 @@ describe('NOTAM area warning', () => {
   })
   it('treats missing FL limits as unlimited', () => {
     expect(run(15000, notam({ icao: null }))).toHaveLength(1)
+  })
+})
+
+describe('the time the NOTAM check is for', () => {
+  const now = Date.parse('2026-12-30T18:00:00Z'), h = 3_600_000
+  const at = (iso: string) => Date.parse(iso)
+  const tomorrow = notam({ effective: '2026-12-31T08:30:00Z', expires: '2026-12-31T16:00:00Z' })
+  it('uses the planned take-off, or now without one or with an old one', () => {
+    expect(notamCheckTime(null, now)).toEqual({ kind: 'now', fromMs: now })
+    expect(notamCheckTime(now - h, now)).toEqual({ kind: 'now', fromMs: now })
+    expect(notamCheckTime(now + 14 * h, now)).toEqual({ kind: 'takeoff', fromMs: now + 14 * h })
+    expect(notamCheckTime(now + 46 * h, now).kind).toBe('too-far')
+  })
+  it('an area that starts later counts for a flight then, not now', () => {
+    expect(routeNotamAreas({ notams: [tomorrow], waypoints: wps, nowMs: now })).toEqual([])
+    expect(routeNotamAreas({ notams: [tomorrow], waypoints: wps, nowMs: at('2026-12-31T08:00:00Z') })).toHaveLength(1)
+    expect(routeNotamAreas({ notams: [tomorrow], waypoints: wps, nowMs: at('2026-12-31T17:00:00Z') })).toEqual([])
+  })
+  it('the card says what was covered', () => {
+    const codes = (kind: 'now' | 'too-far') => computeWarnings(profile(2000), [], undefined, wps as never, [], undefined, false, undefined, undefined, { notams: [], nowMs: now, notamCheck: { kind, fromMs: now } }).map((w) => `${w.level}:${w.code}`)
+    expect(codes('now')).toContain('info:notams-window')
+    expect(codes('too-far')).toContain('warn:notams-unavailable')
   })
 })

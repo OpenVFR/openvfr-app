@@ -7,7 +7,9 @@
  * on a long route -- see the bucketing comment below.
  */
 
-import { useState, useEffect } from 'react'
+import { useAppActive } from './useAppActive'
+import { mergeRefreshed, ROUTE_WX_REFRESH_MS } from '@open-vfr/shared/routeWxRefresh'
+import { useEffect, useRef, useState } from 'react'
 import type { RouteWaypoint } from '@open-vfr/shared/types'
 import { distanceToRouteNm } from '@open-vfr/shared/notamRouteFilter'
 import { distanceAlongRouteNm, routeLengthNm } from '@open-vfr/shared/virtualRadarCalc'
@@ -85,6 +87,22 @@ const NO_AERODROMES: AerodromeRecord[] = []
 export function useWeatherAlongRoute(waypoints: RouteWaypoint[], enabled = true): RouteWeatherStation[] {
   const aerodromes = useTileDerived(loadAerodromes, enabled) ?? NO_AERODROMES
   const [stations, setStations] = useState<RouteWeatherStation[]>([])
+
+  // Again every ROUTE_WX_REFRESH_MS while the app is in front, and at once on return when that has passed.
+  const appActive = useAppActive()
+  const [refresh, setRefresh] = useState(0)
+  const lastRefreshRef = useRef(Date.now())
+  useEffect(() => {
+    if (!enabled || !appActive) return
+    const check = () => {
+      if (Date.now() - lastRefreshRef.current < ROUTE_WX_REFRESH_MS) return
+      lastRefreshRef.current = Date.now()
+      setRefresh(r => r + 1)
+    }
+    check()
+    const timer = setInterval(check, 60_000)
+    return () => clearInterval(timer)
+  }, [enabled, appActive])
 
   useEffect(() => {
     if (!enabled || waypoints.length === 0 || aerodromes.length === 0) { setStations((prev) => (prev.length ? [] : prev)); return }
@@ -178,12 +196,12 @@ export function useWeatherAlongRoute(waypoints: RouteWaypoint[], enabled = true)
         return group.find((g) => g.icao === g.sourceIcao)
           ?? group.reduce((best, g) => (g.sourceDistNm ?? Infinity) < (best.sourceDistNm ?? Infinity) ? g : best)
       })
-      setStations(deduped)
+      setStations(prev => mergeRefreshed(prev, deduped))
     }
     void run()
 
     return () => { cancelled = true }
-  }, [waypoints, aerodromes, enabled])
+  }, [waypoints, aerodromes, enabled, refresh])
 
   return stations
 }

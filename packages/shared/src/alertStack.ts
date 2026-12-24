@@ -43,6 +43,15 @@ export const GPS_STATE_TEXT: Record<GpsState, { title: string; detail: string }>
   noAlt: { title: 'No GPS altitude', detail: 'alerts judged on position only; no flight log' },
 }
 
+/** Data the position alerts are missing (a country's file did not load), shown like the GPS state. */
+export type MissingAlertData = 'airspace' | 'obstacles'
+
+export function missingAlertDataText(missing: readonly MissingAlertData[]): string | null {
+  if (missing.length === 0) return null
+  const what = missing.length > 1 ? 'Airspace and obstacle data' : missing[0] === 'airspace' ? 'Airspace data' : 'Obstacle data'
+  return `${what} not loaded: alerts are incomplete`
+}
+
 export type StackLayout<T> = { cards: T[]; chips: T[]; overflow: number }
 
 export function layoutAlertStack<T extends { severity: AlertSeverity; tier: AlertTier }>(

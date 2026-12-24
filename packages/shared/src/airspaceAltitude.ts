@@ -45,7 +45,7 @@ export function effectiveLimitFt(
  * lifted by `terrainMaxFt`, the highest terrain near the aircraft (the MEF
  * grid cell maximum, see mefGrid). The raw value would err LATE for a
  * ceiling: 1300 ft QNH over 600 ft ground is inside "GND-1000 ft AGL" but
- * reads as above it. The cell maximum never under-reports terrain, so the
+ * reads as above it. The cell maximum errs high, so the
  * ceiling errs high (an earlier "inside", never a missed one). Floors keep
  * effectiveLimitFt: the raw value already errs early for them.
  */

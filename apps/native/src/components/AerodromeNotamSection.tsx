@@ -31,7 +31,8 @@ import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { notamUnavailableText, type NotamAvailability } from '@open-vfr/shared/notamAvailability'
 import { notamsNotConfigured } from '@open-vfr/shared/fetchNotam'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
-import { notamStatus } from '@open-vfr/shared/notamValidity'
+import { NOTAM_AHEAD_H } from '@open-vfr/shared/fetchNotam'
+import { notamStatus, notInForceNote } from '@open-vfr/shared/notamValidity'
 import { filterAndSortNotamsNearRoute, DEFAULT_ROUTE_NOTAM_BUFFER_NM, DEFAULT_VICINITY_NOTAM_NM, type RoutePoint } from '@open-vfr/shared/notamRouteFilter'
 import { Section } from './AerodromeBriefShared'
 import { notamText } from '@open-vfr/shared/notamIcaoFormat'
@@ -170,19 +171,19 @@ export default function AerodromeNotamSection({
         {/* Not loaded is not "none": keeps the last good list (if any) with its age, and offers a retry. */}
         {!notamLoading && <UnavailableNote unavailable={!!notamFetchFailed} fetchedAt={notamFetchedAt} onRetry={onRetryNotams} />}
         {!notamLoading && !notamFetchFailed && !notamNoIcao && notams.length === 0 && (
-          <Text style={styles.muted}>No NOTAMs</Text>
+          <Text style={styles.muted}>No NOTAMs now or in the next {NOTAM_AHEAD_H} h</Text>
         )}
         {ownList.rows.map((r) => {
           const { n } = r
           // nmsId, not display id, for expand-state/React key -- see
           // apps/api/src/notam.ts's NotamItem.nmsId comment.
           const expanded = expandedNotams.has(n.nmsId)
-          const status = notamStatus(n)
+          const notNow = notInForceNote(notamStatus(n))
           return (
             <TouchableOpacity key={n.nmsId} style={[styles.notamRow, (r.read || r.hidden) && styles.notamRowRead]} onPress={() => toggleNotam(n.nmsId, r.key)}>
               <Text style={styles.notamId}>{notamTitle(n)} {expanded ? '▴' : '▾'}{isNewNotam(n) ? '  NEW' : ''}</Text>
               {n.effective && (
-                <Text style={styles.notamDate}>{fmtNotamDate(n.effective)} → {fmtNotamDate(n.expires)}{status.state === 'scheduled' ? ` · ${status.label}` : ''}</Text>
+                <Text style={styles.notamDate}>{fmtNotamDate(n.effective)} → {fmtNotamDate(n.expires)}{notNow ? ` · ${notNow}` : ''}</Text>
               )}
               {!expanded && <Text style={styles.notamPreview} numberOfLines={1}>{previewText(n.text)}</Text>}
               {expanded && <Text style={[styles.notamText, textView === 'raw' && styles.rawText]}><NotamBody text={notamText(n, textView)} /></Text>}
@@ -225,6 +226,7 @@ export default function AerodromeNotamSection({
             const expanded = expandedNotams.has(n.nmsId)
             const hasGeo = n.lat !== null && n.lon !== null
             const isMilitary = n.classification === 'MILITARY'
+            const notNow = notInForceNote(notamStatus(n))
             return (
               <TouchableOpacity key={n.nmsId} style={[styles.otherNotamRow, (r.read || r.hidden) && styles.notamRowRead]} onPress={() => toggleNotam(n.nmsId, r.key)}>
                 <View style={styles.otherNotamHeader}>
@@ -249,6 +251,7 @@ export default function AerodromeNotamSection({
                   </Text>
                   <AppIcon name={expanded ? 'chevronUp' : 'chevronDown'} size={14} color={theme.textFaint} />
                 </View>
+                {notNow && <Text style={styles.notamDate}>{notNow}</Text>}
                 {!expanded && (
                   <Text style={styles.otherNotamPreview} numberOfLines={1}>{previewText(n.text)}</Text>
                 )}

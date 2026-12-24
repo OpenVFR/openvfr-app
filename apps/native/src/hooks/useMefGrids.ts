@@ -1,6 +1,7 @@
 /**
  * useMefGrids (native) — the grid-maximum-elevation files (`<cc>-mef.mef`, a
- * few MB each, see @open-vfr/shared/mefGrid) of the ACTIVE countries, for the
+ * few MB each, see @open-vfr/shared/mefGrid) of the safety set (route + position + home; the active
+ * countries until that is known), for the
  * offline corridor-maximum MSA: a route across a border has the grid of both
  * sides. Each file is read from the device when its stored copy is current
  * (downloaded, or saved automatically with the safety set's aviation data),
@@ -12,7 +13,7 @@
 import { useTileDataTick } from '../utils/tileDerived'
 import { useEffect, useState } from 'react'
 import { loadMefGrids, sameMefGrids, type MefGrid } from '@open-vfr/shared/mefGrid'
-import { countryMefFile, getActiveCountries } from '@open-vfr/shared/countryData'
+import { countryMefFile, getActiveCountries, getSafetyCountries } from '@open-vfr/shared/countryData'
 import { waitForTileManifest } from '@open-vfr/shared/tileManifest'
 import { TILE_BASE, tileFileUrl } from '../config'
 import { currentLocalUri, localUriIfCached } from '../utils/offlineCache'
@@ -54,7 +55,7 @@ export function useMefGrids(): MefGrid[] {
       // The same grids (cached per file in loadMefGrids) keep the same array: every data tick (a pan that changes the
       // active countries, a manifest check) otherwise handed out a new one and re-ran the MSA, the obstacle set and the
       // profile in every user of this hook for unchanged data.
-      return loadMefGrids(getActiveCountries().map(mefSource))
+      return loadMefGrids((getSafetyCountries().length > 0 ? getSafetyCountries() : getActiveCountries()).map(mefSource))
         .then((g) => { if (alive) setGrids(prev => (sameMefGrids(prev, g) ? prev : g)) })
     }).catch((err: unknown) => { console.warn('[useMefGrids] grids not loaded:', err) })
     return () => { alive = false }

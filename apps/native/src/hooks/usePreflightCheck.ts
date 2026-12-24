@@ -29,6 +29,9 @@ import { countriesInScope } from '@open-vfr/shared/countryScope'
 import { expiredOnDevice, routeNotOnDevice } from '@open-vfr/shared/deviceAviationData'
 import { deviceAviation } from '../utils/offlineCache'
 import { useOfflineGaps } from './useOfflineGaps'
+import { missingCountriesOf } from '@open-vfr/shared/countryData'
+import { notamCheckTime } from '@open-vfr/shared/preflightNotams'
+import { fmtListAge } from '@open-vfr/shared/notamAvailability'
 import { useRegionalNotamsState } from './useRegionalNotams'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import type { LegMsa } from './useLegMsa'
@@ -37,6 +40,8 @@ import { useAuthContext } from '../context/AuthContext'
 import type { RouteWaypoint, LegOverride, AircraftProfileDocType } from '../types/db'
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+const NOTAM_CHECK_STEP_MS = 5 * 60_000
 
 export interface PreflightCheck {
   warnings: PreflightWarning[]
@@ -60,6 +65,8 @@ export function usePreflightCheck(opts: {
   surfaceWinds?: ReadonlyMap<string, ParsedWind>
   /** Reported temperature per ICAO (own METAR), °C, for the runway length check. */
   surfaceTempsC?: ReadonlyMap<string, number>
+  /** Planned take-off: the NOTAM check is for that time. */
+  takeoffTime?: Date | null
   /** The linked saved route was written by an AI assistant and not yet saved by the pilot. */
   routeReview?: AssistantReview | null
 }): PreflightCheck {
@@ -130,20 +137,36 @@ export function usePreflightCheck(opts: {
   const regionalNotams = regional.notams
   const vfrNotams = useMemo(() => regionalNotams.filter((n) => !isIfrOnly(n)), [regionalNotams])
 
+  // The NOTAM check moves on with the clock while the screen is in front.
+  const [clock, setClock] = useState(() => Math.floor(Date.now() / NOTAM_CHECK_STEP_MS))
+  useEffect(() => {
+    if (!active || !focused || !appActive) return
+    const tick = () => setClock(Math.floor(Date.now() / NOTAM_CHECK_STEP_MS))
+    tick()
+    const timer = setInterval(tick, 60_000)
+    return () => clearInterval(timer)
+  }, [active, focused, appActive])
+
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile || !msa.ready) return []
     const unavailable: PreflightUnavailable = {}
-    if (airspaceFailed) unavailable.airspace = true
-    if (msa.obstaclesFailed) unavailable.obstacles = true
-    if (aerodromesFailed) unavailable.aerodromes = true
+    const airspaceGaps = airspaceGeo ? missingCountriesOf(airspaceGeo) : []
+    if (airspaceFailed || airspaceGaps.length > 0) unavailable.airspace = true
+    if (msa.obstaclesFailed || msa.obstacleGaps.length > 0) unavailable.obstacles = true
+    if (aerodromesFailed || (aerodromeGeo && missingCountriesOf(aerodromeGeo).length > 0)) unavailable.aerodromes = true
+    // Named only when the rest was checked; a file that failed altogether is missing for every country.
+    if (!airspaceFailed && !msa.obstaclesFailed) unavailable.countries = [...new Set([...airspaceGaps, ...msa.obstacleGaps])].sort()
     if (!signedIn) unavailable.notams = 'Sign in to check restricted areas created by NOTAM.'
     else if (regional.failed) unavailable.notams = 'The NOTAM service could not be reached, so restricted areas created by NOTAM were not checked.'
+    else if (regional.fetchedAt == null) unavailable.notams = 'The NOTAMs are still loading.'
+    else if (regional.unavailable) unavailable.notams = `The NOTAM service cannot be reached: areas were checked against the list from ${fmtListAge(regional.fetchedAt)}.`
+    const notamCheck = notamCheckTime(opts.takeoffTime?.getTime(), clock * NOTAM_CHECK_STEP_MS)
     return computeWarnings(
       profile, msa.msaPts, aircraft ?? undefined, waypoints, legOverrides, aircraftId ?? undefined,
       msa.terrainFailed, legWinds, resolveMsaMargins(margins),
-      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, airspace: airspaceGeo, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, routeReview: opts.routeReview, mefGrids, lakes },
+      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, nowMs: notamCheck.fromMs, notamCheck, airspace: airspaceGeo, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, routeReview: opts.routeReview, mefGrids, lakes },
     )
-  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, airspaceFailed, aerodromesFailed, signedIn, regional.failed, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
+  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, airspaceFailed, aerodromesFailed, signedIn, regional, opts.takeoffTime, clock, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
 
   // Route coverage: countries without OpenVFR data at all (served list), and served route countries whose aviation data
   // is not on the device or is stored from an ended cycle. Online, the automatic save fills the device within seconds

@@ -266,7 +266,7 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
     const atMs = etaMs[s.idx] ?? depMs
     const wx = stopWx[k] ?? null
     if (wx?.metar) {
-      const own = ownSurfaceConditions([{ icao: s.icao, metar: wx.metar }])
+      const own = ownSurfaceConditions([{ icao: s.icao, metar: wx.metar }], nowMs)
       for (const [k2, w] of own.surfaceWinds) winds.set(k2, w)
       for (const [k2, t] of own.surfaceTempsC) temps.set(k2, t)
     }

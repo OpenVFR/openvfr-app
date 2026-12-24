@@ -99,7 +99,7 @@ const WORDS: { [C in PromptCode]: (p: PromptParamsByCode[C]) => { title: string;
   },
 }
 
-function countryName(code: string): string {
+export function countryName(code: string): string {
   return EUROPEAN_REGIONS.find(r => r.code === code)?.name ?? code.toUpperCase()
 }
 

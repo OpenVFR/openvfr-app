@@ -29,22 +29,21 @@
  * (i.e. the aircraft is vertically inside the airspace volume).
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { updateClimbRate, type ClimbState } from '@open-vfr/shared/climbRate'
-import { filterDismissed } from '@open-vfr/shared/alertDismiss'
+import { airspaceMuteKey, dismissAirspaceAlert, filterDismissed } from '@open-vfr/shared/alertDismiss'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
 import { onPlannedCourse } from '@open-vfr/shared/plannedCourse'
 import { airspaceSeverity, applyAirspaceLevel, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { altitudeForLimit, effectiveLimitFt, effectiveCeilingFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
-import { corridorMaxFt } from '@open-vfr/shared/mefGrid'
+import { cautiousGroundFt, corridorMaxFt } from '@open-vfr/shared/mefGrid'
 import { useMefGrids } from './useMefGrids'
-import { pointInPolygon } from '@open-vfr/shared/airspaceGeometry'
+import { anyPointInArea, pointInArea, pointsBox } from '@open-vfr/shared/airspaceGeometry'
 import { lookaheadPath, accuracyRing } from '@open-vfr/shared/lookahead'
 import { collapseSubAreas } from '@open-vfr/shared/subAreas'
-import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
-import { useSafetyCountries } from '../utils/countryData'
+import { useSafetyCountryData } from './useSafetyCountryData'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 
 // ── Config ──────────────────────────────────────────────────────────────────
@@ -120,8 +119,9 @@ export function useAirspaceWarnings(
 ): {
   alerts:  AirspaceAlert[]
   dismiss: (key: string) => void
+  /** A country's airspace is not loaded: the alerts are incomplete. */
+  dataMissing: boolean
 } {
-  const [features, setFeatures] = useState<AirspaceFeature[]>([])
   const [alerts,   setAlerts]   = useState<AirspaceAlert[]>([])
   const mefGrids = useMefGrids()
   const mefGridsRef = useRef(mefGrids)
@@ -129,6 +129,7 @@ export function useAirspaceWarnings(
 
   // Map from key → timestamp when dismissed; cleaned up lazily.
   const dismissedRef = useRef<Map<string, number>>(new Map())
+  const shownRef     = useRef<AirspaceAlert[]>([])
 
   // Previous altitude sample — used to derive climb/descent rate.
   const prevAltRef = useRef<ClimbState | null>(null)
@@ -148,38 +149,31 @@ export function useAirspaceWarnings(
 
   // ── Load airspace GeoJSON once ────────────────────────────────────────────
   // The safety set (route + position + home, with a border margin for the lookahead), not the countries in view:
-  // panning the map in flight must not reload and re-parse the airspace. A load for an earlier set that answers late
-  // is dropped.
-  const { key: countriesKey } = useSafetyCountries()
-  useEffect(() => {
-    let cancelled = false
-    loadSafetyCountryGeojson('airspace')
-      .then((fc: GeoJSON.FeatureCollection) => {
-        if (cancelled) return
-        const arr: AirspaceFeature[] = []
-        for (const f of fc.features) {
-          const g = f.geometry
-          if (g.type !== 'Polygon' && g.type !== 'MultiPolygon') continue
-          const p = f.properties as Record<string, unknown>
-          if (airspaceEnded(p)) continue   // judged at load time, see airspaceInForce
-          const type     = String(p['type']  ?? '')
-          const cls      = airspaceDisplayClass(String(p['class'] ?? ''), type)
-          const name     = String(p['name']  ?? '')
-          const lower    = String(p['lower'] ?? '')
-          const upper    = String(p['upper'] ?? '')
-          const lower_ft = Number(p['lower_ft'] ?? 0)
-          const upper_ft = Number(p['upper_ft'] ?? 99900)
-          // Skip unclassified / class-G open FIR (no practical restriction)
-          if (!cls && !type) continue
-          arr.push({ key: `${name}::${cls}::${lower_ft}-${upper_ft}`, name, cls, type, lower, upper, lower_ft, upper_ft, geometry: g })
-        }
-        // Parent + lettered sub-areas (ESR121 / ESR121B) and adjoining siblings
-        // (ESR121A + ESR121B) are one hazard: warn once. Merged areas are renamed.
-        setFeatures(collapseSubAreas(arr).map(f => ({ ...f, key: `${f.name}::${f.cls}::${f.lower_ft}-${f.upper_ft}` })))
-      })
-      .catch(() => { /* silently ignore offline */ })
-    return () => { cancelled = true }
-  }, [countriesKey])
+  // panning the map in flight must not reload and re-parse the airspace. See useSafetyCountryData.
+  const { fc: dataFc, missing: dataMissing } = useSafetyCountryData('airspace')
+  const features = useMemo<AirspaceFeature[]>(() => {
+    if (!dataFc) return []
+    const arr: AirspaceFeature[] = []
+    for (const f of dataFc.features) {
+      const g = f.geometry
+      if (g.type !== 'Polygon' && g.type !== 'MultiPolygon') continue
+      const p = f.properties as Record<string, unknown>
+      if (airspaceEnded(p)) continue   // judged at load time, see airspaceInForce
+      const type     = String(p['type']  ?? '')
+      const cls      = airspaceDisplayClass(String(p['class'] ?? ''), type)
+      const name     = String(p['name']  ?? '')
+      const lower    = String(p['lower'] ?? '')
+      const upper    = String(p['upper'] ?? '')
+      const lower_ft = Number(p['lower_ft'] ?? 0)
+      const upper_ft = Number(p['upper_ft'] ?? 99900)
+      // Skip unclassified / class-G open FIR (no practical restriction)
+      if (!cls && !type) continue
+      arr.push({ key: `${name}::${cls}::${lower_ft}-${upper_ft}`, name, cls, type, lower, upper, lower_ft, upper_ft, geometry: g })
+    }
+    // Parent + lettered sub-areas (ESR121 / ESR121B) and adjoining siblings
+    // (ESR121A + ESR121B) are one hazard: warn once. Merged areas are renamed.
+    return collapseSubAreas(arr).map(f => ({ ...f, key: `${f.name}::${f.cls}::${f.lower_ft}-${f.upper_ft}` }))
+  }, [dataFc])
 
   // ── Evaluate alerts on each position change ───────────────────────────────
   useEffect(() => {
@@ -203,7 +197,9 @@ export function useAirspaceWarnings(
     const loLim = (f: AirspaceFeature) => effectiveLimitFt(f.lower, f.lower_ft, terrainFt)
     // AGL ceiling with unknown terrain: lifted by the highest terrain within 1 NM (MEF grid), never the raw value (that errs late).
     const terrainMaxFt = terrainFt == null ? corridorMaxFt(mefGridsRef.current, lat, lng, 1) : null
-    const hiLim = (f: AirspaceFeature) => effectiveCeilingFt(f.upper, f.upper_ft, terrainFt, terrainMaxFt)
+    // The elevation model is low at summits: a ceiling above ground is lifted by the cautious value, a floor never.
+    const ceilingTerrainFt = terrainFt == null ? null : cautiousGroundFt(terrainFt, mefGridsRef.current, lat, lng)
+    const hiLim = (f: AirspaceFeature) => effectiveCeilingFt(f.upper, f.upper_ft, ceilingTerrainFt, terrainMaxFt)
     const loBuf = (f: AirspaceFeature) => verticalFt + limitMarginFt(f.lower, ownAlt)
     const hiBuf = (f: AirspaceFeature) => verticalFt + limitMarginFt(f.upper, ownAlt)
 
@@ -216,15 +212,13 @@ export function useAirspaceWarnings(
     // Minimum meaningful climb/descent rate — below this treat as level.
     const VERT_THRESHOLD_FPM = 100
 
-    // Lookahead path — sample LOOKAHEAD_SAMPLES evenly-spaced points from
-    // (1/N × lookDist) to (lookDist) along the current track.  Checking only
-    // the endpoint misses narrow or small airspaces that the aircraft would
-    // cross entirely within the lookahead window.
     const speedForLook = Math.max(speedKts, LOOKAHEAD_MIN_SPEED)
     const lookDistNm   = (lookaheadMin / 60) * speedForLook
     // On-track samples, a 15-degree fan either side, and the GPS accuracy ring
     // around the fix -- see @open-vfr/shared/lookahead.
     const aheadSamples = [...lookaheadPath(lat, lng, trackDeg, lookDistNm), ...accuracyRing(lat, lng, accuracy)]
+
+    const aheadBox = pointsBox(aheadSamples)
 
     const found: AirspaceAlert[] = []
     const nowInside = new Set<string>()
@@ -239,10 +233,9 @@ export function useAirspaceWarnings(
       // ── Case 1: altitude inside band — check for horizontal penetration ──
       if (altInBand) {
         const key = f.key
-        if (pointInPolygon(lat, lng, f.geometry)) nowInside.add(f.key)
-        const insideCurrent = pointInPolygon(lat, lng, f.geometry)
-        const insideAhead   = !insideCurrent &&
-          aheadSamples.some(p => pointInPolygon(p.lat, p.lng, f.geometry))
+        const insideCurrent = pointInArea(lat, lng, f.geometry)
+        if (insideCurrent) nowInside.add(f.key)
+        const insideAhead   = !insideCurrent && anyPointInArea(aheadSamples, aheadBox, f.geometry)
 
         if (insideCurrent || insideAhead) {
           found.push({
@@ -264,8 +257,7 @@ export function useAirspaceWarnings(
       // ── Case 2: altitude outside band — check for vertical closure ───────
       // Only warn if the aircraft is horizontally inside or approaching the polygon.
       const horizMatch =
-        pointInPolygon(lat, lng, f.geometry) ||
-        aheadSamples.some(p => pointInPolygon(p.lat, p.lng, f.geometry))
+        pointInArea(lat, lng, f.geometry) || anyPointInArea(aheadSamples, aheadBox, f.geometry)
       if (!horizMatch) continue
 
       // Approaching floor from below (climbing) — time-based projection OR
@@ -331,7 +323,8 @@ export function useAirspaceWarnings(
     })
     const onCourse = suppressOnCourse && onPlannedCourse({ lat, lng, trackDeg, speedKts }, routeWaypoints)
     const candidates = onCourse ? classFiltered.filter(a => a.severity === 'red') : classFiltered
-    const shown = filterDismissed(dismissedRef.current, candidates, now)
+    const shown = filterDismissed(dismissedRef.current, candidates, now, undefined, airspaceMuteKey)
+    shownRef.current = shown
     shown.sort((a, b) => {
       if (a.inside !== b.inside) return a.inside ? -1 : 1
       const sd = SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]
@@ -349,9 +342,9 @@ export function useAirspaceWarnings(
   }, [position, features, lookaheadMin, verticalFt, suppressOnCourse, routeWaypoints, airspaceLevels])
 
   const dismiss = useCallback((key: string) => {
-    dismissedRef.current.set(key, Date.now())
+    dismissAirspaceAlert(dismissedRef.current, key, shownRef.current.some(a => a.key === key && a.inside), Date.now())
     setAlerts(prev => prev.filter(a => a.key !== key))
   }, [])
 
-  return { alerts, dismiss }
+  return { alerts, dismiss, dataMissing }
 }

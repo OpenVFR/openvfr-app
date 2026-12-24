@@ -143,7 +143,8 @@ altitude on QNH and vertical speed (the variometer reading).
 
 - **A dash instead of a number:** when the GPS fix carries no altitude or no
   speed, **GPS ALT** / **GPS HGT** or **GS** shows "–" (never 0). **GPS HGT**
-  also shows "–" while the terrain under the aircraft is unknown.
+  also shows "–" while the terrain under the aircraft is unknown. Over steep
+  ground it is measured from the highest ground close by, so it reads low rather than high.
 - **Vertical speed has no GPS-only value:** it needs a pressure source, so
   with GPS alone the **VS fpm** gauge is not shown. The vertical profile and
   alerts still work from GPS altitude.
@@ -379,13 +380,17 @@ designed to stay quiet:
 - **Entered and left** notices for airspace have their own switch.
 - **Aerodrome nearby** (within 1 NM and 1,500 ft, not on the route) only
   alerts while a route with two or more waypoints is planned.
-- **NOTAM circles** you are about to enter can alert as well. Several merge
-  into one card.
+- **NOTAM areas** you are about to enter alert on the web app only; on native
+  they are on the map and in the pre-flight check, without an in-flight alert.
+- **"Data not loaded: alerts are incomplete"** above the cards means a
+  country's airspace or obstacle file is missing. The app keeps trying.
 - **Planned course:** with *Mute airspace warnings on planned course* on,
   yellow and blue airspace warnings are hidden while you move within 1 NM
   of a route leg and track within 30° of it. Red hazards always show.
 - **Dismissal:** a dismissed alert stays muted while the hazard is still
-  detected, and can alert again after it has been absent for 60 s.
+  detected, and can alert again after it has been absent for 60 s. Entering a
+  restricted area always alerts, also when its "ahead" card was closed. A closed
+  obstacle card comes back for a new obstacle at your level or a clearly higher one.
 - **Recent alerts:** a "↺ N recent" pill under the stack lists everything
   from the last 30 minutes (time in UTC, newest first).
 

@@ -21,6 +21,7 @@
  * fetch across Wx + NOTAM tabs the same way AerodromePopup does.
  */
 
+import { parseDecimal } from '@open-vfr/shared/parseDecimal'
 import React, { useState } from 'react'
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
@@ -103,8 +104,8 @@ export default function AerodromeWxSection({ icao, maxCrosswindKts, lat, lng, el
 
   // ── Density altitude ──────────────────────────────────────────────────
   const elevFt = elevationFt ?? 0
-  const oat = parseFloat(oatStr)
-  const qnh = parseFloat(qnhStr)
+  const oat = parseDecimal(oatStr)
+  const qnh = parseDecimal(qnhStr)
   const pressAltFt = !isNaN(qnh) && qnh > 0 ? elevFt + 30 * (1013.25 - qnh) : null
   const isaTempC = pressAltFt != null ? 15 - 1.98 * (pressAltFt / 1000) : null
   const densityAltFt = pressAltFt != null && !isNaN(oat) && isaTempC != null

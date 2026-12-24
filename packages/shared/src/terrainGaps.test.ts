@@ -165,3 +165,24 @@ describe('MSA over known sea and over unknown ground (grid only: the elevation f
     expect(computeMsaProfile(pts).map((p) => p.msaFt)).toEqual([800, 0])
   })
 })
+
+import { raiseGroundLine } from './virtualRadarCalc'
+describe('raiseGroundLine', () => {
+  // Cells of 0.01 deg (0.6 NM north-south); a 9,000 ft ridge between two samples in 2,000 ft valleys.
+  const cells = Array.from({ length: 20 }, (_, r) => (r === 9 ? 90 : 20))
+  const grid = { codes: Uint8Array.from(cells), cols: 1, rows: 20, west: 11.5, north: 47.2, cellLon: 1, cellLat: 0.01, unitFt: 100 }
+  const wps = [{ lat: 47.16, lng: 12, name: 'A' }, { lat: 47.04, lng: 12, name: 'B' }] as never
+  const pts = [{ distNm: 0, elevFt: 1950 }, { distNm: 3.6, elevFt: 1900 }, { distNm: 7.2, elevFt: 1950 }]
+  it('adds the ridge between two samples and keeps the valleys', () => {
+    const out = raiseGroundLine(wps, pts, [grid])
+    expect(out.filter((p) => p.elevFt < 2000)).toEqual(pts)
+    expect(out.filter((p) => p.elevFt === 9000)).toHaveLength(1)
+    const ridge = out.find((p) => p.elevFt === 9000)!
+    expect(ridge.distNm).toBeGreaterThan(2.9)
+    expect(ridge.distNm).toBeLessThan(3.7)
+  })
+  it('returns the input when the grid says nothing new', () => {
+    expect(raiseGroundLine(wps, pts, [])).toBe(pts)
+    expect(raiseGroundLine(wps, pts, [{ ...grid, codes: new Uint8Array(20).fill(20) }])).toBe(pts)
+  })
+})

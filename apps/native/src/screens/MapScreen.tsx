@@ -197,6 +197,8 @@ import { occlusionBottomOver, statusBlockRegion } from '@open-vfr/shared/reserve
 import { MAP_INFO_BAR_BOTTOM_MARGIN, MAP_INFO_BAR_H, MAP_INFO_BAR_GAP } from '../components/MapInfoBar'
 import { Location } from 'expo-location/next'
 import * as Crypto from 'expo-crypto'
+import { cautiousGroundFt } from '@open-vfr/shared/mefGrid'
+import { useMefGrids } from '../hooks/useMefGrids'
 import { GaugesBar }         from '../components/GaugesBar'
 import { distanceAlongRouteNm, routeLengthNm, coordinateAlongRouteNm, routeCrossTrackNm } from '@open-vfr/shared/virtualRadarCalc'
 import { aircraft as aircraftDb, flightLogs as flightLogsDb, routes as routeDb } from '../db'
@@ -221,7 +223,8 @@ import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../sty
 import { isLowMemoryDevice } from '../utils/deviceMemory'
 import { NativeSheet } from '../components/NativeSheet'
 import { BaroPromptModal } from '../components/BaroPromptModal'
-import { alertCardBudget } from '@open-vfr/shared/alertStack'
+import { summarizeObstructionAlerts, obstructionDistLabel } from '@open-vfr/shared/obstructionPoints'
+import { alertCardBudget, GPS_STATE_TEXT, type MissingAlertData } from '@open-vfr/shared/alertStack'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
 import { CIRCUIT_FOCUS_COLOR } from '@open-vfr/shared/featureColors'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
@@ -411,6 +414,9 @@ function MapScreenForCountry() {
   // Flying: refreshed as the aircraft moves (gauge, alerts). Not flying: only
   // sampled standing still, for the GPS altitude reference check.
   const agl  = useTerrainElevation(activePosition, flying || simFlight.active)
+  // GPS HGT: never above a summit the smoothed elevation model reads low (mefGrid cautiousGroundFt).
+  const heightGrids = useMefGrids()
+  const gaugeGroundFt = agl != null && activePosition ? cautiousGroundFt(agl, heightGrids, activePosition.lat, activePosition.lng) : agl
   // Verify the GPS altitude reference (ellipsoid vs sea level) against the
   // terrain under real GPS fixes -- never simulator positions. The check
   // itself only takes stationary, accurate, spaced samples.
@@ -751,8 +757,23 @@ function MapScreenForCountry() {
     airspaceAlerts, dismissAirspace,
     obstructionAlerts, dismissObstruction,
     airfieldAlerts, dismissAirfield,
-    airspaceNotifications,
+    airspaceNotifications, airspaceMissing, obstaclesMissing,
   } = usePositionAlerts(positionForAlerts, waypoints, settings.airspaceWarnLookaheadMin, settings.airspaceWarnVerticalFt, settings.alertSuppressOnCourse, airspaceLevels)
+
+  // The notepad covers the alert stack: its first line says what red hazard is up, so a clearance being written down
+  // does not hide it. Everything else waits in the stack.
+  const notepadAlert = (() => {
+    if (!flyingActive) return null
+    if (gpsLost && !simFlight.active && !simPosition) return GPS_STATE_TEXT.lost.title
+    const red = airspaceAlerts.find(a => a.severity === 'red')
+    if (red) return `${red.inside ? 'INSIDE' : 'AHEAD'}: ${red.name}`
+    const obst = settings.alertObstacles ? summarizeObstructionAlerts(obstructionAlerts) : null
+    return obst ? `Obstacles ahead, nearest ${obstructionDistLabel(obst.nearestNm)} NM: climb above ${obst.clearFt} ft` : null
+  })()
+  const missingAlertData = useMemo<MissingAlertData[]>(
+    () => (flyingActive ? [...(airspaceMissing ? ['airspace' as const] : []), ...(obstaclesMissing && settings.alertObstacles ? ['obstacles' as const] : [])] : []),
+    [flyingActive, airspaceMissing, obstaclesMissing, settings.alertObstacles],
+  )
 
   // Leg being flown, picked from position and track (shared
   // routeNavigation.navigatingLeg, same as web): follows corner cuts, wide
@@ -941,7 +962,8 @@ function MapScreenForCountry() {
   )
   const trafficStore = useTraffic({
     enabled:  layers.traffic && mapReady && appActive,
-    ownAltFt: positionForAlerts?.altFt ?? null,
+    ownAltFt: positionForAlerts && !positionForAlerts.noAlt ? positionForAlerts.altFt : null,
+    own:      aircraftProfile ?? null,
     vertFilterFt: settings.trafficVertFilterFt,
     ownLat:   activePosition?.lat   ?? null,
     ownLon:   activePosition?.lng   ?? null,
@@ -2509,6 +2531,7 @@ function MapScreenForCountry() {
           rightInset={insets.railRight}
           controls={controlsInStrip ? 'none' : controlsRow ? 'row' : 'column'}
           maxCards={alertMaxCards}
+          missingData={missingAlertData}
           gpsState={gpsDegraded ? (gpsLost ? 'lost' : 'noAlt') : null}
           voice={voiceOpts}
           routeAirspaceKeys={routeAirspaceKeys}
@@ -2917,7 +2940,7 @@ function MapScreenForCountry() {
       {flightModeStatus !== 'off' && (
         <GaugesBar
           position={activePosition}
-          agl={agl}
+          agl={gaugeGroundFt}
           wind={wind}
           showAgl={settings.showAltitudeAgl}
           onToggleAgl={() => update({ showAltitudeAgl: !settings.showAltitudeAgl })}
@@ -2944,7 +2967,7 @@ function MapScreenForCountry() {
       />
       <ChartOverlayBar />
       <ChartViewer />
-      <Notepad open={showNotepad} onClose={closeNotepad} />
+      <Notepad open={showNotepad} onClose={closeNotepad} alert={showNotepad ? notepadAlert : null} />
       <AirspacePopup
         features={airspaceFeatures}
         regionalNotams={regionalNotamHits}

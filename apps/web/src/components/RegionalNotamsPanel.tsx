@@ -15,7 +15,7 @@ import { useState } from 'react'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
 import { filterAndSortNotamsNearRoute, type RoutePoint } from '@open-vfr/shared/notamRouteFilter'
 import css from './RegionalNotamsPanel.module.css'
-import { notamStatus } from '@open-vfr/shared/notamValidity'
+import { notamStatus, notInForceNote } from '@open-vfr/shared/notamValidity'
 import { notamText } from '@open-vfr/shared/notamIcaoFormat'
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import { useTriagedList } from '../hooks/useTriagedList'
@@ -118,8 +118,7 @@ export default function RegionalNotamsPanel({ notams, routeFiltered, bufferNm, r
         const exp = fmtNotamDate(n.expires)
         const hasGeo = n.polygon !== null || (n.lat !== null && n.lon !== null && n.radiusNm !== null)
         const isMilitary = n.classification === 'MILITARY'
-        const status = notamStatus(n)
-        const offSchedule = status.state === 'scheduled'
+        const notNow = notInForceNote(notamStatus(n))
         return (
           <div key={n.nmsId} className={`${css.item} ${dim ? css.read : ''}`}>
             <div className={css.toggle}>
@@ -130,7 +129,7 @@ export default function RegionalNotamsPanel({ notams, routeFiltered, bufferNm, r
               >
                 {n.icaoLocation && <span className={css.locBadge}>{n.icaoLocation}</span>}
                 {isMilitary && <span className={css.milBadge}>MIL</span>}
-                {offSchedule && <span className={css.offBadge} title="Inside its validity dates, but outside its daily/weekly schedule right now">{status.label.toUpperCase()}</span>}
+                {notNow && <span className={css.offBadge} title="Not in force right now: it has not started, or is outside its daily/weekly schedule">{notNow.toUpperCase()}</span>}
                 <span className={css.id}>{notamTitle(n)}</span>
                 <span className={css.period}>{eff}{exp ? ` – ${exp}` : ''}</span>
                 <span className={css.chevron}>{expanded ? <IconChevronUp size={14} aria-hidden="true" /> : <IconChevronDown size={14} aria-hidden="true" />}</span>

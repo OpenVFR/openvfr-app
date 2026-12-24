@@ -7,6 +7,7 @@
  * second copy (see docs/styling.md — avoid duplicating logic).
  */
 
+import { METAR_WIND_MAX_AGE_MS } from './fetchWx'
 import type { ParsedWind, ParsedCloudLayer, MetarDecoded } from './fetchWx'
 import { qnhTokenToHpa } from './qnhResolve'
 
@@ -66,7 +67,7 @@ const CLOUD_COVER_LABEL: Record<ParsedCloudLayer['cover'], string> = {
 /** Oldest wind a pilot may be shown as "the wind" for a runway choice. A METAR is issued every 30-60 min, so past 2 h
  *  updates were missed; the model's `current` block renews every 15 min, so past 1 h it is not current. Beyond this the
  *  apps show the age and withhold the runway recommendation, wind gauges and favoured-runway cues. */
-export const METAR_WIND_MAX_AGE_MS = 2 * 60 * 60 * 1000
+export { METAR_WIND_MAX_AGE_MS }
 export const MODEL_WIND_MAX_AGE_MS = 60 * 60 * 1000
 
 /** Is the wind from this source too old to be used for a runway recommendation? Unknown observation time counts as stale

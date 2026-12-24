@@ -33,7 +33,7 @@ import OpenAI, { toFile } from 'openai'
 import { writeFileSync, createReadStream, unlinkSync } from 'node:fs'
 import { trafficConfig, registerClient, startTrafficPoller, getFreshBatch, touchActivity } from './traffic'
 import { startOgnRelay } from './ognTraffic'
-import { startNotamPoller, getNotamsForIcao, getRegionalNotams, getAerodromeNotamTexts, notamReadiness } from './notam'
+import { startNotamPoller, getNotamsForIcao, getRegionalNotams, getAerodromeNotamTexts, notamAheadAt, notamReadiness } from './notam'
 import { parseRegionsParam } from '@open-vfr/shared/notamRegionScope'
 import { parseCellsParam } from '@open-vfr/shared/trafficCells'
 import { DEFAULT_REGION_CODES } from '@open-vfr/shared/regions'
@@ -964,14 +964,14 @@ if (ASSISTANT_MCP) {
 // - No NMS credentials: 501 { notConfigured: true }. Permanent, so clients do not retry it and say NOTAMs are
 //   not set up on this server.
 // - Before the first successful poll (fresh server, no disk cache), or when the last successful poll is older
-//   than NOTAM_STALE_MS (the poller keeps failing): 503, shown as "NOTAMs unavailable" with the client's own
-//   last good list and its age.
+//   than NOTAM_STALE_MS (the poller keeps failing): 502, shown as "NOTAMs unavailable" with the client's own
+//   last good list and its age. NOT 503: apps up to 0.25.0 read a 503 as an empty list and would say "No NOTAMs".
 function notamNotReady(c: Context): Response | null {
   const state = notamReadiness()
   if (state === 'ok') return null
   if (state === 'not-configured') return c.json({ error: 'NOTAMs are not set up on this server', notConfigured: true }, 501)
   c.header('Retry-After', '60')
-  return c.json({ error: state === 'stale' ? 'NOTAM list out of date' : 'NOTAMs not loaded yet' }, 503)
+  return c.json({ error: state === 'stale' ? 'NOTAM list out of date' : 'NOTAMs not loaded yet' }, 502)
 }
 
 app.get('/api/notam', async (c) => {
@@ -980,7 +980,7 @@ app.get('/api/notam', async (c) => {
   const icao = (c.req.query('icao') ?? '').toUpperCase().trim()
   if (!/^[A-Z]{4}$/.test(icao)) return c.json({ error: 'Invalid ICAO identifier' }, 400)
 
-  return notamNotReady(c) ?? c.json(getNotamsForIcao(icao))
+  return notamNotReady(c) ?? c.json(getNotamsForIcao(icao, notamAheadAt(c.req.query('ahead'))))
 })
 
 // ---------------------------------------------------------------------------
@@ -1004,7 +1004,7 @@ app.get('/api/notam/regional', async (c) => {
   if (!user) return c.json({ error: 'Authentication required.' }, 401)
   const regions = parseRegionsParam(c.req.query('regions'))
   if (regions && !Array.isArray(regions)) return c.json({ error: regions.error }, 400)
-  return notamNotReady(c) ?? c.json(getRegionalNotams(regions ?? [...DEFAULT_REGION_CODES]))
+  return notamNotReady(c) ?? c.json(getRegionalNotams(regions ?? [...DEFAULT_REGION_CODES], notamAheadAt(c.req.query('ahead'))))
 })
 
 // ---------------------------------------------------------------------------

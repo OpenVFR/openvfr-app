@@ -16,6 +16,7 @@
  * comment below.
  */
 
+import { mergeRefreshed, ROUTE_WX_REFRESH_MS } from '@open-vfr/shared/routeWxRefresh'
 import { useState, useEffect } from 'react'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import { API_BASE_URL } from '../utils/env'
@@ -103,6 +104,21 @@ export function useWeatherAlongRoute(waypoints: RouteWaypoint[], enabled = true)
       .catch(() => { /* offline-safe */ })
     return () => { cancelled = true }
   }, [enabled, countriesKey])
+
+  // Again every ROUTE_WX_REFRESH_MS while the page is shown, and at once on return when that has passed.
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    if (!enabled) return
+    let last = Date.now()
+    const check = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < ROUTE_WX_REFRESH_MS) return
+      last = Date.now()
+      setRefresh(r => r + 1)
+    }
+    const timer = setInterval(check, 60_000)
+    document.addEventListener('visibilitychange', check)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check) }
+  }, [enabled])
 
   useEffect(() => {
     if (!enabled || waypoints.length === 0 || aerodromes.length === 0) { setStations([]); return }
@@ -204,11 +220,11 @@ export function useWeatherAlongRoute(waypoints: RouteWaypoint[], enabled = true)
         return group.find((g) => g.icao === g.sourceIcao)
           ?? group.reduce((best, g) => (g.sourceDistNm ?? Infinity) < (best.sourceDistNm ?? Infinity) ? g : best)
       })
-      setStations(deduped)
+      setStations(prev => mergeRefreshed(prev, deduped))
     })
 
     return () => { cancelled = true; ac.abort() }
-  }, [waypoints, aerodromes, enabled])
+  }, [waypoints, aerodromes, enabled, refresh])
 
   return stations
 }

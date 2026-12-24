@@ -8,6 +8,7 @@
  * upsert).
  */
 
+import { parseDecimal } from '@open-vfr/shared/parseDecimal'
 import React, { useEffect, useState } from 'react'
 import {
   View, Text, TouchableOpacity, StyleSheet, TextInput, ScrollView, Share,
@@ -164,7 +165,7 @@ function equipmentOf(f: Pick<FormState, 'equipmentMode' | 'equipmentLetters'>): 
 }
 
 function num(s: string, fallback = 0): number {
-  const n = parseFloat(s)
+  const n = parseDecimal(s)
   return isNaN(n) ? fallback : n
 }
 

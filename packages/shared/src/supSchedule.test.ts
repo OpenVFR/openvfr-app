@@ -63,3 +63,16 @@ describe('supValidityLine', () => {
     expect(supValidityLine({ source: 'sup' }, at('2026-11-15T12:00Z'))).toBeNull()
   })
 })
+
+describe('hours in brackets are the summer-time hours', () => {
+  const p = sup('01 SEP 2026 \u2013 31 DEC 2027, Dagligen / Daily 0700 \u2013 1600 (0600 \u2013 1500)')
+  it('used between the last Sundays of March and October', () => {
+    expect(supScheduleLine(p, at('2027-07-01T06:30:00Z'))).toMatch(/^Now: in its/)
+    expect(supScheduleLine(p, at('2027-07-01T15:30:00Z'))).toMatch(/^Now: outside/)
+    expect(supScheduleLine(p, at('2027-01-15T06:30:00Z'))).toMatch(/^Now: outside/)
+    expect(supScheduleLine(p, at('2027-01-15T15:30:00Z'))).toMatch(/^Now: in its/)
+  })
+  it('later hours in brackets are local time and left alone', () => {
+    expect(supScheduleItemD('DAILY 0700-1600 (0800-1700)', true)).toBe('DAILY 0700-1600')
+  })
+})

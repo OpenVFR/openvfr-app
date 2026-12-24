@@ -5,7 +5,9 @@
  * Each cell holds the HIGHEST terrain inside it (max of the 30 m DEM, rounded
  * up to 100 ft), a few MB per country. It gives an offline, conservative
  * corridor-maximum terrain figure for the MSA line without downloading the
- * 200+ MB hillshade DEM. It never under-reports terrain; a narrow ridge in
+ * 200+ MB hillshade DEM. It errs high, except where the 30 m DEM itself is low:
+ * sharp summits (Grossglockner 12,100 for 12,461 ft) and, until the grids are
+ * rebuilt, islands in lakes; the MSA clearance covers that. A narrow ridge in
  * flat country can raise a nearby leg's MSA (the safe direction). Obstacles
  * are not in it: they are checked individually at their real positions.
  *
@@ -78,6 +80,26 @@ export function mefCellAt(grid: MefGrid, lat: number, lng: number): MefCell {
 export function mefFtAt(grid: MefGrid, lat: number, lng: number): number | null {
   const cell = mefCellAt(grid, lat, lng)
   return cell.kind === 'land' ? cell.ft : null
+}
+
+/** The grid is taken over the elevation model only where it is this much higher. Below that the difference is the
+ *  cell's own slope and rounding: of 1,188 aerodromes in the four countries, two lie in a cell that much above them. */
+export const GRID_OVER_DEM_FT = 300
+
+/**
+ * Ground for a height shown to the pilot, or an AGL ceiling: the elevation model's value, or the grid cell's highest
+ * terrain where that is clearly higher. The hillshade archive the model reads is smoothed for relief shading: summits
+ * and ridges in it are up to 1,000 ft too low, so "height above ground" read 1,300 ft with 340 ft to the summit.
+ * NOT for an AGL floor (a higher ground lifts the floor and warns later) nor for deciding whether the aircraft is on
+ * the ground.
+ */
+export function cautiousGroundFt(demFt: number, grids: readonly MefGrid[], lat: number, lng: number): number {
+  let ft = demFt
+  for (const g of grids) {
+    const cell = mefFtAt(g, lat, lng)
+    if (cell != null && cell - demFt > GRID_OVER_DEM_FT && cell > ft) ft = cell
+  }
+  return ft
 }
 
 /**

@@ -5,6 +5,7 @@
  * abeam corridor maximum from the offline grid when available, obstacle tips
  * on the route, and the user's margins. See web hooks/useLegMsa.ts.
  */
+import { missingCountriesOf } from '@open-vfr/shared/countryData'
 import { useEffect, useMemo, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
@@ -37,9 +38,11 @@ export type LegMsa = {
   ready: boolean
   /** The obstacle or landmark file did not load: obstacle clearance was not checked. */
   obstaclesFailed: boolean
+  /** Countries whose obstacle or landmark file did not load. */
+  obstacleGaps: string[]
 }
 const NO_WAYPOINTS: RouteWaypoint[] = []
-const NONE: LegMsa = { legMsa: [], spans: [], totalNm: 0, msaPts: [], terrain: [], terrainFailed: false, waypoints: NO_WAYPOINTS, ready: false, obstaclesFailed: false }
+const NONE: LegMsa = { legMsa: [], spans: [], totalNm: 0, msaPts: [], terrain: [], terrainFailed: false, waypoints: NO_WAYPOINTS, ready: false, obstaclesFailed: false, obstacleGaps: [] }
 
 export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMargins>): LegMsa {
   // The plan screen stays mounted behind the map: wait for the route to be still
@@ -86,13 +89,18 @@ export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMa
     [routeKey, obstacleGeo, landmarkGeo, margins.abeamNm],
   )
 
+  const obstacleGaps = useMemo(
+    () => [...new Set([obstacleGeo, landmarkGeo].flatMap(fc => (fc ? missingCountriesOf(fc) : [])))].sort(),
+    [obstacleGeo, landmarkGeo],
+  )
+
   return useMemo(() => {
     // Fetched terrain, or (once the fetch failed, e.g. offline without the hillshade DEM)
     // route samples from the terrain grid.
     const t = terrainForMsa(waypoints, terrain, grids, margins, failed)
-    if (!profile) return { ...NONE, waypoints, obstaclesFailed }
+    if (!profile) return { ...NONE, waypoints, obstaclesFailed, obstacleGaps }
     // No terrain at all (fetch failed, no grid): the check is final, without an MSA.
-    if (t.pts.length === 0) return { ...NONE, waypoints, obstaclesFailed, terrainFailed: failed, ready: doneKey === routeKey }
+    if (t.pts.length === 0) return { ...NONE, waypoints, obstaclesFailed, obstacleGaps, terrainFailed: failed, ready: doneKey === routeKey }
     const obstacles = obstacleTipsForMsa(profile.obstacles, profile.landmarks, (d) => terrainAt(t.pts, d))
     const msaPts = computeMsaProfile(t.pts, margins, obstacles, t.corridorFt)
     const spans = legSpans(profile.altitudeProfile)
@@ -101,8 +109,8 @@ export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMa
     return {
       legMsa: legMsaList(spans, msaPts, getMsaLookup(msaPts), floors), spans, totalNm: profile.totalNm,
       // The samples with their gaps settled by the grid (resolveTerrainGaps), as the MSA saw them.
-      msaPts, terrain: t.fromGridOnly ? terrain : t.pts, terrainFailed: failed, waypoints, ready: doneKey === routeKey, obstaclesFailed,
+      msaPts, terrain: t.fromGridOnly ? terrain : t.pts, terrainFailed: failed, waypoints, ready: doneKey === routeKey, obstaclesFailed, obstacleGaps,
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile, terrain, failed, grids, margins, routeKey, doneKey, obstaclesFailed])
+  }, [profile, terrain, failed, grids, margins, routeKey, doneKey, obstaclesFailed, obstacleGaps])
 }

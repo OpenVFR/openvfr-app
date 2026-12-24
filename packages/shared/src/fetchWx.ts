@@ -310,6 +310,9 @@ function resolveObsDayHourMin(day: number, hour: number, minute: number, referen
   return candidate
 }
 
+/** A report older than this is not "current" (a METAR is issued every 30-60 min): not used for runway, crosswind or QNH. */
+export const METAR_WIND_MAX_AGE_MS = 2 * 60 * 60 * 1000
+
 export function decodeMetar(raw: string, referenceMs = Date.now()): MetarDecoded {
   const tokens = raw.split(/\s+/)
 

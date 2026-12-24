@@ -1,7 +1,7 @@
 /**
  * useObstructionWarnings — proximity alerts for fixed obstacles.
  *
- * Loads the obstacles and landmarks files once on mount (unknown heights use
+ * Loads the obstacles and landmarks files of the safety set (unknown heights use
  * the per-kind estimate, see @open-vfr/shared/obstructionPoints). On each position update,
  * checks which obstacles lie in the forward corridor of the current track
  * (obstructionThreatDistNm: none while nearly stationary) and whether the
@@ -12,15 +12,13 @@
  *   - Aircraft altitude (projected to the obstacle when descending) ≤ obstacle tip elevation + 500 ft
  *
  * Returns up to MAX_ALERTS sorted by distance (closest first).
- * Dismiss mutes the kind while it is still detected (@open-vfr/shared/alertDismiss).
+ * Dismiss mutes what the card showed (@open-vfr/shared/obstructionPoints filterDismissedObstructions).
  */
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { GpsPosition } from '../utils/gpsTypes'
-import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
-import { useSafetyCountries } from '../utils/countryData'
-import { buildObstructionPoints, obstructionTipFt, groupObstructionAlerts, obstructionAlertsSig, obstructionReachNm, obstructionThreatDistNm, obstructionRiskAltFt, OBSTRUCTION_VERTICAL_BUFFER_FT, type ObstructionPoint } from '@open-vfr/shared/obstructionPoints'
-import { filterDismissed } from '@open-vfr/shared/alertDismiss'
+import { useSafetyCountryData } from './useSafetyCountryData'
+import { buildObstructionPoints, obstructionTipFt, groupObstructionAlerts, dismissObstructionGroup, filterDismissedObstructions, obstructionAlertsSig, obstructionReachNm, obstructionThreatDistNm, obstructionRiskAltFt, OBSTRUCTION_VERTICAL_BUFFER_FT, type ObstructionMember, type ObstructionMute, type ObstructionPoint } from '@open-vfr/shared/obstructionPoints'
 import { updateClimbRate, type ClimbState } from '@open-vfr/shared/climbRate'
 import { useMefGrids } from './useMefGrids'
 
@@ -40,6 +38,7 @@ export type ObstructionAlert = {
   distNm:      number
   /** Obstacles of this kind in range (alerts are grouped per kind). */
   count:       number
+  members:     ObstructionMember[]
 }
 
 type ObstaclePoint = ObstructionPoint
@@ -48,26 +47,22 @@ type ObstaclePoint = ObstructionPoint
 export function useObstructionWarnings(position: (GpsPosition & { terrainFt?: number | null }) | null): {
   alerts:  ObstructionAlert[]
   dismiss: (key: string) => void
+  /** A country's obstacles are not loaded: the alerts are incomplete. */
+  dataMissing: boolean
 } {
-  const [obstacleFc, setObstacleFc] = useState<GeoJSON.FeatureCollection | null>(null)
-  const [landmarkFc, setLandmarkFc] = useState<GeoJSON.FeatureCollection | null>(null)
+  // The safety set (route + position + home): the warnings concern the flight, not the countries in view.
+  const { fc: obstacleFc, missing: dataMissing } = useSafetyCountryData('obstacles')
+  const { fc: landmarkFc } = useSafetyCountryData('landmarks')
   const mefGrids = useMefGrids()
   const obstacles = useMemo<ObstaclePoint[]>(() => buildObstructionPoints(obstacleFc, landmarkFc, mefGrids), [obstacleFc, landmarkFc, mefGrids])
   const [alerts,    setAlerts]    = useState<ObstructionAlert[]>([])
-  const dismissedRef = useRef<Map<string, number>>(new Map())
+  const dismissedRef = useRef<Map<string, ObstructionMute>>(new Map())
+  const shownRef = useRef<{ groups: ObstructionAlert[]; altFt: number | null }>({ groups: [], altFt: null })
   // Last-committed result signature -- skip setAlerts() when the computed
   // set is unchanged. See useAirfieldProximity.ts's identical fix for the
   // full rationale (2026-09-13, "Maximum update depth exceeded" mitigation).
   const lastSigRef = useRef<string>('')
   const climbRef = useRef<ClimbState | null>(null)
-
-  // ── Load once ───────────────────────────────────────────────────────────────
-  // The safety set (route + position + home): the warnings concern the flight, not the countries in view.
-  const { key: countriesKey } = useSafetyCountries()
-  useEffect(() => {
-    loadSafetyCountryGeojson('obstacles').then(setObstacleFc).catch(() => { /* silently ignore offline */ })
-    loadSafetyCountryGeojson('landmarks').then(setLandmarkFc).catch(() => { /* optional dataset */ })
-  }, [countriesKey])
 
   // ── Evaluate on every position update ───────────────────────────────────────
   useEffect(() => {
@@ -84,8 +79,9 @@ export function useObstructionWarnings(position: (GpsPosition & { terrainFt?: nu
     const found: ObstructionAlert[] = []
     // Only obstacles in the forward corridor (none while nearly stationary).
     const reachNm = obstructionReachNm(speedKts)
-    climbRef.current = updateClimbRate(climbRef.current, altFt, now)
-    const climbRateFpm = climbRef.current.rateFpm
+    // A fix without altitude carries altFt 0: restart the rate instead of reading a dive to sea level and back.
+    climbRef.current = position.noAlt === true ? null : updateClimbRate(climbRef.current, altFt, now)
+    const climbRateFpm = climbRef.current?.rateFpm ?? 0
     const own = { lat, lng, trackDeg, speedKts, accuracyM: accuracy }
 
     for (const obs of obstacles) {
@@ -97,7 +93,6 @@ export function useObstructionWarnings(position: (GpsPosition & { terrainFt?: nu
 
       // Vertical filter: only warn if aircraft is at risk altitude
       const tipFt = obstructionTipFt(obs, position.terrainFt)
-      if (tipFt == null) continue
       if (position.noAlt !== true && obstructionRiskAltFt(altFt, climbRateFpm, distNm, speedKts) > tipFt + OBSTRUCTION_VERTICAL_BUFFER_FT) continue
 
       found.push({
@@ -109,13 +104,16 @@ export function useObstructionWarnings(position: (GpsPosition & { terrainFt?: nu
         estimated:   obs.estimated,
         distNm,
         count:       1,
+        members:     [],
       })
 
     }
 
-    // One alert per kind; dismissing silences the kind for a while.
-    const grouped = filterDismissed(dismissedRef.current, groupObstructionAlerts(found), now)
+    // One alert per kind; closing it covers the obstacles it showed, not every later one of the kind.
+    const alertAltFt = position.noAlt === true ? null : altFt
+    const grouped = filterDismissedObstructions(dismissedRef.current, groupObstructionAlerts(found), alertAltFt, now)
       .slice(0, MAX_ALERTS)
+    shownRef.current = { groups: grouped, altFt: alertAltFt }
     const sig = obstructionAlertsSig(grouped)
     if (sig !== lastSigRef.current) {
       lastSigRef.current = sig
@@ -124,9 +122,11 @@ export function useObstructionWarnings(position: (GpsPosition & { terrainFt?: nu
   }, [position, obstacles])
 
   const dismiss = useCallback((key: string) => {
-    dismissedRef.current.set(key, Date.now())
+    const { groups, altFt } = shownRef.current
+    const group = groups.find(g => g.key === key)
+    if (group) dismissObstructionGroup(dismissedRef.current, group, altFt, Date.now())
     setAlerts(prev => prev.filter(a => a.key !== key))
   }, [])
 
-  return { alerts, dismiss }
+  return { alerts, dismiss, dataMissing }
 }

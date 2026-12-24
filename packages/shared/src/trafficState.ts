@@ -51,3 +51,28 @@ export function trafficDeviceLabel(icao24: string): 'FLARM' | 'ADS-B' {
 export function trafficNetworkLabel(source: 'opensky' | 'ogn' | string | undefined): string {
   return source === 'ogn' ? 'Open Glider Network' : 'OpenSky Network'
 }
+
+/**
+ * Proximity of a target: 0 none, 1 near, 2 closer, 3 close (red). `relAltFt` null = own altitude (or the target's)
+ * unknown: judged by distance alone. An own altitude that is missing must be passed as null, never as 0 ft: traffic at
+ * the same height then read as thousands of feet above, lost its warning or was filtered away.
+ */
+export function trafficUrgency(distNm: number, relAltFt: number | null): 0 | 1 | 2 | 3 {
+  const abs = relAltFt == null ? 0 : Math.abs(relAltFt)
+  if (distNm < 1 && abs < 500) return 3
+  if (distNm < 2 && abs < 1000) return 2
+  if (distNm < 3 && abs < 3000) return 1
+  return 0
+}
+
+/** The pilot's own transponder in the feed: its position is seconds old and would circle him as red traffic. */
+export function isOwnTraffic(
+  t: { icao24: string; callsign: string | null }, own: { modeSHex?: string | null; registration?: string | null } | null | undefined,
+): boolean {
+  if (!own) return false
+  const hex = own.modeSHex?.trim().toLowerCase()
+  if (hex && t.icao24.trim().toLowerCase() === hex) return true
+  const plain = (s: string | null | undefined) => (s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const reg = plain(own.registration)
+  return reg.length >= 4 && plain(t.callsign) === reg
+}

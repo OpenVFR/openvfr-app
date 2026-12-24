@@ -12,6 +12,7 @@ import { ROUTE_SETTLE_MS } from '@open-vfr/shared/routeSettle'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { useCountries } from '../hooks/useCountries'
+import { fmtListAge } from '@open-vfr/shared/notamAvailability'
 import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
 import { obstacleTipsForMsa } from '@open-vfr/shared/obstacleHeights'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
@@ -36,42 +37,23 @@ import type { RouteWeatherStation } from '../hooks/useWeatherAlongRoute'
 import { ownSurfaceConditions } from '@open-vfr/shared/crosswindCheck'
 import type { LegOverride, AircraftProfileDocType } from '../db/index'
 import css from './PreflightWarnings.module.css'
-import { loadSafetyCountryGeojson, activeCountriesKey, getSafetyCountries } from '@open-vfr/shared/countryData'
+import type { CountryDataset } from '@open-vfr/shared/countryData'
+import { useSafetyCountryData } from '../hooks/useSafetyCountryData'
+import { notamCheckTime } from '@open-vfr/shared/preflightNotams'
+import { useMinuteTick } from '../hooks/useMinuteTick'
 import { IconCheck } from '@tabler/icons-react'
 import type { AssistantReview } from '@open-vfr/shared/types'
 
-// ---------------------------------------------------------------------------
-// Data files: one load per file and country selection, shared by every mount.
-// A file that fails to load is reported (the check that needs it did not run),
-// not treated as empty, and is fetched again the next time the panel opens.
-// ---------------------------------------------------------------------------
-
-type GeoKind = 'airspace' | 'obstacles' | 'landmarks' | 'aerodromes' | 'lakes'
-const _geo: Partial<Record<GeoKind, { key: string; p: Promise<GeoJSON.FeatureCollection> }>> = {}
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
-function loadGeo(kind: GeoKind): Promise<GeoJSON.FeatureCollection> {
-  // The safety set (route + position + home): the check is about the route, not the countries in view. A new set drops
-  // the cached data.
-  const key = getSafetyCountries().join(',') || activeCountriesKey()
-  const cur = _geo[kind]
-  if (cur && cur.key === key) return cur.p
-  const p = loadSafetyCountryGeojson(kind)
-  p.catch(() => { if (_geo[kind]?.p === p) delete _geo[kind] })
-  _geo[kind] = { key, p }
-  return p
-}
-
-function useGeo(kind: GeoKind): { fc: GeoJSON.FeatureCollection | null; failed: boolean } {
-  const [state, setState] = useState<{ fc: GeoJSON.FeatureCollection | null; failed: boolean }>({ fc: null, failed: false })
-  useEffect(() => {
-    let alive = true
-    loadGeo(kind)
-      .then((fc) => { if (alive) setState({ fc, failed: false }) })
-      .catch(() => { if (alive) setState({ fc: null, failed: true }) })
-    return () => { alive = false }
-  }, [kind])
-  return state
+/**
+ * A dataset for the check, of the countries the route touches NOW (useSafetyCountryData follows the set, and retries).
+ * Null while it loads: a check must wait, not judge by the countries of an earlier route. A file that failed is
+ * reported (the check that needs it did not run), not treated as empty.
+ */
+function useGeo(kind: CountryDataset): { fc: GeoJSON.FeatureCollection | null; failed: boolean; missingCountries: string[] } {
+  const d = useSafetyCountryData(kind)
+  return { fc: d.current ? d.fc : null, failed: d.failed, missingCountries: d.missingCountries }
 }
 
 // ---------------------------------------------------------------------------
@@ -99,6 +81,8 @@ interface Props {
   onSelectLeg?: (leg: number | null) => void
   /** METAR/TAF stations along the route: their own reported wind feeds the crosswind check. */
   weatherStations?: RouteWeatherStation[]
+  /** Planned take-off: the NOTAM check is for that time. */
+  takeoffTime?: Date | null
   /** The linked saved route was written by an AI assistant and not yet saved by the pilot. */
   routeReview?: AssistantReview | null
 }
@@ -156,6 +140,7 @@ export default function PreflightWarnings(props: Props) {
       })
       .catch((err: unknown) => {
         if ((err as { name?: string }).name !== 'AbortError') {
+          setTerrainPts([])   // not the previous route's ground
           setTerrainFailed(true)
           setTerrainDone(true)  // show warnings without MSA rather than hang
         }
@@ -206,28 +191,36 @@ export default function PreflightWarnings(props: Props) {
 
   const unavailable = useMemo(() => {
     const u: PreflightUnavailable = {}
-    if (airspace.failed) u.airspace = true
-    if (obstacles.failed || landmarks.failed) u.obstacles = true
-    if (aerodromes.failed) u.aerodromes = true
+    if (airspace.failed || airspace.missingCountries.length > 0) u.airspace = true
+    if (obstacles.failed || landmarks.failed || obstacles.missingCountries.length > 0 || landmarks.missingCountries.length > 0) u.obstacles = true
+    if (aerodromes.failed || aerodromes.missingCountries.length > 0) u.aerodromes = true
+    // Named only when the rest was checked; a file that failed altogether is missing for every country.
+    if (!airspace.failed && !obstacles.failed && !landmarks.failed) u.countries = [...new Set([...airspace.missingCountries, ...obstacles.missingCountries, ...landmarks.missingCountries])].sort()
     if (!props.signedIn) u.notams = 'Sign in to check restricted areas created by NOTAM.'
     else if (regional.failed) u.notams = 'The NOTAM service could not be reached, so restricted areas created by NOTAM were not checked.'
+    else if (regional.fetchedAt == null) u.notams = 'The NOTAMs are still loading.'
+    else if (regional.unavailable) u.notams = `The NOTAM service cannot be reached: areas were checked against the list from ${fmtListAge(regional.fetchedAt)}.`
     return u
-  }, [airspace.failed, obstacles.failed, landmarks.failed, aerodromes.failed, regional.failed, props.signedIn])
+  }, [airspace, obstacles, landmarks, aerodromes, regional, props.signedIn])
 
   // Wind each aerodrome reports itself (not a neighbour's METAR), for the crosswind check.
   const { surfaceWinds, surfaceTempsC } = useMemo(() => ownSurfaceConditions(props.weatherStations ?? []), [props.weatherStations])
 
+  const minute = Math.floor(useMinuteTick() / 5) * 5   // the NOTAM check moves on with the clock, in steps of 5 min
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile) return []
-    return computeWarnings(profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, resolveMsaMargins(msaMargins), { terrainPts: msaTerrain.fromGridOnly ? terrainPts : msaTerrain.pts, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, airspace: airspaceGeo, unavailable, surfaceWinds, surfaceTempsC, routeReview: props.routeReview, mefGrids, lakes })
-  }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, msaTerrain, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, unavailable, surfaceWinds, surfaceTempsC, props.routeReview, mefGrids, lakes])
+    const notamCheck = notamCheckTime(props.takeoffTime?.getTime(), minute * 60_000)
+    return computeWarnings(profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, resolveMsaMargins(msaMargins), { terrainPts: msaTerrain.fromGridOnly ? terrainPts : msaTerrain.pts, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, nowMs: notamCheck.fromMs, notamCheck, airspace: airspaceGeo, unavailable, surfaceWinds, surfaceTempsC, routeReview: props.routeReview, mefGrids, lakes })
+  }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, msaTerrain, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, unavailable, surfaceWinds, surfaceTempsC, props.routeReview, mefGrids, lakes, props.takeoffTime, minute])
 
   const prompts = useMemo(
     () => computePrompts({ waypoints, legWinds, windsLoading, served, aerodromes: aerodromeGeo }),
     [waypoints, legWinds, windsLoading, served, aerodromeGeo],
   )
 
-  const loading = !terrainDone && waypoints.length >= 2
+  // Every file of the countries on the route has arrived or failed: until then an empty list says nothing.
+  const settled = (g: { fc: unknown; failed: boolean }) => !!g.fc || g.failed
+  const loading = waypoints.length >= 2 && (!terrainDone || !profile || !settled(landmarks) || !settled(aerodromes))
 
   if (waypoints.length < 2) return null
 

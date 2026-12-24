@@ -30,11 +30,11 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import type { GpsPosition } from '../utils/gpsTypes'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
-import { advancePosition } from '@open-vfr/shared/routeCalc'
+import { lookaheadPath } from '@open-vfr/shared/lookahead'
+import { notamsInWindow } from '@open-vfr/shared/notamMapLayers'
 import { pointInNotamArea, hasNotamArea } from '@open-vfr/shared/notamTextGeometry'
 
 const LOOKAHEAD_MIN_SPEED = 60
-const LOOKAHEAD_SAMPLES   = 5
 const DISMISS_REARM_MS    = 5 * 60_000
 export const DEFAULT_NOTAM_LOOKAHEAD_MIN = 5
 
@@ -75,13 +75,12 @@ export function useNotamWarnings(
 
     const speedForLook = Math.max(speedKts, LOOKAHEAD_MIN_SPEED)
     const lookDistNm   = (lookaheadMin / 60) * speedForLook
-    const aheadSamples = Array.from({ length: LOOKAHEAD_SAMPLES }, (_, i) =>
-      advancePosition(lat, lng, trackDeg, lookDistNm * ((i + 1) / LOOKAHEAD_SAMPLES)),
-    )
+    const aheadSamples = lookaheadPath(lat, lng, trackDeg, lookDistNm)
 
     const found: NotamAlert[] = []
 
-    for (const n of regionalNotams) {
+    // In force now or by the time the aircraft gets there: the list also holds NOTAMs that start later.
+    for (const n of notamsInWindow(regionalNotams, now, now + lookaheadMin * 60_000)) {
       // Polygon (from the NOTAM text) when there is one, else the circle.
       if (!hasNotamArea(n)) continue
 

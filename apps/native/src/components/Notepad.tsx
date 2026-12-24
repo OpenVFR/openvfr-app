@@ -83,11 +83,13 @@ const MINUTE_MS = 60_000
 interface Props {
   open: boolean
   onClose: () => void
+  /** Red hazard or lost position while flying: shown above the page, which covers the map's alerts. */
+  alert?: string | null
 }
 
-export const Notepad = memo(function Notepad({ open, onClose }: Props) {
+export const Notepad = memo(function Notepad({ open, onClose, alert = null }: Props) {
   if (!open) return null
-  return <NotepadModal onClose={onClose} />
+  return <NotepadModal onClose={onClose} alert={alert} />
 })
 
 /**
@@ -106,7 +108,7 @@ export function useNotepadHasNotes(): boolean {
   return has
 }
 
-function NotepadModal({ onClose }: { onClose: () => void }) {
+function NotepadModal({ onClose, alert }: { onClose: () => void; alert: string | null }) {
   const styles = useThemedStyles(makeStyles)
   const insets = useSafeAreaInsets()
   const [doc, setDoc] = useState<NotepadDoc | null>(notepadState.doc)
@@ -368,6 +370,11 @@ function NotepadModal({ onClose }: { onClose: () => void }) {
       {/* A Modal is its own window on Android: gestures inside need their own root. */}
       <GestureHandlerRootView style={styles.fill}>
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]} testID="notepad">
+        {alert && (
+          <Pressable onPress={close} style={{ backgroundColor: theme.accentRed, paddingHorizontal: 12, paddingVertical: 8 }} accessibilityRole="alert" accessibilityLabel={`${alert}. Tap to close the notepad`} testID="notepad-alert">
+            <Text style={{ color: '#fff', fontWeight: '700' }} numberOfLines={2}>{'\u26a0'} {alert}</Text>
+          </Pressable>
+        )}
         <View style={styles.bar}>
           <BarButton label="Close notepad" onPress={close} testID="notepad-close">
             <IconX size={ICON} color={theme.textPrimary} />

@@ -9,14 +9,13 @@
  * expired entries every second so the component re-renders naturally.
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { AlertPosition } from './useAirspaceWarnings'
 import { DEFAULT_AIRSPACE_LEVELS, airspaceSeverity, noticeWanted, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
-import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
+import { useSafetyCountryData } from './useSafetyCountryData'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
-import { useSafetyCountries } from '../utils/countryData'
 import { altitudeForLimit, effectiveLimitFt, effectiveCeilingFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
-import { corridorMaxFt } from '@open-vfr/shared/mefGrid'
+import { cautiousGroundFt, corridorMaxFt } from '@open-vfr/shared/mefGrid'
 import { useMefGrids } from './useMefGrids'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 import { pruneExpired } from '../utils/pruneExpired'
@@ -96,7 +95,6 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
   notifications: AirspaceNotification[]
   clearAll:      () => void
 } {
-  const [features,      setFeatures]      = useState<AirspaceFeature[]>([])
   const [notifications, setNotifications] = useState<AirspaceNotification[]>([])
   const mefGrids = useMefGrids()
   const mefGridsRef = useRef(mefGrids)
@@ -109,39 +107,33 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
 
   // ── Load airspace GeoJSON once ────────────────────────────────────────────
   // The safety set (route + position + home), not the countries in view: the alert concerns the aircraft, and panning
-  // the map must not reload and re-parse the data. A load for an earlier set that answers late is dropped.
-  const { key: countriesKey } = useSafetyCountries()
-  useEffect(() => {
-    let cancelled = false
-    loadSafetyCountryGeojson('airspace')
-      .then((fc: GeoJSON.FeatureCollection) => {
-        if (cancelled) return
-        const arr: AirspaceFeature[] = []
-        for (const f of fc.features) {
-          const g = f.geometry
-          if (g.type !== 'Polygon' && g.type !== 'MultiPolygon') continue
-          const p        = f.properties as Record<string, unknown>
-          if (airspaceEnded(p)) continue   // judged at load time, see airspaceInForce
-          const type     = String(p['type']  ?? '')
-          const cls      = airspaceDisplayClass(String(p['class'] ?? ''), type)
-          const name     = String(p['name']  ?? '')
-          const lower    = String(p['lower'] ?? '')
-          const upper    = String(p['upper'] ?? '')
-          const lower_ft = Number(p['lower_ft'] ?? 0)
-          const upper_ft = Number(p['upper_ft'] ?? 99900)
-          if (!cls && !type) continue
-          arr.push({
-            // Limits in the key: same-named sectors (CTR + TMA) are distinct airspaces.
-            key: `${name}::${cls}::${lower_ft}-${upper_ft}`,
-            name, cls, type, lower, upper, lower_ft, upper_ft,
-            geometry: g,
-          })
-        }
-        setFeatures(arr)
+  // the map must not reload and re-parse the data (useSafetyCountryData).
+  const { fc: dataFc } = useSafetyCountryData('airspace')
+  const features = useMemo<AirspaceFeature[]>(() => {
+    if (!dataFc) return []
+    const arr: AirspaceFeature[] = []
+    for (const f of dataFc.features) {
+      const g = f.geometry
+      if (g.type !== 'Polygon' && g.type !== 'MultiPolygon') continue
+      const p        = f.properties as Record<string, unknown>
+      if (airspaceEnded(p)) continue   // judged at load time, see airspaceInForce
+      const type     = String(p['type']  ?? '')
+      const cls      = airspaceDisplayClass(String(p['class'] ?? ''), type)
+      const name     = String(p['name']  ?? '')
+      const lower    = String(p['lower'] ?? '')
+      const upper    = String(p['upper'] ?? '')
+      const lower_ft = Number(p['lower_ft'] ?? 0)
+      const upper_ft = Number(p['upper_ft'] ?? 99900)
+      if (!cls && !type) continue
+      arr.push({
+        // Limits in the key: same-named sectors (CTR + TMA) are distinct airspaces.
+        key: `${name}::${cls}::${lower_ft}-${upper_ft}`,
+        name, cls, type, lower, upper, lower_ft, upper_ft,
+        geometry: g,
       })
-      .catch(() => { /* offline-safe */ })
-    return () => { cancelled = true }
-  }, [countriesKey])
+    }
+    return arr
+  }, [dataFc])
 
   // ── Prune expired notifications every second ──────────────────────────────
   // Only while there are any (idle must be idle); pruneExpired keeps the same array when nothing expired, so the
@@ -163,6 +155,8 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
     const terrainFt = position.terrainFt ?? null
     // AGL ceiling with unknown terrain: lifted by the highest terrain within 1 NM (MEF grid), never the raw value (that errs late).
     const terrainMaxFt = terrainFt == null ? corridorMaxFt(mefGridsRef.current, lat, lng, 1) : null
+    // The elevation model is low at summits: a ceiling above ground is lifted by the cautious value, a floor never.
+    const ceilingTerrainFt = terrainFt == null ? null : cautiousGroundFt(terrainFt, mefGridsRef.current, lat, lng)
     const prev = insideRef.current
 
     // Build current inside-set (vertically filtered, per-limit reference, AGL
@@ -171,7 +165,7 @@ export function useAirspaceNotifications(position: AlertPosition | null, airspac
     const current = new Set<string>()
     for (const f of features) {
       if (!noticeWanted(f.cls, f.type, airspaceLevels)) continue
-      const lo = effectiveLimitFt(f.lower, f.lower_ft, terrainFt), hi = effectiveCeilingFt(f.upper, f.upper_ft, terrainFt, terrainMaxFt)
+      const lo = effectiveLimitFt(f.lower, f.lower_ft, terrainFt), hi = effectiveCeilingFt(f.upper, f.upper_ft, ceilingTerrainFt, terrainMaxFt)
       if (position.noAlt !== true && !insideBand(altitudeForLimit(f.lower, ownAlt), altitudeForLimit(f.upper, ownAlt), lo, hi, prev.has(f.key))) continue
       if (pointInPolygon(lat, lng, f.geometry)) current.add(f.key)
     }

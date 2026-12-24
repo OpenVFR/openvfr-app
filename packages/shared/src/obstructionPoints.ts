@@ -14,6 +14,7 @@
  */
 import type { FeatureCollection, Point } from 'geojson'
 import { effectiveHeight, FT_PER_M } from './obstacleHeights'
+import { DISMISS_GONE_REARM_MS } from './alertDismiss'
 import { mefFtAt, type MefGrid } from './mefGrid'
 
 export type ObstructionPoint = {
@@ -75,13 +76,15 @@ export function buildObstructionPoints(
 }
 
 /**
- * Tip altitude AMSL to compare the aircraft against, or null when it cannot be
- * known (ground unknown and no terrain under the aircraft either). Unknown
- * ground is taken as the ground under the aircraft.
+ * Tip altitude AMSL to compare the aircraft against. Unknown ground is taken as
+ * the ground under the aircraft; with that unknown too, as sea level: offshore
+ * wind turbines are recorded with elevation 0 and neither the terrain grids nor
+ * the elevation service has data over open sea. An obstacle is never skipped
+ * because its ground is unknown.
  */
-export function obstructionTipFt(o: ObstructionPoint, ownTerrainFt: number | null | undefined): number | null {
+export function obstructionTipFt(o: ObstructionPoint, ownTerrainFt: number | null | undefined): number {
   if (o.groundKnown) return o.tipFt
-  if (ownTerrainFt == null || !Number.isFinite(ownTerrainFt)) return null
+  if (ownTerrainFt == null || !Number.isFinite(ownTerrainFt)) return o.tipFt
   return Math.max(0, ownTerrainFt) + o.tipFt
 }
 
@@ -99,21 +102,66 @@ export type GroupableAlert = {
  * One alert per obstacle kind instead of one per obstacle (a mast field would
  * otherwise stack five identical cards): the nearest obstacle gives the
  * distance and name, the highest tip is shown, `count` says how many. The key
- * is per kind, so dismissing silences the whole group.
+ * is per kind; what closing the card silences is decided in filterDismissedObstructions.
  */
-export function groupObstructionAlerts<T extends GroupableAlert>(items: readonly T[]): Array<T & { count: number }> {
+export function groupObstructionAlerts<T extends GroupableAlert>(items: readonly T[]): Array<T & { count: number; members: ObstructionMember[] }> {
   const byKind = new Map<string, T[]>()
   for (const it of items) {
     const arr = byKind.get(it.kind)
     if (arr) arr.push(it); else byKind.set(it.kind, [it])
   }
-  const out: Array<T & { count: number }> = []
+  const out: Array<T & { count: number; members: ObstructionMember[] }> = []
   for (const [kind, arr] of byKind) {
     const nearest = arr.reduce((a, b) => (b.distNm < a.distNm ? b : a))
     const highest = arr.reduce((a, b) => (b.tipFt > a.tipFt ? b : a))
-    out.push({ ...nearest, key: `kind:${kind}`, tipFt: highest.tipFt, estimated: highest.estimated, elevationFt: highest.elevationFt, count: arr.length })
+    out.push({ ...nearest, key: `kind:${kind}`, tipFt: highest.tipFt, estimated: highest.estimated, elevationFt: highest.elevationFt, count: arr.length, members: arr.map((a) => ({ key: a.key, tipFt: a.tipFt })) })
   }
   return out.sort((a, b) => a.distNm - b.distNm)
+}
+
+/** One obstacle of a grouped alert. */
+export type ObstructionMember = { key: string; tipFt: number }
+type ObstructionGroup = { key: string; tipFt: number; members: readonly ObstructionMember[] }
+
+/** What the pilot closed: the group's highest tip, and the obstacles that were at his level then. */
+export type ObstructionMute = { seenAt: number; tipFt: number; atLevel: ReadonlySet<string> }
+
+/** An obstacle whose tip is less than this below the aircraft is at its level: it can be hit. */
+export const OBSTRUCTION_AT_LEVEL_FT = 100
+/** Slack when recording what was at the pilot's level, so a small altitude change does not bring the card back. */
+const AT_LEVEL_SLACK_FT = 100
+/** A closed group comes back when a tip this much higher than any it had turns up. */
+export const OBSTRUCTION_HIGHER_FT = 100
+
+/** Records the pilot closing the card of `group`. `altFt` null: own altitude unknown. */
+export function dismissObstructionGroup(
+  muted: Map<string, ObstructionMute>, group: ObstructionGroup, altFt: number | null, now: number,
+): void {
+  const level = altFt == null ? -Infinity : altFt - OBSTRUCTION_AT_LEVEL_FT - AT_LEVEL_SLACK_FT
+  muted.set(group.key, { seenAt: now, tipFt: group.tipFt, atLevel: new Set(group.members.filter((m) => m.tipFt >= level).map((m) => m.key)) })
+}
+
+/**
+ * Groups without the ones the pilot closed. Closing the card covers the obstacles it showed, not every later one of
+ * the kind: in wind-farm country there is always another turbine ahead, so a mute per kind never ended and turbines
+ * above the aircraft came up without a word. A closed group therefore alerts again when
+ *  - it has an obstacle at the aircraft's level (or above) that was not so when the card was closed, or
+ *  - its highest tip is clearly higher than what the card showed.
+ * Otherwise it stays quiet until none has been detected for `rearmMs` (as in alertDismiss). Mutates `muted`.
+ */
+export function filterDismissedObstructions<G extends ObstructionGroup>(
+  muted: Map<string, ObstructionMute>, groups: readonly G[], altFt: number | null, now: number, rearmMs: number = DISMISS_GONE_REARM_MS,
+): G[] {
+  if (muted.size === 0) return groups as G[]
+  const byKey = new Map(groups.map((g) => [g.key, g]))
+  for (const [key, m] of muted) {
+    const g = byKey.get(key)
+    if (!g) { if (now - m.seenAt >= rearmMs) muted.delete(key); continue }
+    const newAtLevel = altFt != null && g.members.some((o) => o.tipFt >= altFt - OBSTRUCTION_AT_LEVEL_FT && !m.atLevel.has(o.key))
+    if (newAtLevel || g.tipFt >= m.tipFt + OBSTRUCTION_HIGHER_FT) muted.delete(key)
+    else m.seenAt = now
+  }
+  return groups.filter((g) => !muted.has(g.key))
 }
 
 /** Distance as the alert shows it ("<0.1" or one decimal, NM). */

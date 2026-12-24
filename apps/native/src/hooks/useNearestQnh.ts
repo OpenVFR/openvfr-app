@@ -15,6 +15,7 @@
  * enough time has passed for METARs to plausibly have updated.
  */
 
+import { METAR_WIND_MAX_AGE_MS } from '@open-vfr/shared/wxFormat'
 import { useEffect, useRef, useState } from 'react'
 import { fetchWx, decodeMetar } from '@open-vfr/shared/fetchWx'
 import { interpolateQnh, type QnhReading } from '@open-vfr/shared/qnhInterpolation'
@@ -109,6 +110,7 @@ export function useNearestQnh(position: GpsPosition | null, enabled: boolean): N
 
     const refresh = async () => {
       const headers = await authHeaders()
+      let oldestObsMs = Date.now()
       const settled = await Promise.allSettled(
         nearest.map(async (candidate): Promise<QnhReading | null> => {
           const wx = await fetchWx(candidate.icao, API_BASE, undefined, headers)
@@ -117,6 +119,9 @@ export function useNearestQnh(position: GpsPosition | null, enabled: boolean): N
           if (!decoded.qnh) return null
           const hpa = qnhTokenToHpa(decoded.qnh)
           if (hpa == null) return null
+          // The report's own time, not when it was fetched: the server hands out reports up to a few hours old.
+          if (decoded.obsMs == null || Date.now() - decoded.obsMs > METAR_WIND_MAX_AGE_MS) return null
+          oldestObsMs = Math.min(oldestObsMs, decoded.obsMs)
           return { icao: candidate.icao, distNm: candidate.distNm, qnhHpa: hpa }
         }),
       )
@@ -134,7 +139,7 @@ export function useNearestQnh(position: GpsPosition | null, enabled: boolean): N
         retrySoon()
         return
       }
-      resultMetaRef.current = { lat: pos.lat, lng: pos.lng, at: Date.now() }
+      resultMetaRef.current = { lat: pos.lat, lng: pos.lng, at: oldestObsMs }
 
       setResult({
         // Whole hPa, as an altimeter is set: the distance-weighted value would

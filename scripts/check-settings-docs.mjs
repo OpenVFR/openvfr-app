@@ -153,10 +153,11 @@ const terr = objField(MSA, 'DEFAULT_MSA_MARGINS', 'terrainClearanceFt');
 const obst = objField(MSA, 'DEFAULT_MSA_MARGINS', 'obstacleClearanceFt');
 const [aMin, aMax] = constant(MSA, 'MSA_ABEAM_RANGE_NM').match(/\d+/g).map(Number);
 const [cMin, cMax] = constant(MSA, 'MSA_CLEARANCE_RANGE_FT').match(/\d+/g).map(Number);
+const [tMin, tMax] = constant(MSA, 'MSA_TERRAIN_CLEARANCE_RANGE_FT').match(/\d+/g).map(Number);
 expectCell('MSA abeam (corridor half-width)', 2, `${abeam} NM`, 'default');
 expectCell('MSA abeam (corridor half-width)', 1, `${aMin} to ${aMax} NM`, 'range');
 expectCell('Terrain clearance', 2, ft(terr), 'default');
-expectCell('Terrain clearance', 1, `${cMin.toLocaleString('en-US')} to ${cMax.toLocaleString('en-US')} ft`, 'range');
+expectCell('Terrain clearance', 1, `${tMin.toLocaleString('en-US')} to ${tMax.toLocaleString('en-US')} ft`, 'range');
 expectCell('Obstacle clearance', 2, ft(obst), 'default');
 expectCell('Obstacle clearance', 1, `${cMin.toLocaleString('en-US')} to ${cMax.toLocaleString('en-US')} ft`, 'range');
 

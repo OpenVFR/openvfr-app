@@ -37,11 +37,13 @@ export function notamValidity(
   effective: string | null | undefined,
   expires: string | null | undefined,
   now: number = Date.now(),
+  /** C) marked EST: the end is a guess, the NOTAM stands until it is replaced or cancelled. */
+  estimated = false,
 ): ValidityStatus {
   const start = parse(effective)
   const end = parse(expires) // null = permanent / estimated / unparseable end
   if (start === null && end === null) return { state: 'unknown', label: '' }
-  if (end !== null && now >= end) return { state: 'ended', label: 'Ended' }
+  if (end !== null && now >= end) return estimated ? { state: 'active', label: 'Estimated end passed, may still apply' } : { state: 'ended', label: 'Ended' }
   if (start !== null && now < start) {
     const until = start - now
     return {
@@ -50,6 +52,11 @@ export function notamValidity(
     }
   }
   return { state: 'active', label: 'Active' }
+}
+
+/** Row note for a NOTAM that does not apply right now ("Starts in 2h 15m", "Off schedule · ..."); null when it does. */
+export function notInForceNote(s: ValidityStatus): string | null {
+  return s.state === 'scheduled' || s.state === 'upcoming' || s.label.startsWith('Estimated end') ? s.label : null
 }
 
 /** "14:05Z" for the given instant (UTC). */
@@ -62,13 +69,15 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DAY_MS = 86_400_000
 
-/** "10:00Z" on the same UTC day as `now`, "Wed 10:00Z" within the next 6 days, else "01 Jul 10:00Z". */
+/** "10:00Z" on the same UTC day as `now`, "Wed 10:00Z" within the next 6 days, else "01 Jul 10:00Z", with the year when it is
+ *  another one: on 31 December "until 31 Dec 16:00Z" read as today for an area valid a year longer. */
 export function fmtUtcDayClock(ms: number, now: number): string {
   const days = Math.floor(ms / DAY_MS) - Math.floor(now / DAY_MS)
   if (days === 0) return fmtUtcClock(ms)
   const d = new Date(ms)
   if (days > 0 && days <= 6) return `${WEEKDAYS[d.getUTCDay()]} ${fmtUtcClock(ms)}`
-  return `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]} ${fmtUtcClock(ms)}`
+  const year = d.getUTCFullYear() === new Date(now).getUTCFullYear() ? '' : ` ${d.getUTCFullYear()}`
+  return `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]}${year} ${fmtUtcClock(ms)}`
 }
 
 /**
@@ -78,11 +87,11 @@ export function fmtUtcDayClock(ms: number, now: number): string {
  * schedule we understand are unaffected.
  */
 export function notamStatus(
-  n: Parameters<typeof isOffSchedule>[0] & { expires?: string | null },
+  n: Parameters<typeof isOffSchedule>[0] & { expires?: string | null; icao?: { estimated?: boolean } | null },
   now: number = Date.now(),
   horizonMs = 0,
 ): ValidityStatus {
-  const v = notamValidity(n.effective, n.expires, now)
+  const v = notamValidity(n.effective, n.expires, now, n.icao?.estimated === true)
   if (v.state === 'active' && isOffSchedule(n, now, now + Math.max(horizonMs, 60_000))) {
     // When it next applies, if that is within two days: "Off schedule · next Wed 10:00Z".
     const sched = notamScheduleFor(n)

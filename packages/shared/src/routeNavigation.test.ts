@@ -153,3 +153,15 @@ describe('routeDirect', () => {
     expect(r.kind).toBe('direct')
   })
 })
+
+describe('a route that comes back beside itself', () => {
+  const nm = 1 / 60
+  // 20 NM north, then back south on a line 0.6 NM east (at 0 deg latitude, so a minute is a mile both ways).
+  const wps = [{ lat: 0, lng: 0 }, { lat: 20 * nm, lng: 0 }, { lat: 20 * nm, lng: 0.6 * nm }, { lat: 0, lng: 0.6 * nm }] as never[]
+  it('stays on the outbound leg when a little off track towards the return leg', () => {
+    for (let y = 1; y < 19; y++) expect(navigatingLeg(wps, { lat: y * nm, lng: 0.4 * nm }, 0)).toBe(0)
+  })
+  it('is on the return leg when flying it', () => {
+    for (let y = 1; y < 19; y++) expect(navigatingLeg(wps, { lat: y * nm, lng: 0.2 * nm }, 180)).toBe(2)
+  })
+})

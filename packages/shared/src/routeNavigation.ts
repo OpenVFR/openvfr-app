@@ -28,6 +28,14 @@ export const SAME_POINT_NM = 0.1
 const TIE_NM = 0.05
 
 /**
+ * A leg flown against its course counts as this much further away while the aircraft is alongside it: on a route that
+ * comes back beside itself the return leg was nearer than the one being flown as soon as the aircraft was a little off
+ * track, and the next waypoint jumped to the far end.
+ */
+const OPPOSITE_LEG_NM = 1
+const OPPOSITE_DEG = 120
+
+/**
  * Local flat-earth projection (NM) centred on `origin`. Error is negligible
  * at the tens-of-miles scale this is used for, and far legs only need to rank
  * as "far", not be measured precisely.
@@ -101,7 +109,11 @@ export function navigatingLeg(
   let secondD = Infinity
   const along: number[] = []
   for (let i = 0; i < waypoints.length - 1; i++) {
-    const { d, t } = projectOnSegment(pos, waypoints[i], waypoints[i + 1])
+    const p = projectOnSegment(pos, waypoints[i], waypoints[i + 1])
+    const t = p.t
+    const against = trackDeg != null && Number.isFinite(trackDeg) && t > 0 && t < 1
+      && angleDiff(legTrackDeg(waypoints[i], waypoints[i + 1]), trackDeg) > OPPOSITE_DEG
+    const d = p.d + (against ? OPPOSITE_LEG_NM : 0)
     along.push(t)
     if (d < bestD) {
       second = best; secondD = bestD

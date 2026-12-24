@@ -214,3 +214,17 @@ describe('ends without a surveyed threshold', () => {
     expect(head.map(e => [e.designator, e.favored])).toEqual([['09', true], ['27', false]])
   })
 })
+
+describe('a bearing published the wrong way round', () => {
+  const wind = { dirDeg: 180, speedKt: 20, gustKt: null, calm: false, variable: false } as never
+  const favoured = (ends: Parameters<typeof computeRunwayWind>[0]) => computeRunwayWind(ends, wind).filter((e) => e.favored).map((e) => `${e.designator} ${e.headwindKt}`)
+  it('uses the threshold positions (Bad Hersfeld: 18 published as 005, 36 as 185)', () => {
+    expect(favoured([{ designator: '18', true_brg: 5, lat: 50.85, lon: 9.7 }, { designator: '36', true_brg: 185, lat: 50.843, lon: 9.7 }])).toEqual(['18 20'])
+  })
+  it('else the runway number', () => {
+    expect(favoured([{ designator: '18', true_brg: 5 }, { designator: '36', true_brg: 185 }])).toEqual(['18 20'])
+  })
+  it('leaves a designator without a number alone', () => {
+    expect(favoured([{ designator: 'N', true_brg: 0 }, { designator: 'S', true_brg: 180 }])).toEqual(['S 20'])
+  })
+})

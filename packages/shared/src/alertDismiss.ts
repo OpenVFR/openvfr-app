@@ -21,13 +21,33 @@ export function filterDismissed<T extends { key: string }>(
   found: readonly T[],
   now: number,
   rearmMs: number = DISMISS_GONE_REARM_MS,
+  /** What a dismissal mutes; by default the alert's own key. */
+  muteKey: (f: T) => string = (f) => f.key,
 ): T[] {
   if (dismissed.size === 0) return found as T[]
   const seen = new Set<string>()
-  for (const f of found) seen.add(f.key)
+  for (const f of found) seen.add(muteKey(f))
   for (const [key, ts] of dismissed) {
     if (seen.has(key)) dismissed.set(key, now)
     else if (now - ts >= rearmMs) dismissed.delete(key)
   }
-  return found.filter(f => !dismissed.has(f.key))
+  return found.filter(f => !dismissed.has(muteKey(f)))
+}
+
+type AirspaceDismissable = { key: string; inside: boolean; severity: string }
+
+const insideKey = (key: string) => `${key}::inside`
+
+/**
+ * Mute key of an airspace alert. Being inside a red area (restricted, danger, prohibited) is another situation than
+ * having it ahead: closing the "ahead" card, meaning to turn, must not silence the entry.
+ */
+export function airspaceMuteKey(a: AirspaceDismissable): string {
+  return a.inside && a.severity === 'red' ? insideKey(a.key) : a.key
+}
+
+/** Records the pilot closing an airspace alert: `inside` tells which state the card showed. */
+export function dismissAirspaceAlert(dismissed: Map<string, number>, key: string, inside: boolean, now: number): void {
+  dismissed.set(key, now)
+  if (inside) dismissed.set(insideKey(key), now)
 }

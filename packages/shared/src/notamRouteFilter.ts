@@ -14,6 +14,7 @@
  */
 
 import { distanceNm } from './routeCalc'
+import { pointInRing } from './airspaceGeometry'
 
 export interface RoutePoint { lat: number; lng: number }
 
@@ -29,9 +30,14 @@ function toFlatXY(p: RoutePoint, cosLat: number): { x: number; y: number } {
  *  along the WHOLE route" this point projects to, not just "how close". */
 function nearestOnSegmentNm(p: RoutePoint, a: RoutePoint, b: RoutePoint): { lateralNm: number; t: number } {
   const cosLat = Math.cos((p.lat * Math.PI) / 180)
-  const P = toFlatXY(p, cosLat)
-  const A = toFlatXY(a, cosLat)
-  const B = toFlatXY(b, cosLat)
+  const { dist, t } = nearestFlat(toFlatXY(p, cosLat), toFlatXY(a, cosLat), toFlatXY(b, cosLat))
+  return { lateralNm: dist, t }
+}
+
+type XY = { x: number; y: number }
+
+/** Distance from P to segment A-B in the flat frame, and how far along the segment (0..1) the nearest point is. */
+function nearestFlat(P: XY, A: XY, B: XY): { dist: number; t: number } {
   const abx = B.x - A.x
   const aby = B.y - A.y
   const lenSq = abx * abx + aby * aby
@@ -41,7 +47,7 @@ function nearestOnSegmentNm(p: RoutePoint, a: RoutePoint, b: RoutePoint): { late
   const projY = A.y + t * aby
   const dx = P.x - projX
   const dy = P.y - projY
-  return { lateralNm: Math.sqrt(dx * dx + dy * dy), t }
+  return { dist: Math.sqrt(dx * dx + dy * dy), t }
 }
 
 export interface RoutePosition {
@@ -96,22 +102,70 @@ interface RingGeometry {
   coordinates: number[][][] | number[][][][]
 }
 
-/** Every exterior-ring vertex [[lng,lat]...] across a Polygon or MultiPolygon
- *  (holes ignored -- irrelevant for a "how close is this area" check). */
-function exteriorRingVertices(geom: RingGeometry): RoutePoint[] {
-  const rings: number[][][] = geom.type === 'Polygon'
-    ? [geom.coordinates[0] as number[][]]
-    : (geom.coordinates as number[][][][]).map((poly) => poly[0]!)
-  return rings.flat().map(([lng, lat]) => ({ lat: lat!, lng: lng! }))
+/** Exterior rings of a Polygon or MultiPolygon (holes ignored: an area the route passes a hole of is still relevant). */
+function exteriorRings(geom: RingGeometry): number[][][] {
+  const rings = geom.type === 'Polygon'
+    ? [geom.coordinates[0] as number[][] | undefined]
+    : (geom.coordinates as number[][][][]).map((poly) => poly[0])
+  return rings.filter((r): r is number[][] => !!r && r.length > 0)
+}
+
+/** Where segments a-b and c-d cross, as the fraction along a-b; null when they do not. */
+function crossingT(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): number | null {
+  const rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy
+  const den = rx * sy - ry * sx
+  if (den === 0) return null
+  const t = ((cx - ax) * sy - (cy - ay) * sx) / den
+  const u = ((cx - ax) * ry - (cy - ay) * rx) / den
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null
+}
+
+/**
+ * Closest approach of the route to an area: 0 where a route point lies inside it or a leg crosses its edge, else the
+ * distance between leg and edge. Measuring to the area's corners only dropped an area the route flew straight through
+ * whenever its corners were further away than the buffer. `alongNm` is the first point of the route that close.
+ */
+function areaRoutePosition(geom: RingGeometry, route: RoutePoint[]): RoutePosition | null {
+  const rings = exteriorRings(geom)
+  if (rings.length === 0) return null
+  if (route.length === 0) return { lateralNm: Infinity, alongNm: 0 }
+  const inside = (p: RoutePoint) => rings.some((r) => pointInRing(p.lat, p.lng, r))
+  if (inside(route[0]!)) return { lateralNm: 0, alongNm: 0 }
+  // A single point (an aerodrome) is a leg of no length.
+  const legs = route.length === 1 ? [[route[0]!, route[0]!] as const] : route.slice(1).map((b, i) => [route[i]!, b] as const)
+  let best: RoutePosition = { lateralNm: Infinity, alongNm: 0 }
+  let cumNm = 0
+  for (const [a, b] of legs) {
+    const segNm = distanceNm(a, b)
+    const cosLat = Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180)
+    const A = toFlatXY(a, cosLat), B = toFlatXY(b, cosLat)
+    const take = (lateralNm: number, t: number) => {
+      const alongNm = cumNm + t * segNm
+      if (lateralNm < best.lateralNm - 1e-6 || (lateralNm <= best.lateralNm + 1e-6 && alongNm < best.alongNm)) best = { lateralNm, alongNm }
+    }
+    for (const ring of rings) {
+      let prev = toFlatXY({ lat: ring[0]![1]!, lng: ring[0]![0]! }, cosLat)
+      const consider = (P: { x: number; y: number }) => { const n = nearestFlat(P, A, B); take(n.dist, n.t) }
+      consider(prev)
+      for (let i = 1; i < ring.length; i++) {
+        const cur = toFlatXY({ lat: ring[i]![1]!, lng: ring[i]![0]! }, cosLat)
+        const t = crossingT(A.x, A.y, B.x, B.y, prev.x, prev.y, cur.x, cur.y)
+        if (t !== null) take(0, t)
+        else { consider(cur); take(nearestFlat(A, prev, cur).dist, 0); take(nearestFlat(B, prev, cur).dist, 1) }
+        prev = cur
+      }
+    }
+    cumNm += segNm
+  }
+  return best
 }
 
 /**
  * Filters a list of NotamItem-shaped geo entries down to ones within
  * `bufferNm` of `route` -- accounting for the NOTAM's own radius (a large
  * circular area only needs its EDGE within the buffer, not its centre), or
- * for a real polygon (`polygon`), the closest vertex of its exterior ring
- * (a reasonable proxy for "closest edge" at VFR-triage accuracy -- same
- * tier as this file's other flat-earth approximations). Only entries with
+ * for a real polygon (`polygon`), the closest approach to its outline, 0
+ * when the route enters it (areaRoutePosition). Only entries with
  * NEITHER lat/lon NOR polygon geometry (text-only administrative NOTAMs --
  * AIRAC amendments, NOTAM checklists, etc.) are always kept: there's no
  * geometry to judge relevance by there, so err on inclusion rather than
@@ -139,9 +193,8 @@ export function filterNotamsNearRoute<T extends {
   if (route.length === 0) return notams
   return notams.filter((n) => {
     if (n.polygon) {
-      const vertices = exteriorRingVertices(n.polygon)
-      if (vertices.length === 0) return true // malformed geometry -- err on inclusion
-      return vertices.some((v) => distanceToRouteNm(v, route) <= bufferNm)
+      const pos = areaRoutePosition(n.polygon, route)
+      return pos === null || pos.lateralNm <= bufferNm // malformed geometry -- err on inclusion
     }
     if (n.lat === null || n.lon === null) return true
     const dist = distanceToRouteNm({ lat: n.lat, lng: n.lon }, route)
@@ -155,8 +208,8 @@ export function filterNotamsNearRoute<T extends {
  * already-filtered list by flight sequence instead of by raw/lateral
  * distance or an unrelated key (e.g. RegionalNotamsPanel's previous
  * icaoLocation-alphabetical sort) -- see RoutePosition's own field docs.
- * Same geometry priority as filterNotamsNearRoute (polygon > lat/lon), same
- * closest-vertex proxy for a polygon's position. Returns null only for
+ * Same geometry priority as filterNotamsNearRoute (polygon > lat/lon), a
+ * polygon by where the route first comes closest to it or enters it. Returns null only for
  * entries with neither lat/lon nor polygon (text-only administrative
  * NOTAMs) -- caller decides how to place those (e.g. sort them last).
  */
@@ -165,16 +218,7 @@ export function notamRoutePosition<T extends {
   lon: number | null
   polygon?: RingGeometry | null
 }>(notam: T, route: RoutePoint[]): RoutePosition | null {
-  if (notam.polygon) {
-    const vertices = exteriorRingVertices(notam.polygon)
-    if (vertices.length === 0) return null
-    let best: RoutePosition | null = null
-    for (const v of vertices) {
-      const pos = nearestRoutePoint(v, route)
-      if (!best || pos.lateralNm < best.lateralNm) best = pos
-    }
-    return best
-  }
+  if (notam.polygon) return areaRoutePosition(notam.polygon, route)
   if (notam.lat === null || notam.lon === null) return null
   return nearestRoutePoint({ lat: notam.lat, lng: notam.lon }, route)
 }

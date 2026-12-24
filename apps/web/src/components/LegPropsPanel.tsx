@@ -1,3 +1,4 @@
+import { parseDecimal } from '@open-vfr/shared/parseDecimal'
 import { useState, useEffect } from 'react'
 import type { LegOverride } from '../db/index'
 import { type Units, DEFAULT_UNITS, nmToDisplay, distLabel, ktsToDisplay, displayToKts, speedLabel } from '../utils/units'
@@ -44,7 +45,7 @@ interface Props {
 
 // Parse a numeric field; returns undefined if blank or NaN.
 function parseField(val: string): number | undefined {
-  const n = parseFloat(val)
+  const n = parseDecimal(val)
   return val.trim() === '' || isNaN(n) ? undefined : n
 }
 

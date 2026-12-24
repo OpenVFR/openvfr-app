@@ -23,7 +23,7 @@ describe('buildObstructionPoints', () => {
     const [p] = buildObstructionPoints(null, fc([{ kind: 'mast', height_m: 50 }]), [])
     expect(p.groundKnown).toBe(false)
     expect(obstructionTipFt(p, 200)).toBe(200 + 164)
-    expect(obstructionTipFt(p, null)).toBeNull()
+    expect(obstructionTipFt(p, null)).toBe(164)
   })
   it('takes an obstacle with no recorded elevation and no grid relative to the aircraft ground, not sea level', () => {
     // A 100 m tower inland (ground 800 ft) recorded with elevation 0: its tip is ~1,128 ft, not 328 ft.
@@ -35,6 +35,11 @@ describe('buildObstructionPoints', () => {
     const [g] = buildObstructionPoints(fc([{ kind: 'tower', elevation_ft: 0, height_m: 100 }]), null, [grid])
     expect(g.groundKnown).toBe(true)
     expect(g.tipFt).toBe(700 + 328)
+  })
+  it('keeps an offshore wind turbine (elevation 0, no terrain anywhere) at its height above the sea', () => {
+    const [p] = buildObstructionPoints(fc([{ kind: 'wind_turbine', elevation_ft: 0, height_m: 200 }]), null, [])
+    expect(obstructionTipFt(p, null)).toBe(656)
+    expect(obstructionTipFt(p, undefined)).toBe(656)
   })
   it('gives unique keys even for equal names', () => {
     const pts = buildObstructionPoints(fc([{ kind: 'tower', name: 'A', elevation_ft: 1, height_m: 5 }, { kind: 'tower', name: 'A', elevation_ft: 1, height_m: 5 }]), null, [])
@@ -123,5 +128,45 @@ describe('obstructionClearFt', () => {
     expect(obstructionClearFt(699)).toBe(1200)
     expect(obstructionClearFt(700)).toBe(1200)
     expect(obstructionClearFt(701)).toBe(1300)
+  })
+})
+
+import { dismissObstructionGroup, filterDismissedObstructions, type ObstructionMute } from './obstructionPoints'
+describe('closing the obstacle card', () => {
+  const t = (key: string, tipFt: number) => ({ key, kind: 'wind_turbine', name: key, elevationFt: 0, tipFt, estimated: false, distNm: 1 })
+  const groups = (...items: ReturnType<typeof t>[]) => groupObstructionAlerts(items)
+  const closed = (altFt: number | null, ...items: ReturnType<typeof t>[]) => {
+    const muted = new Map<string, ObstructionMute>()
+    dismissObstructionGroup(muted, groups(...items)[0], altFt, 0)
+    return muted
+  }
+  it('silences the same obstacles and further ones below the aircraft', () => {
+    const m = closed(1000, t('a', 700))
+    expect(filterDismissedObstructions(m, groups(t('a', 700)), 1000, 1_000)).toEqual([])
+    expect(filterDismissedObstructions(m, groups(t('a', 700), t('b', 760)), 1000, 2_000)).toEqual([])
+  })
+  it('alerts again for a new obstacle at or above the aircraft, however long the kind has been in sight', () => {
+    const m = closed(1000, t('a', 850))
+    for (let s = 1; s < 600; s++) expect(filterDismissedObstructions(m, groups(t(`x${s}`, 850)), 1000, s * 1000)).toEqual([])
+    expect(filterDismissedObstructions(m, groups(t('y', 850), t('z', 920)), 1000, 600_000)).toHaveLength(1)
+  })
+  it('alerts again for a clearly higher group, also without own altitude', () => {
+    const m = closed(null, t('a', 700))
+    expect(filterDismissedObstructions(m, groups(t('b', 790)), null, 1_000)).toEqual([])
+    expect(filterDismissedObstructions(m, groups(t('b', 800)), null, 2_000)).toHaveLength(1)
+  })
+  it('alerts again when the aircraft descends to the obstacles it closed from above', () => {
+    const m = closed(1200, t('a', 700))
+    expect(filterDismissedObstructions(m, groups(t('a', 700)), 900, 1_000)).toEqual([])
+    expect(filterDismissedObstructions(m, groups(t('a', 700)), 790, 2_000)).toHaveLength(1)
+  })
+  it('lets the pilot close obstacles at his own level, and a small altitude change does not bring them back', () => {
+    const m = closed(850, t('a', 900), t('b', 700))
+    expect(filterDismissedObstructions(m, groups(t('a', 900), t('b', 700)), 790, 1_000)).toEqual([])
+  })
+  it('re-arms a minute after the last obstacle', () => {
+    const m = closed(1000, t('a', 700))
+    filterDismissedObstructions(m, [], 1000, 61_000)
+    expect(filterDismissedObstructions(m, groups(t('a', 700)), 1000, 62_000)).toHaveLength(1)
   })
 })

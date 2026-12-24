@@ -16,12 +16,11 @@
  * (@open-vfr/shared/alertDismiss).
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { GpsPosition } from '../utils/gpsTypes'
 import { filterDismissed } from '@open-vfr/shared/alertDismiss'
 import type { RouteWaypoint } from '../utils/routeCalc'
-import { loadSafetyCountryGeojson } from '@open-vfr/shared/countryData'
-import { useSafetyCountries } from '../utils/countryData'
+import { useSafetyCountryData } from './useSafetyCountryData'
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const LATERAL_NM   = 1.0
@@ -66,7 +65,6 @@ export function useAirfieldProximity(
   alerts:  AirfieldProximityAlert[]
   dismiss: (key: string) => void
 } {
-  const [aerodromes, setAerodromes] = useState<AerodromeFeature[]>([])
   const [alerts,     setAlerts]     = useState<AirfieldProximityAlert[]>([])
 
   const dismissedRef = useRef<Map<string, number>>(new Map())
@@ -83,55 +81,49 @@ export function useAirfieldProximity(
 
   // ── Load aerodromes GeoJSON once ──────────────────────────────────────────
   // The safety set (route + position + home), not the countries in view: the alert concerns the aircraft, and panning
-  // the map must not reload and re-parse the data. A load for an earlier set that answers late is dropped.
-  const { key: countriesKey } = useSafetyCountries()
-  useEffect(() => {
-    let cancelled = false
-    loadSafetyCountryGeojson('aerodromes')
-      .then((fc: GeoJSON.FeatureCollection) => {
-        if (cancelled) return
-        const arr: AerodromeFeature[] = []
-        for (const f of fc.features) {
-          if (f.geometry.type !== 'Point') continue
-          const p        = f.properties as Record<string, unknown>
-          const icao     = String(p['icao'] ?? '')
-          const name     = String(p['name'] ?? '')
-          const elevFt   = Number(p['elevation_ft'] ?? 0)
-          const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates
-          const key = icao || name
-          if (!key) continue
-          // Pick primary frequency
-          const rawFreqs = p['frequencies']
-          const freqs: Array<{ service?: string; freq_mhz?: number }> =
-            Array.isArray(rawFreqs) ? rawFreqs
-            : typeof rawFreqs === 'string' ? JSON.parse(rawFreqs)
-            : []
-          const rawContacts = p['contacts']
-          const contacts: Array<{ type?: string; address?: string }> =
-            Array.isArray(rawContacts) ? rawContacts
-            : typeof rawContacts === 'string' ? JSON.parse(rawContacts)
-            : []
-          const PRIMARY_ORDER = ['TWR', 'AFIS', 'INFO', 'APP', 'GROUND', 'CTAF', 'UNICOM', 'RDO', 'RADIO']
-          let primaryFreq: string | null = null
-          for (const svc of PRIMARY_ORDER) {
-            const match = freqs.find(fq => fq.service === svc && fq.freq_mhz != null)
-            if (match) { primaryFreq = match.freq_mhz!.toFixed(3); break }
-          }
-          if (!primaryFreq && freqs.length > 0 && freqs[0].freq_mhz != null) {
-            primaryFreq = freqs[0].freq_mhz!.toFixed(3)
-          }
-          // Fallback: contacts[type=RADIO]
-          if (!primaryFreq) {
-            const rc = contacts.find(c => c.type === 'RADIO' && c.address)
-            if (rc) { const mhz = parseFloat(rc.address!); if (!isNaN(mhz)) primaryFreq = mhz.toFixed(3) }
-          }
-          arr.push({ key, icao, name, lat, lng, elevationFt: elevFt, primaryFreq })
-        }
-        setAerodromes(arr)
-      })
-      .catch(() => { /* offline-safe */ })
-    return () => { cancelled = true }
-  }, [countriesKey])
+  // the map must not reload and re-parse the data (useSafetyCountryData).
+  const { fc: dataFc } = useSafetyCountryData('aerodromes')
+  const aerodromes = useMemo<AerodromeFeature[]>(() => {
+    if (!dataFc) return []
+    const arr: AerodromeFeature[] = []
+    for (const f of dataFc.features) {
+      if (f.geometry.type !== 'Point') continue
+      const p        = f.properties as Record<string, unknown>
+      const icao     = String(p['icao'] ?? '')
+      const name     = String(p['name'] ?? '')
+      const elevFt   = Number(p['elevation_ft'] ?? 0)
+      const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates
+      const key = icao || name
+      if (!key) continue
+      // Pick primary frequency
+      const rawFreqs = p['frequencies']
+      const freqs: Array<{ service?: string; freq_mhz?: number }> =
+        Array.isArray(rawFreqs) ? rawFreqs
+        : typeof rawFreqs === 'string' ? JSON.parse(rawFreqs)
+        : []
+      const rawContacts = p['contacts']
+      const contacts: Array<{ type?: string; address?: string }> =
+        Array.isArray(rawContacts) ? rawContacts
+        : typeof rawContacts === 'string' ? JSON.parse(rawContacts)
+        : []
+      const PRIMARY_ORDER = ['TWR', 'AFIS', 'INFO', 'APP', 'GROUND', 'CTAF', 'UNICOM', 'RDO', 'RADIO']
+      let primaryFreq: string | null = null
+      for (const svc of PRIMARY_ORDER) {
+        const match = freqs.find(fq => fq.service === svc && fq.freq_mhz != null)
+        if (match) { primaryFreq = match.freq_mhz!.toFixed(3); break }
+      }
+      if (!primaryFreq && freqs.length > 0 && freqs[0].freq_mhz != null) {
+        primaryFreq = freqs[0].freq_mhz!.toFixed(3)
+      }
+      // Fallback: contacts[type=RADIO]
+      if (!primaryFreq) {
+        const rc = contacts.find(c => c.type === 'RADIO' && c.address)
+        if (rc) { const mhz = parseFloat(rc.address!); if (!isNaN(mhz)) primaryFreq = mhz.toFixed(3) }
+      }
+      arr.push({ key, icao, name, lat, lng, elevationFt: elevFt, primaryFreq })
+    }
+    return arr
+  }, [dataFc])
 
   // ── Evaluate on each position + route change ───────────────────────────────
   useEffect(() => {

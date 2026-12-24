@@ -13,15 +13,19 @@ import type { NotamItem } from './fetchNotam'
 import { notamTitle } from './notamQCode'
 import { notamSummary } from './preflightNotams'
 import type { PreflightWarning, WarningFix, WarningLevel } from './preflightWarnings'
+import { countryName } from './preflightPrompts'
+import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
+import { fmtUtcDayClock } from './notamValidity'
 import { formatNumber } from './formatNumber'
 import { isClasslessControlled } from './airspaceColors'
 
 /** Parameters per warning code. Numbers are raw values (rounding for display happens in the formatter, as before). */
 export interface WarningParamsByCode {
   'terrain-unavailable': { hasMsa: boolean }
-  'route-data-unavailable': { airspace: boolean; obstacles: boolean }
+  'route-data-unavailable': { airspace: boolean; obstacles: boolean; countries?: readonly string[] }
   'aerodromes-unavailable': Record<string, never>
   'notams-unavailable': { reason: string }
+  'notams-window': { fromMs: number; planned: boolean }
   'aircraft-profile-missing': Record<string, never>
   'aircraft-assistant-review': { review: AssistantReview }
   'route-assistant-review': { review: AssistantReview }
@@ -91,13 +95,20 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   }),
   'route-data-unavailable': p => {
     const what = [p.airspace && 'airspace', p.obstacles && 'obstacles and landmarks'].filter(Boolean).join(' and ')
+    const where = p.countries?.length ? ` for ${p.countries.map(countryName).join(', ')}` : ''
     return {
-      title: `Route data unavailable: ${what}`,
-      detail: `The ${what} file could not be loaded, so ${p.airspace ? 'airspace' : ''}${p.airspace && p.obstacles ? ' and ' : ''}${p.obstacles ? 'obstacle clearance' : ''} was not checked. Check the connection or download the area for offline use.`,
+      title: `Route data unavailable: ${what}${where}`,
+      detail: `The ${what} file${where} could not be loaded, so ${p.airspace ? 'airspace' : ''}${p.airspace && p.obstacles ? ' and ' : ''}${p.obstacles ? 'obstacle clearance' : ''} was not checked${where ? ' there' : ''}. Check the connection or download the area for offline use.`,
     }
   },
   'aerodromes-unavailable': () => ({ title: 'Aerodrome data unavailable', detail: 'Airfield proximity was not checked.' }),
   'notams-unavailable': p => ({ title: 'NOTAM restricted areas not checked', detail: p.reason }),
+  'notams-window': p => ({
+    title: p.planned ? 'NOTAM areas checked for the planned take-off' : 'NOTAM areas checked for now only',
+    detail: p.planned
+      ? `Restricted areas created by NOTAM were checked for the ${NOTAM_MAP_HORIZON_MS / 3_600_000} hours from ${fmtUtcDayClock(p.fromMs, Date.now())}. New NOTAMs can still come: check again before take-off.`
+      : `Restricted areas created by NOTAM were checked for the next ${NOTAM_MAP_HORIZON_MS / 3_600_000} hours. Flying later? Set the take-off time, and check again before take-off.`,
+  }),
   'aircraft-profile-missing': () => ({
     title: 'Aircraft not found',
     detail: 'This route was planned with an aircraft that is not in your account or on this device: it was deleted, or made on another device and never reached the server (that device\'s aircraft list says so). Fuel and weight & balance calculations are unavailable until you pick an aircraft.',

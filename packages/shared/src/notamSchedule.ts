@@ -110,14 +110,19 @@ const utcDay = (y: number, m: number, d: number) => Date.UTC(y, m, d)
 
 function parseSegments(norm: string, base: Date): { entries: Entry[]; ok: boolean } {
   const entries: Entry[] = []
-  const ctx: DateCtx = { year: base.getUTCFullYear(), month: base.getUTCMonth(), lastDay: 0 }
+  const ctx: DateCtx = { year: base.getUTCFullYear(), month: base.getUTCMonth(), lastDay: Math.max(0, base.getUTCDate() - 15) }   // a day far before the start is next month's: "01-05" from 31 DEC
   // selectors carried over to a following time-only segment ("DAILY 0600-1000, 1115-1600")
   let carry: { days: boolean[] | null; dates: Array<[number, number]> | null } = { days: null, dates: null }
 
+  // days without a time of their own belong to the next segment that has one ("MON, WED, FRI 0700-1600")
+  let waiting = null as { days: boolean[] | null; dates: Array<[number, number]> | null } | null
+
   for (const seg of norm.split(',').map(x => x.trim()).filter(Boolean)) {
-    let days: boolean[] | null = null
-    let dates: Array<[number, number]> | null = null
-    let sawSel = false, sawTime = false
+    let days: boolean[] | null = waiting?.days ?? null
+    let dates: Array<[number, number]> | null = waiting?.dates ?? null
+    let sawSel = waiting !== null, sawTime = false
+    waiting = null
+    const before = entries.length
     let any = false
     for (const tok of seg.split(' ')) {
       let m: RegExpExecArray | null
@@ -185,9 +190,11 @@ function parseSegments(norm: string, base: Date): { entries: Entry[]; ok: boolea
       return { entries, ok: false }
     }
     if (!any) continue
-    if (sawSel) carry = { days, dates }
+    if (sawSel && entries.length === before) waiting = { days, dates }
+    else if (sawSel) carry = { days, dates }
   }
-  return { entries, ok: entries.length > 0 }
+  // days left without any time: not understood
+  return { entries, ok: entries.length > 0 && waiting === null }
 }
 
 function parseExclusions(s: string, base: Date): { days: boolean[] | null; dates: Array<[number, number]> } | null {
@@ -227,6 +234,8 @@ const LEAD = new RegExp(
   String.raw`^((?:(?:DAILY|EVERY|${DOW.join('|')})(?:-(?:${DOW.join('|')}))?[ ,]+)*)(${TM}-${TM})(?![A-Z0-9])`,
 )
 
+const MORE = new RegExp(String.raw`^[\s,;/(]*(?:AND\b|LT\b|LMT\b|LOCAL\b|LCL\b|DAILY\b|(?:${DOW.join('|')})\b|${TM}-${TM})`)
+
 function parseLead(text: string, base: Date): NotamSchedule | null {
   const head = normalise(text.slice(0, 160))
   const m = LEAD.exec(head)
@@ -234,6 +243,8 @@ function parseLead(text: string, base: Date): NotamSchedule | null {
   // A bare time range with no day word is too easily something else
   // ("1200-1500FT ..."), require a day word or DAILY in front.
   if (!m[1] || !m[1].trim()) return null
+  // More of the schedule follows, or the times are local: only part of it was read, so it is not understood.
+  if (MORE.test(head.slice(m[0].length))) return null
   const s = parseD(`${m[1]!.replace(/,\s*(?=DAILY)/, ' ')} ${m[2]}`, base)
   if (!s) return null
   s.holidays = /\bEXCEPT?\b[^.]{0,40}\bHOLIDAYS?\b/.test(head)

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { zlibSync } from 'fflate'
-import { parseMef, mefFtAt, corridorMaxFt, MEF_NODATA } from './mefGrid'
+import { parseMef, mefFtAt, corridorMaxFt, cautiousGroundFt, MEF_NODATA } from './mefGrid'
 
 function make(codes: number[][], west = 12, north = 60.1, cell = 1 / 240, unitFt = 100): Uint8Array {
   const rows = codes.length, cols = codes[0].length
@@ -59,5 +59,16 @@ describe('corridorMaxFt', () => {
     expect(corridorMaxFt([], lat, 12.05, 5)).toBeNull()
     const other = parseMef(make(rows.map((r) => r.map(() => 40)), 12, 60 + n / 240))!
     expect(corridorMaxFt([g, other], lat, lngAt(10), 5)).toBe(4000)
+  })
+})
+
+describe('cautiousGroundFt', () => {
+  const cell = 1 / 240, at = [60.1 - 0.5 * cell, 12 + 0.5 * cell] as const
+  const g = parseMef(make([[121]]))!   // Grossglockner's cell: 12,100 ft
+  it('takes the grid where the smoothed model is far below it', () => expect(cautiousGroundFt(11549, [g], ...at)).toBe(12100))
+  it('keeps the model on ordinary slopes, above the grid and outside it', () => {
+    expect(cautiousGroundFt(11850, [g], ...at)).toBe(11850)
+    expect(cautiousGroundFt(12300, [g], ...at)).toBe(12300)
+    expect(cautiousGroundFt(1000, [g], 50, 10)).toBe(1000)
   })
 })

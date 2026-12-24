@@ -23,7 +23,7 @@ describe('fetchNotams', () => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ notams: [] }) }))
     vi.stubGlobal('fetch', fetchMock)
     await fetchNotams(' esms ', 'https://x')
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://x/api/notam?icao=ESMS')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://x/api/notam?icao=ESMS&ahead=48')
   })
 
   it('requests a real 4-letter ICAO', async () => {

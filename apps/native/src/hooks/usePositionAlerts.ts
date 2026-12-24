@@ -37,15 +37,16 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { GpsPosition } from '../utils/gpsTypes'
-import { buildObstructionPoints, obstructionTipFt, groupObstructionAlerts, obstructionAlertsSig, obstructionReachNm, obstructionThreatDistNm, obstructionRiskAltFt, OBSTRUCTION_VERTICAL_BUFFER_FT, type ObstructionPoint } from '@open-vfr/shared/obstructionPoints'
-import { filterDismissed } from '@open-vfr/shared/alertDismiss'
+import { buildObstructionPoints, obstructionTipFt, groupObstructionAlerts, dismissObstructionGroup, filterDismissedObstructions, obstructionAlertsSig, obstructionReachNm, obstructionThreatDistNm, obstructionRiskAltFt, OBSTRUCTION_VERTICAL_BUFFER_FT, type ObstructionMember, type ObstructionMute, type ObstructionPoint } from '@open-vfr/shared/obstructionPoints'
+import { missingCountriesOf } from '@open-vfr/shared/countryData'
+import { airspaceMuteKey, dismissAirspaceAlert, filterDismissed } from '@open-vfr/shared/alertDismiss'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
 import { updateClimbRate, type ClimbState } from '@open-vfr/shared/climbRate'
 import { onPlannedCourse } from '@open-vfr/shared/plannedCourse'
 import { airspaceSeverity, applyAirspaceLevel, DEFAULT_AIRSPACE_LEVELS, noticeWanted, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import { useMefGrids } from './useMefGrids'
 import type { RouteWaypoint } from '@open-vfr/shared/types'
-import { pointInPolygon } from '@open-vfr/shared/airspaceGeometry'
+import { anyPointInArea, pointInArea, pointsBox } from '@open-vfr/shared/airspaceGeometry'
 import { lookaheadPath, accuracyRing } from '@open-vfr/shared/lookahead'
 import { collapseSubAreas } from '@open-vfr/shared/subAreas'
 import { airspaceKeysOnRoute } from '@open-vfr/shared/voiceAlerts'
@@ -54,7 +55,7 @@ import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
 import { loadSafetyGeoJson } from '../utils/geoJsonCache'
 import { altitudeForLimit, effectiveLimitFt, effectiveCeilingFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
-import { corridorMaxFt } from '@open-vfr/shared/mefGrid'
+import { cautiousGroundFt, corridorMaxFt } from '@open-vfr/shared/mefGrid'
 
 // ── Airspace warnings config (useAirspaceWarnings) ─────────────────────────
 const LOOKAHEAD_MIN_SPEED = 60
@@ -91,6 +92,7 @@ export type ObstructionAlert = {
   estimated: boolean
   /** Obstacles of this kind in range (alerts are grouped per kind). */
   count: number
+  members: ObstructionMember[]
 }
 
 export type AirfieldProximityAlert = {
@@ -127,7 +129,7 @@ type AerodromeFeature = {
 // ── Data files, each cached per versioned URL (utils/tileDerived) and shared
 // with the other screens that read them. A new file version or another country
 // is a new URL and so a new load; the hook re-runs its loads on a data tick. ──
-const loadAirspace = createSafetyTileDerived('airspace', (fc): AirspaceFeature[] => {
+const loadAirspace = createSafetyTileDerived('airspace', (fc): { features: AirspaceFeature[]; complete: boolean } => {
   const arr: AirspaceFeature[] = []
   for (const f of fc.features) {
     const g = f.geometry
@@ -149,7 +151,8 @@ const loadAirspace = createSafetyTileDerived('airspace', (fc): AirspaceFeature[]
   }
   // Parent + lettered sub-areas (ESR121 / ESR121B) and adjoining siblings
   // (ESR121A + ESR121B) are one hazard: warn once. Merged areas are renamed.
-  return collapseSubAreas(arr).map(f => ({ ...f, key: `${f.name}::${f.cls}::${f.lower_ft}-${f.upper_ft}` }))
+  const features = collapseSubAreas(arr).map(f => ({ ...f, key: `${f.name}::${f.cls}::${f.lower_ft}-${f.upper_ft}` }))
+  return { features, complete: missingCountriesOf(fc).length === 0 }
 })
 
 const loadAerodromeFeatures = createSafetyTileDerived('aerodromes', (fc): AerodromeFeature[] => {
@@ -211,6 +214,9 @@ export type PositionAlerts = {
   dismissObstruction:     (key: string) => void
   dismissAirfield:        (key: string) => void
   clearAllNotifications:  () => void
+  /** A country's airspace / obstacle file is not loaded: the alerts are incomplete. */
+  airspaceMissing:  boolean
+  obstaclesMissing: boolean
 }
 
 export type AlertPosition = GpsPosition & {
@@ -220,6 +226,19 @@ export type AlertPosition = GpsPosition & {
   altQnhUncertain?: boolean
   /** Ground elevation (ft AMSL) under the aircraft, lifts AGL limits; absent → raw AGL value. */
   terrainFt?: number | null
+}
+
+const MISSING_AFTER_MS = 5_000
+
+/** True once `on` has held for `ms`. */
+function useLasting(on: boolean, ms: number): boolean {
+  const [lasting, setLasting] = useState(false)
+  useEffect(() => {
+    if (!on) { setLasting(false); return }
+    const timer = setTimeout(() => setLasting(true), ms)
+    return () => clearTimeout(timer)
+  }, [on, ms])
+  return lasting
 }
 
 export function usePositionAlerts(
@@ -232,10 +251,14 @@ export function usePositionAlerts(
   /** Per-category alert level (alert / info chip / ignore). */
   airspaceLevels: AirspaceAlertLevels = DEFAULT_AIRSPACE_LEVELS,
 ): PositionAlerts {
-  const airspaceFeatures  = useTileDerived(loadAirspace) ?? NO_AIRSPACE
+  const airspaceData      = useTileDerived(loadAirspace)
+  const airspaceFeatures  = airspaceData?.features ?? NO_AIRSPACE
   // Obstacles + landmarks; unknown heights use the per-kind estimate.
   const obstacleFc        = useTileDerived(loadObstacleFc)
   const landmarkFc        = useTileDerived(loadLandmarkFc)
+  // Only worth a line in the stack when it lasts: a normal load is over before MISSING_AFTER_MS.
+  const airspaceMissing   = useLasting(!airspaceData?.complete, MISSING_AFTER_MS)
+  const obstaclesMissing  = useLasting(!obstacleFc || missingCountriesOf(obstacleFc).length > 0, MISSING_AFTER_MS)
   const mefGrids                                  = useMefGrids()
   const obstacleFeatures = useMemo<ObstaclePoint[]>(() => buildObstructionPoints(obstacleFc, landmarkFc, mefGrids), [obstacleFc, landmarkFc, mefGrids])
   const aerodromeFeatures = useTileDerived(loadAerodromeFeatures) ?? NO_AERODROMES
@@ -246,7 +269,10 @@ export function usePositionAlerts(
   const [airspaceNotifications, setAirspaceNotifications] = useState<AirspaceNotification[]>([])
 
   const airspaceDismissedRef    = useRef<Map<string, number>>(new Map())
-  const obstructionDismissedRef = useRef<Map<string, number>>(new Map())
+  const obstructionDismissedRef = useRef<Map<string, ObstructionMute>>(new Map())
+  // What the cards last showed: closing one mutes that situation (see alertDismiss, filterDismissedObstructions).
+  const airspaceShownRef        = useRef<AirspaceAlert[]>([])
+  const obstructionShownRef     = useRef<{ groups: ObstructionAlert[]; altFt: number | null }>({ groups: [], altFt: null })
   const airfieldDismissedRef    = useRef<Map<string, number>>(new Map())
   const prevAltRef              = useRef<ClimbState | null>(null)
   const obsClimbRef             = useRef<ClimbState | null>(null)
@@ -307,7 +333,9 @@ export function usePositionAlerts(
     const loLim = (f: AirspaceFeature) => effectiveLimitFt(f.lower, f.lower_ft, terrainFt)
     // AGL ceiling with unknown terrain: lifted by the highest terrain within 1 NM (MEF grid), never the raw value (that errs late).
     const terrainMaxFt = terrainFt == null ? corridorMaxFt(mefGrids, lat, lng, 1) : null
-    const hiLim = (f: AirspaceFeature) => effectiveCeilingFt(f.upper, f.upper_ft, terrainFt, terrainMaxFt)
+    // The elevation model is low at summits: a ceiling above ground is lifted by the cautious value, a floor never.
+    const ceilingTerrainFt = terrainFt == null ? null : cautiousGroundFt(terrainFt, mefGrids, lat, lng)
+    const hiLim = (f: AirspaceFeature) => effectiveCeilingFt(f.upper, f.upper_ft, ceilingTerrainFt, terrainMaxFt)
     // Extra closure buffer when the own altitude is not in the limit's reference.
     const loBuf = (f: AirspaceFeature) => verticalFt + limitMarginFt(f.lower, ownAlt)
     const hiBuf = (f: AirspaceFeature) => verticalFt + limitMarginFt(f.upper, ownAlt)
@@ -325,6 +353,8 @@ export function usePositionAlerts(
       // the fix -- see @open-vfr/shared/lookahead for why both.
       const ahead = [...lookaheadPath(lat, lng, trackDeg, lookDistNm), ...accuracyRing(lat, lng, accuracy)]
 
+      const aheadBox = pointsBox(ahead)
+
       const found: AirspaceAlert[] = []
       for (const f of airspaceFeatures) {
         const altLo = loAlt(f), altHi = hiAlt(f)
@@ -333,16 +363,15 @@ export function usePositionAlerts(
         const altInBand = noAltitude || insideBand(altLo, altHi, lowerFt, upperFt, insideRef.current.has(f.key))
         if (altInBand) {
           const key = f.key
-          const insideCurrent = pointInPolygon(lat, lng, f.geometry)
-          const insideAhead   = !insideCurrent && ahead.some(p => pointInPolygon(p.lat, p.lng, f.geometry))
+          const insideCurrent = pointInArea(lat, lng, f.geometry)
+          const insideAhead   = !insideCurrent && anyPointInArea(ahead, aheadBox, f.geometry)
           if (!insideCurrent && !insideAhead) continue
           found.push({ key, name: f.name, cls: f.cls, type: f.type,
             lower: f.lower, upper: f.upper, lower_ft: f.lower_ft, upper_ft: f.upper_ft,
             severity: airspaceSeverity(f.cls), inside: insideCurrent })
           continue
         }
-        const horizMatch = pointInPolygon(lat, lng, f.geometry) ||
-          ahead.some(p => pointInPolygon(p.lat, p.lng, f.geometry))
+        const horizMatch = pointInArea(lat, lng, f.geometry) || anyPointInArea(ahead, aheadBox, f.geometry)
         if (!horizMatch) continue
         if (altLo < lowerFt) {
           const buf = loBuf(f)
@@ -377,7 +406,8 @@ export function usePositionAlerts(
       })
       const onCourse = suppressOnCourse && onPlannedCourse({ lat, lng, trackDeg, speedKts }, routeWaypoints)
       const candidates = onCourse ? classFiltered.filter(a => a.severity === 'red') : classFiltered
-      const shown = filterDismissed(airspaceDismissedRef.current, candidates, now)
+      const shown = filterDismissed(airspaceDismissedRef.current, candidates, now, undefined, airspaceMuteKey)
+      airspaceShownRef.current = shown
       shown.sort((a, b) => {
         if (a.inside !== b.inside) return a.inside ? -1 : 1
         const sv = { red: 0, yellow: 1, blue: 2 }
@@ -398,7 +428,7 @@ export function usePositionAlerts(
       for (const f of airspaceFeatures) {
         if (!noticeWanted(f.cls, f.type, airspaceLevels)) continue
         if (!noAltitude && !insideBand(loAlt(f), hiAlt(f), loLim(f), hiLim(f), prevInside.has(f.key))) continue
-        if (pointInPolygon(lat, lng, f.geometry)) current.add(f.key)
+        if (pointInArea(lat, lng, f.geometry)) current.add(f.key)
       }
       if (!notifInitializedRef.current) {
         insideRef.current = current
@@ -449,14 +479,15 @@ export function usePositionAlerts(
         const distNm = obstructionThreatDistNm(own, obs)
         if (distNm == null) continue
         const tipFt = obstructionTipFt(obs, terrainFt)
-        if (tipFt == null) continue
         if (!noAltitude && obstructionRiskAltFt(altFt, climbRateFpm, distNm, speedKts) > tipFt + OBSTRUCTION_VERTICAL_BUFFER_FT) continue
         found.push({ key: obs.key, kind: obs.kind, name: obs.name || obs.kind.replace('_', ' '),
-          elevationFt: obs.groundKnown ? obs.elevFt : Math.round(terrainFt ?? 0), tipFt, estimated: obs.estimated, distNm, count: 1 })
+          elevationFt: obs.groundKnown ? obs.elevFt : Math.round(terrainFt ?? 0), tipFt, estimated: obs.estimated, distNm, count: 1, members: [] })
       }
-      // One alert per kind; dismissing silences the kind for a while.
-      const grouped = filterDismissed(obstructionDismissedRef.current, groupObstructionAlerts(found), now)
+      // One alert per kind; closing it covers the obstacles it showed, not every later one of the kind.
+      const alertAltFt = noAltitude ? null : altFt
+      const grouped = filterDismissedObstructions(obstructionDismissedRef.current, groupObstructionAlerts(found), alertAltFt, now)
         .slice(0, OBS_MAX_ALERTS)
+      obstructionShownRef.current = { groups: grouped, altFt: alertAltFt }
       const sig = obstructionAlertsSig(grouped)
       if (sig !== obstructionSigRef.current) {
         obstructionSigRef.current = sig
@@ -502,11 +533,13 @@ export function usePositionAlerts(
   }, [position, airspaceFeatures, obstacleFeatures, aerodromeFeatures, routeWaypoints, lookaheadMin, verticalFt, suppressOnCourse, airspaceLevels, mefGrids])
 
   const dismissAirspace = useCallback((key: string) => {
-    airspaceDismissedRef.current.set(key, Date.now())
+    dismissAirspaceAlert(airspaceDismissedRef.current, key, airspaceShownRef.current.some(a => a.key === key && a.inside), Date.now())
     setAirspaceAlerts(prev => prev.filter(a => a.key !== key))
   }, [])
   const dismissObstruction = useCallback((key: string) => {
-    obstructionDismissedRef.current.set(key, Date.now())
+    const { groups, altFt } = obstructionShownRef.current
+    const group = groups.find(g => g.key === key)
+    if (group) dismissObstructionGroup(obstructionDismissedRef.current, group, altFt, Date.now())
     setObstructionAlerts(prev => prev.filter(a => a.key !== key))
   }, [])
   const dismissAirfield = useCallback((key: string) => {
@@ -518,6 +551,7 @@ export function usePositionAlerts(
   return {
     airspaceAlerts, obstructionAlerts, airfieldAlerts, airspaceNotifications,
     dismissAirspace, dismissObstruction, dismissAirfield, clearAllNotifications,
+    airspaceMissing, obstaclesMissing,
   }
 }
 
@@ -535,7 +569,7 @@ export function useRouteAirspaceKeys(
   legAltFt: readonly number[],
   enabled: boolean,
 ): ReadonlySet<string> {
-  const features = useTileDerived(loadAirspace, enabled)
+  const features = useTileDerived(loadAirspace, enabled)?.features
   const altSig = legAltFt.join(',')
   const route = useMemo(() => ({ waypoints, legAltFt }), [waypoints, altSig]) // eslint-disable-line react-hooks/exhaustive-deps
   const settled = useSettled(route, ROUTE_SETTLE_MS, !enabled)

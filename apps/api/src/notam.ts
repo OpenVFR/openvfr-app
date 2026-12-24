@@ -589,6 +589,8 @@ let _lastMilitaryPullAt: string | null = null // ISO timestamp of last successfu
 // unboundedly as NOTAMs get superseded/cancelled over time, while still
 // tolerant of minor clock skew vs. NMS's own timestamps.
 const PRUNE_GRACE_MS = 24 * 60 * 60 * 1000
+/** How long a NOTAM with an estimated end is still given out after that estimate, unless cancelled. */
+const EST_KEEP_MS = 7 * 24 * 60 * 60 * 1000
 
 // Max age of the persisted delta cursor when polls bring no changes -- see
 // pollOnce(). A restart within this window re-reads at most this much delta.
@@ -705,7 +707,7 @@ function pruneCache(): number {
   for (const [icao, byId] of _cache) {
     for (const [id, n] of byId) {
       const cancelled = n.cancelationDate && Date.parse(n.cancelationDate) <= cutoff
-      const expired   = n.effectiveEnd && Date.parse(n.effectiveEnd) < cutoff
+      const expired   = n.effectiveEnd && Date.parse(n.effectiveEnd) < cutoff - (icaoFieldsFor(n)?.estimated ? EST_KEEP_MS : 0)
       if (cancelled || expired) { byId.delete(id); removed++ }
     }
     if (byId.size === 0) _cache.delete(icao)
@@ -961,7 +963,7 @@ export function stopNotamPoller(): void {
 /**
  * Read-only cache lookup for /api/notam?icao=. No network call, no
  * rate limiting needed here — the poller above is the only NMS-API client.
- * Filters to currently-active NOTAMs (not expired, not cancelled).
+ * Filters to currently-active NOTAMs (not expired, not cancelled), plus the ones about to start when `at` asks for them.
  */
 function activeNotamsFor(icao: string, at?: NotamAt): NotamItem[] {
   const byId = _cache.get(icao)
@@ -972,16 +974,29 @@ function activeNotamsFor(icao: string, at?: NotamAt): NotamItem[] {
  * A time to look at instead of now: NOTAMs in force at any moment from `ms - windowMs`
  * to `ms + windowMs` (a briefing for a departure later on needs the NOTAMs that start before it).
  */
-export interface NotamAt { ms: number; windowMs?: number }
+export interface NotamAt { ms: number; windowMs?: number; /** Also those that start up to this long after the window. */ aheadMs?: number }
+
+/** Furthest ahead a client may ask for NOTAMs that have not started. */
+export const NOTAM_MAX_AHEAD_H = 72
+
+/** `?ahead=<hours>`: NOTAMs in force now plus those starting within that many hours. Absent or unusable: only those in
+ *  force now, as clients up to 0.25.0 expect (they would draw and alert an area that has not started). */
+export function notamAheadAt(ahead: string | undefined, now: number = Date.now()): NotamAt | undefined {
+  const h = Number(ahead)
+  return ahead && Number.isFinite(h) && h > 0 ? { ms: now, aheadMs: Math.min(h, NOTAM_MAX_AHEAD_H) * 3_600_000 } : undefined
+}
 
 /** Raw cache records -> client NotamItems in force now (or at `at`). */
 function activeItems(raw: Iterable<NmsNotam>, at?: NotamAt): NotamItem[] {
   const from = (at?.ms ?? Date.now()) - (at?.windowMs ?? 0)
-  const to = (at?.ms ?? Date.now()) + (at?.windowMs ?? 0)
+  const to = (at?.ms ?? Date.now()) + (at?.windowMs ?? 0) + (at?.aheadMs ?? 0)
   const notams: NotamItem[] = []
   for (const n of raw) {
     if (n.cancelationDate && Date.parse(n.cancelationDate) <= from) continue
-    if (n.effectiveEnd && Date.parse(n.effectiveEnd) < from) continue
+    // An estimated end (C "EST") is no end: the NOTAM stands until it is replaced or cancelled. Only for clients that ask
+    // for the NOTAMs ahead (after 0.25.0): older ones would show it as ended.
+    const keepEst = at?.aheadMs !== undefined && icaoFieldsFor(n)?.estimated === true
+    if (n.effectiveEnd && Date.parse(n.effectiveEnd) < from - (keepEst ? EST_KEEP_MS : 0)) continue
     if (n.effectiveStart && Date.parse(n.effectiveStart) > to) continue
     const radiusNm = n.radius !== undefined ? Number(n.radius) : NaN
     const text = (n.text ?? '').replace(/\r\n/g, '\n').trim()

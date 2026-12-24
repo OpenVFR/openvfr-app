@@ -179,7 +179,11 @@ export function useGoFlying(routeWaypoints: RouteWaypoint[]): UseGoFlyingReturn 
       (pos) => {
         lastFixAtRef.current = Date.now()
         setGpsLost(false)
-        setPosition(gpsFixToPosition(pos.coords, gpsAltitudeReference()))
+        // A fix without a heading keeps the last one: 0 would point the look-ahead alerts north.
+        setPosition(prev => {
+          const next = gpsFixToPosition(pos.coords, gpsAltitudeReference())
+          return !finite(pos.coords.heading) && prev ? { ...next, trackDeg: prev.trackDeg } : next
+        })
       },
       (err) => {
         // A timeout or a missing fix is transient (tunnel, hangar, a moment of poor sky): the watch keeps

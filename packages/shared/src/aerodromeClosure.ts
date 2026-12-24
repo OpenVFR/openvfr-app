@@ -104,12 +104,13 @@ export function aerodromeClosure(
 function classify(
   n: NotamItem, ad: { lat: number; lon: number }, nowMs: number,
 ): AerodromeClosure | null {
-  const v = notamValidity(n.effective, n.expires, nowMs)
+  const v = notamValidity(n.effective, n.expires, nowMs, !!n.icao?.estimated)
   if (v.state === 'ended') return null
   const partial = isPartial(n.text)
   const estimated = !!n.icao?.estimated
   const endMs = n.expires ? Date.parse(n.expires) : NaN
-  const end = Number.isNaN(endMs) ? null : endMs
+  // past an estimated end: still closed, until when is not known
+  const end = Number.isNaN(endMs) || (estimated && endMs <= nowMs) ? null : endMs
   const startMs = n.effective ? Date.parse(n.effective) : NaN
   const base = { partial, notam: n, estimated }
 

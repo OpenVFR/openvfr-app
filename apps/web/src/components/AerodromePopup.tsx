@@ -1,3 +1,4 @@
+import { parseDecimal } from '@open-vfr/shared/parseDecimal'
 import { pprBadge, pprExplain, pprModeOf } from '@open-vfr/shared/pprMode'
 import { aerodromeActivityBadges, isOsmStrip, OSM_STRIP_NOTE } from '@open-vfr/shared/aerodromeSymbol'
 import { aerodromeFuelLabel } from '@open-vfr/shared/fuelTypes'
@@ -20,6 +21,8 @@ import { visTone, ceilingTone, windTone, fmtVis, fmtWind, fmtObsAge, staleWindIn
 import TafTimeline from './TafTimeline'
 import CloudProfile from './CloudProfile'
 import { fmtNotamDate, NotamNoIcaoError, type NotamItem } from '../utils/fetchNotam'
+import { NOTAM_AHEAD_H } from '@open-vfr/shared/fetchNotam'
+import { notamStatus, notInForceNote } from '@open-vfr/shared/notamValidity'
 import { fetchAerodromeNotamsState, fmtListAge, type NotamAvailability } from '@open-vfr/shared/notamAvailability'
 import NotamUnavailableNote from './NotamUnavailableNote'
 import { filterNotamsNearRoute, filterAndSortNotamsNearRoute, DEFAULT_ROUTE_NOTAM_BUFFER_NM, DEFAULT_VICINITY_NOTAM_NM, type RoutePoint } from '@open-vfr/shared/notamRouteFilter'
@@ -643,8 +646,8 @@ export default function AerodromePopup({
   }
 
   const elevFt = p.elevation_ft ?? 0
-  const oat    = parseFloat(oatStr)
-  const qnh    = parseFloat(qnhStr)
+  const oat    = parseDecimal(oatStr)
+  const qnh    = parseDecimal(qnhStr)
 
   // Pressure altitude (ft) from QNH
   const pressAltFt = !isNaN(qnh) && qnh > 0
@@ -1449,7 +1452,7 @@ export default function AerodromePopup({
             {notamError && <div className={css.wxState}>{notamError}</div>}
             <NotamUnavailableNote {...notamAvail} onRetry={retryNotams} retrying={notamLoading} />
             {!notamLoading && !notamError && !notamsUnavailable && ownRel.kept.length === 0 && (
-              <div className={css.wxState}>No active NOTAMs</div>
+              <div className={css.wxState}>No NOTAMs now or in the next {NOTAM_AHEAD_H} h</div>
             )}
             {triaged.rows.map((r) => {
               const { n } = r
@@ -1458,6 +1461,7 @@ export default function AerodromePopup({
               const expanded = expandedNotams.has(n.nmsId)
               const eff  = fmtNotamDate(n.effective)
               const exp  = fmtNotamDate(n.expires)
+              const notNow = notInForceNote(notamStatus(n, minute * 60_000))
               return (
                 <div key={n.nmsId} className={`${css.notamItem} ${r.read || r.hidden ? css.notamRead : ''}`}>
                   <button
@@ -1467,6 +1471,7 @@ export default function AerodromePopup({
                   >
                     <span className={css.notamId}>{notamTitle(n)}</span>
                     {isNewNotam(n) && <span className={css.notamNew}>NEW</span>}
+                    {notNow && <span className={css.notamNotNow}>{notNow}</span>}
                     {eff && <span className={css.notamPeriod}>{eff}{exp ? ` – ${exp}` : ''}</span>}
                     <span className={css.notamChevron}>{expanded ? <IconChevronUp size={14} aria-hidden="true" /> : <IconChevronDown size={14} aria-hidden="true" />}</span>
                   </button>

@@ -12,6 +12,9 @@
  * Waypoints are added from MapScreen (long-press or tap on feature).
  */
 
+import { groundSpeedKts } from '@open-vfr/shared/routeCalc'
+import { parseDecimal, parseDegrees } from '@open-vfr/shared/parseDecimal'
+import { fmtUtcDayClock } from '@open-vfr/shared/notamValidity'
 import React, { useMemo, useState, useEffect } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
@@ -85,13 +88,6 @@ function wcaDeg(trackDeg: number, windDir: number, windSpd: number, tas: number)
   if (windSpd <= 0 || tas <= 0) return 0
   const wAngle = (windDir - trackDeg + 180) % 360 - 180  // cross-wind component angle
   return Math.asin(Math.min(1, (windSpd * Math.sin(wAngle * Math.PI / 180)) / tas)) * 180 / Math.PI
-}
-
-function gsKts(trackDeg: number, windDir: number, windSpd: number, tas: number): number {
-  if (windSpd <= 0 || tas <= 0) return tas
-  const wAngle = (windDir - trackDeg) * Math.PI / 180
-  const headwind = windSpd * Math.cos(wAngle)
-  return Math.max(1, tas - headwind)
 }
 
 // ── GPX export ───────────────────────────────────────────────────────────
@@ -450,7 +446,7 @@ export function PlanScreen() {
     setWindSpd(wind ? String(Math.round(ktsToDisplay(wind.speedKts, units.speed))) : '')
   }, [wind?.dirDeg, wind?.speedKts, units.speed]) // eslint-disable-line react-hooks/exhaustive-deps
   function commitWind() {
-    const d = parseFloat(windDir); const s = parseFloat(windSpd)
+    const d = parseDecimal(windDir); const s = parseDecimal(windSpd)
     if (!isNaN(d) && !isNaN(s) && s >= 0) setGlobalWind({ dirDeg: ((Math.round(d) % 360) + 360) % 360, speedKts: displayToKts(s, units.speed) })
     else if (windDir.trim() === '' && windSpd.trim() === '') setGlobalWind(null)
   }
@@ -476,6 +472,8 @@ export function PlanScreen() {
     if (takeoffMins == null) { setTakeoffTime(null); return }
     const d = new Date()
     d.setUTCHours(Math.floor(takeoffMins / 60), takeoffMins % 60, 0, 0)
+    // A time more than an hour ago is tomorrow's: planned in the evening, 08:00 stored as today gave this morning's wind.
+    if (d.getTime() < Date.now() - 3_600_000) d.setUTCDate(d.getUTCDate() + 1)
     setTakeoffTime(d)
   }
 
@@ -515,11 +513,11 @@ export function PlanScreen() {
   }
   function saveLegProps(i: number) {
     const next: LegOverride = {}
-    const alt = parseFloat(ovrAlt); if (!isNaN(alt)) next.altFt = alt
-    const spd = parseFloat(ovrSpd); if (!isNaN(spd)) next.speedKts = displayToKts(spd, units.speed)
+    const alt = parseDecimal(ovrAlt); if (!isNaN(alt)) next.altFt = alt
+    const spd = parseDecimal(ovrSpd); if (!isNaN(spd)) next.speedKts = displayToKts(spd, units.speed)
     // Auto wind (forecast/global) is never frozen into the leg — only a manual entry is saved.
-    const wd  = ovrWindMode === 'manual' ? parseFloat(ovrWDir) : NaN; if (!isNaN(wd)) next.windDir = ((Math.round(wd) % 360) + 360) % 360
-    const ws  = ovrWindMode === 'manual' ? parseFloat(ovrWSpd) : NaN; if (!isNaN(ws)) next.windSpd = displayToKts(ws, units.speed)
+    const wd  = ovrWindMode === 'manual' ? parseDecimal(ovrWDir) : NaN; if (!isNaN(wd)) next.windDir = ((Math.round(wd) % 360) + 360) % 360
+    const ws  = ovrWindMode === 'manual' ? parseDecimal(ovrWSpd) : NaN; if (!isNaN(ws)) next.windSpd = displayToKts(ws, units.speed)
     setLegOverride(i, next)
     setActiveLeg(null)
   }
@@ -577,7 +575,7 @@ export function PlanScreen() {
       const effSpd  = ovr?.windSpd  ?? wind?.speedKts ?? fw?.speedKts
       const hasWind = effDir != null && effSpd != null && effSpd > 0
       const wca     = hasWind ? wcaDeg(trueHdg, effDir!, effSpd!, tas) : 0
-      const gs      = hasWind ? gsKts(trueHdg, effDir!, effSpd!, tas) : tas
+      const gs      = hasWind ? groundSpeedKts(tas, trueHdg, { dirDeg: effDir!, speedKts: effSpd! }) : tas
       const eteMins = gs > 0 ? (distNm / gs) * 60 : null
       return { from, to, distNm, magHdg, wca, gs, tas, eteMins, index: i, altFt: ovr?.altFt }
     })
@@ -633,6 +631,7 @@ export function PlanScreen() {
     surfaceWinds,
     surfaceTempsC,
     routeReview,
+    takeoffTime,
   })
   // Projected onto the route the warnings were computed for, not the live one.
   const showWarningOnMap = (w: { focusNm?: number }) => {
@@ -704,8 +703,9 @@ export function PlanScreen() {
   }
 
   const handleSaveWaypoint = () => {
-    const lat = parseFloat(wpLat); const lng = parseFloat(wpLng)
-    if (isNaN(lat) || isNaN(lng) || !wpName.trim()) return
+    const lat = parseDegrees(wpLat, 90), lng = parseDegrees(wpLng, 180)
+    if (lat == null || lng == null) { Alert.alert('Position not understood', 'Latitude and longitude in decimal degrees, e.g. 59.3544 and 17.9417.'); return }
+    if (!wpName.trim()) return
     saveWaypoint({
       id:        Crypto.randomUUID(),
       name:      wpName.trim(),
@@ -939,6 +939,9 @@ export function PlanScreen() {
                 keyboardType="numeric"
                 maxLength={5}
               />
+              {takeoffTime && (
+                <Text style={styles.inputLabel}>{fmtUtcDayClock(takeoffTime.getTime(), Date.now())}{takeoffTime.getTime() < Date.now() ? ' (past)' : ''}</Text>
+              )}
             </View>
 
             {/* Alternate destination */}
@@ -1053,7 +1056,7 @@ export function PlanScreen() {
                     <TextInput style={styles.numberInput} value={ovrWSpd} onChangeText={(t) => { setOvrWindMode('manual'); setOvrWSpd(t) }} placeholder={`Wind ${speedLabel(units.speed)}`} placeholderTextColor={theme.textFaint} keyboardType="numeric" />
                   </View>
                   {(legMsa[index] ?? 0) > 0 && (() => {
-                    const planned = parseFloat(ovrAlt)
+                    const planned = parseDecimal(ovrAlt)
                     const alt = isNaN(planned) ? cruiseAltFt : planned
                     const below = msaSpans[index] != null && legMsaApplies(msaSpans[index], msaTotalNm) && alt < legMsa[index]
                     return (

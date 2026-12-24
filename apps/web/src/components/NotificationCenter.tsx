@@ -18,7 +18,7 @@ import { useUnits } from '../db/useSettings'
 import { airspaceLimitLabel } from '@open-vfr/shared/units'
 import { useEffect, useState } from 'react'
 import { summarizeObstructionAlerts, obstructionSummaryText, obstructionDistLabel } from '@open-vfr/shared/obstructionPoints'
-import { airspaceGroupLines, alertCardBudget, layoutAlertStack, GPS_STATE_TEXT, type AlertTier, type GpsState } from '@open-vfr/shared/alertStack'
+import { airspaceGroupLines, alertCardBudget, layoutAlertStack, GPS_STATE_TEXT, missingAlertDataText, type AlertTier, type GpsState, type MissingAlertData } from '@open-vfr/shared/alertStack'
 import { summarizeAirspaceAlerts } from '@open-vfr/shared/airspaceAlertSummary'
 import type { StableTiming } from '@open-vfr/shared/alertStability'
 import { useStableItems } from '../hooks/useStableItems'
@@ -72,6 +72,8 @@ function withPolicy(item: Item): Item & { tier: AlertTier } {
 const AUTO_DISMISS_MS = 30_000
 const PLANNING_NOTICE_MS = 10_000
 
+const NO_MISSING: readonly MissingAlertData[] = []
+
 interface Props {
   airspaceAlerts:        AirspaceAlert[]
   onDismissAirspace:     (key: string) => void
@@ -92,6 +94,8 @@ interface Props {
   onDismissPlanning?:    () => void
   /** The position source is not good: shown as the first line of the stack. */
   gpsState?:             GpsState | null
+  /** Data the alerts lack: also a line of its own, above the cards. */
+  missingData?:          readonly MissingAlertData[]
 }
 
 export function NotificationCenter({
@@ -103,7 +107,7 @@ export function NotificationCenter({
   notamNotifications = [],
   ceilingMsg,
   reminderNote, onDismissReminder,
-  planningNotice, onDismissPlanning, gpsState = null,
+  planningNotice, onDismissPlanning, gpsState = null, missingData = NO_MISSING,
 }: Props) {
   const [units] = useUnits()
   const limits = (lower: string, upper: string) => `${airspaceLimitLabel(lower, units)} – ${airspaceLimitLabel(upper, units)}`
@@ -317,7 +321,8 @@ export function NotificationCenter({
   const [historyOpen, setHistoryOpen] = useState(false)
   // The pill that toggles the list is gone with an empty history: do not leave the list open to reappear later.
   useEffect(() => { if (history.length === 0) setHistoryOpen(false) }, [history.length])
-  if (stable.length === 0 && history.length === 0 && !gpsState) return null
+  const missingText = missingAlertDataText(missingData)
+  if (stable.length === 0 && history.length === 0 && !gpsState && !missingText) return null
   const dismissOf = (item: Item) => item.onDismiss && (() => { forget(item.key); item.onDismiss?.() })
 
   return (
@@ -332,6 +337,12 @@ export function NotificationCenter({
         <div className={`${css.chip} ${css.statusLine}`} data-gps-state={gpsState}>
           <span className={css.chipBadge}>{'\u26a0'} GPS</span>
           <span className={css.chipTitle}>{GPS_STATE_TEXT[gpsState].title}: {GPS_STATE_TEXT[gpsState].detail}</span>
+        </div>
+      )}
+      {missingText && (
+        <div className={`${css.chip} ${css.statusLine}`} data-missing-data>
+          <span className={css.chipBadge}>{'\u26a0'} DATA</span>
+          <span className={css.chipTitle}>{missingText}</span>
         </div>
       )}
       {cards.map(item => (

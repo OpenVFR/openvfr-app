@@ -531,11 +531,16 @@ async function downloadOnce(url: string, dest: File, opts: {
   let last = Date.now()
   let stalled = false
   let paused = false
+  // A ranged download (a Low / Medium map level) cannot be resumed: the native side adds its own Range header to ours, and
+  // the tile host answers 400 to two. It is cancelled in the background and started again on return.
+  const ranged = Object.keys(opts.headers ?? {}).some(h => h.toLowerCase() === 'range')
+  let restart = false
   // Timers are frozen in the background: on return the idle time would look like a stall. Start counting afresh.
   // Android kills the transfer's network in the background: pause it (keeps the bytes so far) and resume on return.
   // iOS keeps a native background session running, nothing to do there.
   const appSub = AppState.addEventListener('change', s => {
     if (s === 'active') last = Date.now()
+    else if (Platform.OS === 'android' && ranged) { paused = true; restart = true; try { task.cancel() } catch { /* already over */ } }
     else if (Platform.OS === 'android') { paused = true; try { task.pause() } catch { /* not active */ } }
   })
   const task = File.createDownloadTask(url, dest, {
@@ -552,16 +557,22 @@ async function downloadOnce(url: string, dest: File, opts: {
   const httpStatus = (): number | null => {
     try { return task.response?.status ?? null } catch { return null }
   }
+  const startAgain = async (): Promise<void> => {
+    await waitForForeground()
+    try { if (dest.exists) dest.delete() } catch { /* the new task overwrites it */ }
+    return downloadOnce(url, dest, opts)
+  }
   try {
     let res = await task.downloadAsync()
     // null: paused (app in the background). Continue from the bytes already received once it is active again.
-    while (res === null) {
+    while (res === null && !restart) {
       await waitForForeground()
       last = Date.now()
       paused = false
       res = await task.resumeAsync()
     }
   } catch (err) {
+    if (restart) return await startAgain()
     // the watchdog's cancel makes downloadAsync reject: say so, not just "cancelled"
     if (stalled) throw stalledError(err)
     const status = httpStatus()
@@ -571,6 +582,7 @@ async function downloadOnce(url: string, dest: File, opts: {
     clearInterval(watchdog)
     appSub.remove()
   }
+  if (restart && httpStatus() === null) return startAgain()
   if (stalled) throw stalledError()
   const status = httpStatus()
   if (status != null && (status < 200 || status >= 300)) throw new Error(`${opts.label} failed: HTTP ${status}`)

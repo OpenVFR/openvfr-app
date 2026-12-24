@@ -32,3 +32,16 @@ describe('traffic labels', () => {
     expect(trafficNetworkLabel('opensky')).toBe('OpenSky Network')
   })
 })
+
+import { isOwnTraffic, trafficUrgency } from './trafficState'
+it('traffic is judged by distance alone when own altitude is unknown', () => {
+  expect(trafficUrgency(0.5, null)).toBe(3)
+  expect(trafficUrgency(0.5, 3000)).toBe(0)
+  expect(trafficUrgency(1.5, 900)).toBe(2)
+})
+it('knows the own aircraft by its address or its registration', () => {
+  expect(isOwnTraffic({ icao24: '4ab123', callsign: null }, { modeSHex: '4AB123' })).toBe(true)
+  expect(isOwnTraffic({ icao24: 'ffffff', callsign: 'SEABC ' }, { registration: 'SE-ABC' })).toBe(true)
+  expect(isOwnTraffic({ icao24: 'ffffff', callsign: 'SEABD' }, { registration: 'SE-ABC', modeSHex: '' })).toBe(false)
+  expect(isOwnTraffic({ icao24: 'ffffff', callsign: null }, { registration: '' })).toBe(false)
+})

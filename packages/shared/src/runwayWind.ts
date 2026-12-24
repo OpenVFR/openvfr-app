@@ -22,6 +22,7 @@
 
 import { classifyCrosswindSeverity, type CrosswindSeverity } from './windRelative'
 import type { ParsedWind } from './fetchWx'
+import { bearingDeg, distanceNm } from './routeCalc'
 
 export interface RunwayThresholdInput {
   designator: string
@@ -30,6 +31,9 @@ export interface RunwayThresholdInput {
   /** True bearing, degrees -- used as a fallback when `mag_brg` is the data
    *  pipeline's "not yet computed" placeholder (see effectiveMagBrg below). */
   true_brg?: number | null
+  /** Threshold position, when surveyed: with the other end's it gives the direction exactly. */
+  lat?: number | null
+  lon?: number | null
 }
 
 /**
@@ -66,10 +70,43 @@ export interface RunwayWindEnd {
   favored: boolean
 }
 
-/** Bearing to compare a TRUE wind direction with: the true bearing, else the (non-placeholder) magnetic one. */
-export function windBearing(t: RunwayThresholdInput): number | null {
-  if (t.true_brg != null) return t.true_brg
-  return effectiveMagBrg(t.mag_brg, null)
+const angleDiff = (a: number, b: number) => Math.abs((((a - b + 180) % 360) + 360) % 360 - 180)
+
+/** Direction the end's number stands for (18 -> 180), null when the designator has none. */
+function numberBearing(designator: string): number | null {
+  const m = /^(\d{2})(?!\d)/.exec(designator)
+  return m && Number(m[1]) >= 1 && Number(m[1]) <= 36 ? Number(m[1]) * 10 : null
+}
+
+function reciprocalDesignator(designator: string): string | null {
+  const m = /^(\d{2})([LRC]?)$/.exec(designator)
+  if (!m || Number(m[1]) < 1 || Number(m[1]) > 36) return null
+  return `${String(((Number(m[1]) + 17) % 36) + 1).padStart(2, '0')}${m[2] === 'L' ? 'R' : m[2] === 'R' ? 'L' : m[2]}`
+}
+
+/** Turn a bearing round when it points the other way than the runway number says. */
+const withNumber = (brg: number, designator: string): number => {
+  const n = numberBearing(designator)
+  return n != null && angleDiff(brg, n) > 90 ? (brg + 180) % 360 : brg
+}
+
+/** Two thresholds closer than this do not give a direction (NM). */
+const MIN_STRIP_NM = 0.08
+
+/**
+ * Bearing to compare a TRUE wind direction with. From this threshold to the runway's other one when both are surveyed
+ * (`ends`), else the true bearing, else the (non-placeholder) magnetic one; and never against the runway number: the
+ * source gives some ends the bearing of the opposite direction, which marked the downwind end as the one to use.
+ */
+export function windBearing(t: RunwayThresholdInput, ends: readonly RunwayThresholdInput[] = []): number | null {
+  const otherName = reciprocalDesignator(t.designator)
+  const other = otherName ? ends.find((e) => e !== t && e.designator === otherName) : undefined
+  if (other && t.lat != null && t.lon != null && other.lat != null && other.lon != null) {
+    const a = { lat: t.lat, lng: t.lon }, b = { lat: other.lat, lng: other.lon }
+    if (distanceNm(a, b) >= MIN_STRIP_NM) return withNumber(bearingDeg(a, b), t.designator)
+  }
+  const published = t.true_brg ?? effectiveMagBrg(t.mag_brg, null)
+  return published == null ? null : withNumber(published, t.designator)
 }
 
 /** Rounded to whole knots, with -0 normalised to 0 (a pure crosswind must not read as "0 kt tail"). */
@@ -100,8 +137,9 @@ export function computeRunwayWind(
   }
 
   const ends: RunwayWindEnd[] = thresholds.map((t) => {
-    const magBrg = effectiveMagBrg(t.mag_brg, t.true_brg)
-    const brg = windBearing(t)
+    const mag = effectiveMagBrg(t.mag_brg, t.true_brg)
+    const magBrg = mag == null ? null : withNumber(mag, t.designator)
+    const brg = windBearing(t, thresholds)
     if (brg == null) {
       return {
         designator: t.designator,
@@ -140,9 +178,9 @@ export function computeRunwayWind(
   const withWind = ends.filter((e) => e.headwindKt != null)
   if (withWind.length > 0) {
     const bestHw = Math.max(...withWind.map((e) => e.headwindKt!))
-    // An end without a surveyed threshold (designator only) has no bearing: when the only end with one has a
-    // tailwind, the unknown end is the better one, so neither is marked favoured.
-    if (bestHw < 0 && withWind.length < ends.length) return ends
+    // The best end known has a tailwind: the other direction (an end without a surveyed threshold, or one the source
+    // does not list at all) is the better one, so nothing is marked favoured.
+    if (bestHw < 0) return ends
     for (const e of ends) {
       if (e.headwindKt === bestHw) e.favored = true
     }

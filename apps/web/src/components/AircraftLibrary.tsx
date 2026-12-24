@@ -1,3 +1,4 @@
+import { parseDecimal } from '@open-vfr/shared/parseDecimal'
 import { useState, useEffect, useRef } from 'react'
 import { useAircraftProfiles } from '../db/useAircraftProfiles'
 import type { AircraftProfileDocType, AircraftCategory } from '../db/index'
@@ -215,7 +216,7 @@ function equipmentOf(f: Pick<FormState, 'equipmentMode' | 'equipmentLetters'>): 
 }
 
 function parseNum(s: string, fallback = 0): number {
-  const n = parseFloat(s)
+  const n = parseDecimal(s)
   return isNaN(n) ? fallback : n
 }
 

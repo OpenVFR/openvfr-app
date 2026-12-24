@@ -47,6 +47,7 @@ import {
   terrainForMsa,
   terrainAt,
   terrainGapNm,
+  raiseGroundLine,
   resolveTerrainGaps,
   getMsaLookup,
   computeTrajectoryTicks,
@@ -1355,6 +1356,9 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // Terrain gaps settled by the terrain grid: its cell maximum over land, 0 ft (and no gap) where it confirms sea.
   const mefGrids = useMefGrids()
   const terrainPts = useMemo(() => resolveTerrainGaps(waypoints, fetchedTerrainPts, mefGrids), [waypoints, fetchedTerrainPts, mefGrids])
+  // The ground as drawn: summits the samples miss or the smoothed elevation model reads low are raised to the grid. A
+  // recorded flight keeps the samples: it was flown beside the summits, not through them.
+  const groundLinePts = useMemo(() => (logMode ? terrainPts : raiseGroundLine(waypoints, terrainPts, mefGrids)), [logMode, waypoints, terrainPts, mefGrids])
   // True when neither the elevation API nor the offline DEM could supply
   // terrain for this route: the chart then has no ground, MSA or AGL lift.
   const [terrainFailed, setTerrainFailed] = useState(false)
@@ -2166,12 +2170,12 @@ export const VerticalProfile = React.memo(function VerticalProfile({
 
   // Terrain silhouette path + relief-shadow duplicate (offset down/right)
   const terrainPath = useMemo(() => {
-    if (terrainPts.length === 0 || plotW <= 0) return { fill: '', shadow: '', outline: '' }
+    if (groundLinePts.length === 0 || plotW <= 0) return { fill: '', shadow: '', outline: '' }
     // Finite samples only, kept inside the plot: one NaN / wild sample must never
     // turn the ground polygon into a plot-sized fill.
     const bottomY = MARGIN_T + plotH
     const clampY = (v: number) => Math.max(MARGIN_T, Math.min(bottomY, v))
-    const good = terrainPts.filter(p => Number.isFinite(p.distNm) && Number.isFinite(p.elevFt))
+    const good = groundLinePts.filter(p => Number.isFinite(p.distNm) && Number.isFinite(p.elevFt))
     if (good.length === 0) return { fill: '', shadow: '', outline: '' }
     const pts = good.map(p => `${xOf(p.distNm).toFixed(1)},${clampY(yOf(p.elevFt)).toFixed(1)}`)
     const fill = `M${xOf(0).toFixed(1)},${bottomY} L${pts.join(' L')} L${xOf(totalNm).toFixed(1)},${bottomY} Z`
@@ -2180,7 +2184,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     const shadowPts = good.map(p => `${(xOf(p.distNm) + 2).toFixed(1)},${clampY(yOf(p.elevFt) + 3).toFixed(1)}`)
     const shadow = `M${xOf(0).toFixed(1)},${bottomY} L${shadowPts.join(' L')} L${xOf(totalNm).toFixed(1)},${bottomY} Z`
     return { fill, shadow, outline }
-  }, [terrainPts, plotW, plotH, xOf, yOf, totalNm])
+  }, [groundLinePts, plotW, plotH, xOf, yOf, totalNm])
 
   // Faint corridor-maximum silhouette behind the solid centreline terrain.
   const corridorFill = useMemo(() => {

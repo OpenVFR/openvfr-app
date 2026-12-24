@@ -157,9 +157,14 @@ const isObstacle = (n: NotamItem): boolean => {
   return q.startsWith('OB') || q.startsWith('OL')
 }
 
-/** NOTAMs not ruled out by their own schedule for [fromMs, toMs] (see notamSchedule). */
+/** NOTAMs valid at some moment of [fromMs, toMs] (B to C) and not ruled out by their own schedule there (see notamSchedule).
+ *  Dates that are missing or unreadable never rule one out. */
 export function notamsInWindow<T extends NotamItem>(notams: readonly T[], fromMs: number, toMs: number): T[] {
-  return notams.filter(n => !isOffSchedule(n, fromMs, toMs))
+  return notams.filter(n => {
+    if (n.effective && Date.parse(n.effective) > toMs) return false
+    if (n.expires && !n.icao?.estimated && Date.parse(n.expires) < fromMs) return false
+    return !isOffSchedule(n, fromMs, toMs)
+  })
 }
 
 export interface NotamTimeWindow {

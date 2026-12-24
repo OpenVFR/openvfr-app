@@ -25,7 +25,7 @@ import { SimConnectSheet }    from '../components/SimConnectSheet'
 import { AUTO_FLY_DEFAULT, type AutoFlyMode } from '@open-vfr/shared/autoFlyDetect'
 import { PARK_TIMEOUT_OPTIONS, parseParkTimeout, parkTimeoutLabel, type ParkTimeoutOption } from '@open-vfr/shared/parkTimeout'
 import { describeGpsAltitudeReference, gpsAltitudeReferenceStatus, subscribeGpsAltitudeReference } from '@open-vfr/shared/gpsAltitudeReference'
-import { MSA_CLEARANCE_RANGE_FT } from '@open-vfr/shared/msaMargins'
+import { MSA_CLEARANCE_RANGE_FT, MSA_TERRAIN_CLEARANCE_RANGE_FT } from '@open-vfr/shared/msaMargins'
 import { CRUISE_SCALE_DEFAULT, CRUISE_SCALE_OPTIONS } from '@open-vfr/shared/followZoom'
 import { formatScaleRatio } from '@open-vfr/shared/mapScale'
 import { useInternalBarometer } from '../hooks/useInternalBarometer'
@@ -413,7 +413,7 @@ export function SettingsScreen() {
         <RowSlider
           label="Terrain clearance"
           value={settings.msaMargins.terrainClearanceFt}
-          min={MSA_CLEARANCE_RANGE_FT[0]} max={MSA_CLEARANCE_RANGE_FT[1]} step={100}
+          min={MSA_TERRAIN_CLEARANCE_RANGE_FT[0]} max={MSA_TERRAIN_CLEARANCE_RANGE_FT[1]} step={100}
           format={(v) => `${v} ft`}
           onChange={(v) => update({ msaMargins: { ...settings.msaMargins, terrainClearanceFt: v } })}
         />

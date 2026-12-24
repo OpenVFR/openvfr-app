@@ -3,6 +3,7 @@
  * Persists to AsyncStorage as 'current' route (same ID convention as web).
  */
 
+import { carryLegOverrides, legOverridesWithout } from '@open-vfr/shared/legOverrides'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { emptyHistory, recordChange, undo as undoStep, redo as redoStep, type UndoHistory } from '@open-vfr/shared/undoHistory'
 import { routes as db } from '../db'
@@ -142,7 +143,7 @@ export function useRoute() {
     persist(prev => ({
       ...prev,
       waypoints: prev.waypoints.filter((_, i) => i !== index),
-      legOverrides: prev.legOverrides.filter((_, i) => i !== index),
+      legOverrides: legOverridesWithout(prev.legOverrides, index, prev.waypoints.length),
       updatedAt: Date.now(),
     }))
   }, [persist])
@@ -159,7 +160,7 @@ export function useRoute() {
   const [routeFitNonce, setRouteFitNonce] = useState(0)
   const setWaypoints = useCallback((wps: RouteWaypoint[], overrides?: LegOverride[]) => {
     setRouteFitNonce(n => n + 1)
-    persist(prev => ({ ...prev, waypoints: wps, legOverrides: overrides ?? prev.legOverrides, updatedAt: Date.now() }), true, true)
+    persist(prev => ({ ...prev, waypoints: wps, legOverrides: overrides ?? carryLegOverrides(prev.waypoints, prev.legOverrides, wps), updatedAt: Date.now() }), true, true)
   }, [persist])
 
   /** Replace points and leg overrides as one ordinary edit (one undo step,

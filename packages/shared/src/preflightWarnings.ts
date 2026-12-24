@@ -20,7 +20,8 @@ import { crosswindExceedances, thresholdsByIcao, type LandingPoint } from './cro
 import { runwayShortfalls, runwaysByIcao, PERF_FACTORS, isPavedSurface, type RunwayPoint } from './runwayPerformance'
 import type { ParsedWind } from './fetchWx'
 import { collectRoutePois, poiBaseFt } from './routePois'
-import { routeNotamAreas } from './preflightNotams'
+import { routeNotamAreas, type NotamCheckTime } from './preflightNotams'
+import { NOTAM_AHEAD_H } from './fetchNotam'
 import type { NotamItem } from './fetchNotam'
 import { legSpans, legMsaList, legBelowMsa } from './legLevelDrag'
 import { airspaceCategory, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels, type AirspaceCategory } from './airspaceAlertLevel'
@@ -136,7 +137,10 @@ export interface PreflightExtras {
   /** Regional NOTAMs for the NOTAM restricted-area check; `airspace` leaves out charted areas. */
   notams?:         readonly NotamItem[]
   airspace?:       GeoJSON.FeatureCollection | null
+  /** Time the NOTAM check is for: now, or the planned take-off. */
   nowMs?:          number
+  /** How `nowMs` was chosen, for the line saying what the NOTAM check covered; absent = no such line. */
+  notamCheck?:     NotamCheckTime
   /** Reported surface wind per ICAO (the aerodrome's own METAR), for the crosswind check. */
   surfaceWinds?:   ReadonlyMap<string, ParsedWind>
   /** Reported temperature per ICAO (own METAR), °C, for the runway length check. */
@@ -153,6 +157,8 @@ export interface PreflightExtras {
 /** Checks that did not run. The first three are flags (the card words them itself); `notams` is the
  *  reason shown verbatim, since it differs: signed out, or the service could not be reached. */
 export interface PreflightUnavailable {
+  /** Countries whose airspace, obstacle or aerodrome file is missing (the others were checked). */
+  countries?:  readonly string[]
   airspace?:   boolean
   obstacles?:  boolean
   aerodromes?: boolean
@@ -213,7 +219,7 @@ export function computeWarnings(
   margins: MsaMargins = DEFAULT_MSA_MARGINS,
   extras: PreflightExtras = {},
 ): PreflightWarning[] {
-  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, unavailable, surfaceWinds, surfaceTempsC, routeReview, mefGrids, lakes } = extras
+  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, notamCheck, unavailable, surfaceWinds, surfaceTempsC, routeReview, mefGrids, lakes } = extras
   const warnings: PreflightWarningItem[] = []
 
   // ── Terrain unavailable: the MSA check below is silently skipped and AGL
@@ -225,13 +231,17 @@ export function computeWarnings(
 
   // ── Route data that did not load: those checks did not run ──────────────
   if (unavailable?.airspace || unavailable?.obstacles) {
-    warnings.push({ level: 'warn', code: 'route-data-unavailable', params: { airspace: !!unavailable.airspace, obstacles: !!unavailable.obstacles } })
+    warnings.push({ level: 'warn', code: 'route-data-unavailable', params: { airspace: !!unavailable.airspace, obstacles: !!unavailable.obstacles, countries: unavailable.countries ?? [] } })
   }
   if (unavailable?.aerodromes) {
     warnings.push({ level: 'info', code: 'aerodromes-unavailable', params: {} })
   }
   if (unavailable?.notams) {
     warnings.push({ level: 'info', code: 'notams-unavailable', params: { reason: unavailable.notams } })
+  } else if (notamCheck?.kind === 'too-far') {
+    warnings.push({ level: 'warn', code: 'notams-unavailable', params: { reason: `Take-off is more than ${NOTAM_AHEAD_H} hours ahead, and NOTAMs that start later are not loaded yet. Check again closer to the flight.` } })
+  } else if (notamCheck && waypoints.length >= 2) {
+    warnings.push({ level: 'info', code: 'notams-window', params: { fromMs: notamCheck.fromMs, planned: notamCheck.kind === 'takeoff' } })
   }
 
   // ── 0. Aircraft profile referenced by this route is not here ───────────

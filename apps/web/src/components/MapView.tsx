@@ -1,3 +1,5 @@
+import { carryLegOverrides, legOverridesWithout } from '@open-vfr/shared/legOverrides'
+import { isOwnTraffic, trafficUrgency } from '@open-vfr/shared/trafficState'
 import { trackToGeoJson, liveTrailGeoJson } from '@open-vfr/shared/flightLogStats'
 import { flightLogProfile, flownCoordinateAt, flownPointAt } from '@open-vfr/shared/flightLogProfile'
 import { parseLogRoute, type FlightLogRoute } from '@open-vfr/shared/flightLogRoute'
@@ -166,6 +168,7 @@ import { rankTapCandidates, tapSlopPx } from '@open-vfr/shared/tapPick'
 import { trimPreroll } from '@open-vfr/shared/flightLogPreroll'
 import { nextPathAhead, pathAheadLegOverrides, type PathAheadState } from '@open-vfr/shared/pathAhead'
 import GoFlyingPanel from './GoFlyingPanel'
+import type { MissingAlertData } from '@open-vfr/shared/alertStack'
 import { NotificationCenter } from './NotificationCenter'
 import AirfieldBriefPanel from './AirfieldBriefPanel'
 import DirectToPanel from './DirectToPanel'
@@ -1117,12 +1120,10 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // ref too so the map's drag handlers, wired once at map init, see the
   // latest closure.
   const removeWaypointAt = (idx: number) => {
+    // From the list as it is now: setRouteWaypoints trims it by itself.
+    const ovr = legOverridesWithout(legOverrides, idx, routeWaypoints.length)
     setRouteWaypoints(prev => prev.filter((_, i) => i !== idx))
-    setLegOverrides(prev => {
-      const next = [...prev]
-      next.splice(idx, 1)
-      return next
-    })
+    setLegOverrides(ovr)
   }
   // Direct To / shortcut / divert from the present position, applied to the
   // working route (flown legs kept; see routeDirect). One undo step; in
@@ -1388,9 +1389,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
     () => (flyingPosition ? { ...flyingPosition, terrainFt } : null),
     [flyingPosition, terrainFt],
   )
-  const { alerts: airspaceAlerts,     dismiss: dismissAlert }       = useAirspaceWarnings(alertPosition, airspaceWarnLookahead, airspaceWarnVerticalFt, alertBanners.suppressOnCourse, routeWaypoints, alertBanners.airspaceLevels)
+  const { alerts: airspaceAlerts,     dismiss: dismissAlert, dataMissing: airspaceMissing }       = useAirspaceWarnings(alertPosition, airspaceWarnLookahead, airspaceWarnVerticalFt, alertBanners.suppressOnCourse, routeWaypoints, alertBanners.airspaceLevels)
   const { notifications: airspaceNotifications }                     = useAirspaceNotifications(alertPosition, alertBanners.airspaceLevels)
-  const { alerts: obstructionAlerts,  dismiss: dismissObstruction } = useObstructionWarnings(flyingMode !== 'off' ? gpsPosition : null)
+  const { alerts: obstructionAlerts,  dismiss: dismissObstruction, dataMissing: obstaclesMissing } = useObstructionWarnings(alertPosition)
+  const missingAlertData = useMemo<MissingAlertData[]>(
+    () => [...(airspaceMissing ? ['airspace' as const] : []), ...(obstaclesMissing && alertBanners.obstacles ? ['obstacles' as const] : [])],
+    [airspaceMissing, obstaclesMissing, alertBanners.obstacles],
+  )
   const { alerts: airfieldAlerts,     dismiss: dismissAirfield }    = useAirfieldProximity(flyingMode !== 'off' ? gpsPosition : null, routeWaypoints)
   const airfieldBrief = useAirfieldBrief(flyingMode !== 'off' ? gpsPosition : null, routeWaypoints, activeWpIdx)
 
@@ -1637,7 +1642,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     return () => { clearTimeout(t); clearInterval(expiry); map.off('moveend', onMoveEnd) }
   }, [mapReady, trafficEnabled])
   const trafficTargets = useTraffic({
-    ownAltFt: gpsPosition?.altFt ?? null,
+    ownAltFt: gpsPosition && !gpsPosition.noAlt ? gpsPosition.altFt : null,
     enabled:  trafficEnabled && mapReady,
     cells:    trafficCellList,
     regions:  notamRegions,   // for an API older than cells (it ignores them and would serve its default region)
@@ -1750,8 +1755,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // same treatment as se-airspace.geojson polygons (useAirspaceWarnings/
   // useAirspaceNotifications above), fed from the same regionalNotams data
   // already being polled for the map circles (no duplicate fetch).
-  const { alerts: notamAlerts, dismiss: dismissNotam } = useNotamWarnings(flyingMode !== 'off' ? gpsPosition : null, regionalNotams)
-  const { notifications: notamNotifications } = useNotamNotifications(flyingMode !== 'off' ? gpsPosition : null, regionalNotams)
+  // Another region set starts without a list (it would be the wrong one to read); the alerts keep the last list until the
+  // new one is here, or crossing a border without a connection would take away the alert the aircraft is inside of.
+  const lastNotamsRef = useRef(regionalNotams)
+  if (regionalNotamsState.fetchedAt != null) lastNotamsRef.current = regionalNotams
+  const alertNotams = regionalNotamsState.fetchedAt != null ? regionalNotams : lastNotamsRef.current
+  const { alerts: notamAlerts, dismiss: dismissNotam } = useNotamWarnings(flyingMode !== 'off' ? gpsPosition : null, alertNotams)
+  const { notifications: notamNotifications } = useNotamNotifications(flyingMode !== 'off' ? gpsPosition : null, alertNotams)
 
   // Track which icao24s were already proximate (urgency=3) to avoid repeat beeps
   const proxAlertedRef = useRef(new Set<string>())
@@ -1765,7 +1775,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
 
     const ownLat = gpsPosition?.lat ?? null
     const ownLon = gpsPosition?.lng ?? null
-    const ownAlt = gpsPosition?.altFt ?? null
+    const ownAlt = gpsPosition && !gpsPosition.noAlt ? gpsPosition.altFt : null
 
     // Compute proximity urgency (0=white,1=green,2=yellow,3=red)
     function getUrgency(lat: number, lon: number, relAlt: number | null): 0 | 1 | 2 | 3 {
@@ -1775,17 +1785,14 @@ export default function MapView({ auth }: { auth: AuthState }) {
       const a = Math.sin(dLat / 2) ** 2 +
         Math.cos(ownLat * Math.PI / 180) * Math.cos(lat * Math.PI / 180) * Math.sin(dLon / 2) ** 2
       const distNm = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 3440.065
-      const absRel = relAlt !== null ? Math.abs(relAlt) : 99999
-      if (distNm < 1   && absRel < 500)  return 3
-      if (distNm < 2   && absRel < 1000) return 2
-      if (distNm < 3   && absRel < 3000) return 1
-      return 0
+      return trafficUrgency(distNm, relAlt)
     }
 
     // Apply vertical filter and compute urgency per target
     const proximate = new Set<string>()
     const features = trafficTargets
       .filter(t => {
+        if (flyingNow && isOwnTraffic(t, selectedAircraftProfileRef.current)) return false
         // Only while flying: otherwise show all traffic (use it like a flight radar).
         if (!flyingNow || trafficVertFilter === 0 || ownAlt === null) return true
         if (t.relAltFt === null) return true
@@ -4020,7 +4027,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // that reaches here only on a point not being edited, see above).
       if (wpHits.length > 0 && !fromTouch) {
         const seq = (wpHits[0].properties as { seq: number }).seq
-        setRouteWaypoints(routeWaypointsRef.current.filter((_, i) => i !== seq - 1))
+        removeWaypointAtRef.current(seq - 1)
         e.preventDefault()
         return
       }
@@ -5268,7 +5275,11 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // Close the route: off the map and unlinked from its saved copy (which
     // stays in the library). Undoable.
     onClear: () => { setRouteWaypoints([]); setActiveRouteId(''); setExtending(false) },
-    onReplace: (wps: RouteWaypoint[]) => setRouteWaypoints(wps),
+    onReplace: (wps: RouteWaypoint[]) => {
+      const ovr = carryLegOverrides(routeWaypoints, legOverrides, wps)
+      setRouteWaypoints(wps)
+      setLegOverrides(ovr)
+    },
     onLoadRoute: (wps: RouteWaypoint[], ovr: LegOverride[], aircraftId?: string) => {
       loadRouteIntoMap(wps, ovr, aircraftId)
       if (aircraftId) setSelectedAircraftId(aircraftId)
@@ -5620,6 +5631,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           planningNotice={planningNotice}
           onDismissPlanning={dismissPlanningNotice}
           gpsState={flyingMode === 'gps' ? (gpsLost ? 'lost' : gpsPosition?.noAlt ? 'noAlt' : null) : null}
+          missingData={missingAlertData}
         />
       )}
       {/* On the ground only the planning notice is shown. */}

@@ -51,10 +51,12 @@ export const SURFACE_THRESHOLD_FT = 1000
 
 /** Map altitude (ft) to the nearest STANDARD Open-Meteo pressure level (hPa). */
 export function pressureLevelFor(altFt: number): number {
-  if (altFt <= 2000)  return 1000
-  if (altFt <= 4500)  return 925
-  if (altFt <= 7500)  return 850
-  if (altFt <= 12000) return 700
+  // Midway between the levels' heights (~360, 2,500, 4,800, 9,900, 13,800 ft): 2,000 ft read from 1000 hPa understated the
+  // wind by 6 kt in the median, 19 kt at worst.
+  if (altFt <= 1430)  return 1000
+  if (altFt <= 3650)  return 925
+  if (altFt <= 7350)  return 850
+  if (altFt <= 11850) return 700
   if (altFt <= 16000) return 600
   if (altFt <= 20000) return 500
   return 400

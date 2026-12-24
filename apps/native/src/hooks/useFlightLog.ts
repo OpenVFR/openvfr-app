@@ -93,13 +93,15 @@ export function useFlightLog(
     prevLng:       number
     departureIcao: string
     flushTimer:    ReturnType<typeof setTimeout> | null
+    /** When the track was last saved. */
+    lastFlushMs:   number
     parkTimer:     ReturnType<typeof setTimeout> | null
     dirty:         boolean
     simulated:     boolean
   }>({
     phase: 'idle', logId: null, takeoffTicks: 0, landingTicks: 0, flightStartMs: 0,
     track: [], lastTrackMs: 0, distanceNm: 0, maxAltFt: 0, prevLat: 0, prevLng: 0,
-    departureIcao: '', flushTimer: null, parkTimer: null, dirty: false, simulated: false,
+    departureIcao: '', flushTimer: null, lastFlushMs: 0, parkTimer: null, dirty: false, simulated: false,
   })
 
   // Track of the last log closed while flying mode stayed on: still drawn
@@ -115,7 +117,11 @@ export function useFlightLog(
       // the same log instead of splitting it. A manual stop closes the log now.
       const defer = deferCloseRef?.current === true
       if (deferCloseRef) deferCloseRef.current = false
-      if (defer && s.phase === 'taxiing' && s.logId && s.parkTimer && parkTimeoutMs > 0) return
+      if (defer && s.phase === 'taxiing' && s.logId && s.parkTimer && parkTimeoutMs > 0) {
+        // The foreground service ends with flying mode: Android may stop the app from here on, before the park timer.
+        saveTrackNow(s, Date.now())
+        return
+      }
       if ((s.phase === 'flying' || s.phase === 'taxiing') && s.logId) {
         finishLog(s.logId, s.track, s.distanceNm, s.maxAltFt, thr.landedKts, s.simulated)
       }
@@ -124,7 +130,7 @@ export function useFlightLog(
       stateRef.current = {
         phase: 'idle', logId: null, takeoffTicks: 0, landingTicks: 0, flightStartMs: 0,
         track: [], lastTrackMs: 0, distanceNm: 0, maxAltFt: 0, prevLat: 0, prevLng: 0,
-        departureIcao: '', flushTimer: null, parkTimer: null, dirty: false, simulated: false,
+        departureIcao: '', flushTimer: null, lastFlushMs: 0, parkTimer: null, dirty: false, simulated: false,
       }
       setActiveLogId(null)
     }
@@ -219,14 +225,7 @@ export function useFlightLog(
         s.track.push({ lat: position.lat, lng: position.lng, altFt: position.altFt, spdKts: position.speedKts, trkDeg: position.trackDeg, ts: now })
         s.lastTrackMs = now; s.dirty = true
       }
-      if (s.dirty && !s.flushTimer) {
-        s.flushTimer = setTimeout(() => {
-          if (s.logId && s.dirty) {
-            flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
-            s.dirty = false; s.flushTimer = null
-          }
-        }, FLUSH_INTERVAL_MS)
-      }
+      saveTrackIfDue(s, now)
       if (position.speedKts >= thr.takeoffKts) {
         s.takeoffTicks++
         if (s.takeoffTicks >= TAKEOFF_CONFIRM_TICKS) {
@@ -253,14 +252,7 @@ export function useFlightLog(
         s.lastTrackMs = now; s.dirty = true
       }
 
-      if (s.dirty && !s.flushTimer) {
-        s.flushTimer = setTimeout(() => {
-          if (s.logId && s.dirty) {
-            flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
-            s.dirty = false; s.flushTimer = null
-          }
-        }, FLUSH_INTERVAL_MS)
-      }
+      saveTrackIfDue(s, now)
 
       const flightDuration = now - s.flightStartMs
       if (position.speedKts < thr.landedKts && flightDuration >= MIN_FLIGHT_DURATION_MS) {
@@ -277,6 +269,7 @@ export function useFlightLog(
             s.logId = null; s.phase = 'idle'; s.takeoffTicks = 0; s.landingTicks = 0
           } else {
             s.phase = 'taxiing'; s.takeoffTicks = 0; s.landingTicks = 0
+            saveTrackNow(s, now)
             s.parkTimer = setTimeout(() => {
               const cs = stateRef.current
               if (cs.phase !== 'taxiing' || !cs.logId) return
@@ -286,7 +279,7 @@ export function useFlightLog(
               stateRef.current = {
                 phase: 'idle', logId: null, takeoffTicks: 0, landingTicks: 0, flightStartMs: 0,
                 track: [], lastTrackMs: 0, distanceNm: 0, maxAltFt: 0, prevLat: 0, prevLng: 0,
-                departureIcao: '', flushTimer: null, parkTimer: null, dirty: false, simulated: false,
+                departureIcao: '', flushTimer: null, lastFlushMs: 0, parkTimer: null, dirty: false, simulated: false,
               }
               setActiveLogId(null)
                     }, parkTimeoutMs)
@@ -350,6 +343,31 @@ async function patchLog(id: string, patch: Partial<FlightLogDocType>, quiet = fa
 // read-modify-write, so a single fire-and-forget flag write could be lost to
 // a concurrent flush that read the log before it.
 const simFlag = (simulated: boolean): Partial<FlightLogDocType> => (simulated ? { simulated: true } : {})
+
+type SaveState = {
+  logId: string | null; track: TrackPoint[]; distanceNm: number; maxAltFt: number; simulated: boolean
+  dirty: boolean; lastFlushMs: number; flushTimer: ReturnType<typeof setTimeout> | null
+}
+
+function saveTrackNow(s: SaveState, now: number): void {
+  if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null }
+  s.lastFlushMs = now
+  if (!s.logId || !s.dirty) return
+  s.dirty = false
+  void flushLog(s.logId, s.track, s.distanceNm, s.maxAltFt, s.simulated)
+}
+
+/**
+ * Save the track every FLUSH_INTERVAL_MS, judged by the clock at each fix. Android pauses JS timers while the app is
+ * in the background, but fixes keep coming: with a timer alone, a flight flown with the screen off was only in memory
+ * and gone if the app was stopped. The timer is left for the tail, when fixes stop while the app is in front.
+ */
+function saveTrackIfDue(s: SaveState, now: number): void {
+  if (!s.dirty) return
+  const since = now - s.lastFlushMs
+  if (since >= FLUSH_INTERVAL_MS || since < 0) { saveTrackNow(s, now); return }
+  if (!s.flushTimer) s.flushTimer = setTimeout(() => { s.flushTimer = null; saveTrackNow(s, Date.now()) }, FLUSH_INTERVAL_MS)
+}
 
 async function flushLog(id: string, track: TrackPoint[], distanceNm: number, maxAltFt: number, simulated = false): Promise<void> {
   // Quiet: the log lists need not reload every few seconds in flight.

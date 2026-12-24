@@ -10,6 +10,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import type { GpsPosition } from '../utils/gpsTypes'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
+import { notamsInWindow } from '@open-vfr/shared/notamMapLayers'
 import { pointInNotamArea } from '@open-vfr/shared/notamTextGeometry'
 import { pruneExpired } from '../utils/pruneExpired'
 
@@ -58,7 +59,7 @@ export function useNotamNotifications(
     // NOTAM both "M3011/26"), so tracking by display id risks conflating
     // two unrelated NOTAMs' entry/exit state and showing the wrong text.
     const current = new Set<string>()
-    for (const n of regionalNotams) {
+    for (const n of notamsInWindow(regionalNotams, now, now + 60_000)) {
       if (pointInNotamArea(lat, lng, n)) current.add(n.nmsId)
     }
 

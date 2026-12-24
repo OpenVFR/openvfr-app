@@ -50,6 +50,8 @@ export interface TafPeriod {
    *  null if this segment's body carries no visibility group of its own
    *  (common for TEMPO/BECMG groups that only restate wind or clouds). */
   visM: number | null
+  /** BECMG: end of its transition window; until then the change may not have come yet. */
+  changeEndMs?: number
 }
 
 /**
@@ -61,21 +63,14 @@ export interface TafPeriod {
  */
 function resolveDayHour(day: number, hour: number, minute: number, referenceMs: number): number {
   const ref = new Date(referenceMs)
-  let year = ref.getUTCFullYear()
-  let month = ref.getUTCMonth()
-  const candidate = Date.UTC(year, month, day, hour, minute)
-  const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000
-  if (candidate < referenceMs - THREE_DAYS_MS) {
-    month += 1
-    if (month > 11) { month = 0; year += 1 }
-    return Date.UTC(year, month, day, hour, minute)
+  // The month (this one, the one before, the next) that puts it nearest: "2818/0124" read on 1 March began yesterday.
+  let best = NaN
+  for (const dm of [0, 1, -1]) {
+    const t = Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() + dm, day, hour, minute)
+    if (hour < 24 && new Date(t).getUTCDate() !== day) continue   // no such day in that month
+    if (!(Math.abs(t - referenceMs) >= Math.abs(best - referenceMs))) best = t
   }
-  if (candidate > referenceMs + 27 * 24 * 60 * 60 * 1000) {
-    month -= 1
-    if (month < 0) { month = 11; year -= 1 }
-    return Date.UTC(year, month, day, hour, minute)
-  }
-  return candidate
+  return best
 }
 
 /** Parses a "DDHH/DDHH" validity/change-window token into [fromMs, toMs]. */
@@ -102,6 +97,7 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
   const validity = validityTok ? parseDdhhRange(validityTok, referenceMs) : null
   if (!validity) return null // not a recognisable TAF header — bail rather than guess
   i++
+  if (tokens.slice(i).some(t => t === 'CNL' || t === 'NIL')) return null   // cancelled: no forecast
   const [validFromMs, validToMs] = validity
 
   // Split remaining tokens into segments at each change-group keyword.
@@ -119,13 +115,13 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
       if (tokens[i + 1]) i++
     } else if (/^PROB(30|40)$/.test(t)) {
       const kind: TafPeriodKind = t === 'PROB30' ? 'PROB30' : 'PROB40'
-      // PROBnn is often immediately followed by "TEMPO DDHH/DDHH" — fold
-      // that range in here rather than starting a separate TEMPO segment,
-      // since PROBnn alone (no TEMPO) has no time window of its own and
-      // would otherwise never get one.
+      // "PROB40 TEMPO DDHH/DDHH" or "PROB40 DDHH/DDHH": the window belongs to this group either way.
       if (tokens[i + 1] === 'TEMPO' && tokens[i + 2]) {
         segs.push({ kind, startTok: null, rangeTok: tokens[i + 2] ?? null, body: [] })
         i += 2
+      } else if (/^\d{4}\/\d{4}$/.test(tokens[i + 1] ?? '')) {
+        segs.push({ kind, startTok: null, rangeTok: tokens[i + 1]!, body: [] })
+        i++
       } else {
         segs.push({ kind, startTok: null, rangeTok: null, body: [] })
       }
@@ -135,7 +131,7 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
   }
 
   // Resolve each segment's [fromMs, toMs) and wind/clouds from its body tokens.
-  const withTimes: { kind: TafPeriodKind; fromMs: number; toMs: number; body: string[] }[] = []
+  const withTimes: { kind: TafPeriodKind; fromMs: number; toMs: number; body: string[]; changeEndMs?: number }[] = []
   for (let s = 0; s < segs.length; s++) {
     const seg = segs[s]!
     let fromMs: number
@@ -155,7 +151,7 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
     } else {
       continue // PROBnn with no TEMPO range and no other window — nothing to place on a timeline
     }
-    withTimes.push({ kind: seg.kind, fromMs, toMs, body: seg.body })
+    withTimes.push({ kind: seg.kind, fromMs, toMs, body: seg.body, ...(seg.kind === 'BECMG' ? { changeEndMs: toMs } : {}) })
   }
 
   // BASE and FM segments are sequential "prevailing conditions" — each one's
@@ -174,10 +170,11 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
   const lastPrevailing = prevailingIdx[prevailingIdx.length - 1]
   if (lastPrevailing) withTimes[lastPrevailing.idx]!.toMs = Math.max(withTimes[lastPrevailing.idx]!.toMs, validToMs)
 
-  const periods = withTimes.map(({ kind, fromMs, toMs, body }) => {
+  const periods = withTimes.map(({ kind, fromMs, toMs, body, changeEndMs }) => {
     const bodyStr = body.join(' ')
     const windTok = body.find((t) => /^(\d{3}|VRB)\d{2,3}(G\d{2,3})?(KT|MPS)$/i.test(t))
-    const cloudToks = body.filter((t) => /^(FEW|SCT|BKN|OVC)\d{3}(CB|TCU)?$/i.test(t) || t === 'CAVOK' || t === 'SKC' || t === 'NSC')
+    const cloudToks = body.filter((t) => /^(FEW|SCT|BKN|OVC)\d{3}(CB|TCU)?$/i.test(t) || /^VV\d{3}$/i.test(t) || t === 'CAVOK' || t === 'SKC' || t === 'NSC')
+    // VVnnn (sky obscured): the vertical visibility is the ceiling, read as an overcast at that height below.
     const cavok = bodyStr.includes('CAVOK')
     // Visibility group: 4-digit metres (9999 = 10km+) or NNNSM (statute miles,
     // rare in TAF but same token shape decodeMetar already recognises in
@@ -189,8 +186,9 @@ export function parseTaf(raw: string | null, referenceMs = Date.now()): TafPerio
     const period: TafPeriod = {
       kind, fromMs, toMs,
       wind:   windTok ? parseMetarWind(windTok) : null,
-      clouds: cloudToks.length > 0 ? parseMetarClouds(cloudToks.join(' ')) : [],
+      clouds: cloudToks.length > 0 ? parseMetarClouds(cloudToks.map((t) => t.replace(/^VV/i, 'OVC')).join(' ')) : [],
       visM,
+      ...(changeEndMs !== undefined ? { changeEndMs } : {}),
     }
     return {
       period,
@@ -226,6 +224,13 @@ export interface ActiveTafConditions {
   nextChangeMs: number | null
 }
 
+/** Order of conditions by how bad they are to fly in: flight category first, then visibility, then ceiling. */
+function badness(p: TafPeriod): number {
+  const ceil = ceilingFromClouds(p.clouds)
+  const rule = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 }[flightRuleFromCeilingVis(ceil, p.visM) ?? 'VFR'] ?? 0
+  return rule * 100 + (1 - Math.min(p.visM ?? 9999, 9999) / 9999) * 50 + (1 - Math.min(ceil ?? 10000, 10000) / 10000) * 40
+}
+
 /**
  * Resolves what the TAF is actually forecasting at a given instant —
  * prevailing conditions (latest BASE/FM/BECMG whose window contains atMs),
@@ -235,15 +240,20 @@ export interface ActiveTafConditions {
  */
 export function getActiveTafConditions(periods: TafPeriod[], atMs: number): ActiveTafConditions | null {
   if (periods.length === 0) return null
-  const prevailing = periods
+  const main = periods
     .filter((p) => p.kind === 'BASE' || p.kind === 'FM' || p.kind === 'BECMG')
-    .filter((p) => atMs >= p.fromMs && atMs < p.toMs)
-    .sort((a, b) => b.fromMs - a.fromMs)[0]
-  if (!prevailing) return null
+    .sort((a, b) => a.fromMs - b.fromMs)
+  let k = -1
+  main.forEach((p, i) => { if (atMs >= p.fromMs && atMs < p.toMs) k = i })
+  if (k < 0) return null
+  let prevailing = main[k]!
+  // During a BECMG's window the change may come at its start or its end: the worse of before and after counts.
+  if (k > 0 && prevailing.changeEndMs !== undefined && atMs < prevailing.changeEndMs && badness(main[k - 1]!) > badness(prevailing)) prevailing = main[k - 1]!
 
+  // Several temporary groups at once: the worst, as it would be flown into.
   const overlay = periods
-    .filter((p) => p.kind === 'TEMPO' || p.kind === 'PROB30' || p.kind === 'PROB40')
-    .find((p) => atMs >= p.fromMs && atMs < p.toMs)
+    .filter((p) => (p.kind === 'TEMPO' || p.kind === 'PROB30' || p.kind === 'PROB40') && atMs >= p.fromMs && atMs < p.toMs)
+    .reduce<TafPeriod | undefined>((w, p) => (!w || badness(p) > badness(w) ? p : w), undefined)
 
   const nextChangeMs = periods
     .filter((p) => (p.kind === 'FM' || p.kind === 'BECMG') && p.fromMs > atMs)

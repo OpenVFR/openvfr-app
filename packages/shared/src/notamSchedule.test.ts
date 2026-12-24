@@ -115,3 +115,25 @@ describe('schedule at the start of E)', () => {
     expect(parseNotamSchedule({ text: 'UAS OPERATION 1NM RADIUS' })).toBeNull()
   })
 })
+
+describe('days listed with commas, and half-read text', () => {
+  const eff = '2026-10-01T00:00:00Z'
+  it('every listed day counts, not only the last', () => {
+    for (const day of ['19', '21', '23']) expect(on('MON, WED, FRI 0700-1600', `2026-10-${day}T10:00:00Z`)).toBe(true)
+    expect(on('MON, WED, FRI 0700-1600', '2026-10-20T10:00:00Z')).toBe(false)
+    expect(on('SAT, SUN SR-SS', '2026-10-24T10:00:00Z')).toBe(true)
+    for (const day of ['04', '05', '06']) expect(on('NOV 04, 05, 06 0700-1600', `2026-11-${day}T10:00:00Z`, 1, undefined, eff)).toBe(true)
+  })
+  it('dates after the turn of the year', () => {
+    const e = '2026-12-31T23:00:00Z'
+    expect(on('01-05 0700-1600', '2027-01-03T10:00:00Z', 1, undefined, e)).toBe(true)
+    expect(on('01-05 0700-1600', '2027-01-03T18:00:00Z', 1, undefined, e)).toBe(false)
+  })
+  it('days without a time, or text that goes on, are not understood: always in force', () => {
+    expect(parseNotamSchedule({ itemD: 'DAILY 0700-1600, SAT' })).toBeNull()
+    for (const text of ['DAILY 0600-1000, 1115-1600 GUN FIRING', 'MON-THU 0700-1630, FRI 0700-1200 FIRING', 'DAILY 0900-1700 LOCAL TIME FIRING', 'DAILY 0900-1700 (LMT)']) {
+      expect(parseNotamSchedule({ text, effective: eff }), text).toBeNull()
+    }
+    expect(parseNotamSchedule({ text: 'DAILY 0600-1000 GUN FIRING', effective: eff })).not.toBeNull()
+  })
+})

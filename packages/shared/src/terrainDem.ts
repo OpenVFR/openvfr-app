@@ -20,9 +20,10 @@
  *    rather than attempting a general decode.
  *
  * Resolution: the archive's max zoom (10 for Sweden) is ~75-150 m per pixel,
- * coarser than the 25 m API, but with nearest-neighbour overviews (no
- * averaging) each pixel is a real DEM value. Fine for MSA (+1000 ft) and AGL
- * limit lifting, which is what this is for.
+ * coarser than the 25 m API, and SMOOTHED for relief shading (averaged to 90 m,
+ * then blurred): summits and ridges read 300-1,000 ft too low, narrow valleys too
+ * high. Good enough for lifting AGL floors and telling ground from air; a height
+ * shown to the pilot goes through mefGrid cautiousGroundFt / raiseGroundLine.
  *
  * Terrarium: elevation_m = R * 256 + G + B / 256 - 32768.
  */

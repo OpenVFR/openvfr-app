@@ -50,3 +50,26 @@ describe('filterDismissed', () => {
     expect(filterDismissed(d, [{ key: 'x' }], 62_000).map(i => i.key)).toEqual(['x'])
   })
 })
+
+import { airspaceMuteKey, dismissAirspaceAlert } from './alertDismiss'
+describe('closing an airspace card', () => {
+  const a = (inside: boolean, severity: string) => ({ key: 'ESR5', inside, severity })
+  const run = (d: Map<string, number>, f: ReturnType<typeof a>, now: number) => filterDismissed(d, [f], now, undefined, airspaceMuteKey)
+  it('a red area closed while ahead alerts when entered', () => {
+    const d = new Map<string, number>()
+    dismissAirspaceAlert(d, 'ESR5', false, 0)
+    expect(run(d, a(false, 'red'), 1_000)).toEqual([])
+    expect(run(d, a(true, 'red'), 2_000)).toHaveLength(1)
+  })
+  it('closed while inside it stays quiet, also at the edge', () => {
+    const d = new Map<string, number>()
+    dismissAirspaceAlert(d, 'ESR5', true, 0)
+    expect(run(d, a(true, 'red'), 1_000)).toEqual([])
+    expect(run(d, a(false, 'red'), 2_000)).toEqual([])
+  })
+  it('clearance airspace closed while ahead stays quiet inside', () => {
+    const d = new Map<string, number>()
+    dismissAirspaceAlert(d, 'ESR5', false, 0)
+    expect(run(d, a(true, 'yellow'), 1_000)).toEqual([])
+  })
+})

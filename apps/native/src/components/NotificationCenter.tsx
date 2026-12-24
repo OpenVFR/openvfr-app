@@ -27,7 +27,7 @@ import { airspaceLimitLabel } from '@open-vfr/shared/units'
 import { useSettingsContext } from '../context/SettingsContext'
 import React, { useEffect, useMemo, useState } from 'react'
 import { summarizeObstructionAlerts, obstructionSummaryText, obstructionDistLabel } from '@open-vfr/shared/obstructionPoints'
-import { airspaceGroupLines, layoutAlertStack, GPS_STATE_TEXT, type AlertTier, type GpsState } from '@open-vfr/shared/alertStack'
+import { airspaceGroupLines, layoutAlertStack, GPS_STATE_TEXT, missingAlertDataText, type MissingAlertData, type AlertTier, type GpsState } from '@open-vfr/shared/alertStack'
 import { summarizeAirspaceAlerts } from '@open-vfr/shared/airspaceAlertSummary'
 import type { StableTiming } from '@open-vfr/shared/alertStability'
 import { useStableItems } from '../hooks/useStableItems'
@@ -115,6 +115,8 @@ const CONTROLS_SIZE = 40   // map control button edge, dp
 /** Where the alerts start on the map when the control buttons are a row along the top (dp). */
 export const ALERTS_BELOW_ROW = CONTROLS_SIZE + 24
 
+const NO_MISSING: readonly MissingAlertData[] = []
+
 interface Props {
   airspaceAlerts:        AirspaceAlert[]
   onDismissAirspace:     (key: string) => void
@@ -146,6 +148,8 @@ interface Props {
   maxCards?:             number
   /** The position source is not good: shown as the first line of the stack. */
   gpsState?:             GpsState | null
+  /** Data the alerts lack: also a line of its own, above the cards. */
+  missingData?:          readonly MissingAlertData[]
   /** Spoken alerts (Settings → Voice alerts): `active` only while flying with the setting on. */
   voice?:                VoiceOptions
   /** Keys of airspaces the planned route flies through: their yellow warnings and entered/left notices are not spoken. */
@@ -174,7 +178,7 @@ export function NotificationCenter({
   airfieldAlerts, onDismissAirfield,
   airspaceNotifications, ceilingMsg,
   reminderNote, onDismissReminder,
-  planningNotice, onDismissPlanning, topInset = 0, rightInset = 0, controls, maxCards, gpsState = null,
+  planningNotice, onDismissPlanning, topInset = 0, rightInset = 0, controls, maxCards, gpsState = null, missingData = NO_MISSING,
   voice = VOICE_OFF, ownAltFt = null, routeAirspaceKeys = NO_KEYS,
 }: Props) {
   // Planned-route airspace: the pilot planned it and is presumably talking to that unit (red is always spoken).
@@ -371,7 +375,8 @@ export function NotificationCenter({
   const [sheetY, setSheetY] = useState<number | null>(null)
   // The pill that toggles the list is gone with an empty history: do not leave the list open to reappear later.
   useEffect(() => { if (history.length === 0) setHistoryOpen(false) }, [history.length])
-  if (stable.length === 0 && history.length === 0 && !gpsState) return null
+  const missingText = missingAlertDataText(missingData)
+  if (stable.length === 0 && history.length === 0 && !gpsState && !missingText) return null
   // Dismissing an alert also silences it: cut off if playing, dropped if waiting.
   const dismissOf = (item: Item) => item.onDismiss && (() => { forget(item.key); cancelVoice(item.key); item.onDismiss?.() })
 
@@ -383,6 +388,12 @@ export function NotificationCenter({
         <View style={[styles.chip, styles.statusLine]} testID="gps-state" accessibilityRole="alert">
           <Text style={styles.statusBadge}>{'\u26a0'} GPS</Text>
           <Text style={styles.statusText}>{GPS_STATE_TEXT[gpsState].title}: {GPS_STATE_TEXT[gpsState].detail}</Text>
+        </View>
+      )}
+      {missingText && (
+        <View style={[styles.chip, styles.statusLine]} testID="missing-data" accessibilityRole="alert">
+          <Text style={styles.statusBadge}>{'\u26a0'} DATA</Text>
+          <Text style={styles.statusText}>{missingText}</Text>
         </View>
       )}
       {cards.map(item => {

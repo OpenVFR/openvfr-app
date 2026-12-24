@@ -1,3 +1,4 @@
+import { parseDecimal } from '@open-vfr/shared/parseDecimal'
 import { Fragment, useState, useRef, useEffect, useContext } from 'react'
 import { bearingDeg, magneticBearingDeg, distanceNm, type RouteWaypoint } from '../utils/routeCalc'
 import type { LegOverride } from '../db/index'
@@ -256,8 +257,8 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
   const [altLoading, setAltLoading] = useState(false)
 
   function commitWind() {
-    const dir = parseFloat(wndDir)
-    const spd = parseFloat(wndSpd)
+    const dir = parseDecimal(wndDir)
+    const spd = parseDecimal(wndSpd)
     if (!isNaN(dir) && !isNaN(spd) && spd >= 0) {
       setGlobalWind({ dirDeg: ((Math.round(dir) % 360) + 360) % 360, speedKts: displayToKts(spd, units.speed) })
     } else if (wndDir.trim() === '' && wndSpd.trim() === '') {

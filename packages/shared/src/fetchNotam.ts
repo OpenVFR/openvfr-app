@@ -115,12 +115,19 @@ let serverNotConfigured = false
 /** True when the last NOTAM answer was 501 (no NOTAM source on this server). */
 export function notamsNotConfigured(): boolean { return serverNotConfigured }
 
-/** Throws NotamUnavailableError for 503 / 501 and records whether the server has NOTAMs at all. */
+/** Throws NotamUnavailableError for 502 / 503 / 501 and records whether the server has NOTAMs at all. */
 function checkNotamStatus(resp: Response, what: string): void {
   if (resp.status === 501) { serverNotConfigured = true; throw new NotamUnavailableError(what, 501) }
   if (resp.ok) serverNotConfigured = false
-  if (resp.status === 503) throw new NotamUnavailableError(what)
+  if (resp.status === 502 || resp.status === 503) throw new NotamUnavailableError(what)
 }
+
+/**
+ * How far ahead the apps ask for NOTAMs that have not started: a pilot checks before the flight, not during it, and a
+ * closure from 08:30 must show at 08:00. Whatever draws or alerts an area picks the ones in force itself
+ * (notamsInWindow); lists say when each one starts (notamStatus).
+ */
+export const NOTAM_AHEAD_H = 48
 
 export async function fetchNotams(
   icao: string | null | undefined,      // an aerodrome without an ICAO code (data from other sources) has none
@@ -132,7 +139,7 @@ export async function fetchNotams(
   // same). Some dataset aerodromes carry a longer pseudo-ICAO (e.g. ESTAGA): no request, a distinct error.
   const code = (icao ?? '').trim().toUpperCase()
   if (!/^[A-Z]{4}$/.test(code)) throw new NotamNoIcaoError(icao ?? '')
-  const url = `${baseUrl}/api/notam?icao=${encodeURIComponent(code)}`
+  const url = `${baseUrl}/api/notam?icao=${encodeURIComponent(code)}&ahead=${NOTAM_AHEAD_H}`
   // Retries transient network blips / 502-504 -- see fetchWithRetry.ts. A 503 that persists past the retries is
   // an outage: it throws NotamUnavailableError, so a list that was not loaded never reads as "no NOTAMs".
   const resp = await fetchWithRetry(url, { signal, headers })
@@ -156,9 +163,9 @@ export async function fetchRegionalNotams(
   regions?: string[],
 ): Promise<NotamResult> {
   const scope = regions && regions.length > 0
-    ? `?regions=${encodeURIComponent([...new Set(regions)].sort().join(','))}`
+    ? `regions=${encodeURIComponent([...new Set(regions)].sort().join(','))}&`
     : ''
-  const url = `${baseUrl}/api/notam/regional${scope}`
+  const url = `${baseUrl}/api/notam/regional?${scope}ahead=${NOTAM_AHEAD_H}`
   const resp = await fetchWithRetry(url, { signal, headers })
   // Not loaded is not empty: the poller keeps its last list and the UI says the service is unavailable.
   checkNotamStatus(resp, 'Regional NOTAM service')
@@ -201,7 +208,8 @@ export function fmtNotamDate(iso: string | null): string | null {
     const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]
     const hh    = d.getUTCHours().toString().padStart(2, '0')
     const mm    = d.getUTCMinutes().toString().padStart(2, '0')
-    return `${day} ${month} ${hh}:${mm}Z`
+    const year  = d.getUTCFullYear() === new Date().getUTCFullYear() ? '' : ` ${d.getUTCFullYear()}`
+    return `${day} ${month}${year} ${hh}:${mm}Z`
   } catch {
     return iso
   }
