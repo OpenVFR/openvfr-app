@@ -238,6 +238,7 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
   else if (notamState.asOf && nowMs - Date.parse(notamState.asOf) > 30 * 60_000) limits.push(`NOTAM data is from ${notamState.asOf.slice(0, 16).replace('T', ' ')}Z.`)
   const winds = new Map<string, ParsedWind>()
   const temps = new Map<string, number>()
+  const tafs = new Map<string, string>()
   const aerodromes: BriefingAerodrome[] = []
   const stopIdx = new Set(stops.map(s => s.idx))
   const daylight = routeDaylight(waypoints, etaMs).filter(i => stopIdx.has(i.index)).map(daylightText)
@@ -251,6 +252,7 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
       for (const [k2, w] of own.surfaceWinds) winds.set(k2, w)
       for (const [k2, t] of own.surfaceTempsC) temps.set(k2, t)
     }
+    if (wx?.taf) tafs.set(s.icao, wx.taf)
     // NOTAMs in force around the time the aircraft is there (an hour either side).
     // (Two hours for the closure check, which looks further after a landing; the list below keeps one.)
     const filed = deps.aerodromeNotams(s.icao, { ms: atMs, windowMs: 2 * HOUR_MS })
@@ -277,8 +279,8 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
       sunriseIso: sun.rise?.toISOString() ?? null, sunsetIso: sun.set?.toISOString() ?? null,
     })
   }
-  if (stops.some(s => !winds.has(s.icao))) limits.push('Some aerodromes have no current METAR here: their crosswind and temperature were not checked.')
-  return { aerodromes, daylight, closures, winds, temps, stopIcaos: new Set(stops.map(s => s.icao)) }
+  if (stops.some(s => !winds.has(s.icao))) limits.push('Some aerodromes have no current METAR here: the runway length check there uses a standard temperature.')
+  return { aerodromes, daylight, closures, winds, temps, tafs, stopIcaos: new Set(stops.map(s => s.icao)) }
 }
 
 /** Weather along the way: the nearest aerodrome with a METAR in each stretch of the route, with the TAF change due when the aircraft passes. */
@@ -414,23 +416,25 @@ export async function buildRouteBriefing(
   if (!aerodromesFc) limits.push('Aerodrome data could not be loaded: runways and crosswind not checked.')
   if (!lakesFc) limits.push('Lake data could not be loaded: the glide check covers the sea only, not lakes.')
 
-  const { aerodromes, daylight, closures, winds, temps, stopIcaos } = await briefAerodromes(run, etaMs, aerodromesFc, weatherOf)
+  const { aerodromes, daylight, closures, winds, temps, tafs, stopIcaos } = await briefAerodromes(run, etaMs, aerodromesFc, weatherOf)
   const enRoute = await enRouteStations(run, etaMs, total, aerodromesFc, stopIcaos, weatherOf)
   const { profile, msaPts, legs, spans, terrainSource, demPts, grids } = await terrainAndLegs(run, margins, demP, gridsP, airspaceFc, obstaclesFc, landmarksFc)
 
   const flight = flightWindow(etaMs)
-  const warnings = computeWarnings(
+  const found = computeWarnings(
     profile, msaPts, aircraft, waypoints, legOverrides, undefined, terrainSource !== 'dem', legWinds, margins,
     {
       terrainPts: demPts, airspaceLevels: input.airspaceLevels,
       // Restricted areas created by NOTAM: those in force at some moment of the flight, with its margins.
-      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (flight.fromMs + flight.toMs) / 2, windowMs: (flight.toMs - flight.fromMs) / 2 }), airspace: airspaceFc, nowMs: depMs, notamWindow: flight, closures,
-      surfaceWinds: winds, surfaceTempsC: temps,
+      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (flight.fromMs + flight.toMs) / 2, windowMs: (flight.toMs - flight.fromMs) / 2 }), airspace: airspaceFc, nowMs: depMs, etaMs, notamWindow: flight, closures,
+      surfaceWinds: winds, surfaceTempsC: temps, surfaceTafs: tafs, weatherNowMs: nowMs,
       mefGrids: grids, lakes: lakesFc,
     },
   )
-    // The limits above already say what terrain was used.
-    .filter(w => w.code !== 'terrain-unavailable')
+  // What could not be checked belongs in the limits; daylight has its own list, and the limits already say what terrain was used.
+  for (const w of found) if (w.code === 'crosswind-unchecked') limits.push(`${w.title}. ${w.detail}`)
+  const warnings = found
+    .filter(w => !['terrain-unavailable', 'outside-daylight', 'crosswind-unchecked'].includes(w.code))
     .map(w => ({
       level: w.level, title: w.title, detail: w.detail,
       ...(w.legIndex !== undefined ? { leg: w.legIndex + 1 } : w.focusNm !== undefined ? { leg: legAt(spans, w.focusNm) } : {}),

@@ -4,7 +4,7 @@
  *
  * A closure NOTAM is Q-code subject FA (aerodrome), condition LC (closed), or
  * -- when the Q-code is missing -- text such as "AD CLSD" / "AERODROME CLOSED".
- * Runway closures (QMRLC) are not an aerodrome closure and are left alone.
+ * Runway closures (QMRLC) are not an aerodrome closure: see runwayClosure.ts.
  *
  * Fail-safe: a closure is never dropped on a guess.
  *  - A NOTAM with a schedule we cannot read still reports "closed at times".
@@ -71,7 +71,8 @@ export function isAerodromeClosureNotam(n: Pick<NotamItem, 'qCode' | 'text'>): b
   return TEXT_CLOSED.test(n.text)
 }
 
-function isPartial(text: string): boolean {
+/** "Closed except ...", "closed to ... traffic", PPR: not a full closure. */
+export function isPartialClosure(text: string): boolean {
   const m = CLOSED_CLAUSE.exec(text)
   if (!m) return false
   const rest = m[1]!
@@ -95,18 +96,18 @@ export function aerodromeClosure(
   let best: AerodromeClosure | null = null
   for (const n of notams) {
     if (!isAerodromeClosureNotam(n)) continue
-    const c = classify(n, aerodrome, nowMs)
+    const c = closureTiming(n, aerodrome, nowMs)
     if (c && (!best || rank(c) < rank(best))) best = c
   }
   return best
 }
 
-function classify(
-  n: NotamItem, ad: { lat: number; lon: number }, nowMs: number,
+/** When a NOTAM that closes something applies, as seen from `nowMs`; null when it has ended or starts too far ahead. */
+export function closureTiming(
+  n: NotamItem, ad: { lat: number; lon: number }, nowMs: number, partial = isPartialClosure(n.text),
 ): AerodromeClosure | null {
   const v = notamValidity(n.effective, n.expires, nowMs, !!n.icao?.estimated)
   if (v.state === 'ended') return null
-  const partial = isPartial(n.text)
   const estimated = !!n.icao?.estimated
   const endMs = n.expires ? Date.parse(n.expires) : NaN
   // past an estimated end: still closed, until when is not known
@@ -140,7 +141,7 @@ function classify(
 }
 
 /** Is the closure in force at some moment of [fromMs, toMs]? An unreadable schedule counts as in force. */
-function inForceDuring(n: NotamItem, ad: { lat: number; lon: number }, fromMs: number, toMs: number): boolean {
+export function closureInForceDuring(n: NotamItem, ad: { lat: number; lon: number }, fromMs: number, toMs: number): boolean {
   const start = n.effective ? Date.parse(n.effective) : NaN
   const end = n.expires ? Date.parse(n.expires) : NaN
   const a = Number.isNaN(start) ? fromMs : Math.max(fromMs, start)
@@ -159,8 +160,8 @@ function inForceDuring(n: NotamItem, ad: { lat: number; lon: number }, fromMs: n
 export function closureInWindow(
   notams: readonly NotamItem[], aerodrome: { lat: number; lon: number }, fromMs: number, toMs: number,
 ): AerodromeClosure | null {
-  const hits = notams.filter(n => isAerodromeClosureNotam(n) && inForceDuring(n, aerodrome, fromMs, toMs))
-  return aerodromeClosure(hits.filter(n => !isPartial(n.text)), aerodrome, fromMs)
+  const hits = notams.filter(n => isAerodromeClosureNotam(n) && closureInForceDuring(n, aerodrome, fromMs, toMs))
+  return aerodromeClosure(hits.filter(n => !isPartialClosure(n.text)), aerodrome, fromMs)
     ?? aerodromeClosure(hits, aerodrome, fromMs)
 }
 

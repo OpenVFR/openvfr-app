@@ -158,7 +158,7 @@ export function registerBriefingTools(c: Ctx): void {
         : !th?.has(code) ? 'no runway directions in the aerodrome data' : ''
       if (why) lines.push(`Crosswind not checked: ${why}.`)
       else {
-        const x = crosswindExceedances([{ icao: code, role: 'aerodrome' }], new Map([[code, w!]]), th!, a.maxCrosswindKts!)
+        const x = crosswindExceedances([{ icao: code, role: 'aerodrome', atMs: null, winds: [{ wind: w!, source: 'metar' }] }], th!, a.maxCrosswindKts!)
         lines.push(x.length ? `Crosswind ${x[0]!.crosswindKt} kt on the best runway, above ${aircraftLabel(a)}'s ${a.maxCrosswindKts} kt limit.` : `Crosswind within ${aircraftLabel(a)}'s ${a.maxCrosswindKts} kt limit.`)
       }
     }

@@ -97,8 +97,9 @@ describe('closure warnings', () => {
     expect(run(check([closed({ icao: { schedule: 'WHEN RAINING' } as NotamItem['icao'] })]))).toMatchObject([{ level: 'warn', title: 'ESBB (destination) may be closed by NOTAM' }])
     expect(run(check([closed()], ['alternate']))).toMatchObject([{ level: 'warn' }])
   })
-  it('a runway closure or a later closure is not one', () => {
-    expect(run(check([closed({ qCode: 'QMRLC', text: 'RWY 09/27 CLSD' }), closed({ effective: '2026-11-10T17:00:00Z' })]))).toEqual([])
+  it('a later closure is not one, and a runway closure is about the runway', () => {
+    expect(run(check([closed({ effective: '2026-11-10T17:00:00Z' })]))).toEqual([])
+    expect(run(check([closed({ qCode: 'QMRLC', text: 'RWY 09/27 CLSD' })]))).toMatchObject([{ level: 'warn', code: 'runway-closed' }])
   })
   it('says so when the NOTAMs did not load', () => {
     expect(run(check(null))).toMatchObject([{ level: 'info', code: 'closures-unavailable', detail: expect.stringContaining('ESBB') }])

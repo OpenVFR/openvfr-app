@@ -100,8 +100,8 @@ source: it is not a substitute for official national NOTAM and AIP sources.
   applies at scheduled times says "Closed at scheduled times" and is not
   called "closed now" outside them. "Closed except ..." or "closed to ..."
   wording shows as "Restricted". If the schedule cannot be read the card says
-  so rather than guessing. Runway closures are not shown there; they stay in
-  the NOTAM list.
+  so rather than guessing. Runway closures are not shown there; they are in
+  the NOTAM list and in the pre-flight check.
 - **Regional list:** notices for the whole FIR that have no useful
   position. Only the FIRs that cover your position, route or aerodrome are
   included, so a country-wide notice from a far-away country does not clutter your

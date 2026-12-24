@@ -115,6 +115,14 @@ MSA in red in the route table:
   "closed except ..." or prior permission), closing times the app cannot
   read and a closed alternate are shown as a caution instead of a serious
   warning. Aerodromes without an ICAO code have no NOTAMs to check.
+- **Closed runways:** a NOTAM closes a runway at the departure, a fuel stop,
+  the destination or the alternate at the time you are there. No open runway
+  left is a serious warning (a caution for the alternate); otherwise it is a caution that names the closed
+  runway, and the runway length and crosswind checks leave that runway out.
+  "Closed for landing" counts for landings only. A runway that is partly
+  closed, shorter than published or closed at times the app cannot read is a
+  caution, and the other checks still use it with its published length: read
+  the NOTAM.
 - **Time the NOTAMs are checked for:** with a takeoff time set and still
   ahead, each aerodrome is checked from an hour before to an hour after you
   are due there (the destination to two hours after), the alternate for two
@@ -146,10 +154,14 @@ MSA in red in the route table:
   judged by its shorter end: its TORA (take-off) or LDA (landing) when
   published, else the runway length. The warning names the end and the
   value it used.
-- **Crosswind:** at the departure, destination or a fuel stop, the wind the
-  aerodrome reports now (METAR, gusts included) gives more crosswind on its
-  best runway than the aircraft's maximum demonstrated crosswind. Check
-  the forecast for your arrival time.
+- **Crosswind:** at the departure, destination or a fuel stop, the wind
+  (gusts included) gives as much crosswind on the best open runway as the
+  aircraft's maximum demonstrated crosswind, or more. For now and the next hour the wind is
+  the aerodrome's own report (METAR). For a planned takeoff later on it is the
+  aerodrome's forecast (TAF): the worst wind it gives from an hour before to an
+  hour after you are there, "at times" and "possible" groups (TEMPO, PROB)
+  included. Without a forecast for that time the check says that the
+  crosswind was not checked. A TAF covers about a day, and small fields have none.
 - **Over water beyond gliding distance:** for a single-engine aircraft, the
   part of the route over the sea or a large lake where it could not glide to
   land from the planned altitude. It shows how far from land the route gets,

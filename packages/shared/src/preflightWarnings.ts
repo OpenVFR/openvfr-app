@@ -7,7 +7,7 @@
  *     route's own ends (a CTR/ATZ over departure or arrival) is skipped, except
  *     restricted areas
  *   - restricted areas created by NOTAM (preflightNotams.ts)
- *   - departure, fuel stop, destination or alternate closed by NOTAM (routeClosures.ts)
+ *   - departure, fuel stop, destination or alternate closed by NOTAM (routeClosures.ts), or a runway there (runwayClosure.ts)
  *   - take-off or landing at night or in twilight, for a planned takeoff time (daylight.ts)
  *   - below Minimum Safe Altitude, one warning per leg, with a "raise" fix
  *   - airfield proximity
@@ -18,7 +18,9 @@
 import { DEFAULT_MSA_MARGINS, type MsaMargins } from './msaMargins'
 import { terrainAt, getMsaLookup, type VirtualRadarProfile, type MsaPoint, type AirspaceCrossSection, type TerrainPoint } from './virtualRadarCalc'
 import { computeTripFuelPlans } from './fuelCalc'
-import { crosswindExceedances, thresholdsByIcao, type LandingPoint } from './crosswindCheck'
+import { crosswindExceedances, METAR_HORIZON_MS, thresholdsByIcao, windsForUse, type CrosswindUse } from './crosswindCheck'
+import { runwayClosuresInWindow, runwayState, type RunwayClosure, type RunwayState } from './runwayClosure'
+import type { RunwayOp } from './runwayDistances'
 import { runwayShortfalls, runwaysByIcao, PERF_FACTORS, isPavedSurface, type RunwayPoint } from './runwayPerformance'
 import type { ParsedWind } from './fetchWx'
 import { collectRoutePois, poiBaseFt } from './routePois'
@@ -154,6 +156,10 @@ export interface PreflightExtras {
   surfaceWinds?:   ReadonlyMap<string, ParsedWind>
   /** Reported temperature per ICAO (own METAR), °C, for the runway length check. */
   surfaceTempsC?:  ReadonlyMap<string, number>
+  /** TAF per ICAO (the aerodrome's own), for the crosswind check of a planned flight. Undefined while not loaded. */
+  surfaceTafs?:    ReadonlyMap<string, string>
+  /** The clock when the weather was fetched (default now): `nowMs` can be a later departure. */
+  weatherNowMs?:   number
   /** Data that could not be loaded: the checks that need it did not run, and the card says so. */
   unavailable?:    PreflightUnavailable
   /** The saved route was written by an AI assistant and not yet saved by the pilot. */
@@ -230,7 +236,7 @@ export function computeWarnings(
   margins: MsaMargins = DEFAULT_MSA_MARGINS,
   extras: PreflightExtras = {},
 ): PreflightWarning[] {
-  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, etaMs, notamWindow, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview, mefGrids, lakes } = extras
+  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, etaMs, notamWindow, closures, unavailable, surfaceWinds, surfaceTempsC, surfaceTafs, weatherNowMs = Date.now(), routeReview, mefGrids, lakes } = extras
   const warnings: PreflightWarningItem[] = []
 
   // ── Terrain unavailable: the MSA check below is silently skipped and AGL
@@ -352,7 +358,11 @@ export function computeWarnings(
     }
   }
 
-  // ── 1c. Aerodromes of the route closed by NOTAM ─────────────────────────
+  // Runways closed by NOTAM, for the crosswind and runway length checks below: per use of an aerodrome (its role).
+  const runwayData = aerodromes ? runwaysByIcao(aerodromes) : null
+  const runwayStates = new Map<string, RunwayState>()
+
+  // ── 1c. Aerodromes of the route, and their runways, closed by NOTAM ─────
   if (closures) {
     const now = nowMs ?? Date.now()
     const missing = [...new Set(closures.filter(c => c.notams === null).map(c => c.icao))]
@@ -363,15 +373,38 @@ export function computeWarnings(
     }
     for (const c of closures) {
       const { fromMs, toMs } = c.window ?? soonWindow(now)
-      const closure = c.notams && closureInWindow(c.notams, c, fromMs, toMs)
+      if (!c.notams) continue
+      const at = { ...(c.focusNm !== undefined ? { focusNm: c.focusNm } : {}) }
+      const routeUse = c.roles.some(r => r !== 'alternate')
+      const closure = closureInWindow(c.notams, c, fromMs, toMs)
+      const runwayClosures = runwayClosuresInWindow(c.notams, c, fromMs, toMs)
+      if (runwayClosures.length > 0) {
+        const designators = (runwayData?.get(c.icao)?.runways ?? []).map(r => r.designator ?? '')
+        const state = runwayState(designators, runwayClosures)
+        for (const r of c.roles) runwayStates.set(`${c.icao}|${r}`, state)
+        // The whole aerodrome closed for certain says it all.
+        const aerodromeShut = closure && !closure.partial && !(closure.state === 'scheduled' && closure.untilMs === null)
+        if (!aerodromeShut) {
+          const ops = new Set<RunwayOp>(c.roles.flatMap((r): RunwayOp[] => (r === 'departure' ? ['takeoff'] : r === 'fuel stop' ? ['takeoff', 'landing'] : ['landing'])))
+          const shut = [...ops].filter(op => state.noneLeft(op))
+          const counts = (r: RunwayClosure) => r.sure && r.ops.some(op => shut.includes(op))
+          if (shut.length > 0) {
+            warnings.push({ level: routeUse ? 'danger' : 'warn', code: 'no-open-runway', params: { icao: c.icao, roles: c.roles, ops: shut, closures: runwayClosures.filter(counts), fromMs }, ...at })
+          }
+          for (const r of runwayClosures) {
+            if ((shut.length > 0 && counts(r)) || !r.ops.some(op => ops.has(op))) continue
+            warnings.push({ level: 'warn', code: 'runway-closed', params: { icao: c.icao, roles: c.roles, closure: r, fromMs, othersKnown: designators.length > 0 }, ...at })
+          }
+        }
+      }
       if (!closure) continue
       // Serious only when it surely closes a place the route uses: not a restriction, not unreadable times, not the alternate.
       const sure = !closure.partial && !(closure.state === 'scheduled' && closure.untilMs === null)
       warnings.push({
-        level: sure && c.roles.some(r => r !== 'alternate') ? 'danger' : 'warn',
+        level: sure && routeUse ? 'danger' : 'warn',
         code: 'aerodrome-closed',
         params: { icao: c.icao, roles: c.roles, closure, fromMs },
-        ...(c.focusNm !== undefined ? { focusNm: c.focusNm } : {}),
+        ...at,
       })
     }
   }
@@ -434,12 +467,33 @@ export function computeWarnings(
   }
 
   // ── 4. Crosswind where the route takes off or lands ───────────────────
-  // Current reports only (METAR), against the profile's maximum demonstrated crosswind.
+  // The current METAR, or for a planned time later on the TAF, against the profile's maximum demonstrated crosswind.
+  const uses = landingPoints(waypoints)
+  const stateOf = (p: { name: string; role: string }) => runwayStates.get(`${p.name.trim().toUpperCase()}|${p.role}`)
   if (aircraft && (aircraft.maxCrosswindKts ?? 0) > 0 && surfaceWinds && aerodromes && waypoints.length >= 2) {
-    const points: LandingPoint[] = landingPoints(waypoints).map(p => ({ icao: p.name, role: p.role }))
-    for (const x of crosswindExceedances(points, surfaceWinds, thresholdsByIcao(aerodromes), aircraft.maxCrosswindKts!)) {
-      warnings.push({ level: 'warn', code: 'crosswind', params: { icao: x.icao, role: x.role, windText: x.windText, crosswindKt: x.crosswindKt, runway: x.runway, limitKt: x.limitKt } })
+    const thresholds = thresholdsByIcao(aerodromes)
+    const checked: CrosswindUse[] = []
+    const unchecked: { icao: string; atMs: number }[] = []
+    for (const p of uses) {
+      const icao = p.name.trim().toUpperCase()
+      const atMs = etaMs?.[p.index] ?? null
+      const winds = windsForUse({ metar: surfaceWinds.get(icao), taf: surfaceTafs?.get(icao), atMs, nowMs: weatherNowMs })
+      const state = stateOf(p)
+      const op: RunwayOp = p.role === 'departure' ? 'takeoff' : 'landing'
+      if (winds) checked.push({ icao, role: p.role, atMs, winds, ...(state ? { endClosed: (e: string) => state.endClosed(e, op) } : {}) })
+      else if (atMs !== null && surfaceTafs && thresholds.has(icao)) unchecked.push({ icao, atMs })
     }
+    for (const x of crosswindExceedances(checked, thresholds, aircraft.maxCrosswindKts!)) {
+      warnings.push({ level: 'warn', code: 'crosswind', params: { icao: x.icao, role: x.role, windText: x.windText, crosswindKt: x.crosswindKt, runway: x.runway, limitKt: x.limitKt,
+        forecast: x.source === 'taf' && x.atMs !== null ? { atMs: x.atMs, nowMs: weatherNowMs, kind: x.kind } : null } })
+    }
+    if (unchecked.length > 0) warnings.push({ level: 'info', code: 'crosswind-unchecked', params: { uses: unchecked, nowMs: weatherNowMs } })
+  }
+  // The temperature is always the current one: said when the aircraft is there much later.
+  const isLater = (x: { icao: string; role: string }) => {
+    const p = uses.find(u => u.name.trim().toUpperCase() === x.icao && u.role === x.role)
+    const atMs = p && etaMs?.[p.index]
+    return atMs != null && atMs - weatherNowMs > METAR_HORIZON_MS
   }
 
   // ── 5. Runway length where the route takes off or lands ────────────────
@@ -448,13 +502,13 @@ export function computeWarnings(
   // end's TORA / LDA when published, else the strip value, else the length.
   if (aircraft && ((aircraft.takeoffDist50ftM ?? 0) > 0 || (aircraft.landingDist50ftM ?? 0) > 0) && aerodromes && waypoints.length >= 2) {
     const points: RunwayPoint[] = landingPoints(waypoints).map(p => ({
-      icao: p.name, role: p.role, ops: p.role === 'departure' ? ['takeoff'] : p.role === 'destination' ? ['landing'] : ['landing', 'takeoff'],
+      icao: p.name, role: p.role, runwayClosed: stateOf(p)?.runwayClosed, ops: p.role === 'departure' ? ['takeoff'] : p.role === 'destination' ? ['landing'] : ['landing', 'takeoff'],
     }))
-    for (const x of runwayShortfalls(aircraft, points, runwaysByIcao(aerodromes), surfaceTempsC)) {
+    for (const x of runwayShortfalls(aircraft, points, runwayData!, surfaceTempsC)) {
       warnings.push({
         level:  'danger',
         code:   'runway-short',
-        params: { op: x.op, icao: x.icao, role: x.role, requiredM: x.requiredM, tempC: x.tempC ?? null,
+        params: { op: x.op, icao: x.icao, role: x.role, requiredM: x.requiredM, tempC: x.tempC ?? null, tempIsNow: isLater(x),
                   safety: x.op === 'takeoff' ? PERF_FACTORS.safetyTakeoff : PERF_FACTORS.safetyLanding,
                   runway: { designator: x.runway.designator || null, lengthM: x.runway.lengthM, surface: x.runway.surface, paved: isPavedSurface(x.runway.surface),
                             availableM: x.available.distanceM, distanceKind: x.available.kind, end: x.available.end } },

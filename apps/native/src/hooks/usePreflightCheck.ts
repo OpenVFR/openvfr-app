@@ -75,8 +75,8 @@ export function usePreflightCheck(opts: {
   surfaceWinds?: ReadonlyMap<string, ParsedWind>
   /** Reported temperature per ICAO (own METAR), °C, for the runway length check. */
   surfaceTempsC?: ReadonlyMap<string, number>
-  /** Planned take-off: the NOTAM check is for that time. */
-  takeoffTime?: Date | null
+  /** TAF per ICAO (own), for the crosswind check of a planned flight; undefined while not loaded. */
+  surfaceTafs?: ReadonlyMap<string, string>
   /** The linked saved route was written by an AI assistant and not yet saved by the pilot. */
   routeReview?: AssistantReview | null
 }): PreflightCheck {
@@ -179,9 +179,9 @@ export function usePreflightCheck(opts: {
     return computeWarnings(
       profile, msa.msaPts, aircraft ?? undefined, waypoints, legOverrides, aircraftId ?? undefined,
       msa.terrainFailed, legWinds, resolveMsaMargins(margins),
-      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: period?.window, airspace: airspaceGeo, closures, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, routeReview: opts.routeReview, mefGrids, lakes },
+      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: period?.window, airspace: airspaceGeo, closures, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, surfaceTafs: opts.surfaceTafs, routeReview: opts.routeReview, mefGrids, lakes },
     )
-  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, period, closures, airspaceFailed, aerodromesFailed, notamCheck.notams, notamCheck.notamWindow, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
+  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, period, closures, airspaceFailed, aerodromesFailed, notamCheck.notams, notamCheck.notamWindow, opts.surfaceWinds, opts.surfaceTempsC, opts.surfaceTafs, opts.routeReview, mefGrids, lakes])
 
   // Route coverage: countries without OpenVFR data at all (served list), and served route countries whose aviation data
   // is not on the device or is stored from an ended cycle. Online, the automatic save fills the device within seconds

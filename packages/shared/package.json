@@ -169,6 +169,7 @@
     "./notamSchedule": "./src/notamSchedule.ts",
     "./aerodromeClosure": "./src/aerodromeClosure.ts",
     "./routeClosures": "./src/routeClosures.ts",
+    "./runwayClosure": "./src/runwayClosure.ts",
     "./routeEtas": "./src/routeEtas.ts",
     "./legWind": "./src/legWind.ts",
     "./daylight": "./src/daylight.ts",

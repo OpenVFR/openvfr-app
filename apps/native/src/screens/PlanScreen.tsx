@@ -604,7 +604,7 @@ export function PlanScreen() {
   const fuelShort = !!fuelHops?.some(h => h.plan.availableFuelL > 0 && h.plan.totalMinFuelL > h.plan.availableFuelL)
 
   // Wind each aerodrome on the route reports itself (own METAR), for the pre-flight crosswind check.
-  const { surfaceWinds, surfaceTempsC } = useMemo(() => ownSurfaceConditions(routeWx), [routeWx])
+  const { surfaceWinds, surfaceTempsC, surfaceTafs } = useMemo(() => ownSurfaceConditions(routeWx), [routeWx])
 
   // Pre-flight check: effective wind per leg (leg override > global > forecast), like the route table.
   // One entry per leg, whatever the forecast has loaded (it is empty while a global wind is set).
@@ -623,6 +623,7 @@ export function PlanScreen() {
     legWinds: effectiveLegWinds, windsLoading: forecastLoading, takeoffTime, enabled: segment === 'route',
     surfaceWinds,
     surfaceTempsC,
+    surfaceTafs,
     routeReview,
     takeoffTime,
   })

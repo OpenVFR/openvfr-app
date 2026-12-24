@@ -115,7 +115,13 @@ export function runwaysAllowStop(
   return true
 }
 
-export interface RunwayPoint { icao: string; role: string; ops: RunwayOp[] }
+export interface RunwayPoint {
+  icao: string
+  role: string
+  ops:  RunwayOp[]
+  /** Runways closed by NOTAM for an operation: left out. */
+  runwayClosed?: (designator: string, op: RunwayOp) => boolean
+}
 
 export interface RunwayShortfall {
   icao:      string
@@ -158,7 +164,7 @@ export function runwayShortfalls(
     if (!ad) continue
     const tempC = tempsC?.get(icao) ?? null
     for (const op of pt.ops) {
-      const fit = bestRunwayFit(profile, op, ad.runways, ad.elevationFt, tempC)
+      const fit = bestRunwayFit(profile, op, ad.runways.filter(r => !pt.runwayClosed?.(r.designator ?? '', op)), ad.elevationFt, tempC)
       if (fit && !fit.ok) out.push({ icao, role: pt.role, op, requiredM: fit.requiredM, runway: fit.runway, available: fit.available, tempC })
     }
   }

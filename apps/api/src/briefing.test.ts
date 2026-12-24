@@ -44,9 +44,13 @@ test('briefs a route: hops, aerodromes with weather and NOTAMs, warnings', async
   assert.equal(b.hops[0]!.fuelOk, true)
   assert.deepEqual(b.aerodromes.map(a => [a.icao, a.role]), [['ESAA', 'departure'], ['ESBB', 'destination']])
   assert.equal(b.aerodromes[1]!.notams[0]!.id, 'A1234/26')
-  const codes = b.warnings.map(w => w.title)
-  assert.ok(codes.some(t => t.startsWith('Crosswind at ESBB')), 'crosswind 20 kt across, limit 12')
-  assert.ok(codes.some(t => t.startsWith('Runway short for landing at ESBB')), '400 m x 1.15 x 1.43 > 500 m grass')
+  // Its only runway is closed by NOTAM: that is the warning, not how short or crosswind the closed runway is.
+  const closed = b.warnings.map(w => w.title)
+  assert.ok(closed.includes('ESBB (destination): no runway open for landing'), JSON.stringify(closed))
+  assert.ok(!closed.some(t => /^Crosswind|^Runway short/.test(t)), JSON.stringify(closed))
+  const open = (await buildRouteBriefing({ waypoints: route, legOverrides: [{}], aircraft, nowMs: NOW }, deps({ aerodromeNotams: () => [] }))).warnings.map(w => w.title)
+  assert.ok(open.some(t => t.startsWith('Crosswind at ESBB')), 'crosswind 20 kt across, limit 12')
+  assert.ok(open.some(t => t.startsWith('Runway short for landing at ESBB')), '400 m x 1.15 x 1.43 > 500 m grass')
   assert.match(b.disclaimer, /not an official briefing/)
 })
 
@@ -190,4 +194,17 @@ test('warns about a destination closed when the aircraft is there, not at depart
   const titles = async (iso: string) => (await buildRouteBriefing({ waypoints: route, legOverrides: [{}], aircraft, nowMs: NOW, departureMs: NOW + 5 * 3_600_000 }, closedFrom(iso))).warnings.map(w => w.title)
   assert.ok((await titles('2026-11-11T14:00:00Z')).includes('ESBB (destination) closed by NOTAM'))
   assert.ok(!(await titles('2026-11-11T18:00:00Z')).some(t => t.includes('closed by NOTAM')))
+})
+
+test('crosswind of a later flight comes from the TAF, and is said not checked without one', async () => {
+  const dep = NOW + 5 * 3_600_000
+  const run = (taf: string | null) => buildRouteBriefing({ waypoints: route, legOverrides: [{}], aircraft, nowMs: NOW, departureMs: dep }, deps({
+    aerodromeNotams: () => [], weather: async icao => ({ metar: `${icao} 110850Z 27005KT CAVOK 10/02 Q1013`, taf: taf && taf.replace('ICAO', icao) }),
+  }))
+  const windy = await run('TAF ICAO 110800Z 1109/1212 27005KT 9999 FM111300 18022KT 9999')
+  assert.ok(windy.warnings.some(w => w.title.startsWith('Crosswind at ESBB') && /Forecast wind 180\/22 kt/.test(w.detail)), JSON.stringify(windy.warnings))
+  assert.ok(!windy.limits.some(l => /Crosswind not checked/.test(l)))
+  const none = await run(null)
+  assert.ok(!none.warnings.some(w => /^Crosswind/.test(w.title)))
+  assert.ok(none.limits.some(l => /Crosswind not checked.*ESAA.*ESBB/.test(l)), JSON.stringify(none.limits))
 })
