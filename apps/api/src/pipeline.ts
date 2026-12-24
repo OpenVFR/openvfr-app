@@ -41,7 +41,7 @@ export const PIPELINE_JOBS = {
   hillshade:    { label: 'Hillshade',                 when: 'ready' },
   // The terrain archive (real heights + relief) that replaces the hillshade one in apps that know it: its first run publishes it.
   terrain:      { label: 'Terrain (heights, relief, 3D)', when: 'ready',
-    confirm: 'Every app that knows this file uses it as soon as it is published, on the web and on phones. Publish it only after the app update with the matching relief strength is out: an older app shows almost no relief from it. Phones with stored terrain download it again.' },
+    confirm: 'Apps with terrain support use the new file at once, on the web and on phones; older apps ignore it and keep the hillshade file. Phones that stored this country\'s terrain are offered the new file, which is larger. Taking it back needs a command on the server.' },
   // Highest terrain per cell, for the MSA. Read by every released app.
   mef:          { label: 'MSA grid (highest terrain)', when: 'ready',
     confirm: 'The new grid reaches all pilots at once and changes minimum safe altitudes. A grid that is lower than the published one is refused.' },
