@@ -1925,7 +1925,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             terrain-color has actually been turned on this session. */}
         {hillshadeMounted && archives.filter(({ cc, show }) => mountedByView(cc) && show.hillshade).map(({ cc, hillshade }) => (
         <RasterDEMSource
-          key={`osm-hillshade@${cc}`}
+          // keyed by URL too, like the landuse: the file can change while mounted (downloaded, replaced, first manifest), and
+          // the relief strength below goes by it
+          key={`osm-hillshade@${cc}|${hillshade}`}
           id={`osm-hillshade@${cc}`}
           url={hillshade}
           encoding="terrarium"
@@ -2061,7 +2063,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             has actually been turned on this session. */}
         {contoursMounted && archives.filter(({ cc, show }) => mountedByView(cc) && show.contours).map(({ cc, contours, contoursMaxzoom }) => (
         <VectorSource
-          key={`osm-contours@${cc}`}
+          key={`osm-contours@${cc}|${contours}`}
           id={`osm-contours@${cc}`}
           url={contours}
           minzoom={6}
