@@ -56,6 +56,7 @@ import { trafficCells } from '@open-vfr/shared/trafficCells'
 import { useCountries, useHomeCountry, useServedCountries } from '../hooks/useCountries'
 import { setActiveCountries, setSafetyCountries, getServedCountries } from '@open-vfr/shared/countryData'
 import { useAviationAutoSave } from '../hooks/useAviationAutoSave'
+import { useRouteTerrainSave } from '../hooks/useRouteTerrainSave'
 import { airacNoticeText } from '@open-vfr/shared/deviceAviationData'
 import { OfflineStatusBanner } from '../components/OfflineStatusBanner'
 import { scopeSets, countriesNearView, retainRecentCountries, capMapCountries, approxViewBounds } from '@open-vfr/shared/countryScope'
@@ -905,6 +906,8 @@ function MapScreenForCountry() {
   const servedCountries = useServedCountries()
   // The safety set's aviation files on the device, kept up to date (see the hook).
   useAviationAutoSave()
+  // The terrain along the route, for route countries whose terrain is not downloaded.
+  useRouteTerrainSave(waypoints)
   const viewportRef = React.useRef<{ bounds: readonly [number, number, number, number]; zoom: number } | null>(null)
   const waypointsRef = React.useRef(waypoints)
   waypointsRef.current = waypoints

@@ -217,6 +217,7 @@
     "./countryScope": "./src/countryScope.ts",
     "./countryShapes": "./src/countryShapes.ts",
     "./routeSamples": "./src/routeSamples.ts",
+    "./corridorTerrain": "./src/corridorTerrain.ts",
     "./deviceAviationData": "./src/deviceAviationData.ts",
     "./offlineReadiness": "./src/offlineReadiness.ts",
     "./searchIndex": "./src/searchIndex.ts",

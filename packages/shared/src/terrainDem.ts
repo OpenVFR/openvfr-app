@@ -41,7 +41,7 @@ export type { RangeResponse }
 export { EtagMismatch }
 
 export const TILE_CACHE_SIZE = 6
-const TILE_PX = 256
+export const TILE_PX = 256
 const FT_PER_M = 3.28084
 
 /** Elevation lookup shared by the API path and the DEM path. */
@@ -228,6 +228,9 @@ export class PmtilesDem implements ElevationLookup {
       throw err
     }
   }
+
+  /** The deepest zoom: the one heights are read from. */
+  async maxZoom(): Promise<number> { return (await this.getHeader()).maxZoom }
 
   /** The tile as stored (PNG / WebP), for a map that decodes it itself; null when the archive has none there. */
   async rawTile(z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {

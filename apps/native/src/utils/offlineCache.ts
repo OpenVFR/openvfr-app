@@ -190,7 +190,7 @@ export function isOfflineReady(): boolean {
 
 let _migrated = false
 
-function getCacheDir(): Directory {
+export function getCacheDir(): Directory {
   const dir = new Directory(Paths.document, 'ovfr-offline')
   if (!dir.exists) dir.create({ intermediates: true })
   if (!_migrated) {
@@ -944,7 +944,8 @@ function updateDeviceState(change: (s: DeviceState) => void): void {
   writeDeviceState(s)
 }
 
-function notifyDeviceData(): void {
+/** Tells the readers of stored files that some changed (also for the terrain along a route, routeTerrainStore). */
+export function notifyDeviceData(): void {
   deviceListeners.forEach(l => { try { l() } catch { /* a listener's problem */ } })
 }
 

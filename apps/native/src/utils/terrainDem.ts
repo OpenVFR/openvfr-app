@@ -17,6 +17,7 @@
 import { File } from 'expo-file-system'
 import { CompositeDem, PmtilesDem, demCountryOf, demRealAbroad, type ElevationLookup, type RangeSource } from '@open-vfr/shared/terrainDem'
 import { cachedCountryFiles } from './offlineCache'
+import { routeTerrainDems } from './routeTerrainStore'
 
 // One PmtilesDem per archive file (keyed by uri + size + mtime, so a re-download starts a fresh reader with an empty
 // tile cache), and the composite over the current set.
@@ -41,13 +42,14 @@ function fileRangeSource(file: File): RangeSource {
   }
 }
 
-/** The offline DEM over every downloaded country's terrain archive, else null (none downloaded). Re-created when the
- *  set of files changes (a download, a removal, a re-download). */
+/** The offline DEM over every downloaded country's terrain archive and the terrain stored along the route
+ *  (routeTerrainStore), else null (neither). Re-created when the stored files change. */
 export function getOfflineDem(): ElevationLookup | null {
   const files = cachedCountryFiles('hillshade').map(uri => new File(uri))
-  if (files.length === 0) { _dem = null; _perFile.clear(); return null }
+  const along = routeTerrainDems()
+  if (files.length === 0 && along.dems.length === 0) { _dem = null; _perFile.clear(); return null }
   const keys = files.map(f => `${f.uri}|${f.size ?? 0}|${f.modificationTime ?? 0}`)
-  const key = keys.join(',')
+  const key = [...keys, along.key].join(',')
   if (_dem?.key !== key) {
     for (const k of [..._perFile.keys()]) if (!keys.includes(k)) _perFile.delete(k)
     const dems = files.map((f, i) => {
@@ -56,7 +58,8 @@ export function getOfflineDem(): ElevationLookup | null {
       return d
     })
     // One archive too: past its own border its heights are made up (demsForPoint), so it is never asked directly.
-    _dem = { key, dem: new CompositeDem(dems) }
+    // Whole archives first: for the same country they hold everything the route's tiles do.
+    _dem = { key, dem: new CompositeDem([...dems, ...along.dems]) }
   }
   return _dem.dem
 }
