@@ -115,6 +115,18 @@ shows open sea, the point is sea level and is not reported as missing.
 
 ## How accurate is it?
 
+The terrain is a satellite elevation model with one height per 30 m. It
+reads sharp summits and ridges low, in the Alps by up to several hundred
+feet. For the MSA, mapped summits therefore count with their surveyed
+height, but an unmapped ridge can still be higher than shown, and new
+masts or cranes may be missing. The ground line shows average heights, not
+the highest point. Keep your own margin, above all in the mountains.
+
+If ground heights are missing for part of the route, for example without
+a connection, the chart says so. The MSA then uses the stored grid of
+highest terrain.
+
+
 Airspace limits are published as flight levels or heights above a
 pressure reference, but the chart compares them against GPS altitude
 (corrected to mean sea level). That is a good approximation, not exact:

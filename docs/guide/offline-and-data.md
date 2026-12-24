@@ -119,6 +119,17 @@ obstacles and the alerts keep working there.
   on the device wait until you have landed, so nothing changes under you
   in the air.
 
+### Terrain along your route
+
+Terrain for a whole country is a large download, so it is not saved by
+itself. While you are online the app does save the terrain **within 10 NM
+of your planned route** (a few megabytes) for countries whose terrain you
+have not downloaded. Without a connection the vertical profile then keeps
+its ground line, and heights above ground stay right, near the route.
+Farther away the app says that terrain is missing. Plan the route while
+you are online and leave the app open for a minute, or download the
+terrain of the country.
+
 ### Downloading countries
 
 Under **Settings → Offline data** you download countries, including the

@@ -210,7 +210,9 @@ countries to load (`packages/shared/src/countryScope.ts`):
   `extraFilter` of DisplayTileLayers). Per country, not one file of all: offline download, re-upload after a SUP change and the devices' re-download
   stay one country's size as countries are added. Saved and refreshed with the country's airspace, so in flight as current
   as the stored GeoJSON the alerts read. Taps, alerts and the profile keep reading the GeoJSON. On native the safety set's aviation files (a few MB per
-  country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), so a
+  country, no archives) are saved to the device automatically while online (`hooks/useAviationAutoSave.ts`), and the
+  terrain tiles within 10 NM of the route where the country's terrain is not downloaded (`hooks/useRouteTerrainSave.ts`,
+  `utils/routeTerrainStore.ts`, `corridorTerrain` in shared), so a
   dropped connection in flight leaves airspace, obstacles and alerts working. Rules (pure, tested) in
   `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored
   copies wait for the ground; auto-saved countries unused for 60 days are removed; the pilot's own downloads are never
