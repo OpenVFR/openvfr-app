@@ -36,6 +36,7 @@ import { countriesWithin, countryAt } from './countryShapes'
 import { decodeWebpLossless, isWebp } from './webpLossless'
 
 export type RangeSource = Source
+export interface DemBounds { minLon: number; minLat: number; maxLon: number; maxLat: number }
 export type { RangeResponse }
 /** Thrown by a RangeSource when the archive changed under it (pmtiles re-reads the header once). */
 export { EtagMismatch }
@@ -227,6 +228,12 @@ export class PmtilesDem implements ElevationLookup {
       if (!signal?.aborted && this.pm === pm) this.pm = new PMTiles(this.source)
       throw err
     }
+  }
+
+  /** What the archive says it covers. */
+  async bounds(): Promise<DemBounds> {
+    const h = await this.getHeader()
+    return { minLon: h.minLon, minLat: h.minLat, maxLon: h.maxLon, maxLat: h.maxLat }
   }
 
   /** The deepest zoom: the one heights are read from. */

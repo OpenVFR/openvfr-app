@@ -68,7 +68,9 @@ export function carryLookaheadTerrain(
 function withUnknownEnd(kept: TerrainPoint[], totalNm: number): TerrainPoint[] | null {
   const last = kept[kept.length - 1]
   if (!last || kept.length < 2 || last.distNm < 0.5 * totalNm) return null
-  const gap = (nm: number): TerrainPoint => ({ distNm: Math.round(nm * 100) / 100, elevFt: last.elevFt, noData: true })
+  // 0 ft, not the last height: an MSA must not be built on ground nobody measured. The terrain grid fills these in where it
+  // has them (resolveTerrainGaps); elsewhere the MSA is unknown (computeMsaProfile).
+  const gap = (nm: number): TerrainPoint => ({ distNm: Math.round(nm * 100) / 100, elevFt: 0, noData: true })
   const out = [...kept]
   for (let nm = last.distNm + 1; nm < totalNm - 0.5; nm++) out.push(gap(nm))
   if (totalNm - last.distNm > 0.5) out.push(gap(totalNm))

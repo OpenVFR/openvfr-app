@@ -14,7 +14,7 @@ import { POINT_MARGIN_KM } from '@open-vfr/shared/countryScope'
 import { routeCountriesAlong } from '@open-vfr/shared/preflightPrompts'
 import { countryAt, nearestCountry } from '@open-vfr/shared/countryShapes'
 import { countryOnDevice } from '../utils/offlineCache'
-import { getOfflineDem } from '../utils/terrainDem'
+import { getDownloadedDem } from '../utils/terrainDem'
 import { useTileDataTick } from '../utils/tileDerived'
 import { useServedCountries } from './useCountries'
 
@@ -52,7 +52,8 @@ export function useOfflineGaps(route: readonly Pt[], position: Pt | null, enable
       if (cc === posCc && position) pts.push(position)
       return pts
     }
-    refineTerrainGaps(base, pointsOf, getOfflineDem())
+    // Downloaded archives only: the strip stored along a route does not make the country's terrain complete.
+    refineTerrainGaps(base, pointsOf, getDownloadedDem())
       .then(r => { if (!cancelled) setRefined(r) })
       .catch(() => { /* keep the per-country answer */ })
     return () => { cancelled = true }

@@ -21,21 +21,29 @@ describe('corridorTiles', () => {
   it('a point is no route', () => { expect(corridorTiles([LOWI], 11).size).toBe(0) })
 })
 
+const WORLD = { minLon: -180, minLat: -85, maxLon: 180, maxLat: 85 }
+
 describe('StoredTilesDem', () => {
   const bytes = new Uint8Array(readFileSync(path.join(__dirname, '__fixtures__/terrain-tile.webp')))
   const t = latLngToTilePixel(LOWI.lat, LOWI.lng, 11)
   it('reads the stored tile once, and has no answer where there is none', async () => {
     let reads = 0
-    const dem = new StoredTilesDem({ country: 'at', realAbroad: true, zoom: 11, has: (q) => q.x === t.x && q.y === t.y, read: async () => { reads++; return bytes } })
+    const dem = new StoredTilesDem({ country: 'at', realAbroad: true, zoom: 11, bounds: WORLD, has: (q) => q.x === t.x && q.y === t.y, read: async () => { reads++; return bytes } })
     const want = Math.round(decodeTerrariumTile(bytes)![t.py * 256 + t.px]! * 3.28084)
     const all = new CompositeDem([dem])
     expect(await Promise.all([all.elevationFt(LOWI.lat, LOWI.lng), all.elevationFt(LOWI.lat, LOWI.lng)])).toEqual([want, want])
     expect(reads).toBe(1)
     expect(await all.elevationFt(EDMA.lat, EDMA.lng)).toBeNull()
   })
+  it('has no answer past the archive\'s bounds, where an edge tile only repeats the last height', async () => {
+    const dem = new StoredTilesDem({ country: 'at', realAbroad: true, zoom: 11, bounds: { ...WORLD, minLat: LOWI.lat + 0.001 }, has: () => true, read: async () => bytes })
+    expect(await dem.covers(LOWI.lat, LOWI.lng)).toBe(false)
+    expect(await dem.elevationFt(LOWI.lat, LOWI.lng)).toBeNull()
+    expect(await dem.elevationFt(LOWI.lat + 0.002, LOWI.lng)).not.toBeNull()
+  })
   it('a failed read is asked again', async () => {
     let n = 0
-    const dem = new StoredTilesDem({ country: 'at', realAbroad: true, zoom: 11, has: () => true, read: async () => { if (n++ === 0) throw new Error('busy'); return bytes } })
+    const dem = new StoredTilesDem({ country: 'at', realAbroad: true, zoom: 11, bounds: WORLD, has: () => true, read: async () => { if (n++ === 0) throw new Error('busy'); return bytes } })
     await expect(dem.elevationFt(LOWI.lat, LOWI.lng)).rejects.toThrow('busy')
     expect(await dem.elevationFt(LOWI.lat, LOWI.lng)).not.toBeNull()
   })

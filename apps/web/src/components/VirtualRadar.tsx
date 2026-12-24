@@ -1092,7 +1092,9 @@ function VirtualRadar({
     const carried = !last ? null
       : followAircraft ? carryLookaheadTerrain(last.wps, last.pts, waypoints)
       : airborneEnds ? carryRouteTerrain(last.wps, last.pts, waypoints) : null
-    // A failure stands until samples arrive: resetting it here made the grid's MSA and the warning blink with every refresh.
+    // In flight a failure stands until samples arrive: resetting it made the grid's MSA and the warning blink with every
+    // refresh. Another planned route starts afresh.
+    if (!followAircraft && !airborneEnds) setTerrainFailed(false)
     setTerrainPts(carried ?? [])
     // A flight log is sampled densely from the DEM (~0.5 NM, free per sample); the API stays
     // at 100 points if the DEM does not cover it.

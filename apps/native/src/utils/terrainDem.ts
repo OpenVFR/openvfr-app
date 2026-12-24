@@ -23,6 +23,7 @@ import { routeTerrainDems } from './routeTerrainStore'
 // tile cache), and the composite over the current set.
 const _perFile = new Map<string, PmtilesDem>()
 let _dem: { key: string; dem: ElevationLookup } | null = null
+let _whole: ElevationLookup | null = null
 
 function fileRangeSource(file: File): RangeSource {
   return {
@@ -42,12 +43,19 @@ function fileRangeSource(file: File): RangeSource {
   }
 }
 
+/** The offline DEM over the DOWNLOADED terrain archives only, without the strips along routes: for "is this country's terrain
+ *  on the device". null: none downloaded. */
+export function getDownloadedDem(): ElevationLookup | null {
+  getOfflineDem()
+  return _whole
+}
+
 /** The offline DEM over every downloaded country's terrain archive and the terrain stored along the route
  *  (routeTerrainStore), else null (neither). Re-created when the stored files change. */
 export function getOfflineDem(): ElevationLookup | null {
   const files = cachedCountryFiles('hillshade').map(uri => new File(uri))
   const along = routeTerrainDems()
-  if (files.length === 0 && along.dems.length === 0) { _dem = null; _perFile.clear(); return null }
+  if (files.length === 0 && along.dems.length === 0) { _dem = null; _whole = null; _perFile.clear(); return null }
   const keys = files.map(f => `${f.uri}|${f.size ?? 0}|${f.modificationTime ?? 0}`)
   const key = [...keys, along.key].join(',')
   if (_dem?.key !== key) {
@@ -60,6 +68,7 @@ export function getOfflineDem(): ElevationLookup | null {
     // One archive too: past its own border its heights are made up (demsForPoint), so it is never asked directly.
     // Whole archives first: for the same country they hold everything the route's tiles do.
     _dem = { key, dem: new CompositeDem([...dems, ...along.dems]) }
+    _whole = dems.length > 0 ? new CompositeDem(dems) : null
   }
   return _dem.dem
 }

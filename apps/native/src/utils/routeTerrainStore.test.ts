@@ -8,6 +8,8 @@ const disk = new Map<string, Uint8Array>()
 let online = true
 let requests = 0
 let failAfter = Infinity
+/** Bytes missing at the end of every tile answer. */
+let cut = 0
 /** The server's archive, answered by range. */
 let archive = new Uint8Array(0)
 
@@ -33,7 +35,7 @@ vi.mock('expo-file-system', () => {
     static createDownloadTask(_url: string, dest: File, opts?: { headers?: Record<string, string> }) {
       const m = /bytes=(\d+)-(\d+)/.exec(opts?.headers?.Range ?? '')!
       const ok = online && ++requests <= failAfter
-      return { response: { status: ok ? 206 : 404 }, async downloadAsync() { if (ok) disk.set(dest.uri, archive.slice(+m[1]!, +m[2]! + 1)); return dest } }
+      return { response: { status: ok ? 206 : 404 }, async downloadAsync() { if (ok) disk.set(dest.uri, archive.slice(+m[1]!, +m[2]! + 1 - (+m[1]! > 0 ? cut : 0))); return dest } }
     }
   }
   return { File, Directory, Paths: { document: { uri: 'file:///doc' }, cache: { uri: 'file:///cache' } }, FileMode: { ReadWrite: 'rw' } }
@@ -66,7 +68,7 @@ const load = async () => ({ store: await import('./routeTerrainStore'), dem: awa
 
 beforeEach(() => {
   disk.clear(); vi.resetModules()
-  online = true; requests = 0; failAfter = Infinity; archive = pmtiles()
+  online = true; requests = 0; failAfter = Infinity; cut = 0; archive = pmtiles()
   manifest = { files: { 'at-terrain.pmtiles': { sha256: 'v1', bytes: 1 } } }
 })
 
@@ -106,22 +108,55 @@ describe('terrain along the route', () => {
     expect(stored()).toBeGreaterThan(n)
   })
 
-  it('a newer version replaces the stored tiles only when complete, and never in flight', async () => {
+  it('a newer version is collected beside the stored one, goes on after a failure, and never starts in flight', async () => {
     const { store, dem } = await load()
     await store.saveRouteTerrain(ROUTE, ['at'], false)
     const n = stored()
-    manifest = { files: { 'at-terrain.pmtiles': { sha256: 'v2', bytes: 1 } } }
+    manifest = { files: { 'at-terrain.pmtiles': { sha256: 'v2-new', bytes: 1 } } }
     requests = 0
     await store.saveRouteTerrain(ROUTE, ['at'], true)
     expect(requests).toBe(0)
-    failAfter = 5
+    failAfter = 8
     await expect(store.saveRouteTerrain(ROUTE, ['at'], false)).rejects.toThrow()
-    expect(stored()).toBe(n)
-    expect(await dem.getOfflineDem()!.elevationFt(47.3, 11.5)).toEqual(expect.any(Number))
-    failAfter = Infinity
+    const partly = stored() - n
+    expect(partly).toBeGreaterThan(0)
+    for (const p of ROUTE) expect(await dem.getOfflineDem()!.elevationFt(p.lat, p.lng)).toEqual(expect.any(Number))
+    failAfter = Infinity; requests = 0
     await store.saveRouteTerrain(ROUTE, ['at'], false)
+    expect(requests).toBeLessThanOrEqual(n - partly + 1)
+    expect(stored()).toBe(n)
     requests = 0
     await store.saveRouteTerrain(ROUTE, ['at'], false)
     expect(requests).toBeLessThanOrEqual(1)
+  })
+
+  it('gives up after a few failures in a row instead of trying every tile', async () => {
+    const { store } = await load()
+    failAfter = 6; requests = 0
+    await expect(store.saveRouteTerrain(ROUTE, ['at', 'de'], false)).rejects.toThrow('given up')
+    expect(requests).toBeLessThan(6 + 12)
+  })
+
+  it('a cut-off answer is not stored', async () => {
+    const { store } = await load()
+    cut = 10
+    await expect(store.saveRouteTerrain(ROUTE, ['at'], false)).rejects.toThrow('not stored')
+    expect(stored()).toBe(0)
+    cut = 0
+  })
+
+  it('tells its own listeners only, and removes tiles no index knows at the next start', async () => {
+    let m = await load()
+    const cache = await import('./offlineCache')
+    const own = vi.fn(), all = vi.fn()
+    m.store.onRouteTerrainChange(own); cache.onDeviceDataChange(all)
+    await m.store.saveRouteTerrain(ROUTE, ['at'], false)
+    expect([own.mock.calls.length, all.mock.calls.length]).toEqual([1, 0])
+    expect(m.dem.getDownloadedDem()).toBeNull()
+    const n = stored()
+    disk.set('file:///doc/ovfr-offline/route-terrain/at-v0-11-1-1.tile', tile)
+    vi.resetModules(); m = await load()
+    m.dem.getOfflineDem()
+    expect(stored()).toBe(n)
   })
 })

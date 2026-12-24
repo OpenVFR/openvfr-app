@@ -487,6 +487,8 @@ export async function downloadWithStallGuard(url: string, dest: File, opts: {
   stallMs: number
   label: string
   headers?: Record<string, string>
+  /** Cancel (and do not try again) when more than this arrives or is announced: a server that ignored the Range. */
+  maxBytes?: number
   onProgress?: (p: { bytesWritten: number; totalBytes: number }) => void
 }): Promise<void> {
   // The OS suspends or kills the transfer while the app is in the background (switching apps): wait for the app to be
@@ -499,7 +501,7 @@ export async function downloadWithStallGuard(url: string, dest: File, opts: {
       return
     } catch (err) {
       const msg = err instanceof Error ? err.message : ''
-      const httpFail = /failed: HTTP 4\d\d/.test(msg)
+      const httpFail = /failed: HTTP 4\d\d|more than asked for/.test(msg)
       if (attempt >= MAX_ATTEMPTS || httpFail) throw err
       try { if (dest.exists) dest.delete() } catch { /* ignore */ }
       console.warn(`[offlineCache] ${opts.label} interrupted (attempt ${attempt}), retrying:`, err)
@@ -519,11 +521,14 @@ async function downloadOnce(url: string, dest: File, opts: {
   stallMs: number
   label: string
   headers?: Record<string, string>
+  /** Cancel (and do not try again) when more than this arrives or is announced: a server that ignored the Range. */
+  maxBytes?: number
   onProgress?: (p: { bytesWritten: number; totalBytes: number }) => void
 }): Promise<void> {
   let last = Date.now()
   let stalled = false
   let paused = false
+  let tooMuch = false
   // A ranged download (a Low / Medium map level) cannot be resumed: the native side adds its own Range header to ours, and
   // the tile host answers 400 to two. It is cancelled in the background and started again on return.
   const ranged = Object.keys(opts.headers ?? {}).some(h => h.toLowerCase() === 'range')
@@ -538,7 +543,11 @@ async function downloadOnce(url: string, dest: File, opts: {
   })
   const task = File.createDownloadTask(url, dest, {
     ...(opts.headers ? { headers: opts.headers } : {}),
-    onProgress: (p) => { last = Date.now(); opts.onProgress?.(p) },
+    onProgress: (p) => {
+      last = Date.now()
+      if (opts.maxBytes != null && Math.max(p.bytesWritten, p.totalBytes) > opts.maxBytes) { tooMuch = true; try { task.cancel() } catch { /* already over */ } }
+      opts.onProgress?.(p)
+    },
   })
   const watchdog = setInterval(() => {
     if (!paused && Date.now() - last > opts.stallMs) { stalled = true; try { task.cancel() } catch { /* already over */ } }
@@ -567,6 +576,7 @@ async function downloadOnce(url: string, dest: File, opts: {
   } catch (err) {
     if (restart) return await startAgain()
     // the watchdog's cancel makes downloadAsync reject: say so, not just "cancelled"
+    if (tooMuch) throw new Error(`${opts.label}: the server sends more than asked for`, { cause: err })
     if (stalled) throw stalledError(err)
     const status = httpStatus()
     if (status != null && (status < 200 || status >= 300)) throw new Error(`${opts.label} failed: HTTP ${status}`, { cause: err })
@@ -576,6 +586,7 @@ async function downloadOnce(url: string, dest: File, opts: {
     appSub.remove()
   }
   if (restart && httpStatus() === null) return startAgain()
+  if (tooMuch) throw new Error(`${opts.label}: the server sends more than asked for`)
   if (stalled) throw stalledError()
   const status = httpStatus()
   if (status != null && (status < 200 || status >= 300)) throw new Error(`${opts.label} failed: HTTP ${status}`)
@@ -944,8 +955,7 @@ function updateDeviceState(change: (s: DeviceState) => void): void {
   writeDeviceState(s)
 }
 
-/** Tells the readers of stored files that some changed (also for the terrain along a route, routeTerrainStore). */
-export function notifyDeviceData(): void {
+function notifyDeviceData(): void {
   deviceListeners.forEach(l => { try { l() } catch { /* a listener's problem */ } })
 }
 

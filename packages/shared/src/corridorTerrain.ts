@@ -3,7 +3,7 @@
  * archive (up to ~150 MB) is not on the device: which tiles of the archive lie near the route, and heights from such
  * tiles once stored. Heights read exactly as from the whole archive (terrainDem): deepest zoom, same decoder.
  */
-import { decodeTerrariumTile, latLngToTilePixel, TILE_PX, type CoveringDem } from './terrainDem'
+import { decodeTerrariumTile, latLngToTilePixel, TILE_PX, type CoveringDem, type DemBounds } from './terrainDem'
 import { countryAt, nearestCountry } from './countryShapes'
 import { samplesAlongRoute, type LatLngPoint } from './routeSamples'
 
@@ -52,6 +52,8 @@ export class StoredTilesDem implements CoveringDem {
     /** The tiles are from an archive with real heights past the border (terrainDem demRealAbroad). */
     realAbroad: boolean
     zoom: number
+    /** The archive's bounds: past them its edge tiles only repeat the last known height. */
+    bounds: DemBounds
     has: (t: TileXY) => boolean
     read: (t: TileXY) => Promise<Uint8Array>
   }) {
@@ -59,13 +61,18 @@ export class StoredTilesDem implements CoveringDem {
     this.realAbroad = o.realAbroad
   }
 
+  private inBounds(lat: number, lng: number): boolean {
+    const b = this.o.bounds
+    return lng >= b.minLon && lng <= b.maxLon && lat >= b.minLat && lat <= b.maxLat
+  }
+
   async covers(lat: number, lng: number): Promise<boolean> {
-    return this.o.has(latLngToTilePixel(lat, lng, this.o.zoom))
+    return this.inBounds(lat, lng) && this.o.has(latLngToTilePixel(lat, lng, this.o.zoom))
   }
 
   async elevationFt(lat: number, lng: number): Promise<number | null> {
     const t = latLngToTilePixel(lat, lng, this.o.zoom)
-    if (!this.o.has(t)) return null
+    if (!this.inBounds(lat, lng) || !this.o.has(t)) return null
     const m = (await this.tile(t))?.[t.py * TILE_PX + t.px]
     return m == null ? null : Math.round(m * FT_PER_M)
   }

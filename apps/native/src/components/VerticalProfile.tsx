@@ -1488,7 +1488,9 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     const carried = !last ? null
       : followAircraft ? carryLookaheadTerrain(last.wps, last.pts, waypoints)
       : airborneEnds ? carryRouteTerrain(last.wps, last.pts, waypoints) : null
-    // A failure stands until samples arrive: resetting it here made the grid's MSA and the warning blink with every refresh.
+    // In flight a failure stands until samples arrive: resetting it made the grid's MSA and the warning blink with every
+    // refresh. Another planned route starts afresh.
+    if (!followAircraft && !airborneEnds) setTerrainFailed(false)
     setTerrainPts(carried ?? [])
     // API_BASE, not TILE_BASE -- /api/elevation/ is proxied by the api
     // server's nginx, a different host from TILE_BASE (which in production
