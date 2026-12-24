@@ -62,7 +62,7 @@ import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
 import { MovableInstrument } from '../components/MovableInstrument'
-import { NotificationCenter, ALERT_CARD_MAX_W, ALERT_HISTORY_PILL_H } from '../components/NotificationCenter'
+import { NotificationCenter, ALERTS_BELOW_ROW, ALERT_CARD_MAX_W, ALERT_HISTORY_PILL_H } from '../components/NotificationCenter'
 import { queryAirspaceAtPoint } from '@open-vfr/shared/airspaceQuery'
 import { homeCountry, tileFileUrlReady } from '../config'
 import { tileDataSourceReady, loadCountryGeoJson } from '../utils/geoJsonCache'
@@ -163,6 +163,7 @@ import { autoFlyThresholds, AUTO_FLY_DEFAULT } from '@open-vfr/shared/autoFlyDet
 import { iasToTas } from '@open-vfr/shared/airspeed'
 import { VerticalProfile } from '../components/VerticalProfile'
 import { COLLAPSE_THRESHOLD } from '../utils/chartHeight'
+import { bannerAlertInset, bannerPlacement } from '../utils/bannerPlacement'
 import { profileHeightFor, reopenProfileHeight } from '../utils/profileHeight'
 import { RulerHeaderStart, RulerHeaderEnd, RouteHeaderStart } from '../components/RulerHeaderStats'
 import { ProfileViewToggle, ProfileModeLabel, ProfileNotepadButton } from '../components/ProfileViewToggle'
@@ -673,8 +674,6 @@ function MapScreenForCountry() {
   // which grows with a Live Activity, and the camera cut-out).
   const reservedRegions = useReservedRegions()
   const controlsX1 = windowWidth - edgeRight
-  // Banners across the top end before the control column (menu, brief, layers, locate): they must not read as part of it
-  const bannerRight = edgeRight + CONTROL_COLUMN_W + scaledTheme.space2
   // iPhone Duo cover: the clock is a vertical block in the rail on the right,
   // the strip left of it is free, so the controls start at the very top
   // instead of below a status-bar-sized inset.
@@ -735,6 +734,11 @@ function MapScreenForCountry() {
   // Short map: fewer full alert cards, the rest as one-line chips (red alerts always get a card).
   const alertMaxCards = alertCardBudget(mapAreaH)
   const topRightMaxWidth = Math.max(160, windowWidth - edgeLeft - edgeRight)
+  // Banners across the top end before the buttons (menu, brief, layers, locate), column or row.
+  const { right: bannerRight, top: bannerBelowRow } = bannerPlacement({
+    windowW: windowWidth, edgeLeft, edgeRight, gap: scaledTheme.space2, row: controlsRow && !controlsInStrip,
+    columnW: CONTROL_COLUMN_W, rowW: Math.min(rowContentW, topRightMaxWidth), rowH: CONTROL_BTN,
+  })
   const stackGap = controlsRow ? { marginLeft: scaledTheme.space2 } : { marginBottom: scaledTheme.space2 }
 
   const nearbyFreqs   = useNearbyFrequencies(activePosition)
@@ -1838,10 +1842,15 @@ function MapScreenForCountry() {
   // A flight is on but the receiver has gone quiet, or gives no altitude (and no barometer stands in): what is
   // drawn is the last known fix / alerts judge position only.
   const gpsDegraded = flying && !simFlight.active && !simPosition && (gpsLost || (position?.noAlt === true && bestAltFt == null))
-  const bannerTopAt = (row: number) => scaledTheme.space2 + (editBannerShown ? EDIT_BANNER_H : 0) + row * BANNER_ROW_H
+  const bannerTopAt = (row: number) => scaledTheme.space2 + bannerBelowRow + (editBannerShown ? EDIT_BANNER_H : 0) + row * BANNER_ROW_H
   const firstBannerRow = selectedLog ? 1 : 0
   const [offlineBannerH, setOfflineBannerH] = useState(0)
-  const offlineBannerRow = firstBannerRow + (outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey ? 1 : 0)
+  const airacBannerShown = outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey
+  // Measured: its text takes one line or two.
+  const [airacBannerH, setAiracBannerH] = useState(0)
+  const airacBannerSpace = airacBannerShown ? Math.max(BANNER_ROW_H, airacBannerH + scaledTheme.space2) : 0
+  const offlineBannerTop = bannerTopAt(firstBannerRow) + airacBannerSpace
+  const bannerStackH = firstBannerRow * BANNER_ROW_H + airacBannerSpace + (offlineBannerH > 0 ? offlineBannerH + scaledTheme.space2 : 0)
   const bannerApply = useCallback(() => { if (extending) finishExtending(); else applyEditSession() }, [extending, finishExtending, applyEditSession])
   const bannerCancel = useCallback(() => { if (editSessionActive) cancelEditAndStopExtending(); else finishExtending() }, [editSessionActive, cancelEditAndStopExtending, finishExtending])
 
@@ -2495,8 +2504,8 @@ function MapScreenForCountry() {
           onDismissPlanning={dismissPlanningNotice}
           // Below the route edit banner and the route hint pill (top left).
           topInset={(editBannerShown ? EDIT_BANNER_H : 0) + (routeHint ? ROUTE_HINT_H : 0)
-            // below the offline status banner (it is drawn over the same corner)
-            + (offlineBannerH > 0 ? offlineBannerRow * BANNER_ROW_H + offlineBannerH + scaledTheme.space2 : 0)}
+            // below the banners (they are drawn over the same corner, and would hide a warning)
+            + bannerAlertInset(bannerStackH, controlsRow && !controlsInStrip, bannerBelowRow > 0, ALERTS_BELOW_ROW, scaledTheme.space2)}
           rightInset={insets.railRight}
           controls={controlsInStrip ? 'none' : controlsRow ? 'row' : 'column'}
           maxCards={alertMaxCards}
@@ -2520,8 +2529,11 @@ function MapScreenForCountry() {
         )}
 
         {/* Outdated-AIRAC warning -- non-blocking, stacked under the log banner */}
-        {outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey && (
-          <View style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: bannerTopAt(firstBannerRow) }]}>
+        {airacBannerShown && (
+          <View
+            style={[styles.pastTrackBanner, styles.airacBanner, { right: bannerRight, top: bannerTopAt(firstBannerRow) }]}
+            onLayout={(e) => setAiracBannerH(Math.round(e.nativeEvent.layout.height))}
+          >
             <AppIcon name="warning" size={13} color={theme.statusWarn} />
             <Text style={styles.pastTrackBannerTxt} numberOfLines={2}>
               {airacNotice}
@@ -2542,7 +2554,7 @@ function MapScreenForCountry() {
           position={scopePosLat !== null && scopePosLng !== null ? { lat: scopePosLat, lng: scopePosLng } : null}
           flying={flyingActive}
           storedMapInFlight={!settings.onlineMapInFlight}
-          style={[styles.pastTrackBanner, { right: bannerRight, top: bannerTopAt(offlineBannerRow) }]}
+          style={[styles.pastTrackBanner, { right: bannerRight, top: offlineBannerTop }]}
           textStyle={styles.pastTrackBannerTxt}
           onOpenOfflineData={(countries) => (navigation as unknown as { navigate: (n: string, p: object) => void }).navigate('OfflineData', { add: countries })}
           onHeight={setOfflineBannerH}
@@ -2551,8 +2563,7 @@ function MapScreenForCountry() {
         {/* Runway focus (experimental aerodrome details): the sheet covers the map, so the focus outlives it and
             is ended here (or by opening another aerodrome). */}
         {circuitFocus && (
-          <View style={[styles.pastTrackBanner, styles.circuitFocusBanner, { right: bannerRight, top: scaledTheme.space2 + (editBannerShown ? EDIT_BANNER_H : 0)
-            + (selectedLog ? 44 : 0) + (outdatedAirac.length > 0 && dismissedAiracKey !== outdatedAiracKey ? 56 : 0) }]}>
+          <View style={[styles.pastTrackBanner, styles.circuitFocusBanner, { right: bannerRight, top: bannerTopAt(0) + bannerStackH }]}>
             <Text style={styles.pastTrackBannerTxt} numberOfLines={2}>
               {circuitFocus.aerodrome}: only RWY {circuitFocus.runway} circuits shown
             </Text>

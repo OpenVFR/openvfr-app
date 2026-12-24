@@ -112,6 +112,8 @@ function withPolicy(item: Item): Item & { tier: AlertTier } {
 }
 
 const CONTROLS_SIZE = 40   // map control button edge, dp
+/** Where the alerts start on the map when the control buttons are a row along the top (dp). */
+export const ALERTS_BELOW_ROW = CONTROLS_SIZE + 24
 
 interface Props {
   airspaceAlerts:        AirspaceAlert[]
@@ -201,7 +203,7 @@ export function NotificationCenter({
   // portrait and along the top in landscape. Reserve their space so cards are
   // never hidden underneath them.
   const controlsInset = controls === 'row'
-    ? { top: CONTROLS_SIZE + 24 + topInset, right: scaledTheme.space4 + rightInset }
+    ? { top: ALERTS_BELOW_ROW + topInset, right: scaledTheme.space4 + rightInset }
     : controls === 'column'
       ? { right: CONTROLS_SIZE + 24 + rightInset, top: scaledTheme.space2 + topInset }
       : { right: scaledTheme.space4 + rightInset, top: scaledTheme.space2 + topInset }
