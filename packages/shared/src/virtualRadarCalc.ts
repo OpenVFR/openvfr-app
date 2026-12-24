@@ -94,6 +94,8 @@ export type AirspaceCrossSection = {
   /** True when the corresponding published limit is AGL/GND (height, not altitude). */
   lowerAgl?: boolean
   upperAgl?: boolean
+  /** The ceiling is given above ground and nothing bounds the ground there: `upper_ft` is UNKNOWN_CEILING_FT, not a published limit. */
+  upperUnknown?: true
   entryNm:  number   // distance along route where airspace starts
   exitNm:   number   // distance along route where airspace ends
   /** The route starts / ends inside this airspace, so it does not really end at the chart edge. */
@@ -148,6 +150,8 @@ export type TerrainPoint = {
    *  terrain is not downloaded): `elevFt` is a conservative stand-in -- the higher known neighbour (fillTerrainGaps)
    *  or the terrain grid's cell maximum (resolveTerrainGaps) -- so the profile must say the ground line is incomplete. */
   noData?: true
+  /** With `noData`: `elevFt` is the grid's cell maximum, so the ground is not higher. A neighbour's height bounds nothing. */
+  elevIsMax?: true
 }
 
 /** Waypoint tick on the X axis. */
@@ -1097,9 +1101,9 @@ export function resolveTerrainGaps(
       else if (cell.kind === 'land') land = Math.max(land ?? 0, cell.ft)
     }
     if (land != null) {
-      if (p.elevFt === land) return p
+      if (p.elevFt === land && p.elevIsMax) return p
       changed = true
-      return { distNm: p.distNm, elevFt: land, noData: true as const }
+      return { distNm: p.distNm, elevFt: land, noData: true as const, elevIsMax: true as const }
     }
     if (sea) {
       changed = true
@@ -1516,23 +1520,31 @@ export function terrainForMsa(
  * height_m: 0 in the source data (AGL height unsurveyed) — in that case this
  * floor IS the rendered tip.
  */
+/** Stands for a ceiling above ground whose ground is unknown: as the data writes "unlimited". */
+export const UNKNOWN_CEILING_FT = 99_900
+
 /**
  * Lift AGL airspace limits to ft AMSL using the terrain along the crossing,
  * so bands draw (and preflight checks compare) at their real altitude.
  * Rectangular bands are kept, resolved conservatively: an AGL floor sits on
  * the LOWEST terrain in the span (airspace shown as low as it can be), an
- * AGL ceiling on the HIGHEST (as high as it can be). Bands with no AGL limit
- * and calls with no terrain data return the input unchanged.
+ * AGL ceiling on the HIGHEST (as high as it can be). Where nothing bounds the
+ * ground (no terrain at all, or a gap outside the grid) the ceiling is open:
+ * a guess could show a pilot above airspace he is in. Bands with no AGL limit
+ * are unchanged. Pass the samples of terrainForLimits().
  */
 export function applyTerrainToBands<T extends {
-  lower_ft: number; upper_ft: number; lowerAgl?: boolean; upperAgl?: boolean; entryNm: number; exitNm: number
-}>(bands: T[], terrainPts: TerrainPoint[]): T[] {
-  if (terrainPts.length === 0) return bands
+  lower_ft: number; upper_ft: number; lowerAgl?: boolean; upperAgl?: boolean; upperUnknown?: true; entryNm: number; exitNm: number
+}>(bands: T[], terrainPts: readonly TerrainPoint[]): T[] {
+  if (!bands.some((b) => b.lowerAgl || b.upperAgl)) return bands
+  const floorPts = terrainPts.map((p) => (p.noData ? { ...p, elevFt: 0 } : p))
   return bands.map((b) => {
     if (!b.lowerAgl && !b.upperAgl) return b
     let lo = Infinity, hi = -Infinity
+    let open = terrainPts.length === 0
     for (const p of terrainPts) {
       if (p.distNm < b.entryNm || p.distNm > b.exitNm) continue
+      if (p.noData && !p.elevIsMax) open = true
       // A gap's value is an upper bound (higher neighbour / grid cell maximum): the ground may be anywhere below it,
       // so for the floor it counts as sea level.
       const low = p.noData ? 0 : p.elevFt
@@ -1541,19 +1553,35 @@ export function applyTerrainToBands<T extends {
     }
     if (!Number.isFinite(lo)) {
       // Span narrower than the sample spacing: interpolate at both ends.
-      const a = terrainAt(terrainPts, b.entryNm), c = terrainAt(terrainPts, b.exitNm)
-      lo = Math.min(a, c); hi = Math.max(a, c)
+      lo = Math.min(terrainAt(floorPts, b.entryNm), terrainAt(floorPts, b.exitNm))
+      hi = Math.max(terrainAt(terrainPts, b.entryNm), terrainAt(terrainPts, b.exitNm))
+      const next = terrainPts.findIndex((p) => p.distNm > b.exitNm)
+      const around = next < 0 ? terrainPts.slice(-1) : terrainPts.slice(Math.max(0, next - 1), next + 1)
+      if (around.some((p) => p.noData && !p.elevIsMax)) open = true
     }
     lo = Math.max(0, lo); hi = Math.max(0, hi)
     return {
       ...b,
       lower_ft: b.lowerAgl ? b.lower_ft + lo : b.lower_ft,
-      upper_ft: b.upperAgl ? b.upper_ft + hi : b.upper_ft,
+      upper_ft: !b.upperAgl ? b.upper_ft : open ? UNKNOWN_CEILING_FT : b.upper_ft + hi,
+      ...(b.upperAgl && open ? { upperUnknown: true as const } : {}),
     }
   })
 }
 
-export function terrainAt(terrainPts: TerrainPoint[], distNm: number): number {
+/**
+ * Terrain for applyTerrainToBands: the samples with their gaps settled by the grid. Without samples (loading, or the fetch
+ * failed) the grid alone; its cell maxima are upper bounds, so they are marked as gaps and a floor never sits on them.
+ */
+export function terrainForLimits(
+  waypoints: RouteWaypoint[], terrainPts: readonly TerrainPoint[], grids: readonly MefGrid[],
+): TerrainPoint[] {
+  if (terrainPts.length > 0) return resolveTerrainGaps(waypoints, terrainPts, grids)
+  return terrainForMsa(waypoints, [], grids, null, true).pts
+    .map((p) => (p.noData || p.elevFt === 0 ? p : { ...p, noData: true as const, elevIsMax: true as const }))
+}
+
+export function terrainAt(terrainPts: readonly TerrainPoint[], distNm: number): number {
   if (terrainPts.length === 0) return 0
   if (distNm <= terrainPts[0]!.distNm) return terrainPts[0]!.elevFt
   for (let i = 0; i < terrainPts.length - 1; i++) {

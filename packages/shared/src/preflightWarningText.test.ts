@@ -6,7 +6,7 @@ const f = (i: PreflightWarningItem) => { const w = formatPreflightWarning(i); re
 describe('formatPreflightWarning: the English of every warning code', () => {
   it('terrain, route data, aerodromes, notams, aircraft, assistant', () => {
     expect(f({ level: 'warn', code: 'terrain-unavailable', params: { hasMsa: false } })).toEqual(['Terrain data unavailable',
-      'No elevation data for this route: the Minimum Safe Altitude check was skipped and airspace limits given above ground (AGL) are checked at their raw height.'])
+      'No elevation data for this route: the Minimum Safe Altitude check was skipped. Airspace tops given above ground (AGL) count as unknown, so a warning can be too cautious; floors count from sea level.'])
     expect(f({ level: 'warn', code: 'terrain-unavailable', params: { hasMsa: true } })[1]).toMatch(/^No elevation data for this route: the Minimum Safe Altitude check uses the terrain maximum grid/)
     expect(f({ level: 'warn', code: 'route-data-unavailable', params: { airspace: true, obstacles: true } })).toEqual(['Route data unavailable: airspace and obstacles and landmarks',
       'The airspace and obstacles and landmarks file could not be loaded, so airspace and obstacle clearance was not checked. Check the connection or download the area for offline use.'])
@@ -40,6 +40,8 @@ describe('formatPreflightWarning: the English of every warning code', () => {
     expect(f({ level: 'danger', code: 'airspace-equipment', params: { ...p, lacks: 'radio' } })).toEqual(['Class C CTR Linköping needs a radio',
       'Planned altitude 2,500 ft enters 0–3,500 ft. The aircraft profile has no radio: route around it, or above or below it.'])
     expect(f({ level: 'danger', code: 'airspace-equipment', params: { ...p, bandClass: 'TMZ', bandType: 'TMZ', lacks: 'transponder' } })[0]).toBe('TMZ Linköping needs a transponder')
+    expect(f({ level: 'warn', code: 'airspace-penetration', params: { ...p, upperFt: 99_900, upperUnknown: true } })[1])
+      .toBe('Planned altitude 2,500 ft enters airspace from 0 ft up to an unknown height (its top is given above ground, and the terrain height is missing here)')
     expect(f({ level: 'warn', code: 'airspace-penetration', params: { ...p, bandClass: 'R', bandType: 'R' } })[0]).toBe('Restricted / danger area penetration — Linköping')
     expect(f({ level: 'warn', code: 'airspace-penetration', params: { ...p, bandClass: 'D', bandType: 'CTR' } })[0]).toBe('Class D CTR penetration — Linköping')
     expect(f({ level: 'warn', code: 'airspace-penetration', params: { ...p, bandClass: 'RMZ', bandType: '' } })[0]).toBe('RMZ penetration — Linköping')

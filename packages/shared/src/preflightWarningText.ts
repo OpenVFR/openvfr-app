@@ -40,8 +40,8 @@ export interface WarningParamsByCode {
     /** Height to climb to (the needed height, when the aircraft can reach it), else null. */
     climbToFt: number | null
   }
-  'airspace-equipment': { bandClass: string; bandType: string; name: string; lacks: 'transponder' | 'radio'; plannedFt: number; lowerFt: number; upperFt: number }
-  'airspace-penetration': { bandClass: string; bandType: string; name: string; plannedFt: number; lowerFt: number; upperFt: number }
+  'airspace-equipment': { bandClass: string; bandType: string; name: string; lacks: 'transponder' | 'radio'; plannedFt: number; lowerFt: number; upperFt: number; upperUnknown?: true }
+  'airspace-penetration': { bandClass: string; bandType: string; name: string; plannedFt: number; lowerFt: number; upperFt: number; upperUnknown?: true }
   'notam-airspace': { notam: NotamItem; alongNm: number; plannedFt: number }
   'aerodrome-closed': {
     icao: string; roles: string[]; closure: AerodromeClosure
@@ -132,12 +132,17 @@ function notamTimes(n: NotamItem): string {
   return `${from ?? '?'} to ${to ?? 'further notice'}${to && n.icao?.estimated ? ' (estimated end)' : ''}${n.icao?.schedule ? `, ${n.icao.schedule}` : ''}. `
 }
 
+/** A ceiling above ground over unknown ground is said to be unknown, not printed as the stand-in number. */
+const bandLimits = (p: { lowerFt: number; upperFt: number; upperUnknown?: true }) => p.upperUnknown
+  ? `airspace from ${formatNumber(p.lowerFt)} ft up to an unknown height (its top is given above ground, and the terrain height is missing here)`
+  : `${formatNumber(p.lowerFt)}–${formatNumber(p.upperFt)} ft`
+
 const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   'terrain-unavailable': p => ({
     title: 'Terrain data unavailable',
     detail: p.hasMsa
-      ? 'No elevation data for this route: the Minimum Safe Altitude check uses the terrain maximum grid (highest terrain per ~460 m cell, so conservative) and airspace limits given above ground (AGL) are checked at their raw height.'
-      : 'No elevation data for this route: the Minimum Safe Altitude check was skipped and airspace limits given above ground (AGL) are checked at their raw height.',
+      ? 'No elevation data for this route: the Minimum Safe Altitude check uses the terrain maximum grid (highest terrain per ~460 m cell, so conservative). Airspace tops given above ground (AGL) are checked with the same grid, floors from sea level.'
+      : 'No elevation data for this route: the Minimum Safe Altitude check was skipped. Airspace tops given above ground (AGL) count as unknown, so a warning can be too cautious; floors count from sea level.',
   }),
   'route-data-unavailable': p => {
     const what = [p.airspace && 'airspace', p.obstacles && 'obstacles and landmarks'].filter(Boolean).join(' and ')
@@ -175,11 +180,11 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   },
   'airspace-equipment': p => ({
     title: `${classLabel(p.bandClass, p.bandType)} ${p.name} needs ${p.lacks === 'radio' ? 'a radio' : 'a transponder'}`,
-    detail: `Planned altitude ${formatNumber(p.plannedFt)} ft enters ${formatNumber(p.lowerFt)}–${formatNumber(p.upperFt)} ft. The aircraft profile has no ${p.lacks}: route around it, or above or below it.`,
+    detail: `Planned altitude ${formatNumber(p.plannedFt)} ft enters ${bandLimits(p)}. The aircraft profile has no ${p.lacks}: route around it, or above or below it.`,
   }),
   'airspace-penetration': p => ({
     title: `${classLabel(p.bandClass, p.bandType)} penetration — ${p.name}`,
-    detail: `Planned altitude ${formatNumber(p.plannedFt)} ft enters ${formatNumber(p.lowerFt)}–${formatNumber(p.upperFt)} ft`
+    detail: `Planned altitude ${formatNumber(p.plannedFt)} ft enters ${bandLimits(p)}`
       + (isClasslessControlled(p.bandClass) ? '. The data gives no airspace class: treat it as controlled airspace that needs a clearance' : ''),
   }),
   'notam-airspace': p => ({

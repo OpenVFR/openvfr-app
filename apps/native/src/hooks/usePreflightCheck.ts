@@ -14,7 +14,7 @@ import type { ParsedWind } from '@open-vfr/shared/fetchWx'
 import { useTileDataTick } from '../utils/tileDerived'
 import { useEffect, useMemo, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
-import { buildVirtualRadarProfile, applyTerrainToBands, type VirtualRadarProfile } from '@open-vfr/shared/virtualRadarCalc'
+import { buildVirtualRadarProfile, applyTerrainToBands, terrainForLimits, type VirtualRadarProfile } from '@open-vfr/shared/virtualRadarCalc'
 import { computeWarnings, type PreflightUnavailable, type PreflightWarning } from '@open-vfr/shared/preflightWarnings'
 import { computePrompts, type PreflightPrompt } from '@open-vfr/shared/preflightPrompts'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
@@ -132,8 +132,8 @@ export function usePreflightCheck(opts: {
     )
   }, [active, waypoints, legOverrides, airspaceGeo, aircraft?.cruiseAltFt])
   const profile = useMemo(
-    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, msa.terrain) },
-    [rawProfile, msa.terrain],
+    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, terrainForLimits(waypoints, msa.terrain, mefGrids)) },
+    [rawProfile, waypoints, msa.terrain, mefGrids],
   )
 
   const takeoffMs = opts.takeoffTime?.getTime() ?? null

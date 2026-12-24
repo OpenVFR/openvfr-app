@@ -8,7 +8,7 @@ import { zlibSync } from 'fflate'
 import { MEF_NODATA, parseMef } from './mefGrid'
 import {
   fetchTerrainProfile, terrainProfileFromLookup, fillTerrainGaps, resolveTerrainGaps, terrainGapNm, terrainForMsa,
-  computeMsaProfile, applyTerrainToBands, type TerrainPoint,
+  computeMsaProfile, applyTerrainToBands, terrainForLimits, type TerrainPoint,
 } from './virtualRadarCalc'
 import { carryLookaheadTerrain } from './lookaheadTerrain'
 import { advancePosition } from './routeCalc'
@@ -104,7 +104,7 @@ describe('resolveTerrainGaps with the terrain grid', () => {
   })
   it('over land the gap takes the cell maximum and stays a gap', () => {
     const out = resolveTerrainGaps(route, [{ distNm: 0, elevFt: 300 }, gapAt(15.1)], [g])
-    expect(out[1]).toEqual({ distNm: at(15.1), elevFt: 1200, noData: true })
+    expect(out[1]).toEqual({ distNm: at(15.1), elevFt: 1200, noData: true, elevIsMax: true })
     // idempotent, and unchanged input comes back as is
     expect(resolveTerrainGaps(route, out, [g])).toBe(out)
   })
@@ -114,6 +114,14 @@ describe('resolveTerrainGaps with the terrain grid', () => {
     const far = [{ lat: 50, lng: 5 }, { lat: 50, lng: 5.5 }]
     expect(resolveTerrainGaps(far, pts, [g])).toBe(pts)
   })
+  it('terrainForLimits: without samples the grid bounds the ceiling, and no floor sits on its maxima', () => {
+    const pts = terrainForLimits(route, [], [g])
+    const land = pts.find((p) => p.elevFt === 1200)!
+    expect(land).toMatchObject({ noData: true, elevIsMax: true })
+    const b = { entryNm: land.distNm, exitNm: land.distNm, lower_ft: 500, upper_ft: 1000, lowerAgl: true, upperAgl: true }
+    expect(applyTerrainToBands([b], pts)[0]).toMatchObject({ lower_ft: 500, upper_ft: 2200 })
+    expect(terrainForLimits(route, [], [])).toEqual([])
+  })
   it('terrainForMsa uses the settled samples', () => {
     const t = terrainForMsa(route, [{ distNm: 0, elevFt: 300 }, gapAt(15.3), { distNm: at(15.5), elevFt: 0 }], [g], null, false)
     expect(t.pts[1]).toEqual({ distNm: at(15.3), elevFt: 0 })
@@ -122,7 +130,7 @@ describe('resolveTerrainGaps with the terrain grid', () => {
 
 describe('gaps elsewhere', () => {
   it('an AGL floor over a gap sits on sea level (the gap value is only an upper bound); the ceiling on the gap value', () => {
-    const terrain: TerrainPoint[] = [{ distNm: 0, elevFt: 800 }, { distNm: 5, elevFt: 800, noData: true }, { distNm: 10, elevFt: 800 }]
+    const terrain: TerrainPoint[] = [{ distNm: 0, elevFt: 800 }, { distNm: 5, elevFt: 800, noData: true, elevIsMax: true }, { distNm: 10, elevFt: 800 }]
     const [r] = applyTerrainToBands([{ entryNm: 4, exitNm: 6, lower_ft: 1000, upper_ft: 2000, lowerAgl: true, upperAgl: true }], terrain)
     expect(r!.lower_ft).toBe(1000)
     expect(r!.upper_ft).toBe(2800)

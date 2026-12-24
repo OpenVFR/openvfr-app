@@ -31,6 +31,7 @@ import {
   terrainForMsa,
   applyTerrainToBands,
   resolveTerrainGaps,
+  terrainForLimits,
   terrainAt,
   coordinateAlongRouteNm,
   type VirtualRadarProfile,
@@ -158,8 +159,8 @@ export default function PreflightWarnings(props: Props) {
   const resolvedTerrain = useMemo(() => resolveTerrainGaps(waypoints, terrainPts, mefGrids), [waypoints, terrainPts, mefGrids])
   // AGL limits lifted onto the terrain so the penetration check compares altitudes.
   const profile = useMemo(
-    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, resolvedTerrain) },
-    [rawProfile, resolvedTerrain],
+    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, terrainForLimits(waypoints, resolvedTerrain, mefGrids)) },
+    [rawProfile, waypoints, resolvedTerrain, mefGrids],
   )
 
   // The time the NOTAM checks look at: the planned flight while its takeoff is ahead, else from now on.

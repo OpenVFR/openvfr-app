@@ -32,7 +32,7 @@ import type { AircraftProfileDocType, LegOverride } from '@open-vfr/shared/types
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { computeTripFuelPlans } from '@open-vfr/shared/fuelCalc'
 import {
-  buildVirtualRadarProfile, EMPTY_FEATURES, applyTerrainToBands, terrainForMsa, computeMsaProfile, legCorridorMsaFt,
+  buildVirtualRadarProfile, EMPTY_FEATURES, applyTerrainToBands, terrainForLimits, terrainForMsa, computeMsaProfile, legCorridorMsaFt,
   getMsaLookup, terrainAt, distanceAlongRouteNm, type TerrainPoint,
 } from '@open-vfr/shared/virtualRadarCalc'
 import { computeWarnings, type PreflightWarning } from '@open-vfr/shared/preflightWarnings'
@@ -340,15 +340,14 @@ async function terrainAndLegs(
   const grids = await gridsP
   const msaTerrain = terrainForMsa(waypoints, demPts, grids, margins, true)
   const terrainSource: RouteBriefing['terrainSource'] = demPts.length > 0 ? 'dem' : msaTerrain.pts.length > 0 ? 'grid' : 'none'
-  // AGL airspace limits are lifted only onto real terrain samples, not the
-  // grid (its cell maxima would raise an AGL floor too high).
-  const profile = { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, demPts) }
+  // Airspace limits above ground: a floor never sits on the grid (its cell maxima would put it too high), a ceiling may.
+  const profile = { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, terrainForLimits(waypoints, demPts, grids)) }
   const tips = obstacleTipsForMsa(profile.obstacles, profile.landmarks, d => terrainAt(msaTerrain.pts, d))
   const msaPts = computeMsaProfile(msaTerrain.pts, margins, tips, msaTerrain.corridorFt)
   const spans = legSpans(profile.altitudeProfile)
   const legMsa = msaPts.length > 0 ? legMsaList(spans, msaPts, getMsaLookup(msaPts), legCorridorMsaFt(waypoints, grids, margins, tips)) : spans.map(() => 0)
-  if (terrainSource === 'grid') limits.push('Terrain is from the maximum-elevation grid (highest point per ~460 m cell): the minimum safe altitudes are conservative; limits given above ground are compared at their raw height.')
-  if (terrainSource === 'none') limits.push('No terrain data for this route: minimum safe altitude not checked, and limits given above ground are compared at their raw height.')
+  if (terrainSource === 'grid') limits.push('Terrain is from the maximum-elevation grid (highest point per ~460 m cell): the minimum safe altitudes are conservative; airspace limits given above ground are taken as low (floor) and as high (ceiling) as the ground there allows.')
+  if (terrainSource === 'none') limits.push('No terrain data for this route: minimum safe altitude not checked; airspace floors given above ground are taken from sea level, and ceilings given above ground as open (99,900 ft).')
 
   const legs = legAltitudes({
     waypoints, spans, bands: profile.airspaceBands, legMsaFt: legMsa, msaPts,

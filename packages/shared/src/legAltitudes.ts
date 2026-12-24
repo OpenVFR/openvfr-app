@@ -45,6 +45,8 @@ export interface LegAirspace {
   type: string
   lowerFt: number
   upperFt: number
+  /** Ceiling above ground over unknown ground: upperFt is a stand-in, not a published limit. */
+  upperUnknown?: true
   freq?: string
   /** Where along the leg (NM from its start) it lies. */
   fromNm: number
@@ -142,7 +144,8 @@ const fmt = (ft: number) => `${ft.toLocaleString('en-US')} ft`
 const span = (from: number, to: number, len: number) =>
   from <= 0.5 && to >= len - 0.5 ? 'the whole leg' : `NM ${Math.round(from)}-${Math.round(to)} of the leg`
 const where = (a: { fromNm: number; toNm: number }, len: number) => span(a.fromNm, a.toNm, len)
-const label = (a: LegAirspace) => `${a.name} (${isClasslessControlled(a.cls) ? `${a.type || a.cls}, class unknown` : `class ${a.cls}`}, ${fmt(a.lowerFt)}-${fmt(a.upperFt)}${a.freq ? `, ${a.freq}` : ''})`
+const upper = (a: LegAirspace) => (a.upperUnknown ? 'unknown top (given above ground, terrain height missing)' : fmt(a.upperFt))
+const label = (a: LegAirspace) => `${a.name} (${isClasslessControlled(a.cls) ? `${a.type || a.cls}, class unknown` : `class ${a.cls}`}, ${fmt(a.lowerFt)}-${upper(a)}${a.freq ? `, ${a.freq}` : ''})`
 const covers = (a: LegAirspace, from: number, to: number) => a.fromNm <= from + 0.01 && a.toNm >= to - 0.01
 
 function maxMsa(msaPts: readonly MsaPoint[], from: number, to: number): number {
@@ -308,6 +311,7 @@ export function legAltitudes(input: LegAltitudesInput): LegAltitude[] {
         // Published names, but shown to assistants' models: letters, digits and plain punctuation only.
         name: x.name.replace(/[^\p{L}\p{N} .,/()'-]/gu, '').slice(0, 60), cls: x.class, type: x.type,
         lowerFt: Math.round(x.lower_ft), upperFt: Math.round(x.upper_ft),
+        ...(x.upperUnknown ? { upperUnknown: true as const } : {}),
         ...(x.freq ? { freq: x.freq } : {}),
         fromNm: Math.max(0, x.entryNm - s.fromNm), toNm: Math.min(len, x.exitNm - s.fromNm),
       }))
@@ -327,7 +331,7 @@ export function legAltitudes(input: LegAltitudesInput): LegAltitude[] {
       const atArrival = i === lastLeg && z.toNm >= len - 0.5
       notes.push(atDeparture || atArrival
         ? `${atDeparture ? 'Departure' : 'Arrival'} through ${label(z)}: clearance as usual.`
-        : `Crosses ${label(z)} on ${where(z, len)}: a clearance is needed at any altitude below ${fmt(z.upperFt)}${z.upperFt < MAX_SUGGEST_FT ? ', or fly above it' : ''}, or route around it.`)
+        : `Crosses ${label(z)} on ${where(z, len)}: a clearance is needed at any altitude${z.upperUnknown ? '' : ` below ${fmt(z.upperFt)}`}${z.upperFt < MAX_SUGGEST_FT ? ', or fly above it' : ''}, or route around it.`)
     }
 
     // ── The planned altitude ───────────────────────────────────────────────

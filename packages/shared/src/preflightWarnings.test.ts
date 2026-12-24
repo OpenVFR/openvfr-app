@@ -164,6 +164,8 @@ describe('airspace at the departure / arrival aerodrome', () => {
     const pts = [{ distNm: 0, elevFt: 800 }, { distNm: 50, elevFt: 800 }] as never
     expect(isEndpointSurfaceAirspace(ctr({ openStart: true, lowerAgl: true, lower_ft: 800 }) as never, 50, pts)).toBe(true)
     expect(isEndpointSurfaceAirspace(ctr({ openStart: true, lowerAgl: true, lower_ft: 2300 }) as never, 50, pts)).toBe(false)
+    // unknown ground: its stand-in height does not make a high floor a surface zone
+    expect(isEndpointSurfaceAirspace(ctr({ openStart: true, lowerAgl: true, lower_ft: 1500 }) as never, 50, pts.map((p) => ({ ...p, noData: true as const })))).toBe(false)
   })
 })
 

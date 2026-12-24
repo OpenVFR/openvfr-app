@@ -42,7 +42,7 @@ import type { LegOverride } from '../db/index'
 import { type Units, DEFAULT_UNITS, nmToDisplay, distLabel } from '../utils/units'
 import {
   buildVirtualRadarProfile, applyTerrainToBands, terrainGapNm, projectFlightPath, DEFAULT_PERF_MODEL, computeMsaProfile, terrainAt,
-  getMsaLookup, corridorTerrainAlongRoute, raiseGroundLine, resolveTerrainGaps, legCorridorMsaFt, terrainForMsa, computeTrajectoryTicks, computeTrajectoryEndTick, computeVspeedTrajectory, trajectoryPitchDeg, projectWeatherMarks,
+  getMsaLookup, corridorTerrainAlongRoute, raiseGroundLine, resolveTerrainGaps, terrainForLimits, legCorridorMsaFt, terrainForMsa, computeTrajectoryTicks, computeTrajectoryEndTick, computeVspeedTrajectory, trajectoryPitchDeg, projectWeatherMarks,
   type TerrainPoint, type MsaPoint, type AircraftPerfModel,
   profileLandingsNm,
 } from '@open-vfr/shared/virtualRadarCalc'
@@ -1001,7 +1001,7 @@ function VirtualRadar({
   // recorded flight keeps the samples: it was flown beside the summits, not through them.
   const groundLinePts = useMemo(() => (logMode ? terrainPts : raiseGroundLine(waypoints, terrainPts, mefGrids)), [logMode, waypoints, terrainPts, mefGrids])
   // Neither the elevation API nor the hillshade DEM could supply terrain:
-  // no ground line, no MSA, AGL bands at raw height. Said on the chart.
+  // no ground line, no MSA, AGL tops open. Said on the chart.
   const [terrainFailed, setTerrainFailed] = useState(false)
   const [collapsed, setCollapsed]         = useState(false)
   // Chart height: set by the splitter on top of the bottom pane (MapView).
@@ -1138,8 +1138,8 @@ function VirtualRadar({
   // AGL limits are published as heights: lift them onto the terrain along the
   // crossing once the terrain profile is in, so bands draw at their real altitude.
   const profile = useMemo(
-    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, terrainPts) },
-    [rawProfile, terrainPts],
+    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, terrainForLimits(waypoints, terrainPts, mefGrids)) },
+    [rawProfile, waypoints, terrainPts, mefGrids],
   )
 
   // Load (and cache) the recoloured SVG markup for every obstacle/landmark
@@ -2182,9 +2182,9 @@ function VirtualRadar({
         )}
         {terrainMissing && terrainPts.length === 0 && (
           <span className={`${css.offTrackBadge} ${css.wrapBadge}`} title={msaTerrain.fromGridOnly
-            ? 'No elevation data could be loaded for this route. The MSA line comes from the terrain maximum grid (highest terrain per ~460 m cell, so conservative); there is no ground line and airspace limits given above ground (AGL) are drawn at their raw height.'
-            : 'No elevation data could be loaded for this route. The MSA line is missing and airspace limits given above ground (AGL) are drawn at their raw height.'}>
-            {msaTerrain.fromGridOnly ? '⚠ No ground line: MSA from the terrain grid, AGL limits at raw height' : '⚠ No terrain data: MSA unavailable, AGL limits at raw height'}
+            ? 'No elevation data could be loaded for this route. The MSA line comes from the terrain maximum grid (highest terrain per ~460 m cell, so conservative); there is no ground line. Airspace tops given above ground (AGL) are drawn from that grid, floors from sea level.'
+            : 'No elevation data could be loaded for this route. The MSA line is missing. Airspace tops given above ground (AGL) are unknown and drawn open, floors are drawn from sea level.'}>
+            {msaTerrain.fromGridOnly ? '⚠ No ground line: MSA and AGL tops from the terrain grid' : '⚠ No terrain data: MSA unavailable, AGL tops unknown (drawn open)'}
           </span>
         )}
         {terrainGap >= 1 && (

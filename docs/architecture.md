@@ -327,7 +327,8 @@ profile hosts and inside `terrainForMsa`) gives it the MEF cell maximum over lan
 grid holds sea level (the 0 ft code, or no data inside a grid whose header says SEA_MASKED: built with the land mask and no DEM
 void over land), so a sea crossing is not reported as missing terrain. In a grid without that flag a no-data cell may be a void
 over land and the gap stays unknown; grids built before the flag existed need a rebuild to get it.
-`applyTerrainToBands` puts an AGL floor over a gap on sea level (the gap value is only an upper bound).
+`applyTerrainToBands` puts an AGL floor over a gap on sea level (the gap value is only an upper bound), and leaves an AGL ceiling open
+where the grid does not bound the ground (`upperUnknown`). Feed it `terrainForLimits`.
 
 ### Protomaps POI Limitation
 

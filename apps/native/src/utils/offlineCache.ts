@@ -121,7 +121,7 @@ function buildAssets(c: () => string): OfflineAsset[] {
   // Doubles as the offline elevation model (src/utils/terrainDem.ts): the
   // vertical profile and AGL airspace limits read ground elevation from it
   // when the elevation API is unreachable.
-  archive(c, 'hillshade', 'hillshade', 'Terrain elevation + hillshade (large)', 'Offline: no terrain or MSA line in the vertical profile, and airspace limits given above ground (AGL) are checked at their raw height, as if the ground were at sea level. Also no relief shading on the map.', true),
+  archive(c, 'hillshade', 'hillshade', 'Terrain elevation + hillshade (large)', 'Offline: no terrain or MSA line in the vertical profile, and airspace tops given above ground (AGL) are drawn open or from the coarse terrain grid. Also no relief shading on the map.', true),
   archive(c, 'contours', 'contours', 'Contour lines',
     'No elevation contour lines on the map.'),
   // Small (a few MB): highest terrain per ~15" cell, the offline corridor-

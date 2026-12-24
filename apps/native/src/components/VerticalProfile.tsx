@@ -52,6 +52,7 @@ import {
   terrainGapNm,
   raiseGroundLine,
   resolveTerrainGaps,
+  terrainForLimits,
   getMsaLookup,
   computeTrajectoryTicks,
   computeTrajectoryEndTick,
@@ -1529,8 +1530,8 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // AGL limits are published as heights: lift them onto the terrain along the
   // crossing once the terrain profile is in, so bands draw at their real altitude.
   const profile = useMemo(
-    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, terrainPts) },
-    [rawProfile, terrainPts],
+    () => rawProfile && { ...rawProfile, airspaceBands: applyTerrainToBands(rawProfile.airspaceBands, terrainForLimits(waypoints, terrainPts, mefGrids)) },
+    [rawProfile, waypoints, terrainPts, mefGrids],
   )
 
   // Shared with web's VirtualRadar.tsx (getMsaLookup) — this used to be a
@@ -2641,12 +2642,12 @@ export const VerticalProfile = React.memo(function VerticalProfile({
                   under a marker no longer really on it. */}
               {/* No terrain at all (offline without the hillshade download, or
                   the elevation API down): say so, since the missing ground
-                  line also means no MSA and AGL airspace bands at raw height. */}
+                  line also means no MSA and open AGL airspace tops. */}
               {terrainMissing && terrainPts.length === 0 && (
                 // maxWidth: wraps on narrow screens instead of running off the chart.
                 <View style={[styles.offTrackBadge, { top: MARGIN_T + 14 + (crossTrackNm != null && Math.abs(crossTrackNm) > OFF_TRACK_BADGE_NM ? 18 : 0), maxWidth: Math.max(120, chartW - MARGIN_L - MARGIN_R - 4) }]} pointerEvents="none">
                   <Text style={styles.offTrackTxt}>
-                    {msaTerrain.fromGridOnly ? '⚠ No ground line: MSA from the terrain grid, AGL limits at raw height' : '⚠ No terrain data: MSA unavailable, AGL limits at raw height'}
+                    {msaTerrain.fromGridOnly ? '⚠ No ground line: MSA and AGL tops from the terrain grid' : '⚠ No terrain data: MSA unavailable, AGL tops unknown (drawn open)'}
                     {getOfflineDem() == null ? '. Download "Terrain elevation + hillshade" under Settings → Offline Data for ground without a connection.' : ''}
                   </Text>
                 </View>

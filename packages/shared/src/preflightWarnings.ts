@@ -105,7 +105,9 @@ export function isEndpointSurfaceAirspace(
   const atStart = !!band.openStart || band.entryNm <= 0.05
   const atEnd   = !!band.openEnd   || band.exitNm >= totalNm - 0.05
   if (!atStart && !atEnd) return false
-  const ground = (d: number) => (terrainPts.length > 0 ? Math.max(0, terrainAt(terrainPts, d)) : 0)
+  // Unknown ground counts as sea level, as for the band's floor: against a stand-in height every floor would look like the surface.
+  const pts = terrainPts.map((p) => (p.noData ? { ...p, elevFt: 0 } : p))
+  const ground = (d: number) => (pts.length > 0 ? Math.max(0, terrainAt(pts, d)) : 0)
   const floorAtGround = (d: number) => band.lower_ft <= ground(d) + SURFACE_FLOOR_FT
   return (atStart && floorAtGround(0)) || (atEnd && floorAtGround(totalNm))
 }
@@ -243,7 +245,7 @@ export function computeWarnings(
   const warnings: PreflightWarningItem[] = []
 
   // ── Terrain unavailable: the MSA check below is silently skipped and AGL
-  // airspace limits are compared at their raw height. Say so rather than
+  // airspace tops are open or from the grid, floors from sea level. Say so rather than
   // let an empty list read as "all clear".
   if (terrainFailed) {
     warnings.push({ level: 'warn', code: 'terrain-unavailable', params: { hasMsa: msaPts.length > 0 } })
@@ -339,7 +341,7 @@ export function computeWarnings(
       const lacks = zone === 'TMZ' && noXpdr ? 'transponder' as const
         : (zone === 'RMZ' || controlled) && noRadio ? 'radio' as const
         : null
-      const params = { bandClass: band.class, bandType: band.type, name: band.name, plannedFt: planned, lowerFt: band.lower_ft, upperFt: band.upper_ft }
+      const params = { bandClass: band.class, bandType: band.type, name: band.name, plannedFt: planned, lowerFt: band.lower_ft, upperFt: band.upper_ft, ...(band.upperUnknown ? { upperUnknown: true as const } : {}) }
       if (lacks) {
         warnings.push({ level: 'danger', code: 'airspace-equipment', params: { ...params, lacks }, focusNm })
         continue

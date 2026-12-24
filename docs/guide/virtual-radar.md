@@ -113,6 +113,11 @@ higher of the known heights either side of it, or the highest terrain the
 minimum-altitude grid has for that spot when it is loaded. Where the grid
 shows open sea, the point is sea level and is not reported as missing.
 
+An airspace whose top is given above ground is drawn open upwards where
+nothing is known about the ground, because its real top cannot be worked
+out. The pre-flight check then warns at any altitude above its floor and
+says that the top is unknown.
+
 ## How accurate is it?
 
 The terrain is a satellite elevation model with one height per 30 m. It
