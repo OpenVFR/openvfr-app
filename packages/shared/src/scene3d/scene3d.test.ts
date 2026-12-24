@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { limit3d, limitHeightM, flightLevelToAltitudeFt, GROUND_FLOOR_M, UNLIMITED_M, FT_TO_M } from './limits3d'
 import { planAirspaceMesh, buildAirspaceMesh, featureNear, VOLUME_STRIDE, type VolumeFeature, type VolumeMeta } from './airspaceMesh'
-import { cameraPose, lerpPose, headingDelta, cameraTrack, metresPerPxAtAircraft, poseCentre, CAMERA_MIN_AGL_M } from './camera3d'
+import { cameraAtHeldZoom, cameraPose, lerpPose, headingDelta, cameraTrack, metresPerPxAtAircraft, poseCentre, CAMERA_MIN_AGL_M, type CameraPose } from './camera3d'
 import { routePath3d, pointAlongPath, pathRibbon, dropLines, aircraftSymbol, pathCurtain, densifyPath } from './pathMesh'
 import { aerodromeTags, sceneTags } from './sceneTags'
 import { nearestSpots } from './spots'
-import { mercX, mercY, latFromMercY, lngFromMercX, localDistanceM, offsetLngLat } from './mercator'
+import { mercX, mercY, latFromMercY, lngFromMercX, localDistanceM, metresPerMercUnit, offsetLngLat } from './mercator'
 import { airspaceVolumes, crossingsAt, distanceToPathM, limitsText, pathCrossings, volumeStack, volumeTitle } from './pathAirspace'
 import { clearDepthsM, fadeDistancesM, Scene3dLayer } from './glLayer'
 import { PmtilesDem } from '../terrainDem'
@@ -159,6 +159,23 @@ describe('airspaceMesh', () => {
 })
 
 describe('camera3d', () => {
+  it('holds the zoom exactly while the aircraft moves, with the centre on the view axis', () => {
+    // like MapLibre: zoom from the distance camera - centre in mercator units
+    const solver = (from: CameraPose) => (to: { lng: number; lat: number; altM: number }) => {
+      const s = 1 / metresPerMercUnit(to.lat)
+      return { to, zoom: Math.log2(1 / Math.hypot(mercX(to.lng) - mercX(from.lng), mercY(to.lat) - mercY(from.lat), (from.altM - to.altM) * s)) }
+    }
+    const pose = (lat: number, altM: number) => cameraPose('chase', { lng: 11.5, lat, altM, trackDeg: 30 })
+    const first = cameraAtHeldZoom('chase', pose(47, 1000), null, solver(pose(47, 1000)))
+    for (const [lat, alt] of [[47.01, 1010], [47.3, 1500], [48, 900]] as const) {
+      const p = pose(lat, alt), cam = cameraAtHeldZoom('chase', p, first.zoom, solver(p))
+      expect(cam.zoom).toBe(first.zoom)
+      expect(solver(p)(cam.to).zoom).toBeCloseTo(first.zoom, 6)
+      expect(localDistanceM(p.lng, p.lat, cam.to.lng, cam.to.lat) / (p.altM - cam.to.altM)).toBeCloseTo(Math.tan((p.pitch * Math.PI) / 180), 1)
+    }
+    const far = pose(62, 1000)
+    expect(cameraAtHeldZoom('chase', far, first.zoom, solver(far)).zoom).not.toBe(first.zoom)
+  })
   const ac = { lng: 11, lat: 47, altM: 2000, trackDeg: 90 }
   it('chase sits behind (opposite the track) and above', () => {
     const p = cameraPose('chase', ac)

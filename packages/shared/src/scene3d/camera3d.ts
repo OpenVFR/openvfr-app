@@ -69,10 +69,35 @@ export function cameraPose(
 const CENTRE_AHEAD_M: Readonly<Record<CameraView3d, number>> = { chase: 4000, pilot: 4000, overview: 11000 }
 
 /** The point on the view axis to hand the map as its centre, with its altitude; `altM` of the pose already exaggerated. */
-export function poseCentre(view: CameraView3d, pose: CameraPose): { lng: number; lat: number; altM: number } {
-  const d = CENTRE_AHEAD_M[view], a = (pose.pitch * Math.PI) / 180
+export function poseCentre(view: CameraView3d, pose: CameraPose, d: number = CENTRE_AHEAD_M[view]): { lng: number; lat: number; altM: number } {
+  const a = (pose.pitch * Math.PI) / 180
   const [lng, lat] = offsetLngLat(pose.lng, pose.lat, pose.bearing, d * Math.sin(a))
   return { lng, lat, altM: pose.altM - d * Math.cos(a) }
+}
+
+/** A held zoom is given up for the pose's own when they differ by more than this (latitude, window size, another view). */
+const HOLD_ZOOM = 0.25
+
+/**
+ * Map camera for a pose at a zoom that stays EXACTLY the same from one position to the next. MapLibre draws the ground
+ * into one texture per terrain tile and draws every one of them again, one per frame, after any change of zoom: with a
+ * zoom that drifts by a hair on each move the map never stops drawing. The picture does not depend on how far along the
+ * view axis the centre lies, only the zoom does, so the centre moves instead.
+ * `solve`: the renderer's camera for a centre (MapLibre: calculateCameraOptionsFromTo). `held`: the zoom so far.
+ */
+export function cameraAtHeldZoom<T extends { zoom?: number }>(
+  view: CameraView3d, pose: CameraPose, held: number | null, solve: (centre: { lng: number; lat: number; altM: number }) => T,
+): T & { zoom: number } {
+  let d = CENTRE_AHEAD_M[view]
+  let cam = solve(poseCentre(view, pose, d))
+  const own = cam.zoom!
+  const zoom = held != null && Math.abs(own - held) <= HOLD_ZOOM ? held : own
+  // the zoom falls by one for every doubling of the distance (almost: the map scale changes a little with latitude)
+  for (let i = 0; i < 4 && Math.abs(cam.zoom! - zoom) > 1e-9; i++) {
+    d *= 2 ** (cam.zoom! - zoom)
+    cam = solve(poseCentre(view, pose, d))
+  }
+  return { ...cam, zoom }
 }
 
 /** Metres per screen pixel at the followed aircraft (MapLibre's camera sits 1.5 screen heights from its centre). */

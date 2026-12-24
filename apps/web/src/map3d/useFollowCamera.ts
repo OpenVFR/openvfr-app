@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
-import { cameraPose, cameraTrack, lerpPose, poseCentre, type CameraPose } from '@open-vfr/shared/scene3d/camera3d'
+import { cameraAtHeldZoom, cameraPose, cameraTrack, lerpPose, type CameraPose } from '@open-vfr/shared/scene3d/camera3d'
 import type { Scene3dLayer } from '@open-vfr/shared/scene3d/glLayer'
 import { FT_TO_M } from '@open-vfr/shared/scene3d/limits3d'
 import { localDistanceM } from '@open-vfr/shared/scene3d/mercator'
@@ -44,6 +44,7 @@ export function useFollowCamera(
   const lastPose = useRef<CameraPose | null>(null)
   const lastPoseKey = useRef('')
   const smoothTimer = useRef(0)
+  const heldZoom = useRef<number | null>(null)
 
   // MapLibre keeps the view centre on the ground and corrects its height as terrain tiles arrive, which moves the camera
   // away from the pose set below (the aircraft slid out of the picture over mountains). Off while a camera is set by pose.
@@ -93,8 +94,11 @@ export function useFollowCamera(
     const apply = (p: CameraPose) => {
       programmatic.current = true
       try {
-        const from = { ...p, altM: p.altM * exaggeration }, to = poseCentre(view, from)
-        map.jumpTo(map.calculateCameraOptionsFromTo(new maplibregl.LngLat(from.lng, from.lat), from.altM, new maplibregl.LngLat(to.lng, to.lat), to.altM))
+        const from = { ...p, altM: p.altM * exaggeration }
+        const cam = cameraAtHeldZoom(view, from, heldZoom.current, (to) =>
+          map.calculateCameraOptionsFromTo(new maplibregl.LngLat(from.lng, from.lat), from.altM, new maplibregl.LngLat(to.lng, to.lat), to.altM))
+        heldZoom.current = cam.zoom
+        map.jumpTo(cam)
       } finally {
         programmatic.current = false
       }
