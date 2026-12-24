@@ -119,8 +119,9 @@ The terrain is a satellite elevation model with one height per 30 m. It
 reads sharp summits and ridges low, in the Alps by up to several hundred
 feet. For the MSA, mapped summits therefore count with their surveyed
 height, but an unmapped ridge can still be higher than shown, and new
-masts or cranes may be missing. The ground line shows average heights, not
-the highest point. Keep your own margin, above all in the mountains.
+masts or cranes may be missing. The ground line rises to the
+highest terrain the grid has under your track, not beside it. Keep your
+own margin, above all in the mountains.
 
 If ground heights are missing for part of the route, for example without
 a connection, the chart says so. The MSA then uses the stored grid of
