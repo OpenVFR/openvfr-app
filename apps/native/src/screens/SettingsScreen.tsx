@@ -75,6 +75,21 @@ import { flushBeforeSignOut } from '../sync/cloudSync'
 import { ACTIVE_ENVIRONMENT, appEnvironmentLabel } from '../environment'
 import { useEnvironmentSwitch } from '../components/EnvironmentSwitch'
 
+/** A dialog, not a box in the page: on a phone the box opened below the edge of the screen, and the switch seemed to do nothing. */
+function confirmFlightInstrument(onAccept: () => void): void {
+  Alert.alert(
+    'Supplementary only, not for flight in cloud',
+    'Not a certified instrument.\n\n'
+    + 'The GPS turn indicator shows how fast your track turns, from the positions, a second or two late and without pitch.\n\n'
+    + 'The attitude indicator (experimental, not yet validated in real flights) shows pitch and bank from this device\'s gyroscope '
+    + 'and accelerometer, corrected with GPS, or the attitude a connected simulator sends. If the device is knocked, moved in its '
+    + 'mount, gets hot or loses GPS, it is wrong.\n\n'
+    + 'Use either to cross-check, and as a last aid to keep the wings level and turn back toward clear weather, never instead of '
+    + 'outside references or the aircraft\'s own instruments.',
+    [{ text: 'Cancel', style: 'cancel' }, { text: 'I understand', onPress: onAccept }],
+  )
+}
+
 export function SettingsScreen() {
   const scaledTheme          = useScaledTheme()
   const styles                = useThemedStyles(makeStyles)
@@ -208,7 +223,6 @@ export function SettingsScreen() {
   const internalBaro = useInternalBarometer(settings.useInternalBarometer)
   const vario = useVarioContext()
   const [showBaroWarning, setShowBaroWarning] = useState(false)
-  const [showAttitudeWarning, setShowAttitudeWarning] = useState(false)
   const gyroAvailable = useGyroAvailable()
   const [showBleScan, setShowBleScan] = useState(false)
   // Raw pressure for manual QNH calibration: BlueFly if connected, else the phone barometer.
@@ -669,7 +683,7 @@ export function SettingsScreen() {
             onValueChange={(v) => {
               if (!v) { update({ instrumentEnabled: false, instrumentShown: false }); return }
               if (settings.instrumentAcknowledged) update({ instrumentEnabled: true, instrumentShown: true })
-              else setShowAttitudeWarning(true)
+              else confirmFlightInstrument(() => update({ instrumentEnabled: true, instrumentShown: true, instrumentAcknowledged: true }))
             }}
           />
         </View>
@@ -704,30 +718,6 @@ export function SettingsScreen() {
             </TouchableOpacity>
           )}
         </>)}
-        {showAttitudeWarning && (
-          <View style={styles.warningBox}>
-            <Text style={styles.warningTitle}>⚠️ Supplementary only, not for flight in cloud</Text>
-            <Text style={styles.warningText}>
-              Not a certified instrument. The GPS turn indicator shows how fast your track turns, from the positions,
-              a second or two late and without pitch. The attitude indicator (experimental, not yet validated in
-              real flights) shows pitch and bank from this device's gyroscope and accelerometer, corrected with GPS,
-              or the attitude a connected simulator sends; if the device is knocked, moved in its mount, gets hot or
-              loses GPS, it is wrong. Use either to cross-check, and as a last aid to keep the wings level and turn
-              back toward clear weather, never instead of outside references or the aircraft's own instruments.
-            </Text>
-            <View style={styles.warningActions}>
-              <TouchableOpacity style={styles.warningBtn} onPress={() => setShowAttitudeWarning(false)}>
-                <Text style={styles.warningBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.warningBtn, styles.warningBtnPrimary]}
-                onPress={() => { update({ instrumentEnabled: true, instrumentShown: true, instrumentAcknowledged: true }); setShowAttitudeWarning(false) }}
-              >
-                <Text style={[styles.warningBtnText, styles.warningBtnPrimaryText]}>I understand</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        )}
         {/* The turn indicator's ball uses the same level, but is turned on and off above. */}
         {settings.instrumentKind === 'attitude' && (<>
           <InfoRow

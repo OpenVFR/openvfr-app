@@ -10,7 +10,7 @@
 
 import { obstacleFigures, landmarkFigures } from '@open-vfr/shared/obstaclePopup'
 import { withTimeout } from '@open-vfr/shared/promiseTimeout'
-import React, { useState, useCallback, useEffect, useMemo } from 'react'
+import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { View, TouchableOpacity, Text, Alert, TextInput, ScrollView, useWindowDimensions, Linking } from 'react-native'
 import { useContentInsets } from '../hooks/useContentInsets'
 import * as KeepAwake from 'expo-keep-awake'
@@ -161,7 +161,9 @@ import { nextPathAhead, pathAheadLegOverrides, type PathAheadState } from '@open
 import { parseParkTimeout } from '@open-vfr/shared/parkTimeout'
 import { autoFlyThresholds, AUTO_FLY_DEFAULT } from '@open-vfr/shared/autoFlyDetect'
 import { iasToTas } from '@open-vfr/shared/airspeed'
-import { VerticalProfile, defaultChartHeight, COLLAPSE_THRESHOLD } from '../components/VerticalProfile'
+import { VerticalProfile } from '../components/VerticalProfile'
+import { COLLAPSE_THRESHOLD } from '../utils/chartHeight'
+import { profileHeightFor, reopenProfileHeight } from '../utils/profileHeight'
 import { RulerHeaderStart, RulerHeaderEnd, RouteHeaderStart } from '../components/RulerHeaderStats'
 import { ProfileViewToggle, ProfileModeLabel, ProfileNotepadButton } from '../components/ProfileViewToggle'
 import { flightLogProfile, flownCoordinateAt, flownPointAt } from '@open-vfr/shared/flightLogProfile'
@@ -607,10 +609,18 @@ function MapScreenForCountry() {
     end: !(aheadPath?.onRoute && aheadWaypoints[aheadWaypoints.length - 1] === waypoints[waypoints.length - 1]),
   }), [aheadPath, aheadWaypoints, waypoints])
 
-  // Short screens (the iPhone Duo cover is 678 pt tall) start with a lower
-  // chart, so the map above profile + simulator keeps room for its controls.
-  const defaultProfileH = defaultChartHeight(windowHeight)
-  const [profileHeight, setProfileHeight] = useState(defaultProfileH)
+  // The chart's height: the pilot's own per orientation, else a default for this window; the map above always keeps
+  // its room (utils/profileHeight.ts). mapPlusChartH is measured where the map is laid out.
+  const profileShown = showRulerProfile || showPlannedProfile || showLookaheadProfile || showLogProfile
+  const profileOrientation = windowWidth > windowHeight ? 'landscape' : 'portrait'
+  const [chosenProfileH, setChosenProfileH] = useState<{ portrait: number | null; landscape: number | null }>({ portrait: null, landscape: null })
+  const [mapPlusChartH, setMapPlusChartH] = useState<number | null>(null)
+  const profileHeight = profileHeightFor(chosenProfileH[profileOrientation], windowHeight, mapPlusChartH)
+  const setProfileHeight = useCallback(
+    (h: number) => setChosenProfileH((c) => ({ ...c, [profileOrientation]: h })), [profileOrientation])
+  const reopenProfileH = reopenProfileHeight(windowHeight, mapPlusChartH)
+  const laidOutChartHRef = useRef(0)
+  useLayoutEffect(() => { laidOutChartHRef.current = profileShown ? profileHeight : 0 }, [profileShown, profileHeight])
   const [mapAreaH, setMapAreaH] = useState<number | null>(null)
   const [mapAreaW, setMapAreaW] = useState<number | null>(null)
   // Chart-scrub → map crosshair sync (VerticalProfile touch-drag)
@@ -642,11 +652,10 @@ function MapScreenForCountry() {
   const SIM_PANEL_H  = 110  // approx height of SimControlPanel when shown
   const PROFILE_CHROME_H = 22 + 34  // drag handle + header row
   // Nothing stacked under the map -> it also bleeds under the bottom inset.
-  const bottomStackPresent = flying || simFlight.active
-    || showRulerProfile || showPlannedProfile || showLookaheadProfile || showLogProfile
+  const bottomStackPresent = flying || simFlight.active || profileShown
   const bottomStackH = GAUGES_BAR_H
     + (simFlight.active ? SIM_PANEL_H : 0)
-    + ((showRulerProfile || showPlannedProfile || showLookaheadProfile || showLogProfile) ? PROFILE_CHROME_H + profileHeight : 0)
+    + (profileShown ? PROFILE_CHROME_H + profileHeight : 0)
   // Right-side button column/row anchored from the TOP (below the status
   // bar / notch), stacking down in portrait or leftward in landscape from
   // that fixed upper-right point -- rather than bottom-anchored and growing
@@ -2219,7 +2228,11 @@ function MapScreenForCountry() {
       <StatusScrim height={insets.top} />
       <BaroPromptModal />
       <View style={styles.mapContainer} onLayout={(e) => {
-        setMapAreaH(Math.round(e.nativeEvent.layout.height))
+        const h = Math.round(e.nativeEvent.layout.height)
+        setMapAreaH(h)
+        // Rounding must not start a back and forth between the two heights.
+        const sum = h + Math.round(laidOutChartHRef.current)
+        setMapPlusChartH((old) => old != null && Math.abs(old - sum) < 2 ? old : sum)
         setMapAreaW(Math.round(e.nativeEvent.layout.width))
       }}>
         <AviationMap
@@ -2867,10 +2880,10 @@ function MapScreenForCountry() {
       {/* Convenience "show profile" arrow — only visible when the panel is
           collapsed, since dragging back up from a fully-collapsed 0px handle
           can be fiddly to grab precisely. */}
-      {(showRulerProfile || showPlannedProfile || showLookaheadProfile || showLogProfile) && profileHeight <= COLLAPSE_THRESHOLD && (
+      {profileShown && profileHeight <= COLLAPSE_THRESHOLD && reopenProfileH != null && (
         <TouchableOpacity
           style={[styles.showProfileBtn, { bottom: GAUGES_BAR_H + (simFlight.active ? SIM_PANEL_H : 0) + scaledTheme.space1 }]}
-          onPress={() => setProfileHeight(defaultProfileH)}
+          onPress={() => setProfileHeight(reopenProfileH)}
         >
           <AppIcon name="chevronUp" size={18} color={theme.textPrimary} />
         </TouchableOpacity>

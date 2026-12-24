@@ -161,6 +161,8 @@ const PLANNING_NOTICE_MS = 10_000
 /** Height of the "n recent" alert-history pill in the map's bottom-left corner (dp). Others placed in that
  *  corner (the flight instrument) stack above it. */
 export const ALERT_HISTORY_PILL_H = 26
+/** The list of recent alerts is never lower than two rows (dp), however little map there is. */
+const HISTORY_MIN_H = 56
 /** Alert cards are at most this wide, centred in the space beside the controls. */
 export const ALERT_CARD_MAX_W = 360
 
@@ -362,6 +364,9 @@ export function NotificationCenter({
   // Recently shown but no longer on screen: a muted pill opens the list.
   const history = useAlertLog([...cards, ...chips])
   const [historyOpen, setHistoryOpen] = useState(false)
+  // Where the pill (in the map) and the list (in the stack) start: the list gets the room between them.
+  const [pillY, setPillY] = useState<number | null>(null)
+  const [sheetY, setSheetY] = useState<number | null>(null)
   // The pill that toggles the list is gone with an empty history: do not leave the list open to reappear later.
   useEffect(() => { if (history.length === 0) setHistoryOpen(false) }, [history.length])
   if (stable.length === 0 && history.length === 0 && !gpsState) return null
@@ -369,7 +374,8 @@ export function NotificationCenter({
   const dismissOf = (item: Item) => item.onDismiss && (() => { forget(item.key); cancelVoice(item.key); item.onDismiss?.() })
 
   return (
-    <View style={[styles.container, controlsInset, history.length > 0 && styles.containerWithPill]} pointerEvents="box-none">
+    <>
+    <View style={[styles.container, controlsInset]} pointerEvents="box-none">
       {gpsState && (
         // State of the position source, always first: it decides how far every card below can be trusted.
         <View style={[styles.chip, styles.statusLine]} testID="gps-state" accessibilityRole="alert">
@@ -430,8 +436,11 @@ export function NotificationCenter({
         <Text style={styles.overflow}>+{overflow} more</Text>
       )}
       {historyOpen && history.length > 0 && (
-        // Opaque sheet bounded by the map area (the container is), scrolls when long: never spills over the profile below.
-        <View style={styles.historySheet}>
+        // Opaque sheet that ends above the pill, scrolls when long: never spills over the profile below.
+        <View
+          style={[styles.historySheet, pillY != null && sheetY != null && { maxHeight: Math.max(HISTORY_MIN_H, pillY - controlsInset.top - sheetY - 4) }]}
+          onLayout={e => setSheetY(Math.round(e.nativeEvent.layout.y))}
+        >
           <ScrollView style={styles.historyScroll} nestedScrollEnabled showsVerticalScrollIndicator>
             {history.map(e => (
               <View
@@ -446,10 +455,12 @@ export function NotificationCenter({
           </ScrollView>
         </View>
       )}
+    </View>
       {history.length > 0 && (
         // Fixed bottom-left corner, not in the stack: it used to float mid-map over the scale bar and the altitude strip.
         <TouchableOpacity
           style={styles.recentPill}
+          onLayout={e => setPillY(Math.round(e.nativeEvent.layout.y))}
           onPress={() => setHistoryOpen(o => !o)}
           hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
           accessibilityRole="button"
@@ -458,7 +469,7 @@ export function NotificationCenter({
           <Text style={styles.recentText}>{'\u21ba'} {history.length} recent</Text>
         </TouchableOpacity>
       )}
-    </View>
+    </>
   )
 }
 
@@ -528,19 +539,15 @@ function makeStyles(theme: ScaledTheme) {
     top:            theme.space2,
     left:           theme.space4,
     right:          theme.space4,
-    // Bounded by the map area: whatever is inside (the recent list) shrinks and scrolls instead of overflowing it.
-    bottom:         theme.space2,
+    // No bottom: with the height bounded by the map, a map shorter than the alerts measured their text at zero height and
+    // left empty bars. They reach over the profile instead.
     alignItems:     'center',
     gap:            theme.space1 + 2,
     zIndex:         10,
   },
-  // Room under the stack for the recent pill (absolute, bottom-left), so a long list never runs beneath it.
-  containerWithPill: { paddingBottom: 30 },
   historySheet: {
     width:          '100%',
     maxWidth:       ALERT_CARD_MAX_W,
-    flexShrink:     1,
-    minHeight:      0,
     borderRadius:   theme.radiusMd,
     backgroundColor: '#0d1520',
     borderWidth:    1,
@@ -550,8 +557,9 @@ function makeStyles(theme: ScaledTheme) {
   historyScroll: { flexGrow: 0 },
   recentPill: {
     position:       'absolute',
-    left:           0,
-    bottom:         0,
+    left:           theme.space4,
+    bottom:         theme.space2,
+    zIndex:         10,
     height:         ALERT_HISTORY_PILL_H,
     justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.7)',

@@ -27,6 +27,7 @@ import React, { useEffect, useMemo, useRef, useState, useCallback, useSyncExtern
 import {
   View, Text, TouchableOpacity, StyleSheet, Image, PanResponder, ActivityIndicator, useWindowDimensions, Dimensions, Modal, Pressable, type LayoutChangeEvent,
 } from 'react-native'
+import { COLLAPSE_THRESHOLD, DEFAULT_CHART_H, MAX_CHART_H, MIN_CHART_H } from '../utils/chartHeight'
 import type { FeatureCollection } from 'geojson'
 import IconStack2 from '@tabler/icons-react-native/IconStack2'
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler'
@@ -216,19 +217,11 @@ interface Props {
 // DEFAULT_CHART_H = MARGIN_T + plot + MARGIN_B. The wind row lives in the
 // bottom margin, under the x axis, so the top margin only needs room for
 // the top tick label and the waypoint-name row.
-export const DEFAULT_CHART_H  = 240
-/** Screens shorter than this (dp: iPhone SE, the Duo cover) start with a lower chart. */
-export const SHORT_SCREEN_H     = 720
-export const DEFAULT_CHART_H_SHORT = 180
-/** The default chart height for a window of this height. */
-export const defaultChartHeight = (windowH: number) => windowH < SHORT_SCREEN_H ? DEFAULT_CHART_H_SHORT : DEFAULT_CHART_H
+// The heights themselves are in utils/chartHeight.ts; how high the chart may be beside the map in utils/profileHeight.ts.
 /** Drag grip width; the header label stops GRIP_GAP short of its left edge. */
 const GRIP_W = 48
 const GRIP_HALF_W = GRIP_W / 2
 const GRIP_GAP = 6
-export const MIN_CHART_H      = 0
-export const MAX_CHART_H      = 400
-export const COLLAPSE_THRESHOLD = 24   // below this, treat as "collapsed"
 const MARGIN_L  = 34   // room for FL/alt ticks
 /** Half the drawn width of the aircraft silhouette (incl. its halo), px. */
 const AC_GLYPH_HALF_W = 14
