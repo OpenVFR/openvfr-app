@@ -82,7 +82,7 @@ import { advancePosition, bearingDeg, distanceNm, magneticBearingDeg } from '../
 import { legLabelVariants } from '@open-vfr/shared/legLabels'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { OFFLINE_ASSETS, resolveUri, resolveFileUri, localMaxzoom, isStored } from '../utils/offlineCache'
-import { countryArchiveFile, countryDisplayTilesFile, getServedCountries, type CountryDisplayTiles, type CountryArchive } from '@open-vfr/shared/countryData'
+import { countryArchiveFile, countryDisplayTilesFile, countryTerrainFile, getServedCountries, type CountryDisplayTiles, type CountryArchive } from '@open-vfr/shared/countryData'
 import { airspaceDedupeFilters } from '@open-vfr/shared/airspaceTileDedupe'
 import { useSafetyCountries } from '../hooks/useCountries'
 import { groundSourcesWanted, countriesForPoint } from '@open-vfr/shared/countryScope'
@@ -2827,7 +2827,7 @@ export const AviationMap = React.memo(function AviationMap({
         .filter(k => hasDisplayTiles(cc, k))
         .map(k => [k, `pmtiles://${resolveFileUri(countryDisplayTilesFile(cc, k))}`])),
       landuse:   countryArchivePmtilesUrl(cc, 'landuse', resolveFileUri),
-      hillshade: countryArchivePmtilesUrl(cc, 'hillshade', resolveFileUri),
+      hillshade: countryArchivePmtilesUrl(cc, 'terrain', resolveFileUri),
       contours:  countryArchivePmtilesUrl(cc, 'contours', resolveFileUri),
       // a downloaded copy cut to an offline detail level has no deeper tiles: overzoom from its max zoom
       landuseMaxzoom:  localMaxzoom(countryArchiveFile(cc, 'landuse')) ?? 12,
@@ -2843,7 +2843,7 @@ export const AviationMap = React.memo(function AviationMap({
       })(),
       show: {
         basemap: !storedMapOnly || isLocal('basemap'), landuse: !storedMapOnly || isLocal('landuse'),
-        hillshade: !storedMapOnly || isLocal('hillshade'), contours: !storedMapOnly || isLocal('contours'),
+        hillshade: !storedMapOnly || isStored(countryTerrainFile(cc)), contours: !storedMapOnly || isLocal('contours'),
       },
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps

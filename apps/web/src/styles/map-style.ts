@@ -20,7 +20,7 @@ import { TILES_BASE_URL } from '../utils/env'
 import { CIRCUIT_LAYER_IDS, HOLDING_ORBIT_LAYER, REPORTING_POINT_LAYER_IDS, LABEL_ANCHORS } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { archiveMaxzoom, versionedTileUrl } from '@open-vfr/shared/tileManifest'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
-import { countryDatasetFile, countryArchiveFile, type CountryDataset } from '@open-vfr/shared/countryData'
+import { countryDatasetFile, countryArchiveFile, countryTerrainFile, type CountryDataset } from '@open-vfr/shared/countryData'
 import { BASEMAP_TOGGLE_LAYERS, basemapStack, basemapSourceId, hillshadeWaterCover, interleaveStacks, landuseSourceId } from './basemapStack'
 
 // Airspace on-map label text — class/type short code + altitude range, placed
@@ -170,7 +170,7 @@ export function getContoursSource(country: string) {
 export function getHillshadeSource(country: string) {
   return {
     type: 'raster-dem' as const,
-    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, countryArchiveFile(country, 'hillshade'))}`,
+    url: `pmtiles://${versionedTileUrl(TILES_BASE_URL, countryTerrainFile(country))}`,
     encoding: 'terrarium' as const,
     // Must match the archive's REAL base zoom, not a desired one. GDAL's
     // MBTiles driver (scripts/hillshade_to_pmtiles.sh) auto-picks the base

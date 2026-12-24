@@ -96,7 +96,7 @@ export async function resolveUriReady(asset: OfflineAsset): Promise<string> {
 
 // One asset list per country: buildAssets(() => cc), file names resolved at every access (getter). OFFLINE_ASSETS below is
 // the HOME country's (a getter on homeCountry(), so its call sites follow Settings); assetsFor(cc) is any country's.
-// An archive's fileName is the name to DOWNLOAD now (the manifest's, see countryArchiveFile); a copy stored under its
+// An archive's fileName is the name to DOWNLOAD now (the manifest's, see countryArchiveFile and countryTerrainFile); a copy stored under its
 // twin name is found by storedName().
 function dataset(c: () => string, key: string, kind: CountryDataset, label: string, required: boolean, without?: string, defaultOn = false): OfflineAsset {
   return { key, label, required, without, defaultOn, get fileName() { return countryDatasetFile(c(), kind) } }
@@ -121,7 +121,8 @@ function buildAssets(c: () => string): OfflineAsset[] {
   // Doubles as the offline elevation model (src/utils/terrainDem.ts): the
   // vertical profile and AGL airspace limits read ground elevation from it
   // when the elevation API is unreachable.
-  archive(c, 'hillshade', 'hillshade', 'Terrain elevation + hillshade (large)', 'Offline: no terrain or MSA line in the vertical profile, and airspace tops given above ground (AGL) are drawn open or from the coarse terrain grid. Also no relief shading on the map.', true),
+  { key: 'hillshade', label: 'Terrain elevation + hillshade (large)', required: false, defaultOn: true, get fileName() { return countryTerrainFile(c()) },
+    without: 'Offline: no terrain or MSA line in the vertical profile, and airspace tops given above ground (AGL) are drawn open or from the coarse terrain grid. Also no relief shading on the map.' },
   archive(c, 'contours', 'contours', 'Contour lines',
     'No elevation contour lines on the map.'),
   // Small (a few MB): highest terrain per ~15" cell, the offline corridor-
@@ -479,30 +480,36 @@ async function downloadAssetsNow(
   if (optionalFailed.length > 0) throw new IncompleteDownloadError(optionalFailed)
 }
 
-/**
- * Downloads `url` to `dest` and cancels it when no progress comes for `stallMs` (a stalled link must not hang the caller):
- * rejects with "<label> stalled (no progress for N s)". The caller checks and moves the finished file.
- */
-export async function downloadWithStallGuard(url: string, dest: File, opts: {
+/** Asking again would bring the same answer: an HTTP 4xx, or a server that sends more than asked for. */
+class DownloadRefusedError extends Error {}
+
+interface DownloadOptions {
   stallMs: number
   label: string
   headers?: Record<string, string>
   /** Cancel (and do not try again) when more than this arrives or is announced: a server that ignored the Range. */
   maxBytes?: number
+  /** Cancels the transfer, a wait for the foreground and further attempts; the call then rejects. */
+  signal?: AbortSignal
   onProgress?: (p: { bytesWritten: number; totalBytes: number }) => void
-}): Promise<void> {
+}
+
+/**
+ * Downloads `url` to `dest` and cancels it when no progress comes for `stallMs` (a stalled link must not hang the caller):
+ * rejects with "<label> stalled (no progress for N s)". The caller checks and moves the finished file.
+ */
+export async function downloadWithStallGuard(url: string, dest: File, opts: DownloadOptions): Promise<void> {
   // The OS suspends or kills the transfer while the app is in the background (switching apps): wait for the app to be
   // active again and retry, instead of failing the whole download.
   const MAX_ATTEMPTS = 4
   for (let attempt = 1; ; attempt++) {
     try {
-      await waitForForeground()
+      await waitForForeground(opts.signal)
+      if (opts.signal?.aborted) throw new Error(`${opts.label} cancelled`)
       await downloadOnce(url, dest, opts)
       return
     } catch (err) {
-      const msg = err instanceof Error ? err.message : ''
-      const httpFail = /failed: HTTP 4\d\d|more than asked for/.test(msg)
-      if (attempt >= MAX_ATTEMPTS || httpFail) throw err
+      if (attempt >= MAX_ATTEMPTS || err instanceof DownloadRefusedError || opts.signal?.aborted) throw err
       try { if (dest.exists) dest.delete() } catch { /* ignore */ }
       console.warn(`[offlineCache] ${opts.label} interrupted (attempt ${attempt}), retrying:`, err)
       await new Promise(r => setTimeout(r, 1_000))
@@ -510,21 +517,17 @@ export async function downloadWithStallGuard(url: string, dest: File, opts: {
   }
 }
 
-function waitForForeground(): Promise<void> {
-  if (AppState.currentState === 'active') return Promise.resolve()
+/** Resolves when the app is active, or `signal` is aborted (the caller checks). */
+function waitForForeground(signal?: AbortSignal): Promise<void> {
+  if (AppState.currentState === 'active' || signal?.aborted) return Promise.resolve()
   return new Promise(resolve => {
-    const sub = AppState.addEventListener('change', s => { if (s === 'active') { sub.remove(); resolve() } })
+    const done = () => { sub.remove(); signal?.removeEventListener('abort', done); resolve() }
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') done() })
+    signal?.addEventListener('abort', done)
   })
 }
 
-async function downloadOnce(url: string, dest: File, opts: {
-  stallMs: number
-  label: string
-  headers?: Record<string, string>
-  /** Cancel (and do not try again) when more than this arrives or is announced: a server that ignored the Range. */
-  maxBytes?: number
-  onProgress?: (p: { bytesWritten: number; totalBytes: number }) => void
-}): Promise<void> {
+async function downloadOnce(url: string, dest: File, opts: DownloadOptions): Promise<void> {
   let last = Date.now()
   let stalled = false
   let paused = false
@@ -549,6 +552,8 @@ async function downloadOnce(url: string, dest: File, opts: {
       opts.onProgress?.(p)
     },
   })
+  const onAbort = () => { try { task.cancel() } catch { /* already over */ } }
+  opts.signal?.addEventListener('abort', onAbort)
   const watchdog = setInterval(() => {
     if (!paused && Date.now() - last > opts.stallMs) { stalled = true; try { task.cancel() } catch { /* already over */ } }
   }, 5_000)
@@ -559,8 +564,12 @@ async function downloadOnce(url: string, dest: File, opts: {
   const httpStatus = (): number | null => {
     try { return task.response?.status ?? null } catch { return null }
   }
+  const tooMuchError = (cause?: unknown) => new DownloadRefusedError(`${opts.label}: the server sends more than asked for`, cause ? { cause } : undefined)
+  const httpError = (status: number, cause?: unknown) => new (status >= 400 && status < 500 ? DownloadRefusedError : Error)(`${opts.label} failed: HTTP ${status}`, cause ? { cause } : undefined)
+  const cancelledError = () => new Error(`${opts.label} cancelled`)
   const startAgain = async (): Promise<void> => {
-    await waitForForeground()
+    await waitForForeground(opts.signal)
+    if (opts.signal?.aborted) throw cancelledError()
     try { if (dest.exists) dest.delete() } catch { /* the new task overwrites it */ }
     return downloadOnce(url, dest, opts)
   }
@@ -568,28 +577,32 @@ async function downloadOnce(url: string, dest: File, opts: {
     let res = await task.downloadAsync()
     // null: paused (app in the background). Continue from the bytes already received once it is active again.
     while (res === null && !restart) {
-      await waitForForeground()
+      await waitForForeground(opts.signal)
+      if (opts.signal?.aborted) throw cancelledError()
       last = Date.now()
       paused = false
       res = await task.resumeAsync()
     }
   } catch (err) {
+    if (opts.signal?.aborted) throw cancelledError()
     if (restart) return await startAgain()
     // the watchdog's cancel makes downloadAsync reject: say so, not just "cancelled"
-    if (tooMuch) throw new Error(`${opts.label}: the server sends more than asked for`, { cause: err })
+    if (tooMuch) throw tooMuchError(err)
     if (stalled) throw stalledError(err)
     const status = httpStatus()
-    if (status != null && (status < 200 || status >= 300)) throw new Error(`${opts.label} failed: HTTP ${status}`, { cause: err })
+    if (status != null && (status < 200 || status >= 300)) throw httpError(status, err)
     throw err
   } finally {
     clearInterval(watchdog)
+    opts.signal?.removeEventListener('abort', onAbort)
     appSub.remove()
   }
+  if (opts.signal?.aborted) throw cancelledError()
   if (restart && httpStatus() === null) return startAgain()
-  if (tooMuch) throw new Error(`${opts.label}: the server sends more than asked for`)
+  if (tooMuch) throw tooMuchError()
   if (stalled) throw stalledError()
   const status = httpStatus()
-  if (status != null && (status < 200 || status >= 300)) throw new Error(`${opts.label} failed: HTTP ${status}`)
+  if (status != null && (status < 200 || status >= 300)) throw httpError(status)
 }
 
 /** Every required file was stored, but these optional ones (listed by the server) were not: retry later. */
@@ -986,7 +999,7 @@ export function aviationAssets(country: string): OfflineAsset[] {
 }
 
 /** URIs of one kind of per-country file on the device (non-empty), every country, the home country's first. */
-export function cachedCountryFiles(kind: 'hillshade' | 'mef'): string[] {
+export function cachedCountryFiles(kind: 'terrain' | 'mef'): string[] {
   // terrain may be stored under an older name (archiveNames): one per country, the one storedName picks
   const countryOf = (name: string) => (kind === 'mef' ? /^([a-z]{2})-mef\.mef$/.exec(name)?.[1] : demCountryOf(name))
   const home = homeCountry()

@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { onActiveCountriesChange, onCountryDataRetry } from '@open-vfr/shared/countryData'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
-import { Scene3dLayer } from '@open-vfr/shared/scene3d/glLayer'
+import { Scene3dLayer } from './glLayer'
 import { localDistanceM } from '@open-vfr/shared/scene3d/mercator'
 import type { AirspaceVolume } from '@open-vfr/shared/scene3d/pathAirspace'
 import type { Path3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
@@ -121,7 +121,10 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
   const [layer] = useState(() => new Scene3dLayer())
   const follow: FollowView = position ? settings.view : null
 
-  const { active, failed } = useSceneLifecycle(map, layer, settings, { satellite, hillshade2dOn: !!visibility.hillshade, flying, tracked: !!position })
+  const { active, failed } = useSceneLifecycle(map, layer, settings, {
+    // With the satellite picture the 2D map hides its hillshade (MapView, section Terrain).
+    satellite, hillshade2dOn: !!visibility.hillshade && !satellite, flying, tracked: !!position,
+  })
   const focus = useFocus(map, active, position)
   const zoomStep = useZoomStep(map, active, !!position)
   const [dataTick, reload] = useDataTick(active)

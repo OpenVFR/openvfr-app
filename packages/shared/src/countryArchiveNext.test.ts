@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 let files: Record<string, { sha256: string; bytes: number }> | null = null
-vi.mock('./tileManifest', () => ({
+vi.mock('./tileManifest', async (orig) => ({
+  terrainArchiveName: (await orig<typeof import('./tileManifest')>()).terrainArchiveName,
   getCachedTileManifest: () => (files ? { files } : null),
   NEXT_ARCHIVE_PREFIX: 'next-',
 }))
 
-const { countryArchiveFile, NEXT_ARCHIVE_PREFIX } = await import('./countryData')
+const { countryArchiveFile, countryTerrainFile, NEXT_ARCHIVE_PREFIX } = await import('./countryData')
 
 describe('countryArchiveFile: temporary next- twins (staging vs production)', () => {
   beforeEach(() => { files = null })
@@ -37,7 +38,8 @@ describe('countryArchiveFile: temporary next- twins (staging vs production)', ()
 
   it('the terrain archive before either hillshade name', () => {
     files = { 'se-terrain.pmtiles': { sha256: 'a', bytes: 1 }, 'next-se-hillshade.pmtiles': { sha256: 'b', bytes: 1 }, 'se-hillshade.pmtiles': { sha256: 'c', bytes: 1 } }
-    expect(countryArchiveFile('se', 'hillshade')).toBe('se-terrain.pmtiles')
-    expect(countryArchiveFile('dk', 'hillshade')).toBe('dk-hillshade.pmtiles')
+    expect(countryTerrainFile('se')).toBe('se-terrain.pmtiles')
+    expect(countryArchiveFile('se', 'hillshade')).not.toContain('terrain')
+    expect(countryTerrainFile('dk')).toBe('dk-hillshade.pmtiles')
   })
 })

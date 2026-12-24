@@ -20,7 +20,7 @@ import css from './Scene3dControls.module.css'
 import Scene3dStatus from './Scene3dStatus'
 import { useAirspaceStatus } from './useAirspaceStatus'
 import { useLogReplay } from './useLogReplay'
-import { useRoutePreview, routePreviewPlayer } from './useRoutePreview'
+import { useRoutePreview } from './useRoutePreview'
 import { useScene3d } from './useScene3d'
 
 export interface Scene3dViewProps {
@@ -53,8 +53,8 @@ function Scene3dView(p: Scene3dViewProps) {
   const route = usePlannedRoute(log ? log.route?.waypoints ?? NONE : p.waypoints, log ? log.route?.legOverrides ?? NONE : p.legOverrides, p.defaultAltFt)
   const flown = useMemo<readonly Path3dPoint[][]>(() => (log ? flownPath3d(log.points) : NONE), [log])
   const preview = useRoutePreview(p.flying || log ? NONE : route.path, p.cruiseKts)
-  const replay = useLogReplay(log?.points ?? null, !!log)
-  const player = log ? replay : !p.flying && route.path.length >= 2 ? routePreviewPlayer(preview) : null
+  const replay = useLogReplay(log?.points ?? null)
+  const player = log ? replay : preview
   const state = useScene3d({
     map: p.map,
     settings,

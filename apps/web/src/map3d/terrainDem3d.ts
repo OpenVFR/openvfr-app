@@ -1,12 +1,12 @@
 /**
- * The web map's 3D terrain: the shared seamless-DEM service (@open-vfr/shared/scene3d/glDem) over every served
+ * The web map's 3D terrain: the shared seamless-DEM service (./glDem) over every served
  * country that publishes a DEM, with the same versioned URLs and the same retries as the 2D map's archives.
  */
 import * as maplibregl from 'maplibre-gl'
 import { EtagMismatch, type RangeResponse, type Source } from 'pmtiles'
 import { versionedTileUrl } from '@open-vfr/shared/tileManifest'
 import { countryTerrainFile } from '@open-vfr/shared/countryData'
-import { createSceneDem } from '@open-vfr/shared/scene3d/glDem'
+import { createSceneDem } from './glDem'
 import { TILES_BASE_URL } from '../utils/env'
 import { retryPmtiles } from '../utils/pmtilesRetry'
 import { RangeSource } from '../utils/rangeSource'

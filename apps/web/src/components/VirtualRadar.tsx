@@ -42,7 +42,7 @@ import type { LegOverride } from '../db/index'
 import { type Units, DEFAULT_UNITS, nmToDisplay, distLabel } from '../utils/units'
 import {
   buildVirtualRadarProfile, applyTerrainToBands, terrainGapNm, projectFlightPath, DEFAULT_PERF_MODEL, computeMsaProfile, terrainAt,
-  getMsaLookup, corridorTerrainAlongRoute, raiseGroundLine, resolveTerrainGaps, terrainForLimits, legCorridorMsaFt, terrainForMsa, computeTrajectoryTicks, computeTrajectoryEndTick, computeVspeedTrajectory, trajectoryPitchDeg, projectWeatherMarks,
+  getMsaLookup, corridorTerrainAlongRoute, raiseGroundLine, resolveTerrainGaps, terrainForLimits, TERRAIN_OVERDUE_MS, legCorridorMsaFt, terrainForMsa, computeTrajectoryTicks, computeTrajectoryEndTick, computeVspeedTrajectory, trajectoryPitchDeg, projectWeatherMarks,
   type TerrainPoint, type MsaPoint, type AircraftPerfModel,
   profileLandingsNm,
 } from '@open-vfr/shared/virtualRadarCalc'
@@ -75,8 +75,6 @@ const MIN_PX_PER_UNIT = 30
 // Cross-track deviation beyond which the chart badges itself as showing a
 // route the aircraft is no longer actually on — matches native's constant.
 const OFF_TRACK_BADGE_NM = 3
-/** No ground samples for this long: treated as not available (see useOverdue). */
-const TERRAIN_OVERDUE_MS = 5000
 
 // ── Chart geometry ───────────────────────────────────────────────────────────
 // The chart is plain SVG drawn from @open-vfr/shared/profileChart (the same
@@ -1072,10 +1070,11 @@ function VirtualRadar({
     return () => { stale = true }
   }, [countriesKey])
 
-  // Fetch terrain profile whenever the route changes
   // Samples that do not come within a few seconds count as missing: the MSA then comes from the grid and the chart says so,
   // instead of an empty sky until the request gives up.
   const terrainMissing = useOverdue(waypoints.length >= 2 && terrainPts.length === 0, TERRAIN_OVERDUE_MS) || terrainFailed
+
+  // Fetch terrain profile whenever the route changes
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
   // Last route whose terrain arrived (look-ahead: carried forward while the next loads).
   const lastTerrainRef = useRef<{ wps: RouteWaypoint[]; pts: TerrainPoint[] } | null>(null)

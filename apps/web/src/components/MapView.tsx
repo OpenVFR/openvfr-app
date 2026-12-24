@@ -188,6 +188,7 @@ import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/d
 import css from './MapView.module.css'
 import MapInfoBar from './MapInfoBar'
 import MapCompass from './MapCompass'
+import { standsStill } from '../map3d/standing'
 import Scene3dView, { Scene3dFailed } from '../map3d/Scene3dView'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { truePosition } from '@open-vfr/shared/symbolDeclutter'
@@ -1668,8 +1669,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
   useEffect(() => { trafficTargetsRef.current = trafficTargets }, [trafficTargets])
 
   // ── 3D view (map3d/Scene3dView): its own component, so its state never re-renders this screen ──
-  const view3dRef = useRef(false)
-  view3dRef.current = view3d
   const exit3d = useCallback(() => setView3d(false), [])
   const [view3dFailed, setView3dFailed] = useState(false)
   const failed3d = useCallback(() => { setView3d(false); setView3dFailed(true) }, [])
@@ -5033,9 +5032,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
     if (!map || !mapReady || !gpsPosition) return
     gpsPositionRef.current = gpsPosition
     const nowMs = performance.now()
-    // Standing in 3D: a receiver wanders by a few metres with every fix, and every source written draws the scene again.
-    const flat = flatOwnShipRef.current
-    const standing = view3d && !!flat && gpsPosition.speedKts < 5 && distNm(flat, gpsPosition) * 1852 < 15
+    // Standing in 3D: every source written draws the scene again.
+    const standing = view3d && standsStill(flatOwnShipRef.current, gpsPosition)
     const slowDue = !standing && nowMs - slowOverlayAtRef.current >= SLOW_OVERLAY_MS
     if (slowDue) slowOverlayAtRef.current = nowMs
 
@@ -5145,7 +5143,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // position tick: only after the aircraft has moved a meaningful distance
     // across the screen or the map heading is off by 15 deg (recenterNeeded).
     // In 3D the 3D camera follows (useScene3d); the 2D follow would fight it. Without an altitude it cannot: this one does.
-    if (followAircraft && !(view3dRef.current && !gpsPosition.noAlt)) {
+    if (followAircraft && !(view3d && !gpsPosition.noAlt)) {
       const legBearing =
         routeWaypoints.length >= 2 && activeWpIdx > 0 && activeWpIdx < routeWaypoints.length
           ? bearingDeg(routeWaypoints[activeWpIdx - 1], routeWaypoints[activeWpIdx])

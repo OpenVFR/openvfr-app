@@ -12,7 +12,7 @@ import { Platform } from 'react-native'
 import { versionedTileUrl, waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { addTileKey, parseTileKey } from '@open-vfr/shared/tileKey'
 import {
-  getActiveCountries, countryDatasetFile, countryArchiveFile, onActiveCountriesChange, type CountryDataset, type CountryArchive,
+  getActiveCountries, countryDatasetFile, countryArchiveFile, countryTerrainFile, onActiveCountriesChange, type CountryDataset, type CountryArchive,
 } from '@open-vfr/shared/countryData'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
 import { ACTIVE_ENVIRONMENT, STAGING } from './environment'
@@ -213,11 +213,11 @@ export function onTileDataChange(reset: () => void): () => void {
 }
 
 /**
- * pmtiles:// URL of one country's archive (basemap, landuse, hillshade, contours). `archiveUrl` resolves the file
+ * pmtiles:// URL of one country's archive; 'terrain' is what the relief is drawn from (countryTerrainFile). `archiveUrl` resolves the file
  * (AviationMap passes offlineCache.resolveFileUri: the downloaded copy when cached), default the remote tile URL.
  */
-export function countryArchivePmtilesUrl(cc: string, kind: CountryArchive, archiveUrl: (fileName: string) => string = tileFileUrl): string {
-  return `pmtiles://${archiveUrl(countryArchiveFile(cc, kind))}`
+export function countryArchivePmtilesUrl(cc: string, kind: CountryArchive | 'terrain', archiveUrl: (fileName: string) => string = tileFileUrl): string {
+  return `pmtiles://${archiveUrl(kind === 'terrain' ? countryTerrainFile(cc) : countryArchiveFile(cc, kind))}`
 }
 
 /** ESRI World Imagery — free XYZ satellite tiles, no API key. */

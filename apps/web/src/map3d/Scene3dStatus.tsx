@@ -36,7 +36,7 @@ export default function Scene3dStatus({ status, aheadLabel, onGoTo }: {
         <span className={css.asBody}>
           <span className={css.heading}>{kind === 'path' ? 'In' : 'Map centre'}</span>
           {open && more ? list.map((v) => <Row key={v.index} v={v} />)
-            : first ? <Row v={first} /> : <span className={css.asSub}>None of the airspace shown</span>}
+            : first ? <Row v={first} /> : <span className={css.asSub}>{status.unavailable ? 'Not available: terrain could not be loaded, trying again' : 'None of the airspace shown'}</span>}
         </span>
         {more && <span className={css.asMore}>{!open && `+${list.length - 1}`}{open ? <IconChevronUp size={16} /> : <IconChevronDown size={16} />}</span>}
       </button>

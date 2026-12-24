@@ -270,12 +270,15 @@ export const NEXT_ARCHIVE_PREFIX = 'next-'
 /** The prefix the archive twins were ever published under (see NEXT_ARCHIVE_PREFIX); not changed at the release. */
 export const ARCHIVE_TWIN_PREFIX = 'next-'
 
+/** File name of a country's terrain archive (real heights and relief); not every country has one, see countryTerrainFile. */
+export const terrainArchiveName = (cc: string): string => `${cc}-terrain.pmtiles`
+
 const TWINNED = new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?([a-z]{2})-(basemap|landuse|hillshade|terrain)\\.pmtiles$`)
 
 /**
  * The names a country archive is or was published under, newest first; just the name itself for any other file. A copy
  * stored under an older one is still the country's archive until the current one is downloaded. Terrain heights and
- * relief: `<cc>-terrain.pmtiles` (WebP, real heights at the deepest zoom) replaces `<cc>-hillshade.pmtiles` (PNG, smoothed).
+ * relief: terrainArchiveName (WebP, real heights at the deepest zoom) replaces `<cc>-hillshade.pmtiles` (PNG, smoothed).
  */
 export function archiveNames(fileName: string): string[] {
   const m = TWINNED.exec(fileName)
@@ -283,7 +286,7 @@ export function archiveNames(fileName: string): string[] {
   const [, cc, kind] = m
   const relief = kind === 'terrain' || kind === 'hillshade'
   const plain = `${cc}-${relief ? 'hillshade' : kind}.pmtiles`
-  return [...(relief ? [`${cc}-terrain.pmtiles`] : []), `${ARCHIVE_TWIN_PREFIX}${plain}`, plain]
+  return [...(relief ? [terrainArchiveName(cc!)] : []), `${ARCHIVE_TWIN_PREFIX}${plain}`, plain]
 }
 
 const COUNTRY_FILE = new RegExp(`^(?:${ARCHIVE_TWIN_PREFIX})?([a-z]{2})-`)

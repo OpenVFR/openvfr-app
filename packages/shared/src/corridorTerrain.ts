@@ -5,6 +5,7 @@
  */
 import { decodeTerrariumTile, latLngToTilePixel, TILE_PX, type CoveringDem, type DemBounds } from './terrainDem'
 import { countryAt, nearestCountry } from './countryShapes'
+import { FT_PER_M } from './obstacleHeights'
 import { samplesAlongRoute, type LatLngPoint } from './routeSamples'
 
 /** Half width of the stored strip: covers a diversion around weather or airspace, and the profile's look-ahead off track. */
@@ -14,10 +15,17 @@ const KM_PER_DEG = 111.32
 const STEP_KM = 3
 /** Over the sea a tile belongs to the nearest coast within this. */
 const SEA_KM = 30
-const FT_PER_M = 3.28084
 
 export interface TileXY { x: number; y: number }
 export const tileKey = (t: TileXY): string => `${t.x}/${t.y}`
+
+const countryNear = (p: LatLngPoint): string | null => countryAt(p.lat, p.lng) ?? nearestCountry(p.lat, p.lng, SEA_KM) ?? null
+
+/** The countries whose terrain the strip along the route is made of, in route order. */
+export function corridorCountries(route: readonly LatLngPoint[]): string[] {
+  if (route.length < 2) return []
+  return [...new Set(samplesAlongRoute(route, STEP_KM).map(countryNear))].filter((cc) => cc !== null)
+}
 
 /** Zoom-`z` tiles within `halfWidthNm` of the route, per country the route is in there (over the sea the nearest coast's),
  *  in route order. */
@@ -27,13 +35,13 @@ export function corridorTiles(route: readonly LatLngPoint[], z: number, halfWidt
   // half a step more, so that the strip has its full width between two samples too
   const km = halfWidthNm * KM_PER_NM + STEP_KM / 2
   for (const p of samplesAlongRoute(route, STEP_KM)) {
-    const cc = countryAt(p.lat, p.lng) ?? nearestCountry(p.lat, p.lng, SEA_KM)
+    const cc = countryNear(p)
     if (!cc) continue
     let tiles = out.get(cc)
     if (!tiles) out.set(cc, (tiles = new Map()))
     const dLat = km / KM_PER_DEG, dLng = dLat / Math.max(0.05, Math.cos((p.lat * Math.PI) / 180))
     const nw = latLngToTilePixel(p.lat + dLat, p.lng - dLng, z), se = latLngToTilePixel(p.lat - dLat, p.lng + dLng, z)
-    for (let y = nw.y; y <= se.y; y++) for (let x = nw.x; x <= se.x; x++) tiles.set(`${x}/${y}`, { x, y })
+    for (let y = nw.y; y <= se.y; y++) for (let x = nw.x; x <= se.x; x++) tiles.set(tileKey({ x, y }), { x, y })
   }
   return new Map([...out].map(([cc, t]) => [cc, [...t.values()]]))
 }

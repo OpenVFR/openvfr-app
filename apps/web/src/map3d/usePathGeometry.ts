@@ -3,10 +3,11 @@
  * once per path; a change of scale or camera only rebuilds the shapes.
  */
 import { useEffect, useRef, useState } from 'react'
+import { RETRY_MISSING_MS } from '@open-vfr/shared/countryData'
 import { FLOWN_COLOR, PLAN_COLOR } from '@open-vfr/shared/radarStyle'
 import { ROUTE_SETTLE_MS } from '@open-vfr/shared/routeSettle'
 import type { CameraView3d } from '@open-vfr/shared/scene3d/camera3d'
-import type { Scene3dLayer } from '@open-vfr/shared/scene3d/glLayer'
+import type { Scene3dLayer } from './glLayer'
 import { densifyPath, dropLines, pathCurtain, pathRibbon, routePosts, type Path3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
 import { useSettled } from '../hooks/useSettled'
 import type { PlannedRoute } from './plannedRoute'
@@ -31,6 +32,25 @@ const lngLats = (pts: readonly Path3dPoint[]) => pts.flatMap((p) => [p.lng, p.la
 /** What sizes the shapes: `zoomStep` only stands for the map's zoom (read when it is built). */
 interface Scale { follow: FollowView; zoomStep: number }
 
+/** Runs `build` with the ground under `pts`, again after RETRY_MISSING_MS while some of it could not be read (a path drawn
+ *  meanwhile stands at sea level there). Returns the cleanup. */
+function withGround(pts: readonly Path3dPoint[], what: string, build: (ground: Float32Array) => void): () => void {
+  const ac = new AbortController()
+  let retry = 0
+  const again = (err: unknown) => {
+    console.warn(`[3d] terrain under the ${what} not read, trying again`, err)
+    clearTimeout(retry)
+    retry = window.setTimeout(run, RETRY_MISSING_MS)
+  }
+  const run = () => {
+    groundElevationsM(lngLats(pts), ac.signal, again)
+      .then((g) => { if (!ac.signal.aborted) build(g) })
+      .catch((err) => { if (!ac.signal.aborted) again(err) })
+  }
+  run()
+  return () => { ac.abort(); clearTimeout(retry) }
+}
+
 export function useRouteGeometry(map: MLMap | null, layer: Scene3dLayer, active: boolean, planned: PlannedRoute, { follow, zoomStep }: Scale): void {
   const route = useSettled(planned, ROUTE_SETTLE_MS)
   const [built, setBuilt] = useState<{
@@ -40,13 +60,9 @@ export function useRouteGeometry(map: MLMap | null, layer: Scene3dLayer, active:
   useEffect(() => {
     const { path, waypoints } = route
     if (!active || path.length < 2) { setBuilt(null); return }
-    const ac = new AbortController()
-    void (async () => {
-      const posts = routePosts(waypoints, path), curtain = densifyPath(path, CURTAIN_STEP_M)
-      const g = await groundElevationsM(lngLats([...posts, ...curtain]), ac.signal)
-      if (!ac.signal.aborted) setBuilt({ path, posts, postsGround: g.subarray(0, posts.length), curtain, curtainGround: g.subarray(posts.length) })
-    })().catch((err) => { if (!ac.signal.aborted) console.warn('[3d] route failed', err) })
-    return () => ac.abort()
+    const posts = routePosts(waypoints, path), curtain = densifyPath(path, CURTAIN_STEP_M)
+    return withGround([...posts, ...curtain], 'route', (g) =>
+      setBuilt({ path, posts, postsGround: g.subarray(0, posts.length), curtain, curtainGround: g.subarray(posts.length) }))
   }, [active, route])
 
   useEffect(() => {
@@ -79,14 +95,10 @@ export function useFlownGeometry(map: MLMap | null, layer: Scene3dLayer, active:
   useEffect(() => {
     setBuilt(null) // never the previous log's track with this one's
     if (!active || pieces.length === 0) return
-    const ac = new AbortController()
-    void (async () => {
-      const all = await groundElevationsM(lngLats(pieces.flat()), ac.signal)
-      if (ac.signal.aborted) return
+    return withGround(pieces.flat(), 'flown track', (all) => {
       let at = 0
       setBuilt({ pieces, ground: pieces.map((p) => all.subarray(at, (at += p.length))) })
-    })().catch((err) => { if (!ac.signal.aborted) console.warn('[3d] flown track failed', err) })
-    return () => ac.abort()
+    })
   }, [active, pieces])
 
   useEffect(() => {

@@ -2,11 +2,12 @@
 import { useEffect } from 'react'
 import { obstacleColor } from '@open-vfr/shared/featureColors'
 import { effectiveHeight } from '@open-vfr/shared/obstacleHeights'
-import type { Scene3dLayer } from '@open-vfr/shared/scene3d/glLayer'
+import type { Scene3dLayer } from './glLayer'
 import { FT_TO_M } from '@open-vfr/shared/scene3d/limits3d'
 import { aircraftSymbol, dropLines, landmarkModels, masts, MODELLED_LANDMARKS, type Landmark3d, type Mast3d } from '@open-vfr/shared/scene3d/pathMesh'
 import { distanceToPathM } from '@open-vfr/shared/scene3d/pathAirspace'
-import { TRAFFIC_COLOR, type TrafficLike } from '@open-vfr/shared/scene3d/sceneTags'
+import { TRAFFIC_3D_COLOR } from '@open-vfr/shared/featureColors'
+import { type TrafficLike } from '@open-vfr/shared/scene3d/sceneTags'
 import { nearestSpots, type Spot } from '@open-vfr/shared/scene3d/spots'
 import type { PlannedRoute } from './plannedRoute'
 import { concat, layerIdsStarting, metresPerPx, originAt, terrainHeightM, type FollowView, type MLMap } from './sceneMap'
@@ -97,8 +98,8 @@ export function useTrafficGeometry(
     const ground = air.map((t) => terrainHeightM(map, t.lon, t.lat, exaggeration) ?? NaN)
     layer.setGeometry({
       traffic: concat([
-        ...air.map((t) => aircraftSymbol(t.lon, t.lat, t.altFt * FT_TO_M, t.trackDeg, origin, TRAFFIC_COLOR, TRAFFIC_SPAN_M, null)),
-        dropLines(air.map((t) => ({ lng: t.lon, lat: t.lat, altM: t.altFt * FT_TO_M })), ground, origin, TRAFFIC_COLOR, Math.max(6, metresPerPx(map, follow) * 1.5)),
+        ...air.map((t) => aircraftSymbol(t.lon, t.lat, t.altFt * FT_TO_M, t.trackDeg, origin, TRAFFIC_3D_COLOR, TRAFFIC_SPAN_M, null)),
+        dropLines(air.map((t) => ({ lng: t.lon, lat: t.lat, altM: t.altFt * FT_TO_M })), ground, origin, TRAFFIC_3D_COLOR, Math.max(6, metresPerPx(map, follow) * 1.5)),
       ]),
     }, origin)
   }, [map, layer, active, traffic, exaggeration, follow, zoomStep])

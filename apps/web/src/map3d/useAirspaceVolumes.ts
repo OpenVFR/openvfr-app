@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { loadCountryGeojson, missingCountriesOf, RETRY_MISSING_MS } from '@open-vfr/shared/countryData'
 import { buildAirspaceMesh, featureNear, planAirspaceMesh, type VolumeFeature } from '@open-vfr/shared/scene3d/airspaceMesh'
-import type { Scene3dLayer } from '@open-vfr/shared/scene3d/glLayer'
+import type { Scene3dLayer } from './glLayer'
 import { airspaceVolumes, type AirspaceVolume } from '@open-vfr/shared/scene3d/pathAirspace'
 import { airspaceInclude3d } from './airspaceFilter3d'
 import { groundElevationsM } from './terrainDem3d'

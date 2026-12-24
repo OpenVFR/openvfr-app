@@ -10,7 +10,7 @@
  */
 import { Directory, File, Paths } from 'expo-file-system'
 import { countryTerrainFile } from '@open-vfr/shared/countryData'
-import { corridorTiles, StoredTilesDem, tileKey, type TileXY } from '@open-vfr/shared/corridorTerrain'
+import { corridorCountries, corridorTiles, StoredTilesDem, tileKey, type TileXY } from '@open-vfr/shared/corridorTerrain'
 import type { LatLngPoint } from '@open-vfr/shared/routeSamples'
 import { demRealAbroad, PmtilesDem, type DemBounds, type RangeSource } from '@open-vfr/shared/terrainDem'
 import { getCachedTileManifest } from '@open-vfr/shared/tileManifest'
@@ -25,6 +25,8 @@ const PARALLEL = 4
 const STALL_MS = 30_000
 /** Failures in a row after which a save gives up: the connection is gone, the other tiles would fail the same way. */
 const GIVE_UP_AFTER = 4
+/** The index is written after every this many new tiles: an app closed during a save loses no more than these. */
+const INDEX_EVERY = 20
 
 interface VersionTiles {
   cc: string
@@ -59,24 +61,42 @@ function dir(): Directory {
 const tileName = (id: string, zoom: number, key: string): string => `${id}-${zoom}-${key.replace('/', '-')}.tile`
 const tileFile = (id: string, zoom: number, key: string): File => new File(dir(), tileName(id, zoom, key))
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+function validEntry(v: unknown): v is VersionTiles {
+  if (!isRecord(v) || !isRecord(v.bounds) || !isRecord(v.tiles)) return false
+  const { minLon, minLat, maxLon, maxLat } = v.bounds
+  return typeof v.cc === 'string' && typeof v.file === 'string' && typeof v.sha256 === 'string' && isNumber(v.zoom)
+    && [minLon, minLat, maxLon, maxLat].every(isNumber) && Object.values(v.tiles).every(isNumber)
+}
+
+/** The stored index without entries that are not whole; {} when there is none or it cannot be read. */
+function loadIndex(d: Directory): Index {
+  // persist() removes the old file before it renames the new one: closed in between, only the (complete) new one is there.
+  const f = ['index.json', 'index.json.tmp'].map((name) => new File(d, name)).find((x) => x.exists)
+  if (!f) return {}
+  try {
+    const raw: unknown = JSON.parse(f.textSync())
+    if (!isRecord(raw)) throw new Error('not an index')
+    return Object.fromEntries(Object.entries(raw).filter((e): e is [string, VersionTiles] => validEntry(e[1])))
+  } catch (err) {
+    console.warn('[routeTerrain] index unreadable, tiles are fetched again:', err)
+    return {}
+  }
+}
+
 function readIndex(): Index {
   const d = dir()
   if (_index) return _index
-  _index = {}
-  const f = new File(d, 'index.json')
-  if (f.exists) {
-    try { _index = JSON.parse(f.textSync()) as Index } catch (err) { console.warn('[routeTerrain] index unreadable, tiles are fetched again:', err) }
-  }
+  _index = loadIndex(d)
   // Tiles no index names (the app was closed during a save) would never be used nor removed.
   const known = new Set(Object.entries(_index).flatMap(([id, v]) => Object.keys(v.tiles).map((key) => tileName(id, v.zoom, key))))
   for (const e of d.list()) if (e instanceof File && e.name.endsWith('.tile') && !known.has(e.name)) { try { e.delete() } catch { /* next start */ } }
   return _index
 }
 
-function writeIndex(ix: Index): void {
-  _index = ix
-  _dems = null
-  _version++
+function persist(ix: Index): void {
   try {
     const tmp = new File(dir(), 'index.json.tmp'), f = new File(dir(), 'index.json')
     tmp.writeSync(JSON.stringify(ix))
@@ -85,16 +105,24 @@ function writeIndex(ix: Index): void {
   } catch (err) { console.warn('[routeTerrain] index not written:', err) }
 }
 
+/** Makes `ix` the index the lookups use. */
+function writeIndex(ix: Index): void {
+  _index = ix
+  _dems = null
+  _version++
+  persist(ix)
+}
+
 /** Range reads over the network through a file: a server that ignores Range must not end up in memory, nor be downloaded
  *  whole for every tile (`maxBytes`). */
-function remoteRanges(url: string): RangeSource {
+function remoteRanges(url: string, signal?: AbortSignal): RangeSource {
   let n = 0
   return {
     getKey: () => url,
     async getBytes(offset, length) {
       const tmp = new File(Paths.cache, `route-terrain-${Date.now()}-${n++}.part`)
       try {
-        await downloadWithStallGuard(url, tmp, { stallMs: STALL_MS, label: 'route terrain', maxBytes: length, headers: { Range: `bytes=${offset}-${offset + length - 1}` } })
+        await downloadWithStallGuard(url, tmp, { stallMs: STALL_MS, label: 'route terrain', maxBytes: length, signal, headers: { Range: `bytes=${offset}-${offset + length - 1}` } })
         const size = tmp.size ?? 0
         // Only the first read (header and root directory, a fixed 16 KB) may reach past the end of a small archive.
         if (size === 0 || size > length || (size < length && offset > 0)) throw new Error(`route terrain: asked for ${length} bytes, got ${size}`)
@@ -108,7 +136,13 @@ function remoteRanges(url: string): RangeSource {
 }
 
 function dropTiles(id: string, v: VersionTiles, keys: readonly string[]): void {
-  for (const key of keys) { const f = tileFile(id, v.zoom, key); if (f.exists) f.delete(); delete v.tiles[key] }
+  for (const key of keys) {
+    try {
+      const f = tileFile(id, v.zoom, key)
+      if (f.exists) f.delete()
+      delete v.tiles[key]
+    } catch (err) { console.warn('[routeTerrain] tile not removed, tried again with the next save:', err) }
+  }
 }
 
 /** Removes what is no longer needed: countries whose archive is on the device now, tiles unused for long, the oldest beyond the cap. */
@@ -124,7 +158,8 @@ let running: Promise<unknown> = Promise.resolve()
 /**
  * Stores the missing terrain tiles along the route (online only; the caller checks). `keepVersion`: in flight a newer
  * version of the archive is not started under the pilot; gaps are filled when the stored version is still the current one.
- * Runs one at a time. Rejects when some could not be fetched; what was fetched is kept and the next save goes on from there.
+ * Runs one at a time; aborted, it ends at once and resolves. Rejects when some could not be fetched. What was fetched is
+ * kept either way, and the next save goes on from there.
  */
 export function saveRouteTerrain(route: readonly LatLngPoint[], served: readonly string[], keepVersion: boolean, signal?: AbortSignal): Promise<void> {
   const run = running.then(() => save(route, served, keepVersion, signal))
@@ -137,11 +172,11 @@ async function save(route: readonly LatLngPoint[], served: readonly string[], ke
   if (!files || route.length < 2) return
   const now = Date.now()
   const ix: Index = JSON.parse(JSON.stringify(readIndex())) as Index
-  let changed = false, missing = 0, inARow = 0
+  let stored = 0, missing = 0, inARow = 0
   let firstError: unknown = null
-  const failed = (err: unknown): void => { missing++; inARow++; firstError ??= err }
+  const failed = (err: unknown): void => { if (signal?.aborted) return; missing++; inARow++; firstError ??= err }
   const giveUp = (): boolean => !!signal?.aborted || inARow >= GIVE_UP_AFTER
-  for (const cc of new Set(corridorTiles(route, 5).keys())) {
+  for (const cc of corridorCountries(route)) {
     if (giveUp()) break
     const file = countryTerrainFile(cc)
     const sha256 = files[file]?.sha256
@@ -150,7 +185,7 @@ async function save(route: readonly LatLngPoint[], served: readonly string[], ke
     const older = Object.entries(ix).filter(([other, v]) => v.cc === cc && other !== id)
     if (keepVersion && older.length > 0 && !ix[id]) continue
     try {
-      const dem = new PmtilesDem(remoteRanges(await remoteUrlForReady(file)), { country: cc })
+      const dem = new PmtilesDem(remoteRanges(await remoteUrlForReady(file), signal), { country: cc })
       const v = (ix[id] ??= { cc, file, sha256, zoom: await dem.maxZoom(), bounds: await dem.bounds(), tiles: {} })
       const before = missing
       const queue = (corridorTiles(route, v.zoom).get(cc) ?? []).slice(0, MAX_PER_SAVE).filter((t) => {
@@ -170,7 +205,7 @@ async function save(route: readonly LatLngPoint[], served: readonly string[], ke
             if (f.exists) f.delete()
             f.writeSync(new Uint8Array(data))
             v.tiles[tileKey(t)] = now
-            changed = true
+            if (++stored % INDEX_EVERY === 0) persist(ix)
           } catch (err) { failed(err) }
         }
       }
@@ -184,7 +219,7 @@ async function save(route: readonly LatLngPoint[], served: readonly string[], ke
   }
   prune(ix, now)
   writeIndex(ix)
-  if (changed) listeners.forEach((l) => { try { l() } catch { /* a listener's problem */ } })
+  if (stored > 0) listeners.forEach((l) => { try { l() } catch { /* a listener's problem */ } })
   if (missing > 0) throw new Error(`route terrain: ${missing} not stored${inARow >= GIVE_UP_AFTER ? ', given up' : ''}`, { cause: firstError })
 }
 

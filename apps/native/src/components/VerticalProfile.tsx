@@ -53,6 +53,7 @@ import {
   raiseGroundLine,
   resolveTerrainGaps,
   terrainForLimits,
+  TERRAIN_OVERDUE_MS,
   getMsaLookup,
   computeTrajectoryTicks,
   computeTrajectoryEndTick,
@@ -307,8 +308,6 @@ const WIND_EDGE_MARGIN_PX = 22
 // Cross-track deviation beyond which the chart badges itself as showing a
 // route the aircraft is no longer actually on (see crossTrackNm prop doc).
 const OFF_TRACK_BADGE_NM = 3
-/** No ground samples for this long: treated as not available (see useOverdue). */
-const TERRAIN_OVERDUE_MS = 5000
 
 // Obstacle icon PNGs — same assets as the map (native/assets/poi_icons/)
 const OBSTACLE_ICONS: Record<string, ReturnType<typeof require>> = {
@@ -1467,11 +1466,12 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     }
   }, [dataTick])
 
-  // Fetch terrain profile whenever the route changes
   // Samples that do not come within a few seconds count as missing: the MSA then comes from the grid and the chart says so,
   // instead of an empty sky until the request gives up.
   const terrainMissing = useOverdue(waypoints.length >= 2 && terrainPts.length === 0, TERRAIN_OVERDUE_MS) || terrainFailed
   const storedTick = useStoredTerrainTick(terrainMissing || terrainPts.some((p) => p.noData))
+
+  // Fetch terrain profile whenever the route changes
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
   // Last route whose terrain arrived (look-ahead: carried forward while the next loads).
   const lastTerrainRef = useRef<{ wps: RouteWaypoint[]; pts: TerrainPoint[] } | null>(null)

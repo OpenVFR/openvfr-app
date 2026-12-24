@@ -16,7 +16,7 @@
  */
 import type { Feature, FeatureCollection } from 'geojson'
 import { DEFAULT_REGION_CODES } from './regions'
-import { getCachedTileManifest, NEXT_ARCHIVE_PREFIX } from './tileManifest'
+import { getCachedTileManifest, NEXT_ARCHIVE_PREFIX, terrainArchiveName } from './tileManifest'
 
 export type CountryDataset =
   | 'airspace' | 'aerodromes' | 'navaids' | 'waypoints' | 'runways'
@@ -63,20 +63,19 @@ export { NEXT_ARCHIVE_PREFIX }
 const NEXT_ARCHIVES: ReadonlySet<CountryArchive> = new Set<CountryArchive>(['basemap', 'landuse', 'hillshade'])
 
 /** File name of one country's PMTiles archive, e.g. ('se', 'basemap') -> 'se-basemap.pmtiles' (or its next- twin, above).
- *  'hillshade' is the country's terrain archive: `<cc>-terrain.pmtiles` when published, else the older hillshade one. */
+ *  For relief and heights ask countryTerrainFile: 'hillshade' is the older of the two archives. */
 export function countryArchiveFile(country: string, kind: CountryArchive): string {
   const plain = `${country}-${kind}.pmtiles`
-  if (kind === 'hillshade') {
-    const terrain = `${country}-terrain.pmtiles`
-    if (getCachedTileManifest()?.files?.[terrain]) return terrain
-  }
   if (!NEXT_ARCHIVE_PREFIX || !NEXT_ARCHIVES.has(kind)) return plain
   const next = `${NEXT_ARCHIVE_PREFIX}${plain}`
   return getCachedTileManifest()?.files?.[next] ? next : plain
 }
 
-/** The archive ground elevation is read from: the same file the relief is drawn from, `<cc>-terrain.pmtiles` when published. */
-export const countryTerrainFile = (country: string): string => countryArchiveFile(country, 'hillshade')
+/** The archive relief is drawn and ground elevation is read from: the terrain archive when published, else the older hillshade one. */
+export function countryTerrainFile(country: string): string {
+  const terrain = terrainArchiveName(country)
+  return getCachedTileManifest()?.files?.[terrain] ? terrain : countryArchiveFile(country, 'hillshade')
+}
 
 /** The heavy point/line datasets also published as PMTiles for display (by the tile pipeline; source layer = kind). */
 export type CountryPointTiles = 'obstacles' | 'landmarks' | 'aeroways'

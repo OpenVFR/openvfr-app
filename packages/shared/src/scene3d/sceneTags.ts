@@ -2,14 +2,13 @@
  * The name tags of the 3D view: which airspace, aerodromes and aircraft get one, in what order and size. Order matters:
  * where two tags overlap on screen the earlier one wins (glLabels).
  */
-import { airspaceVolumeColor } from '../airspaceColors'
-import { AERODROME_COLORS } from '../featureColors'
+import { airspaceDisplayClass, airspaceVolumeColor, isControlledLayerClass, needsClearance } from '../airspaceColors'
+import { AERODROME_COLORS, TRAFFIC_3D_COLOR } from '../featureColors'
 import { formatNumber } from '../formatNumber'
 import type { VolumeMeta } from './airspaceMesh'
-import type { SceneLabel } from './glLabels'
 import { FT_TO_M } from './limits3d'
 import { localDistanceM } from './mercator'
-import { limitsText, volumeTitle } from './pathAirspace'
+import { airspaceKey, limitsText, volumeTitle } from './pathAirspace'
 import type { PointFeatureLike } from './spots'
 
 const MAX_VOLUME_TAGS = 10
@@ -20,7 +19,21 @@ const TAG_FULL_M = 25_000
 const TAG_RANGE_M = 40_000
 const MAX_AERODROME_TAGS = 6
 const MAX_TRAFFIC_TAGS = 6
-export const TRAFFIC_COLOR = '#22d3ee'
+
+/** One name tag; drawn by the web app's glLabels. */
+export interface SceneLabel {
+  key: string
+  lng: number
+  lat: number
+  altM: number
+  title: string
+  sub: string
+  color: string
+  /** Emphasised (being entered / ahead). */
+  hot?: boolean
+  /** Far away or less important: the name only. */
+  small?: boolean
+}
 
 export interface AlertLike { name: string; lower: string; upper: string; inside: boolean }
 
@@ -34,7 +47,8 @@ export interface AerodromeTag { id: string; lng: number; lat: number; elevM: num
 export function alertVolumes(volumes: readonly VolumeMeta[], alerts: readonly AlertLike[]): { ahead: number[]; inside: number[] } {
   const ahead: number[] = [], inside: number[] = []
   for (const a of alerts) {
-    const v = volumes.find((m) => m.name === a.name && m.lowerText === a.lower && m.upperText === a.upper)
+    const key = airspaceKey({ name: a.name, lowerText: a.lower, upperText: a.upper })
+    const v = volumes.find((m) => airspaceKey(m) === key)
     if (!v) continue
     ;(a.inside ? inside : ahead).push(v.index)
   }
@@ -43,11 +57,11 @@ export function alertVolumes(volumes: readonly VolumeMeta[], alerts: readonly Al
 
 /** Tag order: what restricts a VFR flight first (restricted, CTR, controlled), activity areas last. */
 function volumeRank(v: VolumeMeta): number {
-  const d = v.cls === 'D' && v.type === 'D' ? 'R' : v.cls
+  const d = airspaceDisplayClass(v.cls, v.type)
   if (d === 'R' || d === 'P' || d === 'TRA') return 0
   if (v.type === 'CTR') return 1
-  if ('ABCD'.includes(d) && d.length === 1) return 2
-  if (d === 'E' || ['RMZ', 'TMZ', 'ATZ'].includes(v.type)) return 3
+  if (needsClearance(d)) return 2
+  if (isControlledLayerClass(d) || ['RMZ', 'TMZ', 'ATZ'].includes(v.type)) return 3
   return 4
 }
 
@@ -97,7 +111,7 @@ export function sceneTags(input: {
   for (const { v, d } of byRank) {
     if (airspace.length >= MAX_VOLUME_TAGS) break
     if (d > TAG_RANGE_M && !hot.has(v.index)) continue
-    const key = `${v.name}|${v.lowerText}|${v.upperText}`
+    const key = airspaceKey(v)
     if (names.has(key) || !v.name) continue
     names.add(key)
     airspace.push({
@@ -126,7 +140,7 @@ export function sceneTags(input: {
     .slice(0, MAX_TRAFFIC_TAGS)
     .map(({ t }): SceneLabel => ({
       key: `t${t.icao24}`, lng: t.lon, lat: t.lat, altM: t.altFt * FT_TO_M + 60, title: t.callsign?.trim() || t.icao24.toUpperCase(),
-      sub: `${Math.round(t.altFt / 100) * 100} ft`, color: TRAFFIC_COLOR,
+      sub: `${Math.round(t.altFt / 100) * 100} ft`, color: TRAFFIC_3D_COLOR,
     }))
 
   const hotCount = airspace.filter((l) => l.hot).length

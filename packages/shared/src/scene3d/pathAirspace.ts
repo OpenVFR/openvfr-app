@@ -81,7 +81,9 @@ export function pathCrossings(path: readonly Path3dPoint[], groundM: ArrayLike<n
   return out.sort((a, b) => a.enterAt - b.enterAt)
 }
 
-const sameAirspace = (a: VolumeMeta, b: VolumeMeta) => a.name === b.name && a.lowerText === b.lowerText && a.upperText === b.upperText
+/** Which airspace a volume belongs to: name and published limits (sectors of the same name differ only by those). */
+export const airspaceKey = (v: Pick<VolumeMeta, 'name' | 'lowerText' | 'upperText'>): string => `${v.name}|${v.lowerText}|${v.upperText}`
+const sameAirspace = (a: VolumeMeta, b: VolumeMeta) => airspaceKey(a) === airspaceKey(b)
 
 /** Highest floor first, as a stack read from the top. */
 const byFloor = (a: readonly [number, number], b: readonly [number, number]) => b[0] - a[0] || b[1] - a[1]

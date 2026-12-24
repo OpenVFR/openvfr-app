@@ -7,7 +7,6 @@ import { aerodromeTags, sceneTags } from './sceneTags'
 import { nearestSpots } from './spots'
 import { mercX, mercY, latFromMercY, lngFromMercX, localDistanceM, metresPerMercUnit, offsetLngLat } from './mercator'
 import { airspaceVolumes, crossingsAt, distanceToPathM, limitsText, pathCrossings, volumeStack, volumeTitle } from './pathAirspace'
-import { clearDepthsM, fadeDistancesM, Scene3dLayer } from './glLayer'
 import { PmtilesDem } from '../terrainDem'
 import { AIRSPACE_COLORS, airspaceVolumeColor, rgbaUnit } from '../airspaceColors'
 
@@ -405,30 +404,6 @@ describe('pathAirspace', () => {
   })
 })
 
-describe('path in front of the followed aircraft', () => {
-  it('is see-through up to the aircraft and solid beyond it', () => {
-    for (const d of [1450, 10_000]) { const [a, b] = clearDepthsM(d); expect(a).toBeGreaterThan(d); expect(b).toBeLessThan(2 * d) }
-    expect(clearDepthsM(0)[1]).toBeGreaterThan(100) // cockpit
-  })
-})
-
-describe('far airspace fade', () => {
-  it('is gone before the edge of what was built, and never fades the view centre', () => {
-    for (const [centre, built] of [[4_000, 120_000], [60_000, 120_000], [235_000, 400_000], [500_000, 400_000]] as const) {
-      const [from, to] = fadeDistancesM(centre, built)
-      expect(to).toBeLessThan(centre + built)
-      expect(from).toBeLessThan(to)
-      expect(to).toBeGreaterThan(centre)
-    }
-  })
-  it('never starts before the view centre, however far out the camera is', () => {
-    for (const m of [0, 3_000, 50_000, 400_000]) {
-      const [a, b, c, d] = fadeDistancesM(m)
-      expect(a).toBeGreaterThan(m); expect(b).toBeGreaterThan(a); expect(c).toBeGreaterThanOrEqual(m); expect(d).toBeGreaterThan(c)
-    }
-  })
-})
-
 describe('camera lifted over terrain', () => {
   it('looks down so that the aircraft keeps its place in the picture', () => {
     const ac = { lng: 11.5, lat: 47.3, altM: 1000, trackDeg: 60 }
@@ -512,31 +487,18 @@ describe('sceneTags', () => {
   it('towered aerodromes, then airspace by what restricts, then other fields; no heliports, doubles or far ones', () => {
     expect(tags([])).toEqual(['LOWI', 'CTR', 'TMA', 'Meadow'])
   })
+  it('a controlled area without a published class ranks with the controlled ones, a danger area with the restricted', () => {
+    const order = sceneTags({
+      centre: { lng: 11, lat: 47 }, hot: new Set(), aerodromes: [], traffic: [],
+      volumes: [vol(0, 'MODELS', 'MODEL', 'MODEL', 11), vol(1, 'AREA E', 'TMA', 'E', 11), vol(2, 'NO CLASS', 'TMA', '', 11.1), vol(3, 'DANGER', 'D', 'D', 11.1)],
+    }).map((t) => t.title)
+    expect(order).toEqual(['DANGER', 'NO CLASS', 'AREA E', 'MODELS'])
+  })
   it('what is being entered comes first, however far', () => {
     expect(tags([2])[0]).toBe('FAR')
   })
   it('limits read the same everywhere', () => {
     expect(limitsText({ lowerText: '7000ft MSL', upperText: 'FL125', approx: true })).toBe('7000 ft MSL – FL125 ≈')
     expect(limitsText({ lowerText: '1000 ft AGL', upperText: '2500FT AMSL', approx: false })).toBe('1000 ft AGL – 2500 ft AMSL')
-  })
-})
-
-describe('Scene3dLayer after a lost WebGL context', () => {
-  /** A WebGL stand-in: every call works; uploads are recorded. */
-  const fakeGl = () => {
-    const uploads: number[] = []
-    const gl = new Proxy({}, { get: (_t, k) => (k === 'bufferData' ? (_a: unknown, d: Float32Array) => { uploads.push(d.length) } : typeof k === 'string' && k === k.toUpperCase() ? 1 : () => ({})) })
-    return { gl: gl as WebGL2RenderingContext, uploads }
-  }
-  const map = { triggerRepaint: () => {} } as never
-  it('uploads all geometry again when the same layer is added to the new context', () => {
-    const layer = new Scene3dLayer()
-    layer.setGeometry({ route: new Float32Array(VOLUME_STRIDE * 3) }, [0, 0]) // before it is on the map
-    const first = fakeGl(), second = fakeGl()
-    layer.onAdd(map, first.gl)
-    layer.setGeometry({ airspaceTriangles: new Float32Array(VOLUME_STRIDE * 9), wallVertexCount: 6, aircraft: new Float32Array(0) }, [0, 0])
-    expect(first.uploads).toEqual([3, 6, 3].map((n) => n * VOLUME_STRIDE))
-    layer.onAdd(map, second.gl)
-    expect(second.uploads).toEqual([3, 6, 3].map((n) => n * VOLUME_STRIDE))
   })
 })

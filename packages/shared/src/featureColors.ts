@@ -99,6 +99,9 @@ export const CLOUD_COLORS = {
   cb:          'rgba(239,68,68,0.95)',    // red — cumulonimbus
 } as const
 
+/** Other aircraft in the 3D view: symbol and name tag. */
+export const TRAFFIC_3D_COLOR = 'rgba(34, 211, 238, 1)'   // cyan
+
 // ── Curated aerodrome details (circuits, noise areas, ...) ─────────────────────
 import type { CircuitGroup, DetailKind } from './aerodromeDetails'
 

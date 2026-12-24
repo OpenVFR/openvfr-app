@@ -15,8 +15,8 @@
  * Draws only when MapLibre renders (no own animation loop): idle stays idle.
  */
 import type { CustomLayerInterface, Map as MLMap } from 'maplibre-gl'
-import { VOLUME_STRIDE } from './airspaceMesh'
-import { mercX, mercY, metresPerMercUnit } from './mercator'
+import { VOLUME_STRIDE } from '@open-vfr/shared/scene3d/airspaceMesh'
+import { mercX, mercY, metresPerMercUnit } from '@open-vfr/shared/scene3d/mercator'
 
 /** View depths (m) where airspace starts and has finished fading, then the same for the 1,000 ft wall lines, for a view
  *  centre `centreM` away from the camera. Gone before `builtM` past the centre, where no airspace has been built: it must

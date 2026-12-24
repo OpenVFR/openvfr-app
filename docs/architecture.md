@@ -336,7 +336,7 @@ The `pois` layer in Protomaps v4 (wind turbines, churches, towers…) starts at 
 
 ### 3D view (web)
 
-Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre glue) and `packages/shared/src/scene3d/`
+Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre and WebGL) and `packages/shared/src/scene3d/`
 (pure geometry, unit-tested, ready for a native renderer).
 
 - **Parts** (`apps/web/src/map3d/`): `useScene3d` holds what is shared (one `Scene3dLayer`, focus point, zoom and data
@@ -347,8 +347,8 @@ Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre glue
   API. Turning it off removes all of it, each step on its own, and puts the bearing back. There is no style reload. After
   a lost WebGL context the same layer object is added again: it keeps its geometry and uploads it.
 - **Terrain:** MapLibre takes one `raster-dem` source, but the DEM archives are per country. The `ovfr-dem://` protocol
-  (`scene3d/glDem.ts`) answers each tile from the archive of the country under the tile's centre, then any other
-  covering archive, else a flat sea-level tile; a tile that could not be read is an error (MapLibre then draws its parent),
+  (`map3d/glDem.ts`) answers each tile from the archive of the country under the tile's centre, then any other that
+  holds the centre, then one that only reaches into the tile, else a flat sea-level tile; a tile that could not be read is an error (MapLibre then draws its parent),
   never sea level. The DEM is the terrain archive (Terrarium, Copernicus GLO-30) up to z10, where it is smoothed for
   shading, so peaks read low: the 3D view says it is not for clearance. MapLibre's `queryTerrainElevation` answers 0 where
   no tile has loaded: use `terrainHeightM` (`sceneMap.ts`).
@@ -390,8 +390,8 @@ Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre glue
   maplibre-native #5036) and the React Native wrapper has no custom layers. A WebView screen running this same scene
   (an Expo DOM component, tile reads through the app) was built and tested on a tablet, then removed: a second map
   engine (~450 MB), a new native module and online-only data were not worth it before native terrain exists (it is in
-  the git history, `feat(native): 3D view in the mobile app`). The `scene3d` modules, including the MapLibre glue
-  (`gl*.ts`, the DEM service takes any range source), are shared so a native renderer can reuse them.
+  the git history, `feat(native): 3D view in the mobile app`). The `scene3d` modules (geometry, camera, tags) are
+  shared so a native renderer can reuse them; the MapLibre GL JS and WebGL2 part (`gl*.ts`) is the web app's.
 
 ---
 

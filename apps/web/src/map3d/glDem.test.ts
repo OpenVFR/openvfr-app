@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PmtilesDem } from '../terrainDem'
+import { PmtilesDem } from '@open-vfr/shared/terrainDem'
 import { createSceneDem } from './glDem'
 
 // Innsbruck in Austria, Rosenheim in Germany, Bolzano in Italy (no archive).
@@ -21,7 +21,7 @@ const bytes = (n: number) => new Uint8Array([n]).buffer
 
 describe('scene DEM', () => {
   let reads: string[] = []
-  beforeEach(() => { reads = []; vi.spyOn(PmtilesDem.prototype, 'covers').mockResolvedValue(true); vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  beforeEach(() => { reads = []; vi.spyOn(PmtilesDem.prototype, 'bounds').mockResolvedValue({ minLon: 5, minLat: 45, maxLon: 18, maxLat: 56 }); vi.spyOn(console, 'warn').mockImplementation(() => {}) })
   afterEach(() => { vi.restoreAllMocks() })
   const heights = (of: (cc: string) => number | Error) => vi.spyOn(PmtilesDem.prototype, 'elevationsM').mockImplementation(async function (this: PmtilesDem, pts) {
     reads.push(this.country!)
@@ -52,6 +52,28 @@ describe('scene DEM', () => {
     expect((await loader()(tileOf(IBK), new AbortController())).data).toEqual(bytes(1))
     tiles((cc) => (cc === 'at' ? null : bytes(2)))
     expect((await loader()(tileOf(IBK), new AbortController())).data).toEqual(bytes(2))
+  })
+  it('a tile whose centre no archive holds comes from one that reaches into it, never flat', async () => {
+    vi.spyOn(PmtilesDem.prototype, 'bounds').mockImplementation(async function (this: PmtilesDem) {
+      return this.country === 'at' ? { minLon: 9.5, minLat: 46.3, maxLon: 17.2, maxLat: 49.1 } : { minLon: 5.8, minLat: 47.2, maxLon: 15.1, maxLat: 55.1 }
+    })
+    tiles((cc) => (cc === 'at' ? bytes(1) : bytes(2)))
+    // z5 tile 11.25-22.5 E, 40.98-48.92 N: its centre lies south of Austria, whose archive reaches into it
+    expect((await loader()({ url: 'dem://5/17/11' }, new AbortController())).data).toBeDefined()
+    expect(reads).toEqual(['de'])
+    reads = []
+    tiles((cc) => (cc === 'at' ? bytes(1) : null))
+    expect((await loader()({ url: 'dem://5/17/11' }, new AbortController())).data).toEqual(bytes(1))
+  })
+  it('one archive that rejects leaves points without terrain unknown and the others answered', async () => {
+    // both archives answer for their own country; Bolzano has none, and asking Germany's for it fails
+    vi.spyOn(PmtilesDem.prototype, 'elevationsM').mockImplementation(async function (this: PmtilesDem, pts) {
+      if (this.country === 'de' && pts[1]! < 47) throw new Error('header')
+      return new Float32Array(pts.length / 2).fill(pts[1]! < 47 ? NaN : 580)
+    })
+    const onError = vi.fn()
+    expect([...await createSceneDem('dem', () => REFS, source).groundElevationsM([...IBK, ...BOZ], undefined, onError)]).toEqual([580, NaN])
+    expect(onError).toHaveBeenCalledOnce()
   })
   it('a tile that could not be read is an error, never sea level or a neighbour\'s', async () => {
     tiles((cc) => (cc === 'at' ? new Error('network') : bytes(2)))

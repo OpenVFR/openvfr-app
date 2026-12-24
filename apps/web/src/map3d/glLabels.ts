@@ -5,24 +5,11 @@
  * the caller picks the nearest few.
  */
 import type { Map as MLMap } from 'maplibre-gl'
+import type { SceneLabel } from '@open-vfr/shared/scene3d/sceneTags'
 import type { Scene3dLayer } from './glLayer'
 
 /** Class names of the tag parts (styled by the app). */
 export interface SceneLabelClasses { labels: string; tag: string; tagTitle: string; tagSub: string; tagHot: string; tagSmall: string }
-
-export interface SceneLabel {
-  key: string
-  lng: number
-  lat: number
-  altM: number
-  title: string
-  sub: string
-  color: string
-  /** Emphasised (being entered / ahead). */
-  hot?: boolean
-  /** Far away or less important: the name only. */
-  small?: boolean
-}
 
 /** Gap kept between two tags on screen (px). */
 const TAG_GAP = 4

@@ -6,12 +6,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
 import { cameraAtHeldZoom, cameraPose, cameraTrack, lerpPose, type CameraPose } from '@open-vfr/shared/scene3d/camera3d'
-import type { Scene3dLayer } from '@open-vfr/shared/scene3d/glLayer'
+import type { Scene3dLayer } from './glLayer'
 import { FT_TO_M } from '@open-vfr/shared/scene3d/limits3d'
 import { localDistanceM } from '@open-vfr/shared/scene3d/mercator'
 import { aircraftSymbol } from '@open-vfr/shared/scene3d/pathMesh'
 import type { View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
 import { metresPerPx, NOTHING, originAt, terrainHeightM, type MLMap } from './sceneMap'
+import { STANDING_KTS, STANDING_SLACK_FT, STANDING_SLACK_M } from './standing'
 import { MAX_PITCH } from './useSceneLifecycle'
 
 /** A pan / tilt / zoom by hand pauses following for this long. */
@@ -75,7 +76,7 @@ export function useFollowCamera(
     // metres with every fix.
     const poseKey = `${Math.round(track * 2)},${following},${view},${exaggeration}`
     const d = drawn.current
-    const [slackM, slackFt] = speedKts < 5 ? [15, 50] : [0.2, 1]
+    const [slackM, slackFt] = speedKts < STANDING_KTS ? [STANDING_SLACK_M, STANDING_SLACK_FT] : [0.2, 1]
     if (d && poseKey === lastPoseKey.current && Math.abs(position.altFt - d.altFt) < slackFt
       && localDistanceM(d.lng, d.lat, position.lng, position.lat) < slackM) return
     lastPoseKey.current = poseKey

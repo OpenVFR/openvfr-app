@@ -10,6 +10,11 @@ let requests = 0
 let failAfter = Infinity
 /** Bytes missing at the end of every tile answer. */
 let cut = 0
+/** Set: transfers hang until cancelled. */
+let hang = false
+let cancelled = 0
+/** Set: files cannot be deleted. */
+let stuck = false
 /** The server's archive, answered by range. */
 let archive = new Uint8Array(0)
 
@@ -27,15 +32,17 @@ vi.mock('expo-file-system', () => {
     constructor(...p: Array<string | { uri: string }>) { this.uri = join(...p); this.name = this.uri.split('/').pop()! }
     get exists() { return disk.has(this.uri) }
     get size() { return disk.get(this.uri)?.byteLength ?? 0 }
-    delete() { disk.delete(this.uri) }
+    delete() { if (stuck && this.uri.endsWith('.tile')) throw new Error('busy'); disk.delete(this.uri) }
     writeSync(t: string | Uint8Array) { disk.set(this.uri, typeof t === 'string' ? new TextEncoder().encode(t) : t) }
     textSync() { return new TextDecoder().decode(disk.get(this.uri)) }
+    open() { const uri = this.uri; return { offset: 0, async readBytes(n: number) { return disk.get(uri)!.slice(this.offset, this.offset + n) }, close() {} } }
     async bytes() { return disk.get(this.uri)! }
     moveSync(to: File) { disk.set(to.uri, disk.get(this.uri)!); disk.delete(this.uri) }
     static createDownloadTask(_url: string, dest: File, opts?: { headers?: Record<string, string> }) {
       const m = /bytes=(\d+)-(\d+)/.exec(opts?.headers?.Range ?? '')!
       const ok = online && ++requests <= failAfter
-      return { response: { status: ok ? 206 : 404 }, async downloadAsync() { if (ok) disk.set(dest.uri, archive.slice(+m[1]!, +m[2]! + 1 - (+m[1]! > 0 ? cut : 0))); return dest } }
+      let stop = () => {}
+      return { response: { status: ok ? 206 : 404 }, cancel() { cancelled++; stop() }, async downloadAsync() { if (hang) await new Promise((_r, no) => { stop = () => no(new Error('cancelled')) }); if (ok) disk.set(dest.uri, archive.slice(+m[1]!, +m[2]! + 1 - (+m[1]! > 0 ? cut : 0))); return dest } }
     }
   }
   return { File, Directory, Paths: { document: { uri: 'file:///doc' }, cache: { uri: 'file:///cache' } }, FileMode: { ReadWrite: 'rw' } }
@@ -68,7 +75,7 @@ const load = async () => ({ store: await import('./routeTerrainStore'), dem: awa
 
 beforeEach(() => {
   disk.clear(); vi.resetModules()
-  online = true; requests = 0; failAfter = Infinity; cut = 0; archive = pmtiles()
+  online = true; requests = 0; failAfter = Infinity; cut = 0; hang = false; cancelled = 0; stuck = false; archive = pmtiles()
   manifest = { files: { 'at-terrain.pmtiles': { sha256: 'v1', bytes: 1 } } }
 })
 
@@ -135,6 +142,66 @@ describe('terrain along the route', () => {
     failAfter = 6; requests = 0
     await expect(store.saveRouteTerrain(ROUTE, ['at', 'de'], false)).rejects.toThrow('given up')
     expect(requests).toBeLessThan(6 + 12)
+  })
+
+  it('an aborted save ends at once, so that the next route does not wait behind it', async () => {
+    const { store } = await load()
+    hang = true
+    const ac = new AbortController()
+    const first = store.saveRouteTerrain(ROUTE, ['at'], false, ac.signal)
+    await vi.waitFor(() => expect(requests).toBeGreaterThan(0))
+    ac.abort()
+    await first
+    expect(cancelled).toBeGreaterThan(0)
+    hang = false
+    await store.saveRouteTerrain(ROUTE, ['at'], false)
+    expect(stored()).toBe(corridorTiles(ROUTE, 11).get('at')!.length)
+  })
+
+  const INDEX = 'file:///doc/ovfr-offline/route-terrain/index.json'
+  it('an app closed during a save keeps the tiles the index was written for', async () => {
+    let { store } = await load()
+    const all = corridorTiles(ROUTE, 11).get('at')!.length
+    expect(all).toBeGreaterThan(20)
+    // the state on disk right after the first intermediate index
+    let snapshot: Map<string, Uint8Array> | null = null
+    const set = disk.set.bind(disk)
+    const spy = vi.spyOn(disk, 'set').mockImplementation((k, v) => { set(k, v); if (k === INDEX) snapshot ??= new Map(disk); return disk })
+    await store.saveRouteTerrain(ROUTE, ['at'], false)
+    spy.mockRestore()
+    disk.clear(); for (const [k, v] of snapshot!) disk.set(k, v)
+    vi.resetModules(); ({ store } = await load()); requests = 0
+    await store.saveRouteTerrain(ROUTE, ['at'], false)
+    expect(stored()).toBe(all)
+    expect(requests).toBeLessThanOrEqual(all - 20 + 1)
+  })
+  it('an index caught between its two names is found', async () => {
+    let { store, dem } = await load()
+    await store.saveRouteTerrain(ROUTE, ['at'], false)
+    disk.set(`${INDEX}.tmp`, disk.get(INDEX)!); disk.delete(INDEX)
+    vi.resetModules(); ({ store, dem } = await load())
+    expect(await dem.getOfflineDem()!.elevationFt(47.3, 11.5)).toEqual(expect.any(Number))
+  })
+  it.each(['null', '[]', '{"at-v1":null}', '{"at-v1":{"cc":"at"}}', '{'])('an index of the wrong shape counts as none: %s', async (text) => {
+    disk.set('file:///doc/ovfr-offline/route-terrain/.dir', new Uint8Array(0))
+    disk.set(INDEX, new TextEncoder().encode(text))
+    disk.set('file:///doc/ovfr-offline/at-terrain.pmtiles', archive)
+    const { dem } = await load()
+    expect(await dem.getOfflineDem()!.elevationFt(47.3, 11.5)).toEqual(expect.any(Number))
+  })
+  it('a tile that cannot be deleted does not cost the save its index', async () => {
+    const { store } = await load()
+    await store.saveRouteTerrain(ROUTE, ['at'], false)
+    const n = stored()
+    manifest = { files: { 'at-terrain.pmtiles': { sha256: 'v2-new', bytes: 1 } } }
+    stuck = true
+    await store.saveRouteTerrain(ROUTE, ['at'], false)
+    requests = 0
+    await store.saveRouteTerrain(ROUTE, ['at'], false)
+    expect(requests).toBeLessThanOrEqual(1)
+    stuck = false
+    await store.saveRouteTerrain(ROUTE, ['at'], false)
+    expect(stored()).toBe(n)
   })
 
   it('a cut-off answer is not stored', async () => {

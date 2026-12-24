@@ -1520,6 +1520,9 @@ export function terrainForMsa(
  * height_m: 0 in the source data (AGL height unsurveyed) — in that case this
  * floor IS the rendered tip.
  */
+/** No ground samples for this long: the chart treats them as not available (the apps' useOverdue). */
+export const TERRAIN_OVERDUE_MS = 5000
+
 /** Stands for a ceiling above ground whose ground is unknown: as the data writes "unlimited". */
 export const UNKNOWN_CEILING_FT = 99_900
 

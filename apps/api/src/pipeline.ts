@@ -9,7 +9,7 @@
  */
 import { TILE_FETCH_HEADERS } from './tileFetch.js'
 import { countryArchiveFile, countryCuratedFiles, countryDatasetFile, countryMefFile, type CountryArchive } from '@open-vfr/shared/countryData'
-import { ARCHIVE_TWIN_PREFIX, getCachedTileManifest } from '@open-vfr/shared/tileManifest'
+import { ARCHIVE_TWIN_PREFIX, getCachedTileManifest, terrainArchiveName } from '@open-vfr/shared/tileManifest'
 import { pool } from './db.js'
 import { tileManifestReady } from './tileManifestSync.js'
 
@@ -41,10 +41,10 @@ export const PIPELINE_JOBS = {
   hillshade:    { label: 'Hillshade',                 when: 'ready' },
   // The terrain archive (real heights + relief) that replaces the hillshade one in apps that know it: its first run publishes it.
   terrain:      { label: 'Terrain (heights, relief, 3D)', when: 'ready',
-    confirm: 'Apps with terrain support use the new file at once, on the web and on phones; older apps ignore it and keep the hillshade file. Phones that stored this country\'s terrain are offered the new file, which is larger. Taking it back needs a command on the server.' },
+    confirm: 'This publishes to all users. Apps with terrain support use the new file at once, on the web and on phones; older apps ignore it and keep the hillshade file. Phones that stored this country\'s terrain are offered the new file, which is larger. Taking it back needs a command on the server.' },
   // Highest terrain per cell, for the MSA. Read by every released app.
   mef:          { label: 'MSA grid (highest terrain)', when: 'ready',
-    confirm: 'The new grid reaches all pilots at once and changes minimum safe altitudes. A grid that is lower than the published one is refused.' },
+    confirm: 'This publishes to all users. The new grid reaches all pilots at once and changes minimum safe altitudes. A grid that is lower than the published one is refused.' },
   build:        { label: 'Full build',                when: 'pending' },
 } as const satisfies Record<string, { label: string; when: 'ready' | 'pending'; countries?: readonly string[]; confirm?: string }>
 
@@ -60,16 +60,9 @@ export function isPipelineJob(v: unknown): v is PipelineJob {
   return typeof v === 'string' && Object.hasOwn(PIPELINE_JOBS, v)
 }
 
-/** The older relief archive's own name: countryArchiveFile('hillshade') is the terrain archive once that is published. */
-function hillshadeFile(cc: string): string {
-  const next = `${ARCHIVE_TWIN_PREFIX}${cc}-hillshade.pmtiles`
-  return getCachedTileManifest()?.files?.[next] ? next : `${cc}-hillshade.pmtiles`
-}
-const terrainFile = (cc: string): string => `${cc}-terrain.pmtiles`
-
 /**
  * Every per-country dataset: its data_loads name, file, and the job that
- * refreshes it (null = only produced by a full build: terrain). The `airspace` file is also changed by
+ * refreshes it (null = only produced by a full build: contours). The `airspace` file is also changed by
  * `sup_airspace` (AIP supplement areas added after each OFMX build); `job` names the one that builds it.
  */
 const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | null; archive?: CountryArchive }[] = [
@@ -87,8 +80,8 @@ const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | n
   { id: 'aeroways',          file: cc => countryDatasetFile(cc, 'aeroways'),         job: 'aeroways' },
   { id: 'landuse',           file: cc => countryArchiveFile(cc, 'landuse'),          job: 'landuse', archive: 'landuse' },
   { id: 'basemap',           file: cc => countryArchiveFile(cc, 'basemap'),          job: 'basemap', archive: 'basemap' },
-  { id: 'hillshade',         file: hillshadeFile,                                    job: 'hillshade', archive: 'hillshade' },
-  { id: 'terrain',           file: terrainFile,                                      job: 'terrain' },
+  { id: 'hillshade',         file: cc => countryArchiveFile(cc, 'hillshade'),        job: 'hillshade', archive: 'hillshade' },
+  { id: 'terrain',           file: terrainArchiveName,                               job: 'terrain' },
   { id: 'mef',               file: countryMefFile,                                   job: 'mef' },
   { id: 'contours',          file: cc => countryArchiveFile(cc, 'contours'),         job: null, archive: 'contours' },
 ]
@@ -221,8 +214,10 @@ interface RunRow {
 export function expectedTileFiles(cc: string, listed: ReadonlySet<string>): string[] {
   // Terrain is published per country on purpose, and one day replaces hillshade: each is expected where it is listed, and
   // hillshade as long as there is no terrain.
-  const optional = (id: string) => (id === 'terrain' ? !listed.has(terrainFile(cc)) : id === 'hillshade' && listed.has(terrainFile(cc)) && !listed.has(hillshadeFile(cc)))
-  const out = DATASETS.filter(d => !optional(d.id)).map(d => d.file(cc))
+  const terrain = terrainArchiveName(cc)
+  const notPublishedYet = (d: { id: string }) => d.id === 'terrain' && !listed.has(terrain)
+  const replacedByTerrain = (d: { id: string }) => d.id === 'hillshade' && listed.has(terrain) && !listed.has(countryArchiveFile(cc, 'hillshade'))
+  const out = DATASETS.filter(d => !notPublishedYet(d) && !replacedByTerrain(d)).map(d => d.file(cc))
   for (const d of DATASETS) {
     const plain = d.archive ? `${cc}-${d.archive}.pmtiles` : null
     if (plain && d.file(cc) !== plain && listed.has(plain)) out.push(plain)

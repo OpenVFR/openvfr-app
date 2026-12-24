@@ -5,8 +5,9 @@
  * published per country (`<cc>-terrain.pmtiles` or `<cc>-hillshade.pmtiles`,
  * a bounding rectangle each, overlapping at borders). A custom protocol
  * answers each terrain tile from the first archive that has it: the archive of
- * the country under the tile's centre, then any other covering archive (its
- * made-up fill past the border: smooth, which is all a drawn landscape needs).
+ * the country under the tile's centre, then the others that hold the centre (their
+ * made-up fill past the border: smooth, which is all a drawn landscape needs),
+ * then those that only reach into the tile (a coarse tile is wider than a country).
  * A tile no archive has is answered with a flat sea-level tile (an error would
  * leave a hole in the terrain mesh); a tile that could not be READ is an error,
  * so that MapLibre draws the coarser parent and asks again, never sea level.
@@ -20,8 +21,8 @@
  * demsForPoint, where unknown ground stays unknown.
  */
 import { FetchSource, type Source } from 'pmtiles'
-import { PmtilesDem, elevationsByCountryM } from '../terrainDem'
-import { countryAt } from '../countryShapes'
+import { PmtilesDem, elevationsByCountryM } from '@open-vfr/shared/terrainDem'
+import { countryAt } from '@open-vfr/shared/countryShapes'
 
 /** Finest zoom every DEM archive has (some have z11; z10 is ~100 m/px, plenty for a draped 3D view). */
 export const DEM_MAX_ZOOM = 10
@@ -48,11 +49,18 @@ export interface DemSourceSpec {
   type: 'raster-dem'; tiles: string[]; tileSize: number; encoding: 'terrarium'; minzoom: number; maxzoom: number; attribution: string
 }
 
-function tileCentre(z: number, x: number, y: number): [number, number] {
+/** Position of a point in tile units: whole numbers are tile corners. */
+function tileLngLat(z: number, x: number, y: number): [number, number] {
   const n = 2 ** z
-  const lng = ((x + 0.5) / n) * 360 - 180
-  const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) * 180) / Math.PI
-  return [lng, lat]
+  return [(x / n) * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI]
+}
+
+/** How well an archive fits a tile: 2 = its bounds hold the tile's centre, 1 = they only overlap the tile, 0 = not at all. */
+async function tileFit(dem: PmtilesDem, z: number, x: number, y: number): Promise<0 | 1 | 2> {
+  const b = await dem.bounds()
+  const [w, n] = tileLngLat(z, x, y), [e, s] = tileLngLat(z, x + 1, y + 1), [lng, lat] = tileLngLat(z, x + 0.5, y + 0.5)
+  if (lng >= b.minLon && lng <= b.maxLon && lat >= b.minLat && lat <= b.maxLat) return 2
+  return w < b.maxLon && e > b.minLon && s < b.maxLat && n > b.minLat ? 1 : 0
 }
 
 let flatTile: Promise<ArrayBuffer> | null = null
@@ -105,21 +113,32 @@ export function createSceneDem(
         const m = params.url.match(/(\d+)\/(\d+)\/(\d+)$/)
         if (!m) throw new Error(`bad dem url ${params.url}`)
         const z = Number(m[1]), x = Number(m[2]), y = Number(m[3])
-        const [lng, lat] = tileCentre(z, x, y)
+        const [lng, lat] = tileLngLat(z, x + 0.5, y + 0.5)
         const here = countryAt(lat, lng)
         const dems = archives().map(demOf).sort((a, b) => Number(b.country === here) - Number(a.country === here))
         let failure: unknown = null
-        for (const dem of dems) {
+        const partly: PmtilesDem[] = []
+        const read = async (dem: PmtilesDem, always: boolean): Promise<ArrayBuffer | null> => {
           if (abort.signal.aborted) throw new DOMException('aborted', 'AbortError')
           try {
-            const data = (await dem.covers(lat, lng)) ? await dem.rawTile(z, x, y, abort.signal) : null
-            if (data) return { data }
+            const fit = always ? 2 : await tileFit(dem, z, x, y)
+            if (fit === 1) partly.push(dem)
+            return fit === 2 ? await dem.rawTile(z, x, y, abort.signal) : null
           } catch (err) {
             if (abort.signal.aborted) throw err
             failure ??= err
-            // The country's own terrain could not be read: a neighbour only has made-up heights for it.
-            if (dem.country === here) break
+            return null
           }
+        }
+        for (const dem of dems) {
+          const data = await read(dem, false)
+          if (data) return { data }
+          // The country's own terrain could not be read: a neighbour only has made-up heights for it.
+          if (failure && dem.country === here) throw failure
+        }
+        for (const dem of partly) {
+          const data = await read(dem, true)
+          if (data) return { data }
         }
         if (failure) throw failure
         return { data: await flatPng() }
@@ -154,8 +173,9 @@ export function createSceneDem(
         const open: number[] = []
         for (let i = 0; i < out.length; i++) if (!Number.isFinite(out[i]!)) open.push(i)
         if (open.length === 0 || failure || signal?.aborted) break
-        const v = await dem.elevationsM(open.flatMap((i) => [lngLat[2 * i]!, lngLat[2 * i + 1]!]), opts)
-        open.forEach((i, k) => { out[i] = v[k]! })
+        // an archive that cannot be read (its header: the call rejects) leaves its points unknown
+        const v = await dem.elevationsM(open.flatMap((i) => [lngLat[2 * i]!, lngLat[2 * i + 1]!]), opts).catch((err) => { opts.onError(err); return null })
+        if (v) open.forEach((i, k) => { out[i] = v[k]! })
       }
       if (failure && !signal?.aborted) onError?.(failure)
       return out
