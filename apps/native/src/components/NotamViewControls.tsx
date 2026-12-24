@@ -7,6 +7,8 @@ import React from 'react'
 import { View, Text, TouchableOpacity } from 'react-native'
 import type { NotamTextView } from '@open-vfr/shared/notamIcaoFormat'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
+import { periodLabel, setShowNow } from '@open-vfr/shared/notamView'
+import { useNotamView } from '../hooks/useNotamView'
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
 
 const VIEWS: { v: NotamTextView; label: string }[] = [
@@ -18,7 +20,22 @@ const VIEWS: { v: NotamTextView; label: string }[] = [
 export default function NotamViewControls({ showVfr = true }: { showVfr?: boolean }) {
   const styles = useThemedStyles(makeStyles)
   const { textView, setTextView, vfrOnly, setVfrOnly } = useNotamPrefs()
+  const { planned, showNow } = useNotamView()
   return (
+    <>
+    {planned && (
+      <View style={styles.row}>
+        <View style={styles.seg} accessibilityRole="radiogroup" accessibilityLabel="Time the NOTAMs are for">
+          {[{ now: true, label: 'Now' }, { now: false, label: periodLabel(planned.window) }].map(({ now, label }, i) => (
+            <TouchableOpacity key={label} onPress={() => setShowNow(now)}
+              style={[styles.segBtn, i > 0 && styles.segSep, showNow === now && styles.segOn]}
+              accessibilityRole="radio" accessibilityState={{ selected: showNow === now }}>
+              <Text style={[styles.segTxt, showNow === now && styles.segTxtOn]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+    )}
     <View style={styles.row}>
       <View style={styles.seg} accessibilityRole="radiogroup" accessibilityLabel="NOTAM text view">
         {VIEWS.map(({ v, label }, i) => (
@@ -44,6 +61,7 @@ export default function NotamViewControls({ showVfr = true }: { showVfr?: boolea
         </TouchableOpacity>
       )}
     </View>
+    </>
   )
 }
 

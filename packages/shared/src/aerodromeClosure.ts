@@ -183,3 +183,12 @@ export function closureLabel(c: AerodromeClosure, nowMs: number = Date.now()): s
         : `${word} at scheduled times`
   }
 }
+
+/** When the closure applies. No "now": the time looked at can be a later departure or arrival. */
+export function closureWhen(c: AerodromeClosure, fromMs: number): string {
+  const word = c.partial ? 'Restricted' : 'Closed'
+  const at = c.untilMs === null ? null : fmtUtcDayClock(c.untilMs, fromMs)
+  if (c.state === 'closed') return at ? `${word} until ${at}${c.estimated ? ' (estimated)' : ''}` : `${word}, no end time given`
+  if (c.state === 'soon') return `${word} from ${at}`
+  return at ? `${word} at scheduled times, next from ${at}` : `${word} at times this check could not read`
+}

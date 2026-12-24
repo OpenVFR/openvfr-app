@@ -4,6 +4,9 @@ import { ATTRIBUTION_SOURCES, FULL_CREDITS_LINK } from '@open-vfr/shared/attribu
 import { computeMapScale, type MapScale } from '@open-vfr/shared/mapScale'
 import { MAX_FT, ftToLabel } from './AltitudeSlider'
 import type { Units } from '../utils/units'
+import type { NotamAvailability } from '@open-vfr/shared/notamAvailability'
+import { periodLabel, setShowNow } from '@open-vfr/shared/notamView'
+import { useNotamView } from '../hooks/useNotamView'
 import css from './MapInfoBar.module.css'
 import { IconInfoCircle } from '@tabler/icons-react'
 
@@ -25,6 +28,8 @@ interface Props {
   /** True while the pilot forced ground wind; the label is a button that toggles it. */
   windSurface?: boolean
   onToggleWindSurface?: () => void
+  /** The NOTAM list drawn; omit when the layer is off. */
+  notamStatus?: NotamAvailability
 }
 
 const MAX_BAR_PX = 110
@@ -33,7 +38,26 @@ function computeScale(map: maplibregl.Map, nm: boolean): MapScale {
   return computeMapScale(map.getCenter().lat, map.getZoom(), nm, MAX_BAR_PX)
 }
 
-export default function MapInfoBar({ map, ceilingFt, units, windLabel, windSurface, onToggleWindSurface }: Props) {
+/** Which time the NOTAMs on the map are for, while a planned flight is known. Click to switch between it and now. */
+function NotamPeriodPill({ unavailable, fetchedAt }: NotamAvailability) {
+  const { planned, showNow: shownNow } = useNotamView()
+  if (!planned) return null
+  const status = unavailable ? 'unavailable' : fetchedAt === null ? 'loading' : 'ok'
+  return (
+    <button
+      type="button"
+      className={`${css.notamPill} ${shownNow ? '' : css.altFiltered}`}
+      onClick={() => setShowNow(!shownNow)}
+      title={shownNow
+        ? 'The map shows NOTAMs in force now. Click for your planned flight.'
+        : 'The map shows NOTAMs for your planned flight (DEP), not for now. Click for now.'}
+    >
+      {shownNow ? 'NOTAMs: now' : `NOTAMs: ${periodLabel(planned.window)}${status === 'ok' ? '' : ` (${status})`}`}
+    </button>
+  )
+}
+
+export default function MapInfoBar({ map, ceilingFt, units, windLabel, windSurface, onToggleWindSurface, notamStatus }: Props) {
   const nm = units.distance === 'nm'
   const [scale, setScale] = useState<MapScale | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -67,6 +91,7 @@ export default function MapInfoBar({ map, ceilingFt, units, windLabel, windSurfa
 
   return (
     <>
+      {notamStatus && <NotamPeriodPill {...notamStatus} />}
       <div className={css.bar}>
         <button
           type="button"

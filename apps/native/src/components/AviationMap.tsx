@@ -213,6 +213,8 @@ export type AviationMapProps = {
   /** Pilot forced ground wind on the wind-arrows pill. */
   windSurface?: boolean
   onToggleWindSurface?: () => void
+  /** State of the NOTAM list drawn, for the period pill; omit when the layer is off. */
+  notamStatus?: 'ok' | 'loading' | 'unavailable'
   followGps?: boolean
   /** Called when the pilot manually pans/zooms/rotates the map while
    *  followGps is on -- lets the parent drop out of follow mode instead of
@@ -2535,6 +2537,7 @@ export const AviationMap = React.memo(function AviationMap({
   windLabel,
   windSurface,
   onToggleWindSurface,
+  notamStatus,
   terrainColorRefAltFt = 2000,
   followGps = false,
   showOwnPosition = false,
@@ -4814,6 +4817,7 @@ export const AviationMap = React.memo(function AviationMap({
         windLabel={showWind ? windLabel : undefined}
         windSurface={windSurface}
         onToggleWindSurface={onToggleWindSurface}
+        notamStatus={notamStatus}
         distanceUnit={distanceUnit}
         initialCamera={{ lat: camStateRef.current.lat, zoom: camStateRef.current.zoom }}
         onInfoPress={() => setShowAttribution(true)}

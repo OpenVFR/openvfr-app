@@ -5,6 +5,8 @@
  */
 import type { NotamTextView } from '@open-vfr/shared/notamIcaoFormat'
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
+import { periodLabel, setShowNow } from '@open-vfr/shared/notamView'
+import { useNotamView } from '../hooks/useNotamView'
 import css from './NotamViewControls.module.css'
 
 const VIEWS: { v: NotamTextView; label: string; title: string }[] = [
@@ -15,8 +17,19 @@ const VIEWS: { v: NotamTextView; label: string; title: string }[] = [
 
 export default function NotamViewControls({ showVfr = true }: { showVfr?: boolean }) {
   const { textView, setTextView, vfrOnly, setVfrOnly } = useNotamPrefs()
+  const { planned, showNow } = useNotamView()
   return (
     <span className={css.row}>
+      {planned && (
+        <span className={css.period}>
+        <span className={css.seg} role="group" aria-label="Time the NOTAMs are for">
+          <button type="button" className={`${css.segBtn}${showNow ? ` ${css.segBtnOn}` : ''}`} aria-pressed={showNow}
+            title="NOTAMs in force now" onClick={() => setShowNow(true)}>Now</button>
+          <button type="button" className={`${css.segBtn}${showNow ? '' : ` ${css.segBtnOn}`}`} aria-pressed={!showNow}
+            title="NOTAMs for your planned flight: from an hour before takeoff to two hours after arrival" onClick={() => setShowNow(false)}>{periodLabel(planned.window)}</button>
+        </span>
+        </span>
+      )}
       <span className={css.seg} role="group" aria-label="NOTAM text view">
         {VIEWS.map(({ v, label, title }) => (
           <button

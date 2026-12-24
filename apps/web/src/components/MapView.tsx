@@ -150,7 +150,8 @@ import { useObstructionWarnings } from '../hooks/useObstructionWarnings'
 import { useAirfieldProximity } from '../hooks/useAirfieldProximity'
 import { useFlightLog } from '../hooks/useFlightLog'
 import { useTraffic } from '../hooks/useTraffic'
-import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
+import { useShownRegionalNotams } from '../hooks/useRegionalNotams'
+import { usePlannedNotamPeriod } from '../hooks/usePlannedNotamPeriod'
 import { useCountries } from '../hooks/useCountries'
 import { usePassivePosition, readLastPosition, geolocationAlreadyGranted } from '../hooks/usePassivePosition'
 import { useNotamVfrOnly } from '../hooks/useNotamPrefs'
@@ -1652,12 +1653,18 @@ export default function MapView({ auth }: { auth: AuthState }) {
   const trafficTargetsRef = useRef(trafficTargets)
   useEffect(() => { trafficTargetsRef.current = trafficTargets }, [trafficTargets])
 
-  const regionalNotamsState = useRegionalNotamsState(regionalNotamsEnabled && mapReady, notamRegions)
+  // What is shown (map, lists, print) follows the planned flight; alerts always use the NOTAMs in force now.
+  usePlannedNotamPeriod(routeWaypoints, legOverrides, selectedAircraftProfile, flyingMode !== 'off')
+  const { now: regionalNotamsNow, shown: regionalNotamsState, period: notamPeriod } = useShownRegionalNotams(regionalNotamsEnabled && mapReady, notamRegions)
   const regionalNotamsAll = regionalNotamsState.notams
   const notamVfrOnly = useNotamVfrOnly()
   const regionalNotams = useMemo(
     () => (notamVfrOnly ? regionalNotamsAll.filter(n => !isIfrOnly(n)) : regionalNotamsAll),
     [regionalNotamsAll, notamVfrOnly],
+  )
+  const alertNotams = useMemo(
+    () => (notamVfrOnly ? regionalNotamsNow.notams.filter(n => !isIfrOnly(n)) : regionalNotamsNow.notams),
+    [regionalNotamsNow.notams, notamVfrOnly],
   )
   const regionalNotamsRef = useRef(regionalNotams)
   useEffect(() => { regionalNotamsRef.current = regionalNotams }, [regionalNotams])
@@ -1702,8 +1709,10 @@ export default function MapView({ auth }: { auth: AuthState }) {
     return () => clearInterval(t)
   }, [])
   const mapNotams = useMemo(
-    () => notamsInWindow(regionalNotams, notamClock * 300_000, notamClock * 300_000 + NOTAM_MAP_HORIZON_MS),
-    [regionalNotams, notamClock],
+    () => (notamPeriod
+      ? notamsInWindow(regionalNotams, notamPeriod.window.fromMs, notamPeriod.window.toMs)
+      : notamsInWindow(regionalNotams, notamClock * 300_000, notamClock * 300_000 + NOTAM_MAP_HORIZON_MS)),
+    [regionalNotams, notamClock, notamPeriod],
   )
   const { matches: notamAirspaceMatches, matchedNotamIds } = useNotamAirspaceMatch(mapNotams)
   // Restricted/danger areas the country's Daily Use Plan has active now (planned activity), see useDailyUsePlanAreas.ts.
@@ -1755,11 +1764,6 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // same treatment as se-airspace.geojson polygons (useAirspaceWarnings/
   // useAirspaceNotifications above), fed from the same regionalNotams data
   // already being polled for the map circles (no duplicate fetch).
-  // Another region set starts without a list (it would be the wrong one to read); the alerts keep the last list until the
-  // new one is here, or crossing a border without a connection would take away the alert the aircraft is inside of.
-  const lastNotamsRef = useRef(regionalNotams)
-  if (regionalNotamsState.fetchedAt != null) lastNotamsRef.current = regionalNotams
-  const alertNotams = regionalNotamsState.fetchedAt != null ? regionalNotams : lastNotamsRef.current
   const { alerts: notamAlerts, dismiss: dismissNotam } = useNotamWarnings(flyingMode !== 'off' ? gpsPosition : null, alertNotams)
   const { notifications: notamNotifications } = useNotamNotifications(flyingMode !== 'off' ? gpsPosition : null, alertNotams)
 
@@ -5508,7 +5512,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           canCourse={routeWaypoints.length >= 2}
           onOrientationChange={handleOrientation}
         />
-        <MapInfoBar map={mapReady ? mapRef.current : null} ceilingFt={ceilingFt} units={units} windLabel={windEnabled ? windOverlay.label : undefined} windSurface={windSurface} onToggleWindSurface={() => setWindSurface((v) => !v)} />
+        <MapInfoBar map={mapReady ? mapRef.current : null} ceilingFt={ceilingFt} units={units} windLabel={windEnabled ? windOverlay.label : undefined} windSurface={windSurface} onToggleWindSurface={() => setWindSurface((v) => !v)} notamStatus={(visibility['notamCircles'] ?? false) ? regionalNotamsState : undefined} />
 
       {/* ── Data-update notification banner ──────────────────────────── */}
       {hasUpdate && (

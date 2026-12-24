@@ -17,6 +17,7 @@ import { filterAndSortNotamsNearRoute, type RoutePoint } from '@open-vfr/shared/
 import css from './RegionalNotamsPanel.module.css'
 import { notamStatus, notInForceNote } from '@open-vfr/shared/notamValidity'
 import { notamText } from '@open-vfr/shared/notamIcaoFormat'
+import { useNotamView } from '../hooks/useNotamView'
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import { useTriagedList } from '../hooks/useTriagedList'
 import { HideNotamButton, HiddenNotamsNote } from './NotamTriageControls'
@@ -64,6 +65,7 @@ function previewText(text: string): string {
 export default function RegionalNotamsPanel({ notams, routeFiltered, bufferNm, routeWaypoints, onShowOnMap, unavailable = false }: Props) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
   const { textView } = useNotamPrefs()
+  const { shown: period } = useNotamView()
 
   const toggle = (id: string, key?: string) => {
     if (key) triaged.markRead(key)
@@ -95,7 +97,7 @@ export default function RegionalNotamsPanel({ notams, routeFiltered, bufferNm, r
     if (unavailable) return null
     return (
       <div className={css.empty}>
-        No active regional NOTAMs{routeFiltered ? ` within ${bufferNm}nm of route` : ''}
+        {period ? 'No regional NOTAMs for the planned flight' : 'No active regional NOTAMs'}{routeFiltered ? ` within ${bufferNm}nm of route` : ''}
       </div>
     )
   }

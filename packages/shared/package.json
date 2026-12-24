@@ -173,6 +173,7 @@
     "./legWind": "./src/legWind.ts",
     "./daylight": "./src/daylight.ts",
     "./notamPeriod": "./src/notamPeriod.ts",
+    "./notamView": "./src/notamView.ts",
     "./notamTriage": "./src/notamTriage.ts",
     "./notamAge": "./src/notamAge.ts",
     "./supSchedule": "./src/supSchedule.ts",

@@ -95,9 +95,11 @@ export interface NotamWindow { fromMs: number; toMs: number }
 const windowParams = (w: NotamWindow) =>
   `from=${encodeURIComponent(new Date(w.fromMs).toISOString())}&to=${encodeURIComponent(new Date(w.toMs).toISOString())}`
 
+export class NotamWindowUnsupportedError extends Error {}
+
 /** An older server ignores the window and answers for now: that is not an answer to the question. */
 function checkWindow(r: NotamResult, w: NotamWindow | undefined, what: string): NotamResult {
-  if (w && !r.window) throw new Error(`${what}: this server cannot look at another time than now`)
+  if (w && !r.window) throw new NotamWindowUnsupportedError(`${what}: this server cannot look at another time than now`)
   return r
 }
 

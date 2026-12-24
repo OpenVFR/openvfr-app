@@ -20,6 +20,22 @@
   backdrop-filter: blur(6px);
 }
 
+/* Period of the NOTAMs drawn, above the bar. */
+.notamPill {
+  position: absolute;
+  right: 10px;
+  bottom: 48px;
+  z-index: 5;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font: 600 11px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 .infoBtn {
   display: flex;
   align-items: center;

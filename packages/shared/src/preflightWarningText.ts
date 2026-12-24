@@ -12,9 +12,8 @@ import { assistantReviewLabel } from './types'
 import { fmtNotamDate, type NotamItem } from './fetchNotam'
 import { notamTitle } from './notamQCode'
 import { notamSummary } from './preflightNotams'
-import type { AerodromeClosure } from './aerodromeClosure'
+import { closureWhen, type AerodromeClosure } from './aerodromeClosure'
 import { daylightText, type DaylightIssue } from './daylight'
-import { fmtUtcDayClock } from './notamValidity'
 import type { PreflightWarning, WarningFix, WarningLevel } from './preflightWarnings'
 import { countryName } from './preflightPrompts'
 import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
@@ -93,15 +92,6 @@ function classLabel(cls: string, type: string): string {
 }
 
 const hopLabel = (hop: { from: string; to: string } | null) => (hop ? ` (${hop.from} → ${hop.to})` : '')
-
-/** When the closure applies. No "now": the time looked at can be a later departure or arrival. */
-function closureWhen(c: AerodromeClosure, fromMs: number): string {
-  const word = c.partial ? 'Restricted' : 'Closed'
-  const at = c.untilMs === null ? null : fmtUtcDayClock(c.untilMs, fromMs)
-  if (c.state === 'closed') return at ? `${word} until ${at}${c.estimated ? ' (estimated)' : ''}` : `${word}, no end time given`
-  if (c.state === 'soon') return `${word} from ${at}`
-  return at ? `${word} at scheduled times, next from ${at}` : `${word} at times this check could not read`
-}
 
 type Words = { title: string; detail: string }
 

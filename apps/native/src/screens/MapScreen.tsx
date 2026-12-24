@@ -43,7 +43,8 @@ import { useRouteContext } from '../context/RouteContext'
 import { SnapPicker, type SnapCandidate } from '../components/SnapPicker'
 import { useTraffic }        from '../hooks/useTraffic'
 import { useAppActive }      from '../hooks/useAppActive'
-import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
+import { useShownRegionalNotams } from '../hooks/useRegionalNotams'
+import { usePlannedNotamPeriod } from '../hooks/usePlannedNotamPeriod'
 import { useNotamAirspaceMatch } from '../hooks/useNotamAirspaceMatch'
 import { useDailyUsePlanAreas } from '../hooks/useDailyUsePlanAreas'
 import { notamMapFeatures, matchedAirspaceFeatures, notamsInWindow, NOTAM_MAP_HORIZON_MS } from '@open-vfr/shared/notamMapLayers'
@@ -971,7 +972,9 @@ function MapScreenForCountry() {
     cells:    trafficCellList,
   })
 
-  const regionalNotamsState = useRegionalNotamsState(authenticated && mapReady && appActive, notamRegions)
+  // What is shown (map, lists) follows the planned flight while its takeoff is ahead; in flight always now.
+  usePlannedNotamPeriod(waypoints, legOverrides, aircraftProfile, flying || simFlight.active)
+  const { shown: regionalNotamsState, period: notamPeriod } = useShownRegionalNotams(authenticated && mapReady && appActive, notamRegions)
   const regionalNotamsAll = regionalNotamsState.notams
   const { vfrOnly: notamVfrOnly } = useNotamPrefs()
   const regionalNotams = React.useMemo(
@@ -1018,9 +1021,12 @@ function MapScreenForCountry() {
     return () => clearInterval(t)
   }, [])
   const mapNotams = React.useMemo(
-    () => notamsInWindow(regionalNotams, notamClock * 300_000, notamClock * 300_000 + NOTAM_MAP_HORIZON_MS),
-    [regionalNotams, notamClock],
+    () => (notamPeriod
+      ? notamsInWindow(regionalNotams, notamPeriod.window.fromMs, notamPeriod.window.toMs)
+      : notamsInWindow(regionalNotams, notamClock * 300_000, notamClock * 300_000 + NOTAM_MAP_HORIZON_MS)),
+    [regionalNotams, notamClock, notamPeriod],
   )
+  const notamPillStatus = regionalNotamsState.unavailable ? 'unavailable' : regionalNotamsState.fetchedAt === null ? 'loading' : 'ok'
   const { matches: notamAirspaceMatches, matchedNotamIds } = useNotamAirspaceMatch(mapNotams)
   const notamAirspaceMatchesRef = React.useRef(notamAirspaceMatches)
   useEffect(() => { notamAirspaceMatchesRef.current = notamAirspaceMatches }, [notamAirspaceMatches])
@@ -2307,6 +2313,7 @@ function MapScreenForCountry() {
           windLabel={windOverlay.label}
           windSurface={windSurface}
           onToggleWindSurface={toggleWindSurface}
+          notamStatus={layers.notamCircles ? notamPillStatus : undefined}
           trafficStore={trafficStore}
           notamCirclesFC={notamCirclesFC}
           notamPointsFC={notamPointsFC}

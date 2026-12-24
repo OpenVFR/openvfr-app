@@ -13,6 +13,8 @@ import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, use
 import { View, Text, TouchableOpacity } from 'react-native'
 import { computeMapScale } from '@open-vfr/shared/mapScale'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
+import { periodLabel, setShowNow } from '@open-vfr/shared/notamView'
+import { useNotamView } from '../hooks/useNotamView'
 import { MAX_FT, ftToLabel } from './AltitudeSlider'
 
 const MAX_BAR_DP = 60
@@ -41,6 +43,8 @@ interface Props {
   /** True while the pilot forced ground wind; the label is a button that toggles it. */
   windSurface?: boolean
   onToggleWindSurface?: () => void
+  /** State of the NOTAM list drawn; omit when the layer is off. */
+  notamStatus?: 'ok' | 'loading' | 'unavailable'
   /** Extra distance above the bottom edge, when the map bleeds under the bottom inset. */
   bottomOffset?: number
   /** Extra distance from the right edge (the iPhone Duo cover's rail). */
@@ -50,7 +54,7 @@ interface Props {
 }
 
 export const MapInfoBar = forwardRef<MapInfoBarHandle, Props>(function MapInfoBar(
-  { ceilingFt, distanceUnit, initialCamera, onInfoPress, windLabel, windSurface, onToggleWindSurface, bottomOffset = 0, rightOffset = 0, above }, ref,
+  { ceilingFt, distanceUnit, initialCamera, onInfoPress, windLabel, windSurface, onToggleWindSurface, notamStatus, bottomOffset = 0, rightOffset = 0, above }, ref,
 ) {
   const styles = useThemedStyles(makeStyles)
   const [cam, setCam] = useState(initialCamera)
@@ -89,6 +93,7 @@ export const MapInfoBar = forwardRef<MapInfoBarHandle, Props>(function MapInfoBa
   return (
     <View style={[styles.wrap, { bottom: MAP_INFO_BAR_BOTTOM_MARGIN + bottomOffset, right: 8 + rightOffset }]} pointerEvents="box-none">
     {above}
+    {notamStatus && <NotamPeriodPill status={notamStatus} />}
     <View style={styles.bar} pointerEvents="box-none">
       <TouchableOpacity
         style={styles.infoBtn}
@@ -124,6 +129,27 @@ export const MapInfoBar = forwardRef<MapInfoBarHandle, Props>(function MapInfoBa
   )
 })
 
+/** Which time the NOTAMs on the map are for, while a planned flight is known. Tap to switch between it and now. */
+function NotamPeriodPill({ status }: { status: 'ok' | 'loading' | 'unavailable' }) {
+  const styles = useThemedStyles(makeStyles)
+  const { planned, showNow: shownNow } = useNotamView()
+  if (!planned) return null
+  return (
+    <TouchableOpacity
+      style={[styles.bar, styles.notamPill]}
+      onPress={() => setShowNow(!shownNow)}
+      hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
+      accessibilityRole="button"
+      accessibilityLabel={shownNow ? 'NOTAMs in force now, tap for the planned flight' : `NOTAMs for the planned flight, ${periodLabel(planned.window)}, tap for now`}
+      testID="map-notam-period"
+    >
+      <Text style={[styles.alt, !shownNow && styles.altFiltered]} maxFontSizeMultiplier={PILL_MAX_FONT_SCALE}>
+        {shownNow ? 'NOTAMs: now' : `NOTAMs: ${periodLabel(planned.window)}${status === 'ok' ? '' : ` (${status})`}`}
+      </Text>
+    </TouchableOpacity>
+  )
+}
+
 const makeStyles = (t: ScaledTheme) => ({
   wrap: {
     position: 'absolute' as const,
@@ -146,6 +172,7 @@ const makeStyles = (t: ScaledTheme) => ({
     borderWidth: 1,
     borderColor: t.borderStrong,
   },
+  notamPill: { paddingVertical: 5, paddingLeft: 8 },
   noShrink: { flexShrink: 0 },
   windBtn: { flexShrink: 1 },
   infoBtn: {

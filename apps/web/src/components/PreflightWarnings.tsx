@@ -17,7 +17,8 @@ import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
 import { useClosureNotams } from '../hooks/useClosureNotams'
 import { closureChecks, closurePoints } from '@open-vfr/shared/routeClosures'
 import { routeEtasMs } from '@open-vfr/shared/routeEtas'
-import { flightFetchWindow, flightWindow, isPlannedAhead, notamPeriodText } from '@open-vfr/shared/notamPeriod'
+import { isPlannedAhead, notamPeriodText } from '@open-vfr/shared/notamPeriod'
+import { plannedPeriod } from '@open-vfr/shared/notamView'
 import { obstacleTipsForMsa } from '@open-vfr/shared/obstacleHeights'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
 import { useMefGrids } from '../hooks/useMefGrids'
@@ -179,7 +180,8 @@ export default function PreflightWarnings(props: Props) {
     () => (plannedAhead && waypoints.length >= 2 ? routeEtasMs({ waypoints, legOverrides, aircraft, legWinds, depMs: takeoffMs! }) : null),
     [plannedAhead, takeoffMs, waypoints, legOverrides, aircraft, legWinds],
   )
-  const planned = useMemo(() => (etaMs ? flightFetchWindow(etaMs) : null), [etaMs])
+  const period = useMemo(() => plannedPeriod(etaMs), [etaMs])
+  const planned = period && period.fetch
 
   // Regional NOTAMs for the countries the route touches (restricted areas a NOTAM creates).
   const { selected: selectedRegions, available: availableCountries } = useCountries()
@@ -231,8 +233,8 @@ export default function PreflightWarnings(props: Props) {
   const minute = Math.floor(useMinuteTick() / 5) * 5   // the NOTAM check moves on with the clock, in steps of 5 min
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile) return []
-    return computeWarnings(profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, resolveMsaMargins(msaMargins), { terrainPts: msaTerrain.fromGridOnly ? terrainPts : msaTerrain.pts, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: etaMs ? flightWindow(etaMs) : undefined, airspace: airspaceGeo, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview: props.routeReview, mefGrids, lakes })
-  }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, msaTerrain, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, closures, unavailable, surfaceWinds, surfaceTempsC, props.routeReview, mefGrids, lakes])
+    return computeWarnings(profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, resolveMsaMargins(msaMargins), { terrainPts: msaTerrain.fromGridOnly ? terrainPts : msaTerrain.pts, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: period?.window, airspace: airspaceGeo, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview: props.routeReview, mefGrids, lakes })
+  }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, msaTerrain, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, period, closures, unavailable, surfaceWinds, surfaceTempsC, props.routeReview, mefGrids, lakes])
 
   const prompts = useMemo(
     () => computePrompts({ waypoints, legWinds, windsLoading, served, aerodromes: aerodromeGeo }),
@@ -243,7 +245,7 @@ export default function PreflightWarnings(props: Props) {
   const notamsPending = !!props.signedIn && regional.fetchedAt === null && !regional.failed
   // Said only when everything it covers was loaded; a part that failed has its own notice.
   const notamPeriod = !!props.signedIn && regional.fetchedAt !== null && !closuresPending && !closures?.some((c) => c.notams === null)
-    ? notamPeriodText(etaMs && flightWindow(etaMs), takeoffMs) : null
+    ? notamPeriodText(period && period.window, takeoffMs) : null
   const loading = (!terrainDone || closuresPending || notamsPending) && waypoints.length >= 2
 
   if (waypoints.length < 2) return null

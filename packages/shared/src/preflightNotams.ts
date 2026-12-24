@@ -19,6 +19,7 @@ import { lineString } from '@turf/helpers'
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson'
 import { NOTAM_AHEAD_H, type NotamItem } from './fetchNotam'
 import { buildAirspaceIndex, matchNotamsToAirspace, notamMapFeatures, notamsInWindow, NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
+import { notamsValidDuring } from './notamView'
 import { nearestRoutePoint } from './notamRouteFilter'
 import type { RouteWaypoint } from './types'
 
@@ -61,10 +62,7 @@ export function routeNotamAreas(opts: {
   if (waypoints.length < 2 || notams.length === 0) return []
   const nowMs = opts.nowMs ?? Date.now()
   const { fromMs, toMs } = opts.window ?? { fromMs: nowMs, toMs: nowMs + NOTAM_MAP_HORIZON_MS }
-  const restricted = notamsInWindow(notams, fromMs, toMs).filter((n) => {
-    // The list can cover more than the window. An unreadable date (NaN) never leaves a NOTAM out.
-    if (n.effective && Date.parse(n.effective) >= toMs) return false
-    if (n.expires && Date.parse(n.expires) <= fromMs) return false
+  const restricted = notamsInWindow(notamsValidDuring(notams, { fromMs, toMs }), fromMs, toMs).filter((n) => {
     const q = (n.qCode ?? '').toUpperCase().replace(/^Q/, '')
     return RESTRICTED_SUBJECTS.includes(q.slice(0, 2)) && !NOT_IN_FORCE.has(q.slice(2, 4))
   })

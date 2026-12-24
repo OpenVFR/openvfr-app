@@ -21,9 +21,7 @@ import { visTone, ceilingTone, windTone, fmtVis, fmtWind, fmtObsAge, staleWindIn
 import TafTimeline from './TafTimeline'
 import CloudProfile from './CloudProfile'
 import { fmtNotamDate, NotamNoIcaoError, type NotamItem } from '../utils/fetchNotam'
-import { NOTAM_AHEAD_H } from '@open-vfr/shared/fetchNotam'
-import { notamStatus, notInForceNote } from '@open-vfr/shared/notamValidity'
-import { fetchAerodromeNotamsState, fmtListAge, type NotamAvailability } from '@open-vfr/shared/notamAvailability'
+import { fmtListAge, type NotamAvailability } from '@open-vfr/shared/notamAvailability'
 import NotamUnavailableNote from './NotamUnavailableNote'
 import { filterNotamsNearRoute, filterAndSortNotamsNearRoute, DEFAULT_ROUTE_NOTAM_BUFFER_NM, DEFAULT_VICINITY_NOTAM_NM, type RoutePoint } from '@open-vfr/shared/notamRouteFilter'
 import { printBriefingDoc } from '../utils/printBriefing'
@@ -39,7 +37,10 @@ import NotamBody from './NotamBody'
 import ctlCss from './NotamViewControls.module.css'
 import RegionalNotamsPanel from './RegionalNotamsPanel'
 import { sunriseSunset, fmtSunTime } from '../utils/sunCalc'
-import { aerodromeClosure, closureLabel } from '@open-vfr/shared/aerodromeClosure'
+import { notamStatus } from '@open-vfr/shared/notamValidity'
+import { fetchCardNotams, periodLabel } from '@open-vfr/shared/notamView'
+import { useNotamView } from '../hooks/useNotamView'
+import { aerodromeClosure, closureInWindow, closureLabel, closureWhen } from '@open-vfr/shared/aerodromeClosure'
 import { computeAtcStatus, anyNotamAtcRelated, anyNotamHoursChangeRelated } from '@open-vfr/shared/atcStatus'
 import { API_BASE_URL } from '../utils/env'
 import ChartsSection from './ChartsSection'
@@ -420,7 +421,11 @@ export default function AerodromePopup({
   const [wxSource, setWxSource] = useState<'metar' | 'station'>('metar')
 
   // ── NOTAMs ────────────────────────────────────────────────────────────────
+  // `notams`: in force now or starting within 24 h, for what the card says about now. `listNotams`: the list shown, which
+  // is the planned flight's when the NOTAM views are set to it.
   const [notams, setNotams] = useState<NotamItem[]>([])
+  const [listNotams, setListNotams] = useState<NotamItem[]>([])
+  const { shown: notamPeriod } = useNotamView()
   const [notamLoading, setNotamLoading] = useState(true)
   const [notamError, setNotamError] = useState<string | null>(null)
   // The latest NOTAM request failed (service down, no connection): `notams` is then the last good list, if any.
@@ -446,6 +451,10 @@ export default function AerodromePopup({
   // Judged against the clock: re-evaluated each minute while the popup is open.
   const minute = useMinuteTick()
   const closure = useMemo(() => aerodromeClosure(notams, { lat, lon: lng }, minute * 60_000), [notams, lat, lng, minute])
+  const plannedClosure = useMemo(
+    () => notamPeriod && closureInWindow(listNotams, { lat, lon: lng }, notamPeriod.window.fromMs, notamPeriod.window.toMs),
+    [listNotams, lat, lng, notamPeriod],
+  )
   const notamAtcHint = p.towered && anyNotamAtcRelated(activeNotamTexts)
   const notamHoursHint = p.towered && anyNotamHoursChangeRelated(activeNotamTexts)
 
@@ -510,19 +519,23 @@ export default function AerodromePopup({
   // NOTAMs: own effect so "Try again" asks for them alone. A failure is never an empty list: it is marked
   // unavailable and keeps the last good list for this aerodrome (fetchAerodromeNotamsState).
   const notamIcaoRef = useRef<string | null>(null)
+  const notamPeriodRef = useRef(notamPeriod)
   useEffect(() => {
     if (notamIcaoRef.current !== p.icao) {
       notamIcaoRef.current = p.icao
-      setNotams([]); setNotamAvail({ unavailable: false, fetchedAt: null })
+      setNotams([]); setListNotams([]); setNotamAvail({ unavailable: false, fetchedAt: null })
     }
+    // A list for another time is not shown under this one while the new one loads.
+    if (notamPeriodRef.current !== notamPeriod) { notamPeriodRef.current = notamPeriod; setListNotams([]) }
     setNotamError(null)
     if (!authed) { setNotamLoading(false); return }
     const ac = new AbortController()
     setNotamLoading(true)
-    fetchAerodromeNotamsState(p.icao, API_BASE_URL, ac.signal)
-      .then((st) => {
+    fetchCardNotams(p.icao, notamPeriod, API_BASE_URL, ac.signal)
+      .then(({ now, shown: st }) => {
         if (ac.signal.aborted) return          // an answer for the previous aerodrome must never be listed under this one
-        setNotams(st.notams)
+        setNotams(now.notams)
+        setListNotams(st.notams)
         setNotamAvail({ unavailable: st.unavailable, fetchedAt: st.fetchedAt })
         setNotamLoading(false)
       })
@@ -534,7 +547,7 @@ export default function AerodromePopup({
         setNotamLoading(false)
       })
     return () => ac.abort()
-  }, [p.icao, authed, notamRetry])
+  }, [p.icao, authed, notamRetry, notamPeriod])
   const retryNotams = useCallback(() => setNotamRetry((n) => n + 1), [])
   // The list on screen is a stale copy (or there is none): no "no NOTAMs", and the print says how old it is.
   const notamsUnavailable = notamAvail.unavailable
@@ -677,7 +690,7 @@ export default function AerodromePopup({
   // @open-vfr/shared/notamRelevance. Own-aerodrome NOTAMs need no FIR scope.
   const { textView, vfrOnly, setVfrOnly } = useNotamPrefs()
   const firPrefixes = relevantFirPrefixes([{ lat, lng }, ...(routeWaypoints ?? [])], [p.icao])
-  const ownRel = applyNotamRelevance(notams, { vfrOnly, firPrefixes: new Set() })
+  const ownRel = applyNotamRelevance(listNotams, { vfrOnly, firPrefixes: new Set() })
   const ownSorted = useMemo(() => sortNewestFirst(ownRel.kept), [ownRel.kept])
   const triaged = useTriagedList(ownSorted)
   const regRel = displayedRegionalNotams === undefined
@@ -735,6 +748,11 @@ export default function AerodromePopup({
             {closure && (
               <div className={css.closureBanner} role="status">
                 ⛔ {closureLabel(closure)} — check NOTAMs tab
+              </div>
+            )}
+            {plannedClosure && notamPeriod && (
+              <div className={css.closureBanner} role="status">
+                ⛔ Planned flight, {periodLabel(notamPeriod.window)}: {closureWhen(plannedClosure, notamPeriod.window.fromMs)} — check NOTAMs tab
               </div>
             )}
             {notamAtcHint && (
@@ -1412,6 +1430,7 @@ export default function AerodromePopup({
                       title: `${p.icao} ${p.name}`.trim(),
                       textView,
                       note: [
+                        ...(notamPeriod ? [`NOTAMs for the planned flight, ${periodLabel(notamPeriod.window)}, not for the time of printing. Print again before departure.`] : []),
                         ...(notamsUnavailable && notamAvail.fetchedAt != null
                           ? [`NOTAM service unavailable: aerodrome list from ${fmtListAge(notamAvail.fetchedAt)}.`] : []),
                         ...(regionalNotamsUnavailable
@@ -1454,13 +1473,14 @@ export default function AerodromePopup({
             {notamError && <div className={css.wxState}>{notamError}</div>}
             <NotamUnavailableNote {...notamAvail} onRetry={retryNotams} retrying={notamLoading} />
             {!notamLoading && !notamError && !notamsUnavailable && ownRel.kept.length === 0 && (
-              <div className={css.wxState}>No NOTAMs now or in the next {NOTAM_AHEAD_H} h</div>
+              <div className={css.wxState}>{notamPeriod ? 'No NOTAMs for the planned flight' : 'No active NOTAMs'}</div>
             )}
             {triaged.rows.map((r) => {
               const { n } = r
               // nmsId, not display id, for expand-state/React key -- see
               // apps/api/src/notam.ts's NotamItem.nmsId comment.
               const expanded = expandedNotams.has(n.nmsId)
+              const status = notamStatus(n)
               const eff  = fmtNotamDate(n.effective)
               const exp  = fmtNotamDate(n.expires)
               const notNow = notInForceNote(notamStatus(n, minute * 60_000))
@@ -1473,8 +1493,7 @@ export default function AerodromePopup({
                   >
                     <span className={css.notamId}>{notamTitle(n)}</span>
                     {isNewNotam(n) && <span className={css.notamNew}>NEW</span>}
-                    {notNow && <span className={css.notamNotNow}>{notNow}</span>}
-                    {eff && <span className={css.notamPeriod}>{eff}{exp ? ` – ${exp}` : ''}</span>}
+                    {eff && <span className={css.notamPeriod}>{eff}{exp ? ` – ${exp}` : ''}{status.state === 'upcoming' && !notamPeriod ? ` · ${status.label}` : ''}</span>}
                     <span className={css.notamChevron}>{expanded ? <IconChevronUp size={14} aria-hidden="true" /> : <IconChevronDown size={14} aria-hidden="true" />}</span>
                   </button>
                   {expanded && (

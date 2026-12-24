@@ -37,6 +37,7 @@ import { filterAndSortNotamsNearRoute, DEFAULT_ROUTE_NOTAM_BUFFER_NM, DEFAULT_VI
 import { Section } from './AerodromeBriefShared'
 import { notamText } from '@open-vfr/shared/notamIcaoFormat'
 import { applyNotamRelevance, relevantFirPrefixes, relevanceHiddenNote } from '@open-vfr/shared/notamRelevance'
+import { useNotamView } from '../hooks/useNotamView'
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import { useTriagedList } from '../hooks/useTriagedList'
 import { isNewNotam, sortNewestFirst } from '@open-vfr/shared/notamAge'
@@ -147,6 +148,7 @@ export default function AerodromeNotamSection({
 
   const { ownRel, otherRel, notams, otherNotams } = useNotamLists({ notams: allNotams, regionalNotams, routeWaypoints, centre, icao })
   const { textView, setVfrOnly } = useNotamPrefs()
+  const { shown: period } = useNotamView()
   const ownSorted = useMemo(() => sortNewestFirst(notams), [notams])
   const ownList = useTriagedList(ownSorted)
   const otherList = useTriagedList(otherNotams ?? NONE)
@@ -171,7 +173,7 @@ export default function AerodromeNotamSection({
         {/* Not loaded is not "none": keeps the last good list (if any) with its age, and offers a retry. */}
         {!notamLoading && <UnavailableNote unavailable={!!notamFetchFailed} fetchedAt={notamFetchedAt} onRetry={onRetryNotams} />}
         {!notamLoading && !notamFetchFailed && !notamNoIcao && notams.length === 0 && (
-          <Text style={styles.muted}>No NOTAMs now or in the next {NOTAM_AHEAD_H} h</Text>
+          <Text style={styles.muted}>{period ? 'No NOTAMs for the planned flight' : 'No NOTAMs'}</Text>
         )}
         {ownList.rows.map((r) => {
           const { n } = r
@@ -183,7 +185,7 @@ export default function AerodromeNotamSection({
             <TouchableOpacity key={n.nmsId} style={[styles.notamRow, (r.read || r.hidden) && styles.notamRowRead]} onPress={() => toggleNotam(n.nmsId, r.key)}>
               <Text style={styles.notamId}>{notamTitle(n)} {expanded ? '▴' : '▾'}{isNewNotam(n) ? '  NEW' : ''}</Text>
               {n.effective && (
-                <Text style={styles.notamDate}>{fmtNotamDate(n.effective)} → {fmtNotamDate(n.expires)}{notNow ? ` · ${notNow}` : ''}</Text>
+                <Text style={styles.notamDate}>{fmtNotamDate(n.effective)} → {fmtNotamDate(n.expires)}{status.state === 'scheduled' || (status.state === 'upcoming' && !period) ? ` · ${status.label}` : ''}</Text>
               )}
               {!expanded && <Text style={styles.notamPreview} numberOfLines={1}>{previewText(n.text)}</Text>}
               {expanded && <Text style={[styles.notamText, textView === 'raw' && styles.rawText]}><NotamBody text={notamText(n, textView)} /></Text>}
@@ -217,7 +219,7 @@ export default function AerodromeNotamSection({
           )}
           {regionalStatus && <UnavailableNote unavailable={regionalStatus.unavailable} fetchedAt={regionalStatus.fetchedAt} onRetry={regionalStatus.retry} />}
           {otherNotams.length === 0 && !notamFetchFailed && !regionalStatus?.unavailable && (
-            <Text style={styles.muted}>No other active regional NOTAMs</Text>
+            <Text style={styles.muted}>{period ? 'No other regional NOTAMs for the planned flight' : 'No other active regional NOTAMs'}</Text>
           )}
           {otherList.rows.map((r) => {
             const { n } = r

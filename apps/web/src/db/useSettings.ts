@@ -93,8 +93,16 @@ export function useUnits(): [Units, (u: Units) => void] {
 // ---------------------------------------------------------------------------
 const TAKEOFF_TIME_KEY = 'takeoff_time'
 
+// Every mounted hook hears a change made by any other (the plan and the map both use it).
+const takeoffListeners = new Set<(v: Date | null) => void>()
+
 export function useTakeoffTime(): [Date | null, (d: Date | null) => void] {
   const [time, setTimeState] = useState<Date | null>(null)
+
+  useEffect(() => {
+    takeoffListeners.add(setTimeState)
+    return () => { takeoffListeners.delete(setTimeState) }
+  }, [])
 
   useEffect(() => {
     getDb().then(async (db) => {
@@ -107,7 +115,7 @@ export function useTakeoffTime(): [Date | null, (d: Date | null) => void] {
   }, [])
 
   const setTime = useCallback((d: Date | null) => {
-    setTimeState(d)
+    for (const l of takeoffListeners) l(d)
     getDb().then(async (db) => {
       if (d === null) {
         const doc = await db.settings.findOne(TAKEOFF_TIME_KEY).exec()
@@ -215,8 +223,16 @@ export interface GlobalWind {
 
 const GLOBAL_WIND_KEY = 'global_wind'
 
+// Every mounted hook hears a change made by any other (the plan and the map both use it).
+const globalWindListeners = new Set<(v: GlobalWind | null) => void>()
+
 export function useGlobalWind(): [GlobalWind | null, (w: GlobalWind | null) => void] {
   const [wind, setWindState] = useState<GlobalWind | null>(null)
+
+  useEffect(() => {
+    globalWindListeners.add(setWindState)
+    return () => { globalWindListeners.delete(setWindState) }
+  }, [])
 
   useEffect(() => {
     getDb().then(async (db) => {
@@ -228,7 +244,7 @@ export function useGlobalWind(): [GlobalWind | null, (w: GlobalWind | null) => v
   }, [])
 
   const setWind = useCallback((w: GlobalWind | null) => {
-    setWindState(w)
+    for (const l of globalWindListeners) l(w)
     getDb().then(async (db) => {
       if (w === null) {
         const doc = await db.settings.findOne(GLOBAL_WIND_KEY).exec()

@@ -37,7 +37,8 @@ import { useClosureNotams } from './useClosureNotams'
 import { useAlternate } from './usePlanningSettings'
 import { closureChecks, closurePoints } from '@open-vfr/shared/routeClosures'
 import { routeEtasMs } from '@open-vfr/shared/routeEtas'
-import { flightFetchWindow, flightWindow, isPlannedAhead, notamPeriodText } from '@open-vfr/shared/notamPeriod'
+import { isPlannedAhead, notamPeriodText } from '@open-vfr/shared/notamPeriod'
+import { plannedPeriod } from '@open-vfr/shared/notamView'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import type { LegMsa } from './useLegMsa'
 import { useSettingsContext } from '../context/SettingsContext'
@@ -143,7 +144,8 @@ export function usePreflightCheck(opts: {
     () => (plannedAhead && waypoints.length >= 2 ? routeEtasMs({ waypoints, legOverrides, aircraft, legWinds, depMs: takeoffMs! }) : null),
     [plannedAhead, takeoffMs, waypoints, legOverrides, aircraft, legWinds],
   )
-  const planned = useMemo(() => (etaMs ? flightFetchWindow(etaMs) : null), [etaMs])
+  const period = useMemo(() => plannedPeriod(etaMs), [etaMs])
+  const planned = period && period.fetch
 
   // Regional NOTAMs for the countries the route touches (poller shared with the map).
   const notamRegions = useMemo(
@@ -167,7 +169,7 @@ export function usePreflightCheck(opts: {
   const notamsPending = signedIn && appActive && regional.fetchedAt === null && !regional.failed
   // Said only when everything it covers was loaded; a part that failed has its own notice.
   const notamPeriod = active && signedIn && regional.fetchedAt !== null && !closuresPending && !closures?.some((c) => c.notams === null)
-    ? notamPeriodText(etaMs && flightWindow(etaMs), takeoffMs) : null
+    ? notamPeriodText(period && period.window, takeoffMs) : null
 
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile || !msa.ready) return []
@@ -183,9 +185,9 @@ export function usePreflightCheck(opts: {
     return computeWarnings(
       profile, msa.msaPts, aircraft ?? undefined, waypoints, legOverrides, aircraftId ?? undefined,
       msa.terrainFailed, legWinds, resolveMsaMargins(margins),
-      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: etaMs ? flightWindow(etaMs) : undefined, airspace: airspaceGeo, closures, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, routeReview: opts.routeReview, mefGrids, lakes },
+      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: period?.window, airspace: airspaceGeo, closures, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, routeReview: opts.routeReview, mefGrids, lakes },
     )
-  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, closures, airspaceFailed, aerodromesFailed, signedIn, regional.failed, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
+  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, period, closures, airspaceFailed, aerodromesFailed, signedIn, regional.failed, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
 
   // Route coverage: countries without OpenVFR data at all (served list), and served route countries whose aviation data
   // is not on the device or is stored from an ended cycle. Online, the automatic save fills the device within seconds

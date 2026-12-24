@@ -16,7 +16,8 @@ import {
 } from '@open-vfr/shared/fetchWx'
 import { fetchAmbientWx, type AmbientWx } from '@open-vfr/shared/fetchWind'
 import { NotamNoIcaoError, type NotamItem } from '@open-vfr/shared/fetchNotam'
-import { fetchAerodromeNotamsState } from '@open-vfr/shared/notamAvailability'
+import { fetchCardNotams, type PlannedPeriod } from '@open-vfr/shared/notamView'
+import { useNotamView } from './useNotamView'
 import { distanceNm } from '@open-vfr/shared/routeCalc'
 import { loadStations, type StationRecord } from '@open-vfr/shared/wxStations'
 import { API_BASE } from '../config'
@@ -40,7 +41,11 @@ export interface AerodromeBriefing {
    *  availability, so the Weather station tab is ready the instant it's
    *  selected. Null while loading, no coordinates, or on fetch failure. */
   ambientWx:    AmbientWx | null
-  /** Fresh list, or after a failed request the last good list for this aerodrome (see notamFetchedAt). */
+  /** Its own NOTAMs in force now or starting within 24 h: for what a card says about now (closure, ATC hints). */
+  nowNotams:    NotamItem[]
+  /** The planned period `notams` is for; null = now. */
+  notamPeriod:  PlannedPeriod | null
+  /** The list to show: now, or the planned flight's. Fresh list, or after a failed request the last good list for this aerodrome (see notamFetchedAt). */
   notams:       NotamItem[]
   notamLoading: boolean
   /** The weather / NOTAM request itself failed (no connection, server down) -- distinct from "nothing to report". */
@@ -60,6 +65,8 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
   const [wxSourceName, setWxSourceName] = useState<string | null>(null)
   const [ambientWx, setAmbientWx] = useState<AmbientWx | null>(null)
   const [notams, setNotams] = useState<NotamItem[]>([])
+  const [nowNotams, setNowNotams] = useState<NotamItem[]>([])
+  const { shown: notamPeriod } = useNotamView()
   const [notamLoading, setNotamLoading] = useState(true)
   const [wxFetchFailed, setWxFetchFailed] = useState(false)
   const [notamFetchFailed, setNotamFetchFailed] = useState(false)
@@ -122,19 +129,22 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
   // NOTAMs: own effect so "Try again" asks for them alone. A failure is never an empty list: it is marked failed and
   // keeps the last good list for this aerodrome with its time (fetchAerodromeNotamsState).
   const notamIcaoRef = useRef<string | null>(null)
+  const notamPeriodRef = useRef(notamPeriod)
   useEffect(() => {
     if (!icao) return
     if (notamIcaoRef.current !== icao) {
       notamIcaoRef.current = icao
-      setNotams([]); setNotamFetchFailed(false); setNotamFetchedAt(null); setNotamNoIcao(false)
+      setNotams([]); setNowNotams([]); setNotamFetchFailed(false); setNotamFetchedAt(null); setNotamNoIcao(false)
     }
+    // A list for another time is not shown under this one while the new one loads.
+    if (notamPeriodRef.current !== notamPeriod) { notamPeriodRef.current = notamPeriod; setNotams([]) }
     const ac = new AbortController()
     setNotamLoading(true)
     authHeaders()
-      .then((headers) => fetchAerodromeNotamsState(icao, API_BASE, ac.signal, headers))
-      .then((st) => {
+      .then((headers) => fetchCardNotams(icao, notamPeriod, API_BASE, ac.signal, headers))
+      .then(({ now, shown: st }) => {
         if (ac.signal.aborted) return          // an answer for the previous aerodrome must never be listed under this one
-        setNotams(st.notams); setNotamFetchFailed(st.unavailable); setNotamFetchedAt(st.fetchedAt)
+        setNowNotams(now.notams); setNotams(st.notams); setNotamFetchFailed(st.unavailable); setNotamFetchedAt(st.fetchedAt)
         setNotamLoading(false)
       })
       .catch((err) => {
@@ -144,8 +154,8 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
         setNotamLoading(false)
       })
     return () => ac.abort()
-  }, [icao, notamRetry])
+  }, [icao, notamRetry, notamPeriod])
   const retryNotams = useCallback(() => setNotamRetry((n) => n + 1), [])
 
-  return { wx, wxLoading, wxSourceName, ambientWx, notams, notamLoading, wxFetchFailed, notamFetchFailed, notamFetchedAt, retryNotams, notamNoIcao }
+  return { wx, wxLoading, wxSourceName, ambientWx, notams, nowNotams, notamPeriod, notamLoading, wxFetchFailed, notamFetchFailed, notamFetchedAt, retryNotams, notamNoIcao }
 }

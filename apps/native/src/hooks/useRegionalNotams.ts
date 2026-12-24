@@ -18,6 +18,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchRegionalNotams, type NotamItem, type NotamWindow } from '@open-vfr/shared/fetchNotam'
+import { notamsValidDuring, type PlannedPeriod } from '@open-vfr/shared/notamView'
+import { useNotamView } from './useNotamView'
 import { subscribePoll, pollNow } from '@open-vfr/shared/sharedPoll'
 import { periodKey, periodWindow } from '@open-vfr/shared/notamPeriod'
 import type { NotamAvailability } from '@open-vfr/shared/notamAvailability'
@@ -78,4 +80,21 @@ export function useRegionalNotamsState(enabled: boolean, regions: string[], peri
 
   const retry = useCallback(() => { void pollNow(pollKey) }, [pollKey])
   return useMemo(() => ({ notams, failed, unavailable, fetchedAt, retry }), [notams, failed, unavailable, fetchedAt, retry])
+}
+
+const SOON = { planned: null }
+
+/**
+ * The regional NOTAMs to show (map, lists, print): now, or the planned flight's when that is what the NOTAM views are
+ * set to. `now` is always kept: alerts use it, and it must be there when a flight starts without a connection.
+ */
+export function useShownRegionalNotams(enabled: boolean, regions: string[]): { now: RegionalNotamsState; shown: RegionalNotamsState; period: PlannedPeriod | null } {
+  const { shown: period } = useNotamView()
+  const now = useRegionalNotamsState(enabled, regions)
+  const planned = useRegionalNotamsState(enabled && !!period, regions, period ? { planned: period.fetch } : SOON)
+  const shown = useMemo(
+    () => (period ? { ...planned, notams: notamsValidDuring(planned.notams, period.window) } : now),
+    [period, planned, now],
+  )
+  return { now, shown, period }
 }

@@ -66,6 +66,14 @@ source: it is not a substitute for official national NOTAM and AIP sources.
   drawn as a second area. Where an edge runs along a border or coastline and
   the outline cannot be followed with confidence, the edge is drawn straight
   and the note says it is approximate.
+- **For your planned flight:** with a route and a takeoff time that is still
+  ahead, the map, the NOTAM lists and the printed briefing show the NOTAMs for
+  that flight (from an hour before takeoff to two hours after arrival), not
+  for now. A label on the map (when the NOTAM layer is on) and at the top of the lists says which time
+  you are looking at, for example "NOTAMs: Fri 25 Dec 09:00–12:40Z". Click or
+  tap it to switch to **Now** and back. In flight, and once the takeoff time has
+  passed, everything shows now. Alerts always use the NOTAMs in force now.
+  The Daily Use Plan highlight and the tower status on the map stay about now.
 - **Height limits:** the floor and ceiling (for example `GND – 2000 FT AMSL`)
   are read from the vertical-limit fields or the text and shown in the NOTAM
   list. If a NOTAM has several areas but the text does not give one pair of
@@ -86,7 +94,9 @@ source: it is not a substitute for official national NOTAM and AIP sources.
   applies, such as "Off schedule · next Wed 10:00Z".
 - **Per aerodrome:** the NOTAM tab of the aerodrome card.
 - **Closed aerodrome:** an aerodrome whose own NOTAM closes it shows a red
-  line under its name, such as "Closed now until 14:00Z". A closure that only
+  line under its name, such as "Closed now until 14:00Z", or "Closed from 18:00Z"
+  up to 24 hours before. With a planned flight a second line says whether it is
+  closed then. A closure that only
   applies at scheduled times says "Closed at scheduled times" and is not
   called "closed now" outside them. "Closed except ..." or "closed to ..."
   wording shows as "Restricted". If the schedule cannot be read the card says
