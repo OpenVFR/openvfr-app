@@ -137,6 +137,22 @@ describe('subscribePoll', () => {
     off()
   })
 
+  it('gives it that answer too when its own request fails, and reports no error', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let n = 0
+    const fetcher = vi.fn(() => (n++ === 0
+      ? new Promise<number>(r => setTimeout(() => r(1), 100))
+      : new Promise<number>((_, rej) => setTimeout(() => rej(new Error('503')), 300))))
+    subscribePoll('k-back-err', fetcher, 60_000, () => {})()
+    await vi.advanceTimersByTimeAsync(50)
+    const onData = vi.fn(), onError = vi.fn()
+    const off = subscribePoll('k-back-err', fetcher, 60_000, onData, onError)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(onData).toHaveBeenCalledExactlyOnceWith(1, expect.any(Number))
+    expect(onError).not.toHaveBeenCalled()
+    off()
+  })
+
   it('pollNow asks at once, and does nothing without subscribers', async () => {
     const fetcher = vi.fn(async () => 1)
     const off = subscribePoll('k-now', fetcher, 60_000, () => {})

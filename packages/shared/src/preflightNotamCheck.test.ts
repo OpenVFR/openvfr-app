@@ -1,5 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchNotams } from './fetchNotam'
+import { describe, expect, it } from 'vitest'
 import { closureChecks } from './routeClosures'
 import { notamCheckStatus, plannedTimes } from './preflightNotamCheck'
 
@@ -10,11 +9,9 @@ const none = { unavailable: false, failed: false, fetchedAt: null }
 const closure = { icao: 'ESAA', roles: ['departure' as const], lat: 58, lon: 15, notams: [] }
 const planned = plannedTimes({ takeoffMs: NOW + 3_600_000, ahead: true, nowMs: NOW, waypoints: wps, legOverrides: [] })
 const status = (over: Partial<Parameters<typeof notamCheckStatus>[0]> = {}) =>
-  notamCheckStatus({ signedIn: true, enabled: true, regional: good, closureCount: 1, closures: [closure], period: null, takeoffMs: null, nowMs: NOW, ...over })
+  notamCheckStatus({ signedIn: true, enabled: true, regional: good, closureCount: 1, closures: [closure], period: null, takeoffMs: null, nowOnly: false, nowMs: NOW, ...over })
 
 describe('notam check', () => {
-  afterEach(() => vi.unstubAllGlobals())
-
   it('has times only for a takeoff that is ahead', () => {
     expect(planned.etaMs).toHaveLength(2)
     expect(plannedTimes({ takeoffMs: NOW, ahead: false, nowMs: NOW, waypoints: wps, legOverrides: [] })).toMatchObject({ etaMs: null, period: null })
@@ -45,13 +42,11 @@ describe('notam check', () => {
     // Both old: the closures have their own notice, the restricted areas still get theirs.
     expect(status({ closures: [{ ...closure, staleFromMs: 1 }], regional: { ...good, unavailable: true, fetchedAt: NOW - 600_000 } }).periodText).toMatch(/^The NOTAM service.*10 min ago\.$/)
   })
-  it('gives the reason: signed out, no service, or a server that only knows now', async () => {
+  it('gives the reason: signed out, no service, or a server that only knows now', () => {
     const failed = { unavailable: true, failed: true, fetchedAt: null }
     expect(status({ signedIn: false }).notams).toMatch(/^Sign in/)
     expect(status({ regional: failed }).notams).toMatch(/could not be reached/)
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ notams: [] }) })))
-    await expect(fetchNotams('ESAA', '', undefined, undefined, { fromMs: 0, toMs: 1 })).rejects.toThrow()
-    expect(status({ regional: failed, period: planned.period })).toMatchObject({ notamWindow: true, notams: expect.stringMatching(/only look up NOTAMs in force now/) })
-    expect(status().periodText).toMatch(/^NOTAMs in force now were checked/)
+    expect(status({ regional: failed, period: planned.period, nowOnly: true })).toMatchObject({ notamWindow: true, notams: expect.stringMatching(/only look up NOTAMs in force now/) })
+    expect(status({ nowOnly: true }).periodText).toMatch(/^NOTAMs in force now were checked/)
   })
 })

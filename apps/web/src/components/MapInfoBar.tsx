@@ -4,7 +4,7 @@ import { ATTRIBUTION_SOURCES, FULL_CREDITS_LINK } from '@open-vfr/shared/attribu
 import { computeMapScale, type MapScale } from '@open-vfr/shared/mapScale'
 import { MAX_FT, ftToLabel } from './AltitudeSlider'
 import type { Units } from '../utils/units'
-import { periodLabel, setShowNow, type NotamListStatus } from '@open-vfr/shared/notamView'
+import { notamPillLabel, setShowNow, type NotamListStatus } from '@open-vfr/shared/notamView'
 import { useNotamView } from '../hooks/useNotamView'
 import css from './MapInfoBar.module.css'
 import { IconInfoCircle } from '@tabler/icons-react'
@@ -50,7 +50,7 @@ function NotamPeriodPill({ status }: { status: NotamListStatus }) {
         ? 'The map shows NOTAMs in force now. Click for your planned flight.'
         : 'The map shows NOTAMs for your planned flight (the departure time in the route panel), not for now. Click for now.'}
     >
-      {shownNow ? 'NOTAMs: now' : `NOTAMs: ${periodLabel(planned.window)}${status === 'ok' ? '' : ` (${status})`}`}
+      {notamPillLabel({ planned, showNow: shownNow }, status)}
     </button>
   )
 }

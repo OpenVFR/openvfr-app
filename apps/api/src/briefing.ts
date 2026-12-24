@@ -22,6 +22,7 @@ import { STOP_GROUND_MIN, legWindQueries, routeEtasMs } from '@open-vfr/shared/r
 import { effectiveLegWind } from '@open-vfr/shared/legWind'
 import { routeDaylight, daylightText } from '@open-vfr/shared/daylight'
 import { flightWindow } from '@open-vfr/shared/notamPeriod'
+import { notamsValidDuring } from '@open-vfr/shared/notamValidity'
 import { resolveStationWeather, tafChangeSoon, parseTaf } from '@open-vfr/shared/parseTaf'
 import { sunriseSunset } from '@open-vfr/shared/sunCalc'
 import { computePrompts } from '@open-vfr/shared/preflightPrompts'
@@ -60,9 +61,9 @@ export interface BriefingDeps {
   /** Forecast wind at each point's altitude and time (null where unknown). */
   legWinds?: (points: { lat: number; lng: number; altFt: number; at: Date }[]) => Promise<(WindAloft | null)[]>
   /** Regional NOTAMs (restricted areas etc.) for the route's regions, in force at some moment from `at.ms - at.windowMs` to `at.ms + at.windowMs` (not only now). */
-  regionalNotams: (at: { ms: number; windowMs: number }) => readonly NotamItem[]
+  regionalNotams: (at: { ms: number; windowMs: number; aheadMs: number }) => readonly NotamItem[]
   /** NOTAMs filed for one aerodrome. */
-  aerodromeNotams: (icao: string, at: { ms: number; windowMs: number }) => readonly NotamItem[]
+  aerodromeNotams: (icao: string, at: { ms: number; windowMs: number; aheadMs: number }) => readonly NotamItem[]
   /** Whether NOTAM data is loaded, and as of when (ISO). */
   notamStatus?: () => { available: boolean; asOf: string | null }
   /** METAR/TAF for one aerodrome, null when not available or not allowed now. */
@@ -255,7 +256,8 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
     if (wx?.taf) tafs.set(s.icao, wx.taf)
     // NOTAMs in force around the time the aircraft is there (an hour either side).
     // (Two hours for the closure check, which looks further after a landing; the list below keeps one.)
-    const filed = deps.aerodromeNotams(s.icao, { ms: atMs, windowMs: 2 * HOUR_MS })
+    // aheadMs 0: also those past an estimated end, which stand until cancelled, as the apps' own requests do.
+    const filed = deps.aerodromeNotams(s.icao, { ms: atMs, windowMs: 2 * HOUR_MS, aheadMs: 0 })
     // Missing NOTAM data is already in the limits.
     if (notamState.available) {
       closures.push({
@@ -263,8 +265,7 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
         notams: filed, window: timeAtPoint(s.role, atMs), index: s.idx,
       })
     }
-    const notams = filed
-      .filter(n => (!n.expires || Date.parse(n.expires) > atMs - HOUR_MS) && (!n.effective || Date.parse(n.effective) < atMs + HOUR_MS))
+    const notams = notamsValidDuring(filed, { fromMs: atMs - HOUR_MS, toMs: atMs + HOUR_MS })
       .map(n => ({ id: n.id, title: notamTitle(n), summary: notamSummary(n, 200), effective: n.effective, expires: n.expires }))
     // The TAF's day/hour fields are read from now (when it was fetched), the forecast for the time the aircraft is there.
     const fc = wx?.taf ? resolveStationWeather({ metarWind: null, metarClouds: null, taf: wx.taf, nowMs: atMs, referenceMs: nowMs }) : null
@@ -426,7 +427,7 @@ export async function buildRouteBriefing(
     {
       terrainPts: demPts, airspaceLevels: input.airspaceLevels,
       // Restricted areas created by NOTAM: those in force at some moment of the flight, with its margins.
-      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (flight.fromMs + flight.toMs) / 2, windowMs: (flight.toMs - flight.fromMs) / 2 }), airspace: airspaceFc, nowMs: depMs, etaMs, notamWindow: flight, closures,
+      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (flight.fromMs + flight.toMs) / 2, windowMs: (flight.toMs - flight.fromMs) / 2, aheadMs: 0 }), airspace: airspaceFc, nowMs: depMs, etaMs, notamWindow: flight, closures,
       surfaceWinds: winds, surfaceTempsC: temps, surfaceTafs: tafs, weatherNowMs: nowMs,
       mefGrids: grids, lakes: lakesFc,
     },

@@ -32,6 +32,9 @@ describe('reading a runway NOTAM', () => {
     ['RWY 09/27 CLSD FOR ALL TFC', 'closed 09/27'],
     ['RWY 09/27 CLSD TO VFR TFC', 'closed 09/27'],
     ['RWY 09/27 CLSD FOR MAINT', 'closed 09/27'],
+    ['RWY 09/27 CLSD FOR SNOW CLEARING', 'closed 09/27'],
+    ['WIP 300M SOUTH OF RWY 09/27. RWY 09/27 CLSD', 'closed 09/27'],
+    ['DUE TO CRANE 300M SOUTH OF RWY 09/27 CLSD', 'closed 09/27'],
     ['CLSD DUE TO SNOW', 'closed -'],
     ['RWY CLSD', 'closed -'],
     ['ALL RWYS CLSD', 'closed all'],
@@ -58,6 +61,13 @@ describe('reading a runway NOTAM', () => {
   it.each([
     ['RWY 12/30 CLSD BTN RWY 04R/22L AND TWY B DUE TO WIP.', 'limited 12/30'],
     ['RWY 09/27 FIRST 300M CLSD', 'limited 09/27'],
+    ['FIRST 300M OF RWY 04 CLSD', 'limited 04'],
+    ['NORTHERN PART OF RWY 09/27 CLSD', 'limited 09/27'],
+    ['RWY 09/27 CLSD, LAST 200M OF RWY 01/19 CLSD', 'closed 09/27; limited 01/19'],
+    ['RWY 09/27 CLSD BTN TWY A AND TWY C', 'limited 09/27'],
+    ['RWY 09/27 CLSD BTN A3 AND A5', 'limited 09/27'],
+    ['RWY 09/27 CLSD FM THR 09 TO TWY B', 'limited 09/27'],
+    ['RWY 09/27 CLSD FROM 1200M TO 1500M', 'limited 09/27'],
     ['RWY 11/29 CLSD TO ACFT MTOW ABV 5700KG', 'limited 11/29'],
     ['RWY 11/29 CLSD FOR ACFT MTOW ABV 5700KG', 'limited 11/29'],
   ])('usable with a caution: %s', (text, want) => expect(read(text)).toBe(want))
@@ -67,6 +77,12 @@ describe('reading a runway NOTAM', () => {
     ['RWY 09/27 CLSD EXC PPR', 'closed? 09/27'],
     ['RWY 09/27 CLSD TO NON-BASED ACFT', 'closed? 09/27'],
     ['RWY 08/26 CLSD 0600-1800', 'closed? 08/26'],
+    ['RWY 09/27 CLSD FM 1200 TO 1400', 'closed? 09/27'],
+    ['RWY 09/27 CLSD BTN 2000-0500', 'closed? 09/27'],
+    ['RWY 09/27 CLSD BETWEEN SUNSET AND SUNRISE', 'closed? 09/27'],
+    ['RWY 09/27 CLSD FROM 24 DEC', 'closed? 09/27'],
+    ['RWY 08/26 CLSD FOR TOUCH AND GO', 'closed? 08/26'],
+    ['RWY 08/26 CLSD FOR GLIDER TOWING', 'closed? 08/26'],
   ])('may be closed: %s', (text, want) => expect(read(text)).toBe(want))
 
   it('other conditions and subjects', () => {

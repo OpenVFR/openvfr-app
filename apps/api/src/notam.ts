@@ -736,23 +736,27 @@ async function pollOnce(): Promise<void> {
 
 // Full loads are capped by the FAA at one per 24 h. Each attempt is written to disk BEFORE the request, so a process that
 // dies during the load (or restarts for any reason) waits longer each time instead of asking again at every start.
+// A request that failed before any list came (no connection, 5xx) has not used the allowance: it is tried again after a
+// short wait that does not grow. Refused for asking too often (429), cut off or useless answers do count.
 const FULL_LOAD_FILE = `${NMS_CACHE_FILE}.full-load.json`
 const FULL_LOAD_WAIT_MS = [0, 10 * 60_000, 60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000]
-let _fullLoad = { attempts: 0, at: 0 }   // unsuccessful attempts since the last good full load
+const FULL_LOAD_RETRY_MS = 10 * 60_000
+interface FullLoadState { /** Unsuccessful attempts that count, since the last good full load. */ attempts: number; at: number; /** The last one did not count. */ retry?: boolean }
+let _fullLoad: FullLoadState = { attempts: 0, at: 0 }
 let _fullLoadRead = false
 
-function fullLoadState(): typeof _fullLoad {
+function fullLoadState(): FullLoadState {
   if (!_fullLoadRead) {
     _fullLoadRead = true
     try {
-      const f = JSON.parse(readFileSync(FULL_LOAD_FILE, 'utf8')) as Partial<typeof _fullLoad>
-      if (Number.isFinite(f.attempts) && Number.isFinite(f.at)) _fullLoad = { attempts: f.attempts!, at: f.at! }
+      const f = JSON.parse(readFileSync(FULL_LOAD_FILE, 'utf8')) as Partial<FullLoadState>
+      if (Number.isFinite(f.attempts) && Number.isFinite(f.at)) _fullLoad = { attempts: f.attempts!, at: f.at!, ...(f.retry === true ? { retry: true } : {}) }
     } catch { /* none yet */ }
   }
   return _fullLoad
 }
 
-function setFullLoadState(next: typeof _fullLoad): void {
+function setFullLoadState(next: FullLoadState): void {
   _fullLoad = next
   try {
     mkdirSync(dirname(FULL_LOAD_FILE), { recursive: true })
@@ -762,8 +766,8 @@ function setFullLoadState(next: typeof _fullLoad): void {
 
 /** When the next full load may start (ms). */
 function fullLoadAllowedAt(): number {
-  const { attempts, at } = fullLoadState()
-  return at + FULL_LOAD_WAIT_MS[Math.min(attempts, FULL_LOAD_WAIT_MS.length - 1)]!
+  const { attempts, at, retry } = fullLoadState()
+  return at + (retry ? FULL_LOAD_RETRY_MS : FULL_LOAD_WAIT_MS[Math.min(attempts, FULL_LOAD_WAIT_MS.length - 1)]!)
 }
 
 async function pollOnceUnguarded(): Promise<void> {
@@ -775,10 +779,12 @@ async function pollOnceUnguarded(): Promise<void> {
   if (wasBootstrap && Date.now() < fullLoadAllowedAt()) return
   if (_lastPollAt && !cursor) console.warn(`[notam] Last successful poll ${_lastPollAt} is too old for a delta -- loading everything`)
   const pollStartedAt = new Date().toISOString()
+  const countedBefore = fullLoadState().attempts
+  let asked = false, answered = false   // the full load was asked for; its answer (or a refusal that counts) came
   try {
     const token = await getNmsToken()
     const params = new URLSearchParams({ classification: 'INTERNATIONAL' })
-    if (wasBootstrap) setFullLoadState({ attempts: fullLoadState().attempts + 1, at: Date.now() })
+    if (wasBootstrap) { setFullLoadState({ attempts: countedBefore + 1, at: Date.now() }); asked = true }
     // A little before the last poll's start: this clock is not NMS's, and a record updated just before that
     // poll but stored just after would be skipped for good. Records are keyed by id, so re-reading is harmless.
     if (cursor) params.set('lastUpdatedDate', new Date(Date.parse(cursor) - 2 * 60_000).toISOString())
@@ -790,10 +796,9 @@ async function pollOnceUnguarded(): Promise<void> {
       },
       signal: AbortSignal.timeout(NMS_DATA_TIMEOUT_MS),
     })
-    if (!resp.ok) {
-      console.warn(`[notam] NMS poll HTTP ${resp.status} (${wasBootstrap ? 'bootstrap' : 'delta'})`)
-      return
-    }
+    // redirected: the list was made, only fetching it failed
+    answered = resp.ok || resp.status === 429 || resp.redirected
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} (${wasBootstrap ? 'bootstrap' : 'delta'})`)
 
     // Read record by record: a full load does not fit in memory as a whole (see nmsFeatureStream.ts).
     let kept = 0
@@ -818,7 +823,7 @@ async function pollOnceUnguarded(): Promise<void> {
 
       if (!inIngestScope(n)) return
 
-      fresh.push(Object.assign(n, { id: n.id, icaoLocation: n.icaoLocation }))
+      fresh.push(n as NmsNotam & { id: string; icaoLocation: string })
     })
     for (const n of fresh) {
       // Keyed by the location the NOTAM is filed under (an aerodrome or a
@@ -855,6 +860,7 @@ async function pollOnceUnguarded(): Promise<void> {
     // Do not advance _lastPollAt on failure — next cycle retries the same
     // (or wider) window rather than silently skipping missed updates.
     console.warn('[notam] NMS poll failed:', (e as Error).message)
+    if (asked && !answered) setFullLoadState({ attempts: countedBefore, at: Date.now(), retry: true })
     if (wasBootstrap && fullLoadAllowedAt() > Date.now()) console.warn(`[notam] Next full load not before ${new Date(fullLoadAllowedAt()).toISOString()}`)
   }
 }
@@ -991,6 +997,9 @@ export const _cacheTesting = {
   setLastPoll: (iso: string | null) => { _lastPollAt = iso },
   poll: () => pollOnce(),
   setFullLoad: (attempts: number, at: number) => setFullLoadState({ attempts, at }),
+  fullLoad: () => fullLoadState(),
+  ageFullLoad: (ms: number) => { const f = fullLoadState(); setFullLoadState({ ...f, at: f.at - ms }) },
+  lastPoll: () => _lastPollAt,
   rereadFullLoad: () => { _fullLoadRead = false; _fullLoad = { attempts: 0, at: 0 } },
   file: NMS_CACHE_FILE,
 }

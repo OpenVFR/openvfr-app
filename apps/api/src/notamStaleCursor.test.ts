@@ -19,13 +19,15 @@ const feature = (id: string, icaoLocation = 'ESSB') => ({
 })
 let asked: URL[] = []
 let reply: unknown[] = []
+let fail: (() => Response) | null = null
 
 beforeEach(() => {
-  c.reset(); c.setFullLoad(0, 0); asked = []; reply = []
+  c.reset(); c.setFullLoad(0, 0); asked = []; reply = []; fail = null
   globalThis.fetch = (async (input: string | URL) => {
     const url = new URL(String(input))
     if (!url.pathname.endsWith('/v1/notams')) return Response.json({ access_token: 't', expires_in: 1799 })
     asked.push(url)
+    if (fail) return fail()
     const since = url.searchParams.get('lastUpdatedDate')
     if (since && Date.now() - Date.parse(since) > 24 * H) return new Response('', { status: 400 })
     return Response.json({ data: { geojson: reply } })
@@ -67,4 +69,35 @@ test('a full load that failed is not asked for again at once, also after a resta
   assert.equal(asked.length, 2)
   c.setFullLoad(9, Date.now() - 25 * H); reply = [feature('A3')]; await c.poll()
   assert.equal(notamReadiness(), 'ok')
+})
+
+test('a full load that never got an answer is tried again after 10 minutes, without a growing wait; a refusal (429) does count', async () => {
+  c.setLastPoll(iso(-30 * H))
+  for (const f of [() => new Response('', { status: 503 }), () => { throw new TypeError('fetch failed') }, () => new Response('', { status: 502 })]) {
+    fail = f
+    const before = asked.length
+    await c.poll(); await c.poll()
+    assert.equal(asked.length, before + 1)                    // not at once
+    assert.equal(c.fullLoad().attempts, 0)
+    c.rereadFullLoad(); await c.poll()                       // nor after a restart
+    assert.equal(asked.length, before + 1)
+    c.ageFullLoad(11 * 60_000)
+  }
+  fail = () => new Response('', { status: 429 })
+  await c.poll()
+  assert.equal(c.fullLoad().attempts, 1)
+  fail = null; reply = [feature('A4')]
+  c.ageFullLoad(11 * 60_000); await c.poll()
+  assert.equal(notamReadiness(), 'ok')
+  assert.equal(c.fullLoad().attempts, 0)
+})
+
+test('an error page with status 200 is no answer: the cursor stays and nothing is lost', async () => {
+  reply = [feature('A1')]; await c.poll()
+  const cursor = iso(-H); c.setLastPoll(cursor)
+  for (const body of ['', '<html>maintenance</html>']) {
+    fail = () => new Response(body); await c.poll()
+    assert.equal(c.lastPoll(), cursor)
+  }
+  assert.match(ids(), /TEXT A1/)
 })

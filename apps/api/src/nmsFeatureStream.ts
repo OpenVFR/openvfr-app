@@ -14,7 +14,8 @@ import { setImmediate } from 'node:timers/promises'
 const PIECE = 64 * 1024
 const QUOTE = 0x22, BACKSLASH = 0x5c, OPEN_OBJ = 0x7b, CLOSE_OBJ = 0x7d, OPEN_ARR = 0x5b, CLOSE_ARR = 0x5d
 
-/** Calls onFeature for each element of the feature array; returns how many. Throws when the answer is cut off or malformed. */
+/** Calls onFeature for each element of the feature array; returns how many. Throws when the answer is cut off or has no feature
+ *  array at all (empty body, an HTML error page, an error envelope): that is a fault, not "no NOTAMs". */
 export async function readNmsFeatures(body: Buffer, onFeature: (feature: unknown) => void): Promise<number> {
   let depth = 0, inString = false, escaped = false
   let listDepth = -1          // depth inside the feature array, -1 = not in it
@@ -69,5 +70,6 @@ export async function readNmsFeatures(body: Buffer, onFeature: (feature: unknown
   else await consume(pieces())
 
   if (depth !== 0 || inString) throw new Error(`NMS answer was cut off after ${count} records`)
+  if (!seenList) throw new Error(`NMS answer has no list of NOTAMs (${body.length} bytes)`)
   return count
 }

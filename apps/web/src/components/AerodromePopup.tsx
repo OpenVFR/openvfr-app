@@ -424,7 +424,7 @@ export default function AerodromePopup({
   const [wxSource, setWxSource] = useState<'metar' | 'station'>('metar')
 
   // ── NOTAMs ────────────────────────────────────────────────────────────────
-  // `notams`: in force now or starting within 24 h, for what the card says about now. `listNotams`: the list shown, which
+  // `notams`: in force now or starting within NOTAM_AHEAD_H hours, for what the card says about now. `listNotams`: the list shown, which
   // is the planned flight's when the NOTAM views are set to it.
   const [notams, setNotams] = useState<NotamItem[]>([])
   const [listNotams, setListNotams] = useState<NotamItem[]>([])

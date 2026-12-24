@@ -54,6 +54,10 @@ export function periodLabel(w: NotamWindow): string {
 export type NotamListStatus = 'ok' | 'loading' | 'unavailable'
 export const notamListStatus = (a: NotamAvailability): NotamListStatus => (a.unavailable ? 'unavailable' : a.fetchedAt === null ? 'loading' : 'ok')
 
+/** The label on the map while a planned flight is known: "NOTAMs: now", or its period and what is wrong with the list. */
+export const notamPillLabel = (v: { planned: PlannedPeriod; showNow: boolean }, status: NotamListStatus): string =>
+  (v.showNow ? 'NOTAMs: now' : `NOTAMs: ${periodLabel(v.planned.window)}${status === 'ok' ? '' : ` (${status})`}`)
+
 export interface CardNotams {
   /** In force now or starting within NOTAM_AHEAD_H hours: the closure line and the ATC hints, which are about now. */
   now: AerodromeNotamState

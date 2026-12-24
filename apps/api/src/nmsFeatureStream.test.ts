@@ -24,7 +24,12 @@ test('features cut anywhere by the piece size', async () => {
 test('no features', async () => {
   assert.deepEqual(await read(Buffer.from('[]')), [])
   assert.deepEqual(await read(Buffer.from('{"status":"Success","data":{"geojson":[]}}')), [])
-  assert.deepEqual(await read(Buffer.from('{"status":"Success","data":{}}')), [])
+})
+test('an answer without a feature list is an error, not an empty list', async () => {
+  for (const t of ['', '<html><body>Service unavailable</body></html>', '{"status":"Failure","errors":[{"code":"500"}]}', '{"status":"Success","data":{}}']) {
+    await assert.rejects(read(Buffer.from(t)), /no list of NOTAMs/, t)
+    await assert.rejects(read(gzipSync(t)), /no list of NOTAMs/, t)
+  }
 })
 test('an answer that breaks off is an error', async () => {
   await assert.rejects(read(Buffer.from(bare.slice(0, -20))))

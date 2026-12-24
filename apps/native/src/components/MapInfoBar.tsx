@@ -13,7 +13,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, use
 import { View, Text, TouchableOpacity } from 'react-native'
 import { computeMapScale } from '@open-vfr/shared/mapScale'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { periodLabel, setShowNow, type NotamListStatus } from '@open-vfr/shared/notamView'
+import { notamPillLabel, periodLabel, setShowNow, type NotamListStatus } from '@open-vfr/shared/notamView'
 import { useNotamView } from '../hooks/useNotamView'
 import { MAX_FT, ftToLabel } from './AltitudeSlider'
 
@@ -144,7 +144,7 @@ function NotamPeriodPill({ status }: { status: NotamListStatus }) {
       testID="map-notam-period"
     >
       <Text style={[styles.alt, !shownNow && styles.altFiltered]} maxFontSizeMultiplier={PILL_MAX_FONT_SCALE}>
-        {shownNow ? 'NOTAMs: now' : `NOTAMs: ${periodLabel(planned.window)}${status === 'ok' ? '' : ` (${status})`}`}
+        {notamPillLabel({ planned, showNow: shownNow }, status)}
       </Text>
     </TouchableOpacity>
   )

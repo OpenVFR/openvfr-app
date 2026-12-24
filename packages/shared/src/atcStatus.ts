@@ -16,7 +16,6 @@
  */
 import { atsLineStatus } from './atsHoursText'
 
-
 export type AtcStatus = 'open' | 'closed' | 'unknown'
 
 export interface HoursEntry {
@@ -84,7 +83,12 @@ const SEASON       = /^(SUM|WIN)(?:MER|TER)?\b\s*:?\s*/i
  */
 export function atsH24FromRemarks(remarks: unknown): boolean {
   const lines = remarkLines(remarks)
-  const ats = lines.filter((l) => ATS_LINE.test(l))
+  return isH24(lines, atsLines(lines))
+}
+
+const atsLines = (lines: string[]): string[] => lines.filter((l) => ATS_LINE.test(l))
+
+function isH24(lines: string[], ats: string[]): boolean {
   if (ats.length > 0) return ats.every((l) => ATS_H24_LINE.test(l))
 
   const ad = new Set<string>()
@@ -103,8 +107,9 @@ export function atsH24FromRemarks(remarks: unknown): boolean {
 export interface HoursText { remarks: unknown; icao: string | null | undefined }
 
 function statusFromText({ remarks, icao }: HoursText, now: Date): AtcStatus {
-  if (atsH24FromRemarks(remarks)) return 'open'
-  const ats = remarkLines(remarks).filter((l) => ATS_LINE.test(l))
+  const lines = remarkLines(remarks)
+  const ats = atsLines(lines)
+  if (isH24(lines, ats)) return 'open'
   return (ats.length === 1 && icao && atsLineStatus(ats[0]!, icao, now)) || 'unknown'
 }
 

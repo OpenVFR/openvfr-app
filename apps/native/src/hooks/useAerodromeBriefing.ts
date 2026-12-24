@@ -42,7 +42,7 @@ export interface AerodromeBriefing {
    *  availability, so the Weather station tab is ready the instant it's
    *  selected. Null while loading, no coordinates, or on fetch failure. */
   ambientWx:    AmbientWx | null
-  /** Its own NOTAMs in force now or starting within 24 h: for what a card says about now (closure, ATC hints). */
+  /** Its own NOTAMs in force now or starting within NOTAM_AHEAD_H hours: for what a card says about now (closure, ATC hints). */
   nowNotams:    NotamItem[]
   /** The list for now failed while the one shown is fine: what to say beside the closure line. */
   nowNote:      string | null

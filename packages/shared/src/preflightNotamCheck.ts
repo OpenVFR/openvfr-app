@@ -3,7 +3,7 @@
  * about its NOTAM part: the times it looks at, whether it is still loading,
  * and what the card says about it. Pure; the apps supply the lists.
  */
-import { notamsOnlyForNow, type NotamWindow } from './fetchNotam'
+import type { NotamWindow } from './fetchNotam'
 import { fmtListAge, type NotamAvailability } from './notamAvailability'
 import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
 import { notamPeriodText, plannedPeriod, soonWindow, type PlannedPeriod } from './notamPeriod'
@@ -65,11 +65,13 @@ export function notamCheckStatus(i: {
   noLookup?: readonly string[]
   period: PlannedPeriod | null
   takeoffMs: number | null
+  /** The server only knows the NOTAMs in force now (notamsOnlyForNow() in fetchNotam). */
+  nowOnly: boolean
   nowMs?: number
 }): NotamCheckStatus {
   if (!i.signedIn) return { pending: false, periodText: null, notams: 'Sign in to check restricted areas and aerodrome closures by NOTAM.' }
   const nowMs = i.nowMs ?? Date.now()
-  const noWindow = notamsOnlyForNow()
+  const noWindow = i.nowOnly
   const closuresPending = i.closureCount > 0 && !i.closures
   const pending = i.enabled && (closuresPending || (i.regional.fetchedAt === null && !i.regional.failed))
   const status: NotamCheckStatus = { pending, periodText: null }

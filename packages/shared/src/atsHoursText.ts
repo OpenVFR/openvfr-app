@@ -75,23 +75,25 @@ function easterDay(y: number): number {
   return Date.UTC(y, Math.floor(n / 31) - 1, (n % 31) + 1) / 86_400_000
 }
 
-/** Public holidays, and the eves on which hours are commonly reduced: fixed 'M-D' and days from Easter Sunday. */
-const HOLIDAYS: Record<string, { fixed: string[]; easter: number[] }> = {
-  ES: { fixed: ['1-1', '1-6', '5-1', '6-6', '12-24', '12-25', '12-26', '12-31'], easter: [-2, -1, 0, 1, 39, 49] },
+/** Public holidays, and the eves on which hours are commonly reduced: fixed 'M-D', days from Easter Sunday, and those that move
+ *  otherwise. Keyed by ICAO prefix, not country code: ES is Sweden, LO Austria. `dow` as Date.getUTCDay(). */
+const HOLIDAYS: Record<string, { fixed: string[]; easter: number[]; movable?: (month: number, day: number, dow: number) => boolean }> = {
+  ES: {
+    fixed: ['1-1', '1-6', '5-1', '6-6', '12-24', '12-25', '12-26', '12-31'], easter: [-2, -1, 0, 1, 39, 49],
+    movable: (m, d, dow) => (m === 6 && ((dow === 5 && d >= 19 && d <= 25) || (dow === 6 && d >= 20 && d <= 26)))   // Midsummer Eve and Day
+      || (dow === 6 && ((m === 10 && d === 31) || (m === 11 && d <= 6))),                                          // All Saints' Day
+  },
   LO: { fixed: ['1-1', '1-6', '5-1', '8-15', '10-26', '11-1', '12-8', '12-24', '12-25', '12-26', '12-31'], easter: [-2, 0, 1, 39, 49, 50, 60] },
 }
 
 /** True on a holiday or eve in the aerodrome's country; null for a country whose holidays are not listed here. */
 export function isHoliday(icao: string, now: Date): boolean | null {
-  const cc = icao.slice(0, 2).toUpperCase()
-  const h = HOLIDAYS[cc]
+  const h = HOLIDAYS[icao.slice(0, 2).toUpperCase()]
   if (!h) return null
   const m = now.getUTCMonth() + 1, d = now.getUTCDate(), dow = now.getUTCDay()
   if (h.fixed.includes(`${m}-${d}`)) return true
   if (h.easter.includes(Math.floor(now.getTime() / 86_400_000) - easterDay(now.getUTCFullYear()))) return true
-  if (cc !== 'ES') return false
-  return (m === 6 && ((dow === 5 && d >= 19 && d <= 25) || (dow === 6 && d >= 20 && d <= 26)))   // Midsummer Eve and Day
-    || (dow === 6 && ((m === 10 && d === 31) || (m === 11 && d <= 6)))                          // All Saints' Day
+  return h.movable?.(m, d, dow) ?? false
 }
 
 /** Open or closed by one tower line now; null = cannot tell (text, day, holiday or country). */

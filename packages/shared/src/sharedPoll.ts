@@ -62,18 +62,20 @@ export function subscribePoll<T>(
       if (pageHidden() || created.inFlight) return
       created.inFlight = true
       const startedAt = Date.now()
+      // A result that came while this request was out, from an entry that was dropped and made again. This entry's listeners have
+      // not had it: give it to them, or they wait a whole interval. True when there was one: this request's own outcome is older news.
+      const tookNewer = (): boolean => {
+        const newer = lastKnown.get(key)
+        if (!newer || newer.at <= startedAt) return false
+        created.data = newer.data as T
+        created.at = newer.at
+        created.lastError = null
+        if (entries.get(key) === created) created.listeners.forEach((l) => l(created.data as T, created.at))
+        return true
+      }
       try {
         const d = await created.fetcher()
-        // An older request must not overwrite a newer result (an entry that was dropped and made again).
-        // That result came after this entry was made, so its listeners have not had it: give it to them, or they wait a whole interval.
-        const newer = lastKnown.get(key)
-        if (newer && newer.at > startedAt) {
-          created.data = newer.data as T
-          created.at = newer.at
-          created.lastError = null
-          if (entries.get(key) === created) created.listeners.forEach((l) => l(created.data as T, created.at))
-          return
-        }
+        if (tookNewer()) return
         created.data = d
         created.at = Date.now()
         created.lastError = null
@@ -81,6 +83,7 @@ export function subscribePoll<T>(
         if (entries.get(key) === created) created.listeners.forEach((l) => l(d, created.at))
       } catch (err) {
         console.warn(`[poll ${key.slice(0, 40)}] failed:`, err)
+        if (tookNewer()) return
         created.lastError = { err }
         if (entries.get(key) === created) created.errorListeners.forEach((l) => l(err))
       } finally {

@@ -35,6 +35,7 @@ import { useClosureNotams } from './useClosureNotams'
 import { useAlternate } from './usePlanningSettings'
 import { closureChecks, closureGaps, closurePoints } from '@open-vfr/shared/routeClosures'
 import { listTime } from '@open-vfr/shared/notamPeriod'
+import { notamsOnlyForNow } from '@open-vfr/shared/fetchNotam'
 import { notamCheckStatus, plannedTimes } from '@open-vfr/shared/preflightNotamCheck'
 import { usePlannedAhead } from './usePlannedAhead'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
@@ -172,7 +173,7 @@ export function usePreflightCheck(opts: {
     [waypoints, alternate, closureNotams, flight],
   )
   const notamCheck = notamCheckStatus({
-    signedIn, enabled: active && signedIn && appActive, regional, closureCount: closureAds.length, closures, noLookup: closureGaps(waypoints), period, takeoffMs,
+    signedIn, enabled: active && signedIn && appActive, regional, closureCount: closureAds.length, closures, noLookup: closureGaps(waypoints), period, takeoffMs, nowOnly: notamsOnlyForNow(),
   })
 
   const warnings = useMemo<PreflightWarning[]>(() => {

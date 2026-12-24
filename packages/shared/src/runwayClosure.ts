@@ -40,7 +40,12 @@ const TOGETHER_WITH = /^\s*(?:,|&|AND\b)/i
 const NEGATED = /\b(?:NOT|NO\s+LONGER)\s*$/i
 /** A part of the runway, beside the closing word. */
 const PART_BEFORE = /\b(?:FIRST|LAST|PART(?:LY|IALLY)?|PORTION|(?:NORTH|SOUTH|EAST|WEST)(?:ERN)?|\d+\s?(?:M|FT)\b)/i
-const PART_AFTER = /^\s*(?:BTN|BETWEEN|FM|FROM|PARTLY|PARTIALLY|FIRST|LAST|BEYOND|(?:NORTH|SOUTH|EAST|WEST)\s+OF|\d+\s?(?:M|FT)\b)/i
+const PART_AFTER = /^\s*(?:PARTLY|PARTIALLY|FIRST|LAST|BEYOND|(?:NORTH|SOUTH|EAST|WEST)\s+OF|\d+\s?(?:M|FT)\b)/i
+/** ... or "between A and B", when a place follows: mostly these words give times ("CLSD FM 1200 TO 1400"). */
+const FROM_TO = /^\s*(?:BTN|BETWEEN|FM|FROM)\b/i
+const FROM_PLACE = /^\s*(?:BTN|BETWEEN|FM|FROM)\s+(?:THE\s+)?(?:(?:TWYS?|TAXIWAYS?|THR|THLD|THRESHOLDS?|INT|INTERSECTIONS?|RWYS?|RUNWAYS?|END|BEGINNING)\b|[A-Z]\d{0,2}\s+(?:AND|TO)\b|\d+\s*(?:(?:AND|TO|-)\s*\d+\s*)?(?:M|FT)\b)/i
+/** The words right before the runway name a part of it: "FIRST 300M OF RWY 04 CLSD". Not "300M SOUTH OF RWY 04". */
+const PART_OF = /\b(?:(?:FIRST|LAST)\s+\d+\s?(?:M|FT)(?:\s+OF)?|(?:\d+\s?(?:M|FT)|(?:(?:FIRST|LAST|(?:NORTH|SOUTH|EAST|WEST)(?:ERN)?)\s+)?(?:PART|PORTION|HALF|THIRD|SECTION|END))\s+OF)\s+(?:THE\s+)?$/i
 /** Who or what it is closed to: "CLSD TO ...", "CLSD FOR ... ACFT". */
 const CLOSED_TO = /^\s*(TO|FOR)\s+(.*)$/i
 const LANDING = /\b(?:LDG|LANDINGS?|ARR|ARRIVALS?)\b/i
@@ -48,6 +53,8 @@ const TAKEOFF = /\b(?:TKOF|T\/O|TAKE-?\s?OFFS?|DEP|DEPARTURES?)\b/i
 const EVERYONE = /^(?:ALL|ANY|VFR|TFC\b|TRAFFIC\b|OPS\b|ACFT\s*$|OPERATIONS\b)/i
 const HEAVIER = /\b(?:ABV|ABOVE|MORE\s+THAN|EXCEEDING|OVER|HEAVIER|GREATER)\b/i
 const OTHERS_ONLY = /^(?:IFR|HEL|HELICOPTERS?|JETS?|WIDE-?\s?BODY|MIL|CODE\s+[C-F])\b/i
+/** Why it is closed, so to everyone. Any other "closed for ..." can be an activity: "CLSD FOR TOUCH AND GO". */
+const REASON = /^(?:MAINT|WIP\b|WORKS?\b|REPAIRS?\b|(?:RE)?CONSTRUCTION|RESURFACING|RENOVATION|INSPECTIONS?\b|MOWING|GRASS\s+CUTTING|SNOW|ICE\b|DE-?ICING|SWEEPING|CLEANING)/i
 const SOMEONE = /\b(?:ACFT|AIRCRAFT|TFC|TRAFFIC|FLIGHTS?|OPS|OPERATIONS|USERS?|PILOTS?)\b/i
 /** Hours in the text that nothing else has read. */
 const HOURS = /\b\d{4}\s?-\s?\d{4}\b/
@@ -85,9 +92,12 @@ export const runwayEnds = (designator: string): string[] => {
 const closed = (sure: boolean, ops = BOTH): Verdict => ({ kind: 'closed', ops, sure })
 const LIMIT: Verdict = { kind: 'limited', ops: BOTH, sure: true }
 
-/** What the words after "closed" say. Null: closed to others only (IFR), nothing for this flight. */
-function verdictOf(tail: string): Verdict | null {
+/** What the words after "closed" say. Null: closed to others only (IFR), nothing for this flight. `toRunway`: the words end
+ *  where another runway is named ("CLSD BTN | RWY 04R/22L AND TWY B"). */
+function verdictOf(tail: string, toRunway = false): Verdict | null {
   if (PART_AFTER.test(tail)) return LIMIT
+  // Times this file does not read: closed, but when is not sure.
+  if (FROM_TO.test(tail)) return FROM_PLACE.test(toRunway ? `${tail} RWY` : tail) ? LIMIT : closed(false)
   const exceptions = isPartialClosure(`CLSD${tail.replace(CLOSED_TO, ' $2')}`)   // EXC, PPR
   const m = CLOSED_TO.exec(tail)
   if (!m) return closed(!exceptions)
@@ -97,8 +107,8 @@ function verdictOf(tail: string): Verdict | null {
   if (HEAVIER.test(group)) return LIMIT
   if (OTHERS_ONLY.test(group)) return /^IFR\b/i.test(group) ? null : LIMIT
   if (ldg || EVERYONE.test(group)) return closed(!exceptions)
-  // "closed for maintenance" is a reason; "closed to non-based aircraft" may or may not mean this pilot.
-  return closed(!exceptions && m[1]!.toUpperCase() === 'FOR' && !SOMEONE.test(group))
+  // "closed for maintenance" is a reason; "closed to non-based aircraft" or "for glider towing" may or may not mean this pilot.
+  return closed(!exceptions && m[1]!.toUpperCase() === 'FOR' && REASON.test(group) && !SOMEONE.test(group))
 }
 
 /** The runways the text closes, each with its verdict; empty when no sentence closes one. */
@@ -116,9 +126,10 @@ function readClosed(raw: string): Reading[] {
       if (c) {
         const between = after.slice(0, c.index).replace(/\([^)]*\)/g, ' ')   // "(GRASS 600M)" describes the runway
         if (NEGATED.test(between) || (OTHER_THING.test(between) && !TOGETHER_WITH.test(between))) continue
-        v = PART_BEFORE.test(between) ? LIMIT : verdictOf(after.slice(c.index + c[0].length).replace(/[,;]\s*(?:AND\s*)?$/i, ''))
+        v = PART_BEFORE.test(between) || PART_OF.test(sentence.slice(0, m.index!)) ? LIMIT
+          : verdictOf(after.slice(c.index + c[0].length).replace(/[,;]\s*(?:AND\s*)?$/i, ''), i + 1 < found.length)
       } else if (/\b(?:CLSD|CLOSED|CLOSURE\s+OF)\s*:?\s*$/i.test(before) && !NEGATED.test(before.replace(/\S+\s*:?\s*$/, ''))) {
-        v = verdictOf(after)
+        v = verdictOf(after, i + 1 < found.length)
       }
       if (v) out.push({ ...v, runways: listOf(m[1]!) })
     }

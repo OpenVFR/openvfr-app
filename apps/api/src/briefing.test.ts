@@ -196,6 +196,20 @@ test('warns about a destination closed when the aircraft is there, not at depart
   assert.ok(!(await titles('2026-11-11T18:00:00Z')).some(t => t.includes('closed by NOTAM')))
 })
 
+test('a closure past its estimated end still counts: it stands until cancelled', async () => {
+  const asked: number[] = []
+  const est = { id: 'A8/26', nmsId: '8', text: 'AD CLSD', effective: '2026-11-01T00:00:00Z', expires: '2026-11-11T06:00:00Z', qCode: 'QFALC', polygon: null, lat: null, lon: null, radiusNm: null, icao: { estimated: true } } as unknown as NotamItem
+  const b = await buildRouteBriefing({ waypoints: route, legOverrides: [{}], aircraft, nowMs: NOW }, deps({
+    aerodromeNotams: (icao, at) => { asked.push(at.aheadMs); return icao === 'ESBB' ? [est] : [] },
+    regionalNotams: at => { asked.push(at.aheadMs); return [] },
+  }))
+  assert.ok(asked.length >= 3 && asked.every(ms => ms === 0), 'asks for those past an estimated end too')
+  const w = b.warnings.find(x => /ESBB \(destination\).*closed/.test(x.title))
+  assert.ok(w, JSON.stringify(b.warnings.map(x => x.title)))
+  assert.match(w.detail, /estimated end .* it stands until it is cancelled/)
+  assert.deepEqual(b.aerodromes.find(x => x.icao === 'ESBB')!.notams.map(n => n.id), ['A8/26'])
+})
+
 test('crosswind of a later flight comes from the TAF, and is said not checked without one', async () => {
   const dep = NOW + 5 * 3_600_000
   const run = (taf: string | null) => buildRouteBriefing({ waypoints: route, legOverrides: [{}], aircraft, nowMs: NOW, departureMs: dep }, deps({

@@ -167,7 +167,8 @@ export function closureInWindow(
 
 const whenText = fmtUtcDayClock
 
-/** One-line pilot wording, e.g. "Closed now until 07:45Z", "Closed at scheduled times". */
+/** One-line pilot wording for right now, e.g. "Closed now until 07:45Z", "Closed at scheduled times". Short: a badge or banner.
+ *  For any other time (a planned departure or arrival) use closureWhen, which never says "now" and spells out what is uncertain. */
 export function closureLabel(c: AerodromeClosure, nowMs: number = Date.now()): string {
   const word = c.partial ? 'Restricted' : 'Closed'
   const est = c.estimated ? ' (est.)' : ''
@@ -190,7 +191,8 @@ const closureEstPassed = (c: AerodromeClosure) => c.state === 'closed' && c.esti
 /** In force for certain at the time looked at: not unreadable times, not past an estimated end. */
 export const closureCertain = (c: AerodromeClosure): boolean => !(c.state === 'scheduled' && c.untilMs === null) && !closureEstPassed(c)
 
-/** When the closure applies. No "now": the time looked at can be a later departure or arrival. */
+/** When the closure applies, seen from `fromMs`. No "now": the time looked at can be a later departure or arrival (closureLabel is
+ *  the short wording for right now). */
 export function closureWhen(c: AerodromeClosure, fromMs: number): string {
   const word = c.partial ? 'Restricted' : 'Closed'
   if (closureEstPassed(c)) return `${word}: its estimated end (${fmtUtcDayClock(Date.parse(c.notam.expires!), fromMs)}) is before this time, but it stands until it is cancelled`

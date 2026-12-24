@@ -90,36 +90,45 @@ export function useUnits(): [Units, (u: Units) => void] {
 }
 
 // ---------------------------------------------------------------------------
+// storedSetting — a hook for one planning value (or null) that several mounted
+// components read: a change by one reaches all (settingBroadcast), and it is
+// persisted. The hooks below only differ in key and format.
+// ---------------------------------------------------------------------------
+function storedSetting<T>(key: string, { parse, format }: { parse: (text: string) => T | null; format: (v: T) => string } = {
+  parse: (text) => JSON.parse(text) as T, format: (v) => JSON.stringify(v),
+}): () => [T | null, (v: T | null) => void] {
+  const setting = createSettingBroadcast<T>()
+  const load = async () => {
+    const doc = await (await getDb()).settings.findOne(key).exec()
+    return doc ? parse(doc.value) : null
+  }
+  const store = async (v: T | null) => {
+    const db = await getDb()
+    if (v !== null) await db.settings.upsert({ id: key, value: format(v) })
+    else await (await db.settings.findOne(key).exec())?.remove()
+  }
+  const set = (v: T | null) => {
+    const stored = store(v)
+    setting.emit(v, stored)
+    // The value lives on in memory when storing it fails: say so in the log, nothing else to do.
+    stored.catch((err) => console.warn('[planning settings] not stored:', err))
+  }
+  return function useStoredSetting() {
+    const [value, setValue] = useState<T | null>(null)
+    useEffect(() => setting.attach(setValue, load), [])
+    return [value, set]
+  }
+}
+
+// ---------------------------------------------------------------------------
 // useTakeoffTime — persists planned departure as ISO string (or null)
 // ---------------------------------------------------------------------------
 const TAKEOFF_TIME_KEY = 'takeoff_time'
 
-const takeoffSetting = createSettingBroadcast<Date>()
-
-export function useTakeoffTime(): [Date | null, (d: Date | null) => void] {
-  const [time, setTimeState] = useState<Date | null>(null)
-
-  useEffect(() => takeoffSetting.attach(setTimeState, async () => {
-    const doc = await (await getDb()).settings.findOne(TAKEOFF_TIME_KEY).exec()
-    const d = doc ? new Date(doc.value) : null
-    return d && !isNaN(d.getTime()) ? d : null
-  }), [])
-
-  const setTime = useCallback((d: Date | null) => {
-    const stored = getDb().then(async (db) => {
-      if (d === null) {
-        const doc = await db.settings.findOne(TAKEOFF_TIME_KEY).exec()
-        if (doc) await doc.remove()
-      } else {
-        await db.settings.upsert({ id: TAKEOFF_TIME_KEY, value: d.toISOString() })
-      }
-    })
-    takeoffSetting.emit(d, stored)
-    stored.catch(() => {})
-  }, [])
-
-  return [time, setTime]
-}
+export const useTakeoffTime = storedSetting<Date>(TAKEOFF_TIME_KEY, {
+  parse: (text) => { const d = new Date(text); return isNaN(d.getTime()) ? null : d },
+  format: (d) => d.toISOString(),
+})
 
 // ---------------------------------------------------------------------------
 // useAlternate — persists alternate destination aerodrome
@@ -128,31 +137,7 @@ const ALTERNATE_KEY = 'alternate'
 
 export type AlternateAirfield = { icao: string; name: string; lng: number; lat: number }
 
-const alternateSetting = createSettingBroadcast<AlternateAirfield>()
-
-export function useAlternate(): [AlternateAirfield | null, (a: AlternateAirfield | null) => void] {
-  const [alt, setAltState] = useState<AlternateAirfield | null>(null)
-
-  useEffect(() => alternateSetting.attach(setAltState, async () => {
-    const doc = await (await getDb()).settings.findOne(ALTERNATE_KEY).exec()
-    return doc ? JSON.parse(doc.value) as AlternateAirfield : null
-  }), [])
-
-  const setAlt = useCallback((a: AlternateAirfield | null) => {
-    const stored = getDb().then(async (db) => {
-      if (a === null) {
-        const doc = await db.settings.findOne(ALTERNATE_KEY).exec()
-        if (doc) await doc.remove()
-      } else {
-        await db.settings.upsert({ id: ALTERNATE_KEY, value: JSON.stringify(a) })
-      }
-    })
-    alternateSetting.emit(a, stored)
-    stored.catch(() => {})
-  }, [])
-
-  return [alt, setAlt]
-}
+export const useAlternate = storedSetting<AlternateAirfield>(ALTERNATE_KEY)
 
 // ---------------------------------------------------------------------------
 // useTheme — persists 'dark' | 'light' | 'high-contrast' and applies
@@ -205,31 +190,7 @@ export interface GlobalWind {
 
 const GLOBAL_WIND_KEY = 'global_wind'
 
-const globalWindSetting = createSettingBroadcast<GlobalWind>()
-
-export function useGlobalWind(): [GlobalWind | null, (w: GlobalWind | null) => void] {
-  const [wind, setWindState] = useState<GlobalWind | null>(null)
-
-  useEffect(() => globalWindSetting.attach(setWindState, async () => {
-    const doc = await (await getDb()).settings.findOne(GLOBAL_WIND_KEY).exec()
-    return doc ? JSON.parse(doc.value) as GlobalWind : null
-  }), [])
-
-  const setWind = useCallback((w: GlobalWind | null) => {
-    const stored = getDb().then(async (db) => {
-      if (w === null) {
-        const doc = await db.settings.findOne(GLOBAL_WIND_KEY).exec()
-        if (doc) await doc.remove()
-      } else {
-        await db.settings.upsert({ id: GLOBAL_WIND_KEY, value: JSON.stringify(w) })
-      }
-    })
-    globalWindSetting.emit(w, stored)
-    stored.catch(() => {})
-  }, [])
-
-  return [wind, setWind]
-}
+export const useGlobalWind = storedSetting<GlobalWind>(GLOBAL_WIND_KEY)
 
 // ---------------------------------------------------------------------------
 // useAutoZoom — whether auto-zoom fires on takeoff/cruise transitions.

@@ -16,6 +16,7 @@ import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
 import { useClosureNotams } from '../hooks/useClosureNotams'
 import { closureChecks, closureGaps, closurePoints } from '@open-vfr/shared/routeClosures'
 import { listTime } from '@open-vfr/shared/notamPeriod'
+import { notamsOnlyForNow } from '@open-vfr/shared/fetchNotam'
 import { notamCheckStatus, plannedTimes } from '@open-vfr/shared/preflightNotamCheck'
 import { useMinuteTick } from '../hooks/useMinuteTick'
 import { usePlannedAhead } from '../hooks/usePlannedAhead'
@@ -213,7 +214,7 @@ export default function PreflightWarnings(props: Props) {
   )
 
   const notamCheck = notamCheckStatus({
-    signedIn: !!props.signedIn, enabled: !!props.signedIn && waypoints.length >= 2, regional, closureCount: closureAds.length, closures, noLookup: closureGaps(waypoints), period, takeoffMs,
+    signedIn: !!props.signedIn, enabled: !!props.signedIn && waypoints.length >= 2, regional, closureCount: closureAds.length, closures, noLookup: closureGaps(waypoints), period, takeoffMs, nowOnly: notamsOnlyForNow(),
   })
   const unavailable = useMemo(() => {
     const u: PreflightUnavailable = {}

@@ -27,7 +27,7 @@ import { collectRoutePois, poiBaseFt } from './routePois'
 import { routeNotamAreas } from './preflightNotams'
 import { routeDaylight } from './daylight'
 import { closureCertain, closureInWindow } from './aerodromeClosure'
-import { routeNmAt, type ClosureCheck } from './routeClosures'
+import { routeNmAt, type ClosureCheck, type ClosureRole } from './routeClosures'
 import { soonWindow } from './notamPeriod'
 import type { NotamItem, NotamWindow } from './fetchNotam'
 import { legSpans, legMsaList, legBelowMsa } from './legLevelDrag'
@@ -78,6 +78,9 @@ const RED_CATEGORIES = new Set<AirspaceCategory>(['restricted', 'classA'])
 
 /** Airspace worth checking: ICAO classes A-F, controlled airspace of unknown class, restricted, zones, glider/model. Plain
  *  class G / FIR is not. */
+/** What a use of an aerodrome needs its runways for, in the order it happens (a fuel stop: landing, then take-off). */
+const opsForRole = (role: ClosureRole): RunwayOp[] => (role === 'departure' ? ['takeoff'] : role === 'fuel stop' ? ['landing', 'takeoff'] : ['landing'])
+
 function isCheckedAirspace(cls: string, type: string): boolean {
   return /^[A-F]$/.test(cls) || isClasslessControlled(cls) || RESTRICTED_CLASSES.has(cls) || ACTIVITY_CLASSES.has(cls)
     || ZONE_NAMES.includes(cls) || ZONE_NAMES.includes(type)
@@ -382,7 +385,7 @@ export function computeWarnings(
         // The whole aerodrome closed for certain says it all.
         const aerodromeShut = closure && !closure.partial && closureCertain(closure)
         if (!aerodromeShut) {
-          const ops = new Set<RunwayOp>(c.roles.flatMap((r): RunwayOp[] => (r === 'departure' ? ['takeoff'] : r === 'fuel stop' ? ['takeoff', 'landing'] : ['landing'])))
+          const ops = new Set<RunwayOp>(c.roles.flatMap(opsForRole))
           const shut = [...ops].filter(op => state.noneLeft(op) !== null)
           const sureShut = shut.some(op => state.noneLeft(op) === 'sure')
           const counts = (r: RunwayClosure) => r.kind === 'closed' && r.ops.some(op => shut.includes(op))
@@ -481,7 +484,8 @@ export function computeWarnings(
       const atMs = etaMs?.[p.index] ?? null
       const winds = windsForUse({ metar: surfaceWinds.get(icao), taf: surfaceTafs?.get(icao), atMs, nowMs: weatherNowMs })
       const state = stateOf(p)
-      const op: RunwayOp = p.role === 'departure' ? 'takeoff' : 'landing'
+      // One check per place. At a fuel stop that is the landing: the winds are those of the arrival time.
+      const op: RunwayOp = opsForRole(p.role)[0]!
       if (winds) checked.push({ icao, role: p.role, atMs, winds, ...(state ? { endClosed: (e: string) => state.endClosed(e, op) } : {}) })
       else if (atMs !== null && surfaceTafs && thresholds.has(icao)) unchecked.push({ icao, atMs })
     }
@@ -502,11 +506,9 @@ export function computeWarnings(
   // The profile's distances over 50 ft, scaled for elevation, temperature
   // (current METAR when known), surface and a safety factor, against the
   // end's TORA / LDA when published, else the strip value, else the length.
-  if (aircraft && ((aircraft.takeoffDist50ftM ?? 0) > 0 || (aircraft.landingDist50ftM ?? 0) > 0) && aerodromes && waypoints.length >= 2) {
-    const points: RunwayPoint[] = landingPoints(waypoints).map(p => ({
-      icao: p.name, role: p.role, runwayClosed: stateOf(p)?.runwayClosed, ops: p.role === 'departure' ? ['takeoff'] : p.role === 'destination' ? ['landing'] : ['landing', 'takeoff'],
-    }))
-    for (const x of runwayShortfalls(aircraft, points, runwayData!, surfaceTempsC)) {
+  if (aircraft && ((aircraft.takeoffDist50ftM ?? 0) > 0 || (aircraft.landingDist50ftM ?? 0) > 0) && runwayData && waypoints.length >= 2) {
+    const points: RunwayPoint[] = uses.map(p => ({ icao: p.name, role: p.role, runwayClosed: stateOf(p)?.runwayClosed, ops: opsForRole(p.role) }))
+    for (const x of runwayShortfalls(aircraft, points, runwayData, surfaceTempsC)) {
       warnings.push({
         level:  'danger',
         code:   'runway-short',
