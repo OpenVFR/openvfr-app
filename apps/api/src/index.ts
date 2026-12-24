@@ -980,7 +980,11 @@ app.get('/api/notam', async (c) => {
   const icao = (c.req.query('icao') ?? '').toUpperCase().trim()
   if (!/^[A-Z]{4}$/.test(icao)) return c.json({ error: 'Invalid ICAO identifier' }, 400)
 
-  return notamNotReady(c) ?? c.json(getNotamsForIcao(icao, notamAheadAt(c.req.query('ahead'))))
+  // Optional `ahead` (hours, 1-24): also NOTAMs that start within it, not only those in force now.
+  const ahead = c.req.query('ahead')
+  if (ahead !== undefined && !/^(?:[1-9]|1\d|2[0-4])$/.test(ahead)) return c.json({ error: 'Invalid ahead (hours, 1-24)' }, 400)
+  const halfMs = Number(ahead ?? 0) * 1_800_000
+  return notamNotReady(c) ?? c.json(getNotamsForIcao(icao, { ms: Date.now() + halfMs, windowMs: halfMs }))
 })
 
 // ---------------------------------------------------------------------------

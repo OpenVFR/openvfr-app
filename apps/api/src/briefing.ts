@@ -42,6 +42,7 @@ import type { ParsedWind } from '@open-vfr/shared/fetchWx'
 import { ownSurfaceConditions } from '@open-vfr/shared/crosswindCheck'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
 import { notamSummary } from '@open-vfr/shared/preflightNotams'
+import { routeNmAt, type ClosureCheck } from '@open-vfr/shared/routeClosures'
 import { quote, pointLabel, QUOTE_NOTE } from './untrusted'
 
 type FC = GeoJSON.FeatureCollection
@@ -261,6 +262,7 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
   const temps = new Map<string, number>()
   const aerodromes: BriefingAerodrome[] = []
   const daylight: string[] = []
+  const closures: ClosureCheck[] = []
   const stopWx = await Promise.all(stops.map(s => weatherOf(s.icao)))
   for (const [k, s] of stops.entries()) {
     const atMs = etaMs[s.idx] ?? depMs
@@ -271,7 +273,15 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
       for (const [k2, t] of own.surfaceTempsC) temps.set(k2, t)
     }
     // NOTAMs in force around the time the aircraft is there (an hour either side).
-    const notams = deps.aerodromeNotams(s.icao, { ms: atMs, windowMs: HOUR_MS })
+    const filed = deps.aerodromeNotams(s.icao, { ms: atMs, windowMs: HOUR_MS })
+    // Missing NOTAM data is already in the limits.
+    if (notamState.available) {
+      closures.push({
+        icao: s.icao, roles: [s.role], lat: waypoints[s.idx]!.lat, lon: waypoints[s.idx]!.lng, focusNm: routeNmAt(waypoints, s.idx),
+        notams: filed, window: { fromMs: atMs - HOUR_MS, toMs: atMs + HOUR_MS },
+      })
+    }
+    const notams = filed
       .filter(n => (!n.expires || Date.parse(n.expires) > atMs - HOUR_MS) && (!n.effective || Date.parse(n.effective) < atMs + HOUR_MS))
       .map(n => ({ id: n.id, title: notamTitle(n), summary: notamSummary(n, 200), effective: n.effective, expires: n.expires }))
     // The TAF's day/hour fields are read from now (when it was fetched), the forecast for the time the aircraft is there.
@@ -300,7 +310,7 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
     }
   }
   if (stops.some(s => !winds.has(s.icao))) limits.push('Some aerodromes have no current METAR here: their crosswind and temperature were not checked.')
-  return { aerodromes, daylight, winds, temps, stopIcaos: new Set(stops.map(s => s.icao)) }
+  return { aerodromes, daylight, closures, winds, temps, stopIcaos: new Set(stops.map(s => s.icao)) }
 }
 
 /** Weather along the way: the nearest aerodrome with a METAR in each stretch of the route, with the TAF change due when the aircraft passes. */
@@ -436,7 +446,7 @@ export async function buildRouteBriefing(
   if (!aerodromesFc) limits.push('Aerodrome data could not be loaded: runways and crosswind not checked.')
   if (!lakesFc) limits.push('Lake data could not be loaded: the glide check covers the sea only, not lakes.')
 
-  const { aerodromes, daylight, winds, temps, stopIcaos } = await briefAerodromes(run, etaMs, aerodromesFc, weatherOf)
+  const { aerodromes, daylight, closures, winds, temps, stopIcaos } = await briefAerodromes(run, etaMs, aerodromesFc, weatherOf)
   const enRoute = await enRouteStations(run, etaMs, total, aerodromesFc, stopIcaos, weatherOf)
   const { profile, msaPts, legs, spans, terrainSource, demPts, grids } = await terrainAndLegs(run, margins, demP, gridsP, airspaceFc, obstaclesFc, landmarksFc)
 
@@ -445,7 +455,7 @@ export async function buildRouteBriefing(
     {
       terrainPts: demPts, airspaceLevels: input.airspaceLevels,
       // Restricted areas created by NOTAM: those in force at some moment of the flight (an hour either side).
-      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (depMs + arrivalMs) / 2, windowMs: (arrivalMs - depMs) / 2 + HOUR_MS }), airspace: airspaceFc, nowMs: depMs,
+      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (depMs + arrivalMs) / 2, windowMs: (arrivalMs - depMs) / 2 + HOUR_MS }), airspace: airspaceFc, nowMs: depMs, closures,
       surfaceWinds: winds, surfaceTempsC: temps,
       mefGrids: grids, lakes: lakesFc,
     },

@@ -12,6 +12,8 @@ import { assistantReviewLabel } from './types'
 import { fmtNotamDate, type NotamItem } from './fetchNotam'
 import { notamTitle } from './notamQCode'
 import { notamSummary } from './preflightNotams'
+import type { AerodromeClosure } from './aerodromeClosure'
+import { fmtUtcDayClock } from './notamValidity'
 import type { PreflightWarning, WarningFix, WarningLevel } from './preflightWarnings'
 import { countryName } from './preflightPrompts'
 import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
@@ -39,6 +41,12 @@ export interface WarningParamsByCode {
   'airspace-equipment': { bandClass: string; bandType: string; name: string; lacks: 'transponder' | 'radio'; plannedFt: number; lowerFt: number; upperFt: number }
   'airspace-penetration': { bandClass: string; bandType: string; name: string; plannedFt: number; lowerFt: number; upperFt: number }
   'notam-airspace': { notam: NotamItem; alongNm: number; plannedFt: number }
+  'aerodrome-closed': {
+    icao: string; roles: string[]; closure: AerodromeClosure
+    /** Start of the time looked at: clock times are written relative to its day. */
+    fromMs: number
+  }
+  'closures-unavailable': { icaos: string[] }
   'below-msa': { fromName: string; toName: string; plannedFt: number; requiredFt: number; terrainClearanceFt: number; abeamNm: number; obstacleClearanceFt: number }
   'airfield-proximity': { label: string; lateralNm: number; distNm: number; plannedFt: number; elevationFt: number }
   'fuel-insufficient': { hop: { from: string; to: string } | null; requiredL: number; availableL: number }
@@ -83,6 +91,15 @@ function classLabel(cls: string, type: string): string {
 }
 
 const hopLabel = (hop: { from: string; to: string } | null) => (hop ? ` (${hop.from} → ${hop.to})` : '')
+
+/** When the closure applies. No "now": the time looked at can be a later departure or arrival. */
+function closureWhen(c: AerodromeClosure, fromMs: number): string {
+  const word = c.partial ? 'Restricted' : 'Closed'
+  const at = c.untilMs === null ? null : fmtUtcDayClock(c.untilMs, fromMs)
+  if (c.state === 'closed') return at ? `${word} until ${at}${c.estimated ? ' (estimated)' : ''}` : `${word}, no end time given`
+  if (c.state === 'soon') return `${word} from ${at}`
+  return at ? `${word} at scheduled times, next from ${at}` : `${word} at times this check could not read`
+}
 
 type Words = { title: string; detail: string }
 
@@ -152,6 +169,17 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   'notam-airspace': p => ({
     title: `${notamTitle(p.notam)} on route`,
     detail: `About ${Math.round(p.alongNm)} NM along the route, planned ${formatNumber(Math.round(p.plannedFt))} ft. ${notamTimes(p.notam)}${notamSummary(p.notam)}`,
+  }),
+  'aerodrome-closed': p => {
+    const unread = p.closure.state === 'scheduled' && p.closure.untilMs === null
+    return {
+      title: `${p.icao} (${p.roles.join(', ')}) ${unread ? 'may be ' : ''}${p.closure.partial ? 'restricted' : 'closed'} by NOTAM`,
+      detail: `${closureWhen(p.closure, p.fromMs)}. NOTAM ${p.closure.notam.id}: ${notamSummary(p.closure.notam)}`,
+    }
+  },
+  'closures-unavailable': p => ({
+    title: 'Aerodrome closures not checked',
+    detail: `The NOTAMs for ${p.icaos.join(', ')} could not be loaded, so a closure there would not be shown.`,
   }),
   'below-msa': p => ({
     title: `Leg ${p.fromName} → ${p.toName} below Minimum Safe Altitude`,

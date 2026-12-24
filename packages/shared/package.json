@@ -168,6 +168,7 @@
     "./notamMapLayers": "./src/notamMapLayers.ts",
     "./notamSchedule": "./src/notamSchedule.ts",
     "./aerodromeClosure": "./src/aerodromeClosure.ts",
+    "./routeClosures": "./src/routeClosures.ts",
     "./notamTriage": "./src/notamTriage.ts",
     "./notamAge": "./src/notamAge.ts",
     "./supSchedule": "./src/supSchedule.ts",

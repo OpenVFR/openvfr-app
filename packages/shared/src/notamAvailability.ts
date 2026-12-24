@@ -70,10 +70,12 @@ export async function fetchAerodromeNotamsState(
   signal?: AbortSignal,
   headers?: Record<string, string>,
   now: () => number = Date.now,
+  /** See fetchNotams. Lists with and without a look-ahead are kept apart. */
+  aheadH = 0,
 ): Promise<AerodromeNotamState> {
-  const key = (icao ?? '').trim().toUpperCase()
+  const key = `${(icao ?? '').trim().toUpperCase()}${aheadH > 0 ? `+${aheadH}` : ''}`
   try {
-    const { notams } = await fetchNotams(icao, baseUrl, signal, headers)
+    const { notams } = await fetchNotams(icao, baseUrl, signal, headers, aheadH)
     const at = now()
     keep(key, notams, at)
     return { notams, unavailable: false, fetchedAt: at }

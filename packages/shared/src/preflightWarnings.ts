@@ -7,6 +7,7 @@
  *     route's own ends (a CTR/ATZ over departure or arrival) is skipped, except
  *     restricted areas
  *   - restricted areas created by NOTAM (preflightNotams.ts)
+ *   - departure, fuel stop, destination or alternate closed by NOTAM (routeClosures.ts)
  *   - below Minimum Safe Altitude, one warning per leg, with a "raise" fix
  *   - airfield proximity
  *   - fuel
@@ -20,8 +21,10 @@ import { crosswindExceedances, thresholdsByIcao, type LandingPoint } from './cro
 import { runwayShortfalls, runwaysByIcao, PERF_FACTORS, isPavedSurface, type RunwayPoint } from './runwayPerformance'
 import type { ParsedWind } from './fetchWx'
 import { collectRoutePois, poiBaseFt } from './routePois'
-import { routeNotamAreas, type NotamCheckTime } from './preflightNotams'
-import { NOTAM_AHEAD_H } from './fetchNotam'
+import { routeNotamAreas } from './preflightNotams'
+import { closureInWindow } from './aerodromeClosure'
+import type { ClosureCheck } from './routeClosures'
+import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
 import type { NotamItem } from './fetchNotam'
 import { legSpans, legMsaList, legBelowMsa } from './legLevelDrag'
 import { airspaceCategory, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels, type AirspaceCategory } from './airspaceAlertLevel'
@@ -139,8 +142,8 @@ export interface PreflightExtras {
   airspace?:       GeoJSON.FeatureCollection | null
   /** Time the NOTAM check is for: now, or the planned take-off. */
   nowMs?:          number
-  /** How `nowMs` was chosen, for the line saying what the NOTAM check covered; absent = no such line. */
-  notamCheck?:     NotamCheckTime
+  /** The aerodromes the route uses with their own NOTAMs, for the closure check. */
+  closures?:       readonly ClosureCheck[]
   /** Reported surface wind per ICAO (the aerodrome's own METAR), for the crosswind check. */
   surfaceWinds?:   ReadonlyMap<string, ParsedWind>
   /** Reported temperature per ICAO (own METAR), °C, for the runway length check. */
@@ -219,7 +222,7 @@ export function computeWarnings(
   margins: MsaMargins = DEFAULT_MSA_MARGINS,
   extras: PreflightExtras = {},
 ): PreflightWarning[] {
-  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, notamCheck, unavailable, surfaceWinds, surfaceTempsC, routeReview, mefGrids, lakes } = extras
+  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview, mefGrids, lakes } = extras
   const warnings: PreflightWarningItem[] = []
 
   // ── Terrain unavailable: the MSA check below is silently skipped and AGL
@@ -338,6 +341,26 @@ export function computeWarnings(
       const planned = plannedAltAt(profile, a.alongNm)
       if (planned < a.lowerFt || planned > a.upperFt) continue
       warnings.push({ level: 'danger', code: 'notam-airspace', params: { notam: a.notam, alongNm: a.alongNm, plannedFt: planned }, focusNm: a.alongNm })
+    }
+  }
+
+  // ── 1c. Aerodromes of the route closed by NOTAM ─────────────────────────
+  if (closures) {
+    const unchecked = closures.filter(c => c.notams === null).map(c => c.icao)
+    if (unchecked.length > 0) warnings.push({ level: 'info', code: 'closures-unavailable', params: { icaos: unchecked } })
+    const now = nowMs ?? Date.now()
+    for (const c of closures) {
+      const { fromMs, toMs } = c.window ?? { fromMs: now, toMs: now + NOTAM_MAP_HORIZON_MS }
+      const closure = c.notams && closureInWindow(c.notams, c, fromMs, toMs)
+      if (!closure) continue
+      // Serious only when it surely closes a place the route uses: not a restriction, not unreadable times, not the alternate.
+      const sure = !closure.partial && !(closure.state === 'scheduled' && closure.untilMs === null)
+      warnings.push({
+        level: sure && c.roles.some(r => r !== 'alternate') ? 'danger' : 'warn',
+        code: 'aerodrome-closed',
+        params: { icao: c.icao, roles: c.roles, closure, fromMs },
+        ...(c.focusNm !== undefined ? { focusNm: c.focusNm } : {}),
+      })
     }
   }
 

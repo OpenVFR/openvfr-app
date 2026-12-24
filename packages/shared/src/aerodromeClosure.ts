@@ -139,6 +139,31 @@ function classify(
   return { ...base, state: 'scheduled', untilMs: next }
 }
 
+/** Is the closure in force at some moment of [fromMs, toMs]? An unreadable schedule counts as in force. */
+function inForceDuring(n: NotamItem, ad: { lat: number; lon: number }, fromMs: number, toMs: number): boolean {
+  const start = n.effective ? Date.parse(n.effective) : NaN
+  const end = n.expires ? Date.parse(n.expires) : NaN
+  const a = Number.isNaN(start) ? fromMs : Math.max(fromMs, start)
+  const b = Number.isNaN(end) ? toMs : Math.min(toMs, end)
+  if (a >= b) return false
+  const sched = notamScheduleFor(n)
+  const pos = n.lat !== null && n.lon !== null ? { lat: n.lat, lon: n.lon } : ad
+  return !sched || scheduleOverlaps(sched, a, b, pos)
+}
+
+/**
+ * The closure that matters for being at the aerodrome at some time in
+ * [fromMs, toMs], described as seen from `fromMs`. Unlike aerodromeClosure, a
+ * full closure later in the window beats a restriction in force at its start.
+ */
+export function closureInWindow(
+  notams: readonly NotamItem[], aerodrome: { lat: number; lon: number }, fromMs: number, toMs: number,
+): AerodromeClosure | null {
+  const hits = notams.filter(n => isAerodromeClosureNotam(n) && inForceDuring(n, aerodrome, fromMs, toMs))
+  return aerodromeClosure(hits.filter(n => !isPartial(n.text)), aerodrome, fromMs)
+    ?? aerodromeClosure(hits, aerodrome, fromMs)
+}
+
 const whenText = fmtUtcDayClock
 
 /** One-line pilot wording, e.g. "Closed now until 07:45Z", "Closed at scheduled times". */

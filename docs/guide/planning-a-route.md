@@ -106,6 +106,15 @@ MSA in red in the route table:
   airspace (class C, D, restricted, TRA and TSA). A CTR, TMA or CTA whose class
   the data does not give is listed as "unknown class" and treated as
   needing a clearance.
+- **Aerodrome closed:** a NOTAM closes the departure, a fuel stop, the
+  destination or the alternate now or within the next 3 hours. The warning
+  says until when (or from when) and quotes the NOTAM. A restriction (such as
+  "closed except ..." or prior permission), closing times the app cannot
+  read and a closed alternate are shown as a caution instead of a serious
+  warning. The takeoff time you set is not used: for a later flight, check
+  the NOTAMs again before you go. Needs you to be signed in; aerodromes
+  without an ICAO code have no NOTAMs to check. If the NOTAMs could not be
+  loaded, the check says so.
 - **Below MSA:** a leg is below its minimum safe altitude (not counted near
   the departure and destination).
 - **Equipment:** the route enters a TMZ and the aircraft profile says it

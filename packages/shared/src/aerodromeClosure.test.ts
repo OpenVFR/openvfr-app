@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { NotamItem } from './fetchNotam'
-import { aerodromeClosure, closureLabel, isAerodromeClosureNotam } from './aerodromeClosure'
+import { aerodromeClosure, closureInWindow, closureLabel, isAerodromeClosureNotam } from './aerodromeClosure'
 
 const AD = { lat: 59.65, lon: 17.93 }
 const at = (iso: string) => Date.parse(iso)
@@ -93,5 +93,27 @@ describe('aerodromeClosure', () => {
     const c = notam({ nmsId: 'c' })
     expect(aerodromeClosure([a, b, c], AD, now)!.notam.nmsId).toBe('c')
     expect(aerodromeClosure([a, b], AD, now)!.notam.nmsId).toBe('b')
+  })
+})
+
+describe('closureInWindow', () => {
+  const now = at('2026-11-10T12:00:00Z')
+  const to = now + 3 * 3_600_000
+  it('finds a closure that starts inside the window, not one after it', () => {
+    expect(closureInWindow([notam({ effective: '2026-11-10T14:00:00Z' })], AD, now, to)).toMatchObject({ state: 'soon' })
+    expect(closureInWindow([notam({ effective: '2026-11-10T16:00:00Z' })], AD, now, to)).toBeNull()
+  })
+  it('follows the schedule', () => {
+    expect(closureInWindow([notam({ schedule: 'DAILY 1400-1600' })], AD, now, to)).toMatchObject({ state: 'scheduled', untilMs: at('2026-11-10T14:00:00Z') })
+    expect(closureInWindow([notam({ schedule: 'DAILY 1800-2000' })], AD, now, to)).toBeNull()
+  })
+  it('keeps a closure whose schedule cannot be read', () => {
+    expect(closureInWindow([notam({ schedule: 'WHEN RAINING' })], AD, now, to)).toMatchObject({ state: 'scheduled', untilMs: null })
+  })
+  it('a full closure later in the window beats a restriction now', () => {
+    const ppr = notam({ nmsId: 'ppr', text: 'AD CLSD EXC FOR AMBULANCE FLIGHTS' })
+    const full = notam({ nmsId: 'full', effective: '2026-11-10T13:00:00Z' })
+    expect(closureInWindow([ppr, full], AD, now, to)!.notam.nmsId).toBe('full')
+    expect(closureInWindow([ppr], AD, now, to)).toMatchObject({ partial: true })
   })
 })

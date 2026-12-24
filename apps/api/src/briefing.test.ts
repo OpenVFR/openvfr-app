@@ -182,3 +182,12 @@ test('says the TAF ends before a departure days ahead (its day/hour fields are r
   assert.equal(b.aerodromes[0]!.tafEndsBeforeIso, '2026-11-11T15:00:00.000Z')
   assert.match(briefingText(b), /the TAF ends at 15:00Z, before then/)
 })
+
+test('warns about a destination closed when the aircraft is there, not at departure', async () => {
+  const closedFrom = (iso: string) => deps({ aerodromeNotams: icao => icao === 'ESBB'
+    ? [{ id: 'A9/26', nmsId: '9', text: 'AD CLSD', effective: iso, expires: '2026-11-20T00:00:00Z', qCode: 'QFALC', polygon: null, lat: null, lon: null, radiusNm: null } as unknown as NotamItem]
+    : [] })
+  const titles = async (iso: string) => (await buildRouteBriefing({ waypoints: route, legOverrides: [{}], aircraft, nowMs: NOW, departureMs: NOW + 5 * 3_600_000 }, closedFrom(iso))).warnings.map(w => w.title)
+  assert.ok((await titles('2026-11-11T14:00:00Z')).includes('ESBB (destination) closed by NOTAM'))
+  assert.ok(!(await titles('2026-11-11T18:00:00Z')).some(t => t.includes('closed by NOTAM')))
+})

@@ -134,12 +134,14 @@ export async function fetchNotams(
   baseUrl = '',
   signal?: AbortSignal,
   headers?: Record<string, string>,
+  /** Also return NOTAMs that start within this many hours (1-24); 0 = only those in force now. */
+  aheadH = 0,
 ): Promise<NotamResult> {
   // The API only serves real 4-letter ICAO codes (400 otherwise; it trims and upper-cases first, so do the
   // same). Some dataset aerodromes carry a longer pseudo-ICAO (e.g. ESTAGA): no request, a distinct error.
   const code = (icao ?? '').trim().toUpperCase()
   if (!/^[A-Z]{4}$/.test(code)) throw new NotamNoIcaoError(icao ?? '')
-  const url = `${baseUrl}/api/notam?icao=${encodeURIComponent(code)}&ahead=${NOTAM_AHEAD_H}`
+  const url = `${baseUrl}/api/notam?icao=${encodeURIComponent(code)}${aheadH > 0 ? `&ahead=${aheadH}` : ''}`
   // Retries transient network blips / 502-504 -- see fetchWithRetry.ts. A 503 that persists past the retries is
   // an outage: it throws NotamUnavailableError, so a list that was not loaded never reads as "no NOTAMs".
   const resp = await fetchWithRetry(url, { signal, headers })
