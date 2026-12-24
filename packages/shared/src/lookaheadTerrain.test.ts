@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { carryLookaheadTerrain } from './lookaheadTerrain'
+import { carryLookaheadTerrain, carryRouteTerrain } from './lookaheadTerrain'
 import { advancePosition } from './routeCalc'
 import { fetchTerrainProfile } from './virtualRadarCalc'
 import type { ElevationLookup } from './terrainDem'
@@ -19,7 +19,10 @@ describe('carryLookaheadTerrain', () => {
     expect(out).not.toBeNull()
     expect(out[0].distNm).toBe(0)
     expect(out[0].elevFt).toBeCloseTo(200, -1)   // the old 2 NM ground is now under the aircraft
-    expect(out[out.length - 1].distNm).toBeCloseTo(28, 1)
+    const known = out.filter((q) => !q.noData), beyond = out.filter((q) => q.noData)
+    expect(known[known.length - 1].distNm).toBeCloseTo(28, 1)
+    // the 2 NM the old samples do not reach are unknown ground, to the end of the line
+    expect(beyond.map((q) => Math.round(q.distNm))).toEqual([29, 30])
     expect(out.length).toBeGreaterThanOrEqual(28)
   })
 
@@ -100,5 +103,28 @@ describe('fetchTerrainProfile preferLookup', () => {
     const f = api()
     await fetchTerrainProfile(r, '', undefined, dem(500))
     expect(f).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('carryRouteTerrain (route ahead, with waypoints)', () => {
+  // 20 NM east, then 20 NM north; samples every NM of the first 30
+  const A = { lat: 47, lng: 11 }, B = advancePosition(A.lat, A.lng, 90, 20), C = advancePosition(B.lat, B.lng, 0, 20)
+  const horizon = (nm: number) => advancePosition(B.lat, B.lng, 0, nm - 20)
+  const prev = [A, B, horizon(30)]
+  const height = (nm: number) => 1000 + nm * 100
+
+  it('slides along the route, round the turn; what is new at the horizon is unknown', () => {
+    const start = advancePosition(A.lat, A.lng, 90, 3)
+    const out = carryRouteTerrain(prev, Array.from({ length: 31 }, (_, i) => ({ distNm: i, elevFt: height(i) })), [start, B, horizon(33)])!
+    for (const p of out.filter((q) => !q.noData)) expect(Math.abs(p.elevFt - height(p.distNm + 3))).toBeLessThan(10)
+    expect(out[0]!.distNm).toBe(0)
+    expect(out.filter((q) => q.noData).map((q) => Math.round(q.distNm))).toEqual([28, 29, 30])
+  })
+  it('a changed route, or one left behind, carries nothing', () => {
+    const pts30 = Array.from({ length: 31 }, (_, i) => ({ distNm: i, elevFt: 0 }))
+    const D = advancePosition(A.lat, A.lng, 45, 30)
+    expect(carryRouteTerrain(prev, pts30, [A, D])).toBeNull()
+    expect(carryRouteTerrain(prev, pts30, [advancePosition(A.lat, A.lng, 0, 2), B, C])).toBeNull()
+    expect(carryRouteTerrain(prev, pts30, [advancePosition(B.lat, B.lng, 0, 5), C])).toBeNull()
   })
 })

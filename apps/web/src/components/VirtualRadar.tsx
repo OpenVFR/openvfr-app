@@ -1,4 +1,5 @@
 import { useChartH } from '../utils/vrChartHeight'
+import { useOverdue } from '../hooks/useOverdue'
 import { usePersistedFlag } from '../utils/usePersistedFlag'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type ReactNode } from 'react'
 import {
@@ -31,7 +32,7 @@ import { useMsaMargins } from '../db/useSettings'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
 import { collectRoutePois, poiBaseFt } from '@open-vfr/shared/routePois'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
-import { carryLookaheadTerrain } from '@open-vfr/shared/lookaheadTerrain'
+import { carryLookaheadTerrain, carryRouteTerrain } from '@open-vfr/shared/lookaheadTerrain'
 import { plannedLineEnds } from '@open-vfr/shared/pathAhead'
 import { obstacleSymbol, polyPath, primStyle, obstacleXScale, symbolHalfWidth, MIN_FULL_HEIGHT_PX, type SymbolPrim } from '@open-vfr/shared/obstacleSymbol'
 import { effectiveHeight, obstacleTipsForMsa, limitingObstacleLabel, FT_PER_M } from '@open-vfr/shared/obstacleHeights'
@@ -40,7 +41,7 @@ import { useMefGrids } from '../hooks/useMefGrids'
 import type { LegOverride } from '../db/index'
 import { type Units, DEFAULT_UNITS, nmToDisplay, distLabel } from '../utils/units'
 import {
-  buildVirtualRadarProfile, applyTerrainToBands, projectFlightPath, DEFAULT_PERF_MODEL, computeMsaProfile, terrainAt,
+  buildVirtualRadarProfile, applyTerrainToBands, terrainGapNm, projectFlightPath, DEFAULT_PERF_MODEL, computeMsaProfile, terrainAt,
   getMsaLookup, corridorTerrainAlongRoute, raiseGroundLine, resolveTerrainGaps, legCorridorMsaFt, terrainForMsa, computeTrajectoryTicks, computeTrajectoryEndTick, computeVspeedTrajectory, trajectoryPitchDeg, projectWeatherMarks,
   type TerrainPoint, type MsaPoint, type AircraftPerfModel,
   profileLandingsNm,
@@ -74,6 +75,8 @@ const MIN_PX_PER_UNIT = 30
 // Cross-track deviation beyond which the chart badges itself as showing a
 // route the aircraft is no longer actually on — matches native's constant.
 const OFF_TRACK_BADGE_NM = 3
+/** No ground samples for this long: treated as not available (see useOverdue). */
+const TERRAIN_OVERDUE_MS = 5000
 
 // ── Chart geometry ───────────────────────────────────────────────────────────
 // The chart is plain SVG drawn from @open-vfr/shared/profileChart (the same
@@ -1070,6 +1073,9 @@ function VirtualRadar({
   }, [countriesKey])
 
   // Fetch terrain profile whenever the route changes
+  // Samples that do not come within a few seconds count as missing: the MSA then comes from the grid and the chart says so,
+  // instead of an empty sky until the request gives up.
+  const terrainMissing = useOverdue(waypoints.length >= 2 && terrainPts.length === 0, TERRAIN_OVERDUE_MS) || terrainFailed
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
   // Last route whose terrain arrived (look-ahead: carried forward while the next loads).
   const lastTerrainRef = useRef<{ wps: RouteWaypoint[]; pts: TerrainPoint[] } | null>(null)
@@ -1083,9 +1089,11 @@ function VirtualRadar({
     // Look-ahead refresh that only slid forward: keep the previous ground,
     // shifted, instead of blanking it until the new samples arrive.
     const last = lastTerrainRef.current
-    const carried = followAircraft && last ? carryLookaheadTerrain(last.wps, last.pts, waypoints) : null
+    const carried = !last ? null
+      : followAircraft ? carryLookaheadTerrain(last.wps, last.pts, waypoints)
+      : airborneEnds ? carryRouteTerrain(last.wps, last.pts, waypoints) : null
+    // A failure stands until samples arrive: resetting it here made the grid's MSA and the warning blink with every refresh.
     setTerrainPts(carried ?? [])
-    setTerrainFailed(false)
     // A flight log is sampled densely from the DEM (~0.5 NM, free per sample); the API stays
     // at 100 points if the DEM does not cover it.
     // Look-ahead asks again every few seconds: the hillshade DEM first, the
@@ -1099,8 +1107,8 @@ function VirtualRadar({
       .catch((err: unknown) => {
         if ((err as { name?: string }).name !== 'AbortError') {
           console.warn('Terrain fetch failed:', err)
-          lastTerrainRef.current = null
-          setTerrainPts([])
+          // Ground carried over from the last samples stays: it is measured, and where it ends the chart says so.
+          if (!carried) { lastTerrainRef.current = null; setTerrainPts([]) }
           setTerrainFailed(true)
         }
       })
@@ -1170,8 +1178,8 @@ function VirtualRadar({
   // Terrain the MSA is built on: the fetched samples, or, once the fetch has failed
   // (offline, no hillshade DEM), samples made from the terrain grid so the MSA is not lost.
   const msaTerrain = useMemo(
-    () => terrainForMsa(waypoints, terrainPts, mefGrids, msaMargins, terrainFailed),
-    [waypoints, terrainPts, mefGrids, msaMargins, terrainFailed],
+    () => terrainForMsa(waypoints, terrainPts, mefGrids, msaMargins, terrainMissing),
+    [waypoints, terrainPts, mefGrids, msaMargins, terrainMissing],
   )
   const msaObstacles = useMemo(
     () => profile ? obstacleTipsForMsa(profile.obstacles, profile.landmarks, (d) => terrainAt(msaTerrain.pts, d)) : undefined,
@@ -1188,6 +1196,7 @@ function VirtualRadar({
     [waypoints, mefGrids, msaMargins, msaObstacles, logMode],
   )
   const getMsa = useMemo(() => getMsaLookup(msaPts), [msaPts])
+  const terrainGap = useMemo(() => terrainGapNm(terrainPts), [terrainPts])
 
   // Trajectory tick distances (NM along route) — mirrors the map trajectory
   // line marks. computeTrajectoryTicks is the same shared function native
@@ -2169,11 +2178,16 @@ function VirtualRadar({
             {levelEditLeg == null ? 'click a leg to unlock its level' : `leg ${levelEditLeg + 1} unlocked: drag its level`}
           </span>
         )}
-        {terrainFailed && terrainPts.length === 0 && (
+        {terrainMissing && terrainPts.length === 0 && (
           <span className={`${css.offTrackBadge} ${css.wrapBadge}`} title={msaTerrain.fromGridOnly
             ? 'No elevation data could be loaded for this route. The MSA line comes from the terrain maximum grid (highest terrain per ~460 m cell, so conservative); there is no ground line and airspace limits given above ground (AGL) are drawn at their raw height.'
             : 'No elevation data could be loaded for this route. The MSA line is missing and airspace limits given above ground (AGL) are drawn at their raw height.'}>
             {msaTerrain.fromGridOnly ? '⚠ No ground line: MSA from the terrain grid, AGL limits at raw height' : '⚠ No terrain data: MSA unavailable, AGL limits at raw height'}
+          </span>
+        )}
+        {terrainGap >= 1 && (
+          <span className={`${css.offTrackBadge} ${css.wrapBadge}`} title="No elevation data for part of this route. The ground there is the terrain maximum grid's (highest terrain per ~460 m cell) or, outside it, the last known height, which can be far too low.">
+            ⚠ No terrain for {Math.round(terrainGap)} NM: ground line is a guess
           </span>
         )}
         {/* Cross-track deviation badge — same reasoning as native's identical

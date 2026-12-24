@@ -134,7 +134,7 @@ describe('gaps elsewhere', () => {
     const p = advancePosition(59.5, 17, 90, 5)
     const s = advancePosition(p.lat, p.lng, 90, 30)
     const out = carryLookaheadTerrain(prev, pts, [{ lat: p.lat, lng: p.lng }, { lat: s.lat, lng: s.lng }])!
-    expect(out.filter((q) => q.noData).map((q) => Math.round(q.distNm))).toEqual([5, 6, 7])
+    expect(out.filter((q) => q.noData).map((q) => Math.round(q.distNm))).toEqual([5, 6, 7, 26, 27, 28, 29, 30])
   })
 })
 

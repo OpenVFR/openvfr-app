@@ -23,6 +23,7 @@
  * chart is situational awareness, not proof of airspace compliance.
  */
 
+import { useOverdue } from '../hooks/useOverdue'
 import React, { useEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from 'react'
 import {
   View, Text, TouchableOpacity, StyleSheet, Image, PanResponder, ActivityIndicator, useWindowDimensions, Dimensions, Modal, Pressable, type LayoutChangeEvent,
@@ -66,7 +67,7 @@ import { legSpans, legMsaList, legBelowMsa, dragShownFt, withLegLevel, altAtY, u
 import { collectRoutePois, poiBaseFt } from '@open-vfr/shared/routePois'
 import { obstacleSymbol, batchSymbolPaths, obstacleXScale, symbolHalfWidth } from '@open-vfr/shared/obstacleSymbol'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
-import { carryLookaheadTerrain } from '@open-vfr/shared/lookaheadTerrain'
+import { carryLookaheadTerrain, carryRouteTerrain } from '@open-vfr/shared/lookaheadTerrain'
 import { plannedLineEnds } from '@open-vfr/shared/pathAhead'
 import { effectiveHeight, obstacleTipsForMsa, limitingObstacleLabel, FT_PER_M } from '@open-vfr/shared/obstacleHeights'
 import { useMefGrids } from '../hooks/useMefGrids'
@@ -304,6 +305,8 @@ const WIND_EDGE_MARGIN_PX = 22
 // Cross-track deviation beyond which the chart badges itself as showing a
 // route the aircraft is no longer actually on (see crossTrackNm prop doc).
 const OFF_TRACK_BADGE_NM = 3
+/** No ground samples for this long: treated as not available (see useOverdue). */
+const TERRAIN_OVERDUE_MS = 5000
 
 // Obstacle icon PNGs — same assets as the map (native/assets/poi_icons/)
 const OBSTACLE_ICONS: Record<string, ReturnType<typeof require>> = {
@@ -1463,6 +1466,9 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   }, [dataTick])
 
   // Fetch terrain profile whenever the route changes
+  // Samples that do not come within a few seconds count as missing: the MSA then comes from the grid and the chart says so,
+  // instead of an empty sky until the request gives up.
+  const terrainMissing = useOverdue(waypoints.length >= 2 && terrainPts.length === 0, TERRAIN_OVERDUE_MS) || terrainFailed
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
   // Last route whose terrain arrived (look-ahead: carried forward while the next loads).
   const lastTerrainRef = useRef<{ wps: RouteWaypoint[]; pts: TerrainPoint[] } | null>(null)
@@ -1477,9 +1483,11 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     // shifted, instead of blanking it until the new samples arrive (on a slow
     // link the next refresh used to come first, so no ground showed at all).
     const last = lastTerrainRef.current
-    const carried = followAircraft && last ? carryLookaheadTerrain(last.wps, last.pts, waypoints) : null
+    const carried = !last ? null
+      : followAircraft ? carryLookaheadTerrain(last.wps, last.pts, waypoints)
+      : airborneEnds ? carryRouteTerrain(last.wps, last.pts, waypoints) : null
+    // A failure stands until samples arrive: resetting it here made the grid's MSA and the warning blink with every refresh.
     setTerrainPts(carried ?? [])
-    setTerrainFailed(false)
     // API_BASE, not TILE_BASE -- /api/elevation/ is proxied by the api
     // server's nginx, a different host from TILE_BASE (which in production
     // points at the object-storage tile bucket domain). Using
@@ -1498,8 +1506,8 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       .catch((err: unknown) => {
         if ((err as { name?: string }).name !== 'AbortError') {
           console.warn('[VerticalProfile] terrain fetch failed:', err)
-          lastTerrainRef.current = null
-          setTerrainPts([])
+          // Ground carried over from the last samples stays: it is measured, and where it ends the chart says so.
+          if (!carried) { lastTerrainRef.current = null; setTerrainPts([]) }
           setTerrainFailed(true)
         }
       })
@@ -1537,8 +1545,8 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // Terrain the MSA is built on: the fetched samples, or, once the fetch has failed
   // (offline, no hillshade DEM), samples made from the terrain grid so the MSA is not lost.
   const msaTerrain = useMemo(
-    () => terrainForMsa(waypoints, terrainPts, mefGrids, msaMargins, terrainFailed),
-    [waypoints, terrainPts, mefGrids, msaMargins, terrainFailed],
+    () => terrainForMsa(waypoints, terrainPts, mefGrids, msaMargins, terrainMissing),
+    [waypoints, terrainPts, mefGrids, msaMargins, terrainMissing],
   )
   const msaObstacles = useMemo(
     () => profile ? obstacleTipsForMsa(profile.obstacles, profile.landmarks, (d) => terrainAt(msaTerrain.pts, d)) : undefined,
@@ -2483,7 +2491,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // Until the terrain, airspace and obstacle data are all in, show a placeholder instead of an empty
   // black panel, and build the chart once instead of piece by piece as each file arrives.
   // Only before the first chart: a later route edit refetches terrain, and the chart stays up meanwhile.
-  const terrainPending = terrainPts.length === 0 && !terrainFailed
+  const terrainPending = terrainPts.length === 0 && !terrainMissing
   if (profile && !terrainPending && landmarksSettled) chartShownOnceRef.current = true
   if (!logMode && !chartShownOnceRef.current && waypoints.length >= 2 && (!profile || terrainPending || !landmarksSettled)) {
     return (
@@ -2630,7 +2638,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
               {/* No terrain at all (offline without the hillshade download, or
                   the elevation API down): say so, since the missing ground
                   line also means no MSA and AGL airspace bands at raw height. */}
-              {terrainFailed && terrainPts.length === 0 && (
+              {terrainMissing && terrainPts.length === 0 && (
                 // maxWidth: wraps on narrow screens instead of running off the chart.
                 <View style={[styles.offTrackBadge, { top: MARGIN_T + 14 + (crossTrackNm != null && Math.abs(crossTrackNm) > OFF_TRACK_BADGE_NM ? 18 : 0), maxWidth: Math.max(120, chartW - MARGIN_L - MARGIN_R - 4) }]} pointerEvents="none">
                   <Text style={styles.offTrackTxt}>
