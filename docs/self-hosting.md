@@ -101,7 +101,9 @@ the UI then just has no history and requested runs stay queued.
   job for that country, finish them as above. Job ids (see
   `apps/api/src/pipeline.ts`): `ofmx` (airspace, aerodromes, navaids,
   waypoints, runways, runway thresholds), `obstacles`, `landmarks`, `water`
-  (also rebuilds the lakes file), `aeroways`, `landuse`, `basemap` (refreshes of a ready country) and `build`
+  (also rebuilds the lakes file), `aeroways`, `landuse`, `basemap`,
+  `hillshade`, `terrain` (`<cc>-terrain.pmtiles`; its first run publishes it), `mef` (the terrain
+  maximum grid) (refreshes of a ready country) and `build`
   (first build of an enabled country without data).
 - At most one `queued`/`running` row per (job, country) is allowed (unique
   index): a scheduled run that cannot insert its row should skip that

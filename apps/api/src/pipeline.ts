@@ -39,8 +39,14 @@ export const PIPELINE_JOBS = {
   basemap:      { label: 'Basemap',                   when: 'ready' },
   // Terrain relief archive; not scheduled (terrain does not change), a manual refresh after the served countries changed.
   hillshade:    { label: 'Hillshade',                 when: 'ready' },
+  // The terrain archive (real heights + relief) that replaces the hillshade one in apps that know it: its first run publishes it.
+  terrain:      { label: 'Terrain (heights, relief, 3D)', when: 'ready',
+    confirm: 'Every app that knows this file uses it as soon as it is published, on the web and on phones. Publish it only after the app update with the matching relief strength is out: an older app shows almost no relief from it. Phones with stored terrain download it again.' },
+  // Highest terrain per cell, for the MSA. Read by every released app.
+  mef:          { label: 'MSA grid (highest terrain)', when: 'ready',
+    confirm: 'The new grid reaches all pilots at once and changes minimum safe altitudes. A grid that is lower than the published one is refused.' },
   build:        { label: 'Full build',                when: 'pending' },
-} as const satisfies Record<string, { label: string; when: 'ready' | 'pending'; countries?: readonly string[] }>
+} as const satisfies Record<string, { label: string; when: 'ready' | 'pending'; countries?: readonly string[]; confirm?: string }>
 
 export type PipelineJob = keyof typeof PIPELINE_JOBS
 
@@ -53,6 +59,13 @@ export function jobAppliesTo(job: PipelineJob, cc: string): boolean {
 export function isPipelineJob(v: unknown): v is PipelineJob {
   return typeof v === 'string' && Object.hasOwn(PIPELINE_JOBS, v)
 }
+
+/** The older relief archive's own name: countryArchiveFile('hillshade') is the terrain archive once that is published. */
+function hillshadeFile(cc: string): string {
+  const next = `${ARCHIVE_TWIN_PREFIX}${cc}-hillshade.pmtiles`
+  return getCachedTileManifest()?.files?.[next] ? next : `${cc}-hillshade.pmtiles`
+}
+const terrainFile = (cc: string): string => `${cc}-terrain.pmtiles`
 
 /**
  * Every per-country dataset: its data_loads name, file, and the job that
@@ -74,7 +87,9 @@ const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | n
   { id: 'aeroways',          file: cc => countryDatasetFile(cc, 'aeroways'),         job: 'aeroways' },
   { id: 'landuse',           file: cc => countryArchiveFile(cc, 'landuse'),          job: 'landuse', archive: 'landuse' },
   { id: 'basemap',           file: cc => countryArchiveFile(cc, 'basemap'),          job: 'basemap', archive: 'basemap' },
-  { id: 'hillshade',         file: cc => countryArchiveFile(cc, 'hillshade'),        job: 'hillshade', archive: 'hillshade' },
+  { id: 'hillshade',         file: hillshadeFile,                                    job: 'hillshade', archive: 'hillshade' },
+  { id: 'terrain',           file: terrainFile,                                      job: 'terrain' },
+  { id: 'mef',               file: countryMefFile,                                   job: 'mef' },
   { id: 'contours',          file: cc => countryArchiveFile(cc, 'contours'),         job: null, archive: 'contours' },
 ]
 
@@ -204,14 +219,15 @@ interface RunRow {
  * Exported for tests.
  */
 export function expectedTileFiles(cc: string, listed: ReadonlySet<string>): string[] {
-  const out = DATASETS.map(d => d.file(cc))
+  // Terrain is published per country on purpose, and one day replaces hillshade: each is expected where it is listed, and
+  // hillshade as long as there is no terrain.
+  const optional = (id: string) => (id === 'terrain' ? !listed.has(terrainFile(cc)) : id === 'hillshade' && listed.has(terrainFile(cc)) && !listed.has(hillshadeFile(cc)))
+  const out = DATASETS.filter(d => !optional(d.id)).map(d => d.file(cc))
   for (const d of DATASETS) {
     const plain = d.archive ? `${cc}-${d.archive}.pmtiles` : null
     if (plain && d.file(cc) !== plain && listed.has(plain)) out.push(plain)
   }
-  // Files with no data_loads row and no refresh job: the grid maximum elevation file is built once with the
-  // country (prepare-tiles) and listed as required by cron_backfill, so it is expected, not "unexpected".
-  return [...out, countryMefFile(cc), ...countryCuratedFiles(cc)]
+  return [...out, ...countryCuratedFiles(cc)]
 }
 
 /** Everything the admin UI shows for one country. */
@@ -253,6 +269,8 @@ export async function countryPipelineDetail(cc: string, registry: { enabled: boo
       const last = latestBy.get(id)
       return {
         id, label: def.label,
+        // Shown before the run is queued (admin UI), for jobs whose result reaches pilots in a way worth a second look.
+        confirm: 'confirm' in def ? def.confirm : null,
         // Same rule as POST .../jobs: refreshes need built data, a build needs an enabled country without it.
         allowed: registry.enabled && jobAppliesTo(id, cc) && (def.when === 'ready' ? registry.ready : !registry.ready),
         last: last ? run(last) : null,
