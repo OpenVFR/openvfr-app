@@ -84,7 +84,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { gunzipSync } from 'node:zlib'
+import { readNmsFeatures } from './nmsFeatureStream.js'
 import { notamInRegions, regionScope, type RegionScopeInput } from '@open-vfr/shared/notamRegionScope'
 import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
 import { notamTextGeometry } from '@open-vfr/shared/notamTextGeometry'
@@ -734,17 +734,51 @@ async function pollOnce(): Promise<void> {
   try { await pollOnceUnguarded() } finally { _pollRunning = false }
 }
 
+// Full loads are capped by the FAA at one per 24 h. Each attempt is written to disk BEFORE the request, so a process that
+// dies during the load (or restarts for any reason) waits longer each time instead of asking again at every start.
+const FULL_LOAD_FILE = `${NMS_CACHE_FILE}.full-load.json`
+const FULL_LOAD_WAIT_MS = [0, 10 * 60_000, 60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000]
+let _fullLoad = { attempts: 0, at: 0 }   // unsuccessful attempts since the last good full load
+let _fullLoadRead = false
+
+function fullLoadState(): typeof _fullLoad {
+  if (!_fullLoadRead) {
+    _fullLoadRead = true
+    try {
+      const f = JSON.parse(readFileSync(FULL_LOAD_FILE, 'utf8')) as Partial<typeof _fullLoad>
+      if (Number.isFinite(f.attempts) && Number.isFinite(f.at)) _fullLoad = { attempts: f.attempts!, at: f.at! }
+    } catch { /* none yet */ }
+  }
+  return _fullLoad
+}
+
+function setFullLoadState(next: typeof _fullLoad): void {
+  _fullLoad = next
+  try {
+    mkdirSync(dirname(FULL_LOAD_FILE), { recursive: true })
+    writeFileSync(FULL_LOAD_FILE, JSON.stringify(next))
+  } catch (e) { console.warn('[notam] Failed to persist full-load state:', (e as Error).message) }
+}
+
+/** When the next full load may start (ms). */
+function fullLoadAllowedAt(): number {
+  const { attempts, at } = fullLoadState()
+  return at + FULL_LOAD_WAIT_MS[Math.min(attempts, FULL_LOAD_WAIT_MS.length - 1)]!
+}
+
 async function pollOnceUnguarded(): Promise<void> {
   if (!notamConfig.available) return
 
   // An old cursor is only ignored here, not cleared: until the full load succeeds the list stays marked 'stale'.
   const cursor = _lastPollAt && Date.now() - Date.parse(_lastPollAt) < MAX_DELTA_AGE_MS ? _lastPollAt : null
   const wasBootstrap = !cursor
+  if (wasBootstrap && Date.now() < fullLoadAllowedAt()) return
   if (_lastPollAt && !cursor) console.warn(`[notam] Last successful poll ${_lastPollAt} is too old for a delta -- loading everything`)
   const pollStartedAt = new Date().toISOString()
   try {
     const token = await getNmsToken()
     const params = new URLSearchParams({ classification: 'INTERNATIONAL' })
+    if (wasBootstrap) setFullLoadState({ attempts: fullLoadState().attempts + 1, at: Date.now() })
     // A little before the last poll's start: this clock is not NMS's, and a record updated just before that
     // poll but stored just after would be skipped for good. Records are keyed by id, so re-reading is harmless.
     if (cursor) params.set('lastUpdatedDate', new Date(Date.parse(cursor) - 2 * 60_000).toISOString())
@@ -761,26 +795,17 @@ async function pollOnceUnguarded(): Promise<void> {
       return
     }
 
-    // Small/filtered queries return inline JSON: {"status":...,"data":{"geojson":[...]}}.
-    // Large/unfiltered ones (like our classification-only bootstrap query)
-    // 307-redirect to /v1/content/{token}, which serves a raw gzip file with
-    // NO Content-Encoding header (just Content-Disposition: attachment;
-    // filename=...gz) -- fetch's automatic decompression never triggers, so
-    // we must sniff the gzip magic bytes and decompress manually. That
-    // content is ALSO a bare JSON array of features, not the {status,data}
-    // envelope the inline responses use -- both must be handled here.
-    const buf = Buffer.from(await resp.arrayBuffer())
-    const isGzip = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b
-    const text = isGzip ? gunzipSync(buf).toString('utf8') : buf.toString('utf8')
-    const parsed = JSON.parse(text) as NmsGeoJsonFeature[] | NmsNotamsResponse
-    const features = Array.isArray(parsed) ? parsed : (parsed.data?.geojson ?? [])
+    // Read record by record: a full load does not fit in memory as a whole (see nmsFeatureStream.ts).
     let kept = 0
     // A full load is collected apart and then replaces the old entries: NOTAMs cancelled during the gap are simply
     // absent from it, and would otherwise stay in the cache as if in force.
     const target = wasBootstrap ? new Map<string, Map<string, NmsNotam>>() : _cache
-    for (const feature of features) {
+    const fresh: Array<NmsNotam & { id: string; icaoLocation: string }> = []
+    // A delta is collected first too, so an answer that breaks off halfway changes nothing.
+    const received = await readNmsFeatures(Buffer.from(await resp.arrayBuffer()), (f) => {
+      const feature = f as NmsGeoJsonFeature
       const n = feature.properties?.coreNOTAMData?.notam
-      if (!n?.icaoLocation || !n.id) continue
+      if (!n?.icaoLocation || !n.id) return
 
       // Attach the sibling feature.geometry here -- it lives one level up
       // from properties.coreNOTAMData.notam in the raw response, so this is
@@ -791,8 +816,11 @@ async function pollOnceUnguarded(): Promise<void> {
       // below since its geometry test needs it.
       n.geometry = feature.geometry ?? null
 
-      if (!inIngestScope(n)) continue
+      if (!inIngestScope(n)) return
 
+      fresh.push(Object.assign(n, { id: n.id, icaoLocation: n.icaoLocation }))
+    })
+    for (const n of fresh) {
       // Keyed by the location the NOTAM is filed under (an aerodrome or a
       // FIR). On a delta, a record moved to another location by an update is
       // dropped from its old key so it never shows twice (skipped on
@@ -809,7 +837,7 @@ async function pollOnceUnguarded(): Promise<void> {
     }
     if (wasBootstrap) {
       // Europe is never without NOTAMs: an empty full load is a fault upstream, not "none in force".
-      if (kept === 0) throw new Error(`full load had no usable NOTAMs (${features.length} received)`)
+      if (kept === 0) throw new Error(`full load had no usable NOTAMs (${received} received)`)
       for (const key of [..._cache.keys()]) if (key !== MILITARY_EU_KEY) _cache.delete(key)
       for (const [key, byId] of target) _cache.set(key, byId)
     }
@@ -817,15 +845,17 @@ async function pollOnceUnguarded(): Promise<void> {
     const pruned = pruneCache()
     warmGeometry()
     _lastPollAt = pollStartedAt
+    if (wasBootstrap) setFullLoadState({ attempts: 0, at: 0 })
     // The cursor must be persisted even when nothing changed, but a full
     // rewrite of the Europe-wide file every 3 min is wasteful: write when
     // entries changed, else at most every CURSOR_SAVE_MS.
     if (kept > 0 || pruned > 0 || Date.now() - _lastSavedAt > CURSOR_SAVE_MS) saveCacheToDisk()
-    console.log(`[notam] NMS poll OK (${wasBootstrap ? 'bootstrap' : 'delta'}): ${features.length} received, ${kept} kept (supported regions)`)
+    console.log(`[notam] NMS poll OK (${wasBootstrap ? 'bootstrap' : 'delta'}): ${received} received, ${kept} kept (supported regions)`)
   } catch (e) {
     // Do not advance _lastPollAt on failure — next cycle retries the same
     // (or wider) window rather than silently skipping missed updates.
     console.warn('[notam] NMS poll failed:', (e as Error).message)
+    if (wasBootstrap && fullLoadAllowedAt() > Date.now()) console.warn(`[notam] Next full load not before ${new Date(fullLoadAllowedAt()).toISOString()}`)
   }
 }
 
@@ -881,22 +911,15 @@ async function pollMilitaryOnceUnguarded(): Promise<void> {
       return
     }
 
-    // Same inline-JSON-vs-redirected-gzip handling as pollOnce() -- see its
-    // own comment for why both shapes must be handled.
-    const buf = Buffer.from(await resp.arrayBuffer())
-    const isGzip = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b
-    const text = isGzip ? gunzipSync(buf).toString('utf8') : buf.toString('utf8')
-    const parsed = JSON.parse(text) as NmsGeoJsonFeature[] | NmsNotamsResponse
-    const features = Array.isArray(parsed) ? parsed : (parsed.data?.geojson ?? [])
-
     const byId = new Map<string, NmsNotam>()
-    for (const feature of features) {
+    const received = await readNmsFeatures(Buffer.from(await resp.arrayBuffer()), (f) => {
+      const feature = f as NmsGeoJsonFeature
       const n = feature.properties?.coreNOTAMData?.notam
-      if (!n?.icaoLocation || !n.id) continue
+      if (!n?.icaoLocation || !n.id) return
       n.geometry = feature.geometry ?? null
-      if (!inIngestScope(n)) continue
+      if (!inIngestScope(n)) return
       byId.set(n.id, n)
-    }
+    })
 
     // Wholesale replace, not merge -- see this function's own header for why.
     if (byId.size > 0) _cache.set(MILITARY_EU_KEY, byId)
@@ -908,7 +931,7 @@ async function pollMilitaryOnceUnguarded(): Promise<void> {
     pruneCache()
     warmGeometry()
     saveCacheToDisk()
-    console.log(`[notam] NMS MILITARY poll OK: ${features.length} received worldwide, ${byId.size} kept (supported regions)`)
+    console.log(`[notam] NMS MILITARY poll OK: ${received} received worldwide, ${byId.size} kept (supported regions)`)
   } catch (e) {
     console.warn('[notam] NMS MILITARY poll failed:', (e as Error).message)
   }
@@ -967,6 +990,8 @@ export const _cacheTesting = {
   reset: () => { _cache.clear(); _lastMilitaryPullAt = null; _lastPollAt = null },
   setLastPoll: (iso: string | null) => { _lastPollAt = iso },
   poll: () => pollOnce(),
+  setFullLoad: (attempts: number, at: number) => setFullLoadState({ attempts, at }),
+  rereadFullLoad: () => { _fullLoadRead = false; _fullLoad = { attempts: 0, at: 0 } },
   file: NMS_CACHE_FILE,
 }
 

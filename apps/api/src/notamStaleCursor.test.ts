@@ -21,7 +21,7 @@ let asked: URL[] = []
 let reply: unknown[] = []
 
 beforeEach(() => {
-  c.reset(); asked = []; reply = []
+  c.reset(); c.setFullLoad(0, 0); asked = []; reply = []
   globalThis.fetch = (async (input: string | URL) => {
     const url = new URL(String(input))
     if (!url.pathname.endsWith('/v1/notams')) return Response.json({ access_token: 't', expires_in: 1799 })
@@ -53,4 +53,18 @@ test('an empty full load is a fault: the old list stays, marked stale', async ()
   c.setLastPoll(iso(-30 * H)); reply = []; await c.poll()
   assert.match(ids(), /TEXT A1/)
   assert.equal(notamReadiness(), 'stale')
+})
+
+test('a full load that failed is not asked for again at once, also after a restart; the wait grows', async () => {
+  c.setLastPoll(iso(-30 * H)); reply = []
+  await c.poll(); await c.poll()
+  assert.equal(asked.length, 1)
+  c.rereadFullLoad(); await c.poll()                         // restart: state comes from disk
+  assert.equal(asked.length, 1)
+  c.setFullLoad(1, Date.now() - 11 * 60_000); await c.poll()
+  assert.equal(asked.length, 2)
+  c.setFullLoad(2, Date.now() - 11 * 60_000); await c.poll()  // second failure: an hour
+  assert.equal(asked.length, 2)
+  c.setFullLoad(9, Date.now() - 25 * H); reply = [feature('A3')]; await c.poll()
+  assert.equal(notamReadiness(), 'ok')
 })
