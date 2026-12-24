@@ -10,6 +10,8 @@ import { fmtUtcClock } from './notamValidity'
 const HOUR_MS = 3_600_000
 /** Checked before and after each time: flights leave late and arrive early. */
 export const NOTAM_MARGIN_MS = HOUR_MS
+/** Checked after the planned arrival at the destination: a late departure moves the whole flight. */
+export const ARRIVAL_MARGIN_MS = 2 * HOUR_MS
 /** The alternate is needed from the planned arrival on, for this long. */
 export const ALTERNATE_HOLD_MS = 2 * HOUR_MS
 
@@ -20,7 +22,7 @@ export function isPlannedAhead(takeoffMs: number | null | undefined, nowMs: numb
 
 /** The flight with its margin, from its times over each point (routeEtasMs). */
 export function flightWindow(etaMs: readonly number[]): NotamWindow {
-  return { fromMs: etaMs[0]! - NOTAM_MARGIN_MS, toMs: etaMs[etaMs.length - 1]! + NOTAM_MARGIN_MS }
+  return { fromMs: etaMs[0]! - NOTAM_MARGIN_MS, toMs: etaMs[etaMs.length - 1]! + ARRIVAL_MARGIN_MS }
 }
 
 /**
@@ -30,7 +32,7 @@ export function flightWindow(etaMs: readonly number[]): NotamWindow {
 export function flightFetchWindow(etaMs: readonly number[]): NotamWindow {
   return {
     fromMs: Math.floor((etaMs[0]! - NOTAM_MARGIN_MS) / HOUR_MS) * HOUR_MS,
-    toMs: Math.ceil((etaMs[etaMs.length - 1]! + ALTERNATE_HOLD_MS) / HOUR_MS) * HOUR_MS,
+    toMs: Math.ceil((etaMs[etaMs.length - 1]! + Math.max(ARRIVAL_MARGIN_MS, ALTERNATE_HOLD_MS)) / HOUR_MS) * HOUR_MS,
   }
 }
 
@@ -56,7 +58,7 @@ export function fmtUtcDay(ms: number): string {
 /** The line on the pre-flight card: which time the NOTAMs were checked for. */
 export function notamPeriodText(planned: NotamWindow | null, takeoffMs: number | null | undefined, nowMs: number = Date.now()): string {
   if (!planned) {
-    return `NOTAMs checked from now to ${fmtUtcClock(nowMs + NOTAM_MAP_HORIZON_MS)}: ${takeoffMs != null ? 'your takeoff time has passed' : 'no takeoff time is set'}.`
+    return `NOTAMs checked from now to ${fmtUtcClock(nowMs + NOTAM_MAP_HORIZON_MS)}: ${takeoffMs != null ? 'your takeoff time has passed' : 'no takeoff time is set'}. Set a takeoff time to check a later flight.`
   }
   const { fromMs, toMs } = planned
   const sameDay = fmtUtcDay(fromMs) === fmtUtcDay(toMs)

@@ -8,7 +8,7 @@
  */
 import type { NotamItem, NotamWindow } from './fetchNotam'
 import { fetchAerodromeNotamsState } from './notamAvailability'
-import { ALTERNATE_HOLD_MS, NOTAM_MARGIN_MS, periodKey, periodWindow } from './notamPeriod'
+import { ALTERNATE_HOLD_MS, ARRIVAL_MARGIN_MS, NOTAM_MARGIN_MS, periodKey, periodWindow } from './notamPeriod'
 import { distanceNm, landingPoints } from './routeCalc'
 import { STOP_GROUND_MIN } from './routeEtas'
 import type { RouteWaypoint } from './types'
@@ -72,7 +72,7 @@ export function closurePoints(
 export function timeAtPoint(role: ClosureRole, atMs: number): NotamWindow {
   if (role === 'alternate') return { fromMs: atMs, toMs: atMs + ALTERNATE_HOLD_MS }
   const stay = role === 'fuel stop' ? STOP_GROUND_MIN * 60_000 : 0
-  return { fromMs: atMs - NOTAM_MARGIN_MS, toMs: atMs + stay + NOTAM_MARGIN_MS }
+  return { fromMs: atMs - NOTAM_MARGIN_MS, toMs: atMs + stay + (role === 'destination' ? ARRIVAL_MARGIN_MS : NOTAM_MARGIN_MS) }
 }
 
 /**

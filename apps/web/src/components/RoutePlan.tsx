@@ -1,4 +1,4 @@
-import { parseDecimal } from '@open-vfr/shared/parseDecimal'
+import { localTimeNote, parseUtcInput, utcInputValue } from '../utils/utcInput'
 import { Fragment, useState, useRef, useEffect, useContext } from 'react'
 import { bearingDeg, magneticBearingDeg, distanceNm, type RouteWaypoint } from '../utils/routeCalc'
 import type { LegOverride } from '../db/index'
@@ -291,12 +291,6 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
   }
 
   // Format a Date as a local datetime-local input value (YYYY-MM-DDTHH:MM).
-  function toInputValue(d: Date | null): string {
-    if (!d) return ''
-    const pad = (n: number) => String(n).padStart(2, '0')
-    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
-  }
-
   // Format a Date as UTC time string for display (e.g. "14:32Z").
   function fmtUtc(d: Date): string {
     return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`
@@ -471,16 +465,17 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
           type="datetime-local"
           title="Planned departure date and time, UTC"
           aria-label="Planned departure, UTC"
-          value={toInputValue(takeoffTime)}
+          value={utcInputValue(takeoffTime)}
           onChange={e => {
-            const val = e.target.value
-            // The field has no time zone of its own: read as UTC, like every other time in the app and on native.
-            setTakeoffTime(val ? new Date(`${val}Z`) : null)
+            setTakeoffTime(parseUtcInput(e.target.value))
           }}
         />
         {takeoffTime && (
           <button className={css.depClear} title="Clear departure time" onClick={() => setTakeoffTime(null)}><IconX size={14} aria-hidden="true" /></button>
         )}
+      </div>
+      <div className={css.depLocal} title="Departure is entered in UTC; local is this device's time zone">
+        Time in UTC{takeoffTime && ` · ${localTimeNote(takeoffTime)}`}
       </div>
       {/* ── Global Wind ──────────────────────────────────────────────── */}
       <div className={css.depRow}>

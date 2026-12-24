@@ -4,6 +4,7 @@
  * as text to check and copy, and what is still missing. Nothing is sent from
  * here: the text is filed with the ATS service you use.
  */
+import { parseUtcInput, utcInputValue } from '../utils/utcInput'
 import { useEffect, useMemo, useState } from 'react'
 import { useModalFocus } from '../hooks/useModalFocus'
 import { createPortal } from 'react-dom'
@@ -27,7 +28,6 @@ function loadDefaults(): Partial<FplDefaults> {
 }
 
 /** A local date and time input value for a Date, shown in UTC. */
-const utcInput = (d: Date) => d.toISOString().slice(0, 16)
 
 export default function FlightPlanDialog({ waypoints, legOverrides, aircraft: aircraftProp, legWinds, takeoffTime, alternateIcao, accountName, returnFocusTo, onClose }: {
   waypoints: RouteWaypoint[]
@@ -161,8 +161,8 @@ export default function FlightPlanDialog({ waypoints, legOverrides, aircraft: ai
             </select>
           </label>
           <label className={css.lbl}>Off-block time (UTC)
-            <input className={css.inp} type="datetime-local" value={eobtOk ? utcInput(flight.eobt) : ''}
-              onChange={e => { const d = new Date(`${e.target.value}:00Z`); if (!Number.isNaN(d.getTime())) set('eobt', d) }} />
+            <input className={css.inp} type="datetime-local" value={eobtOk ? utcInputValue(flight.eobt) : ''}
+              onChange={e => { const d = parseUtcInput(e.target.value); if (d) set('eobt', d) }} />
           </label>
           <label className={css.lbl}>Alternate (ICAO)
             <input className={css.inp} value={flight.alternate ?? ''} placeholder="ESSA" maxLength={4}

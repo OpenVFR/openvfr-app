@@ -264,7 +264,7 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
       for (const [k2, t] of own.surfaceTempsC) temps.set(k2, t)
     }
     // NOTAMs in force around the time the aircraft is there (an hour either side).
-    // (Two hours for the closure check, which includes the ground time at a fuel stop; the list below keeps one.)
+    // (Two hours for the closure check, which looks further after a landing; the list below keeps one.)
     const filed = deps.aerodromeNotams(s.icao, { ms: atMs, windowMs: 2 * HOUR_MS })
     // Missing NOTAM data is already in the limits.
     if (notamState.available) {
@@ -442,12 +442,13 @@ export async function buildRouteBriefing(
   const enRoute = await enRouteStations(run, etaMs, total, aerodromesFc, stopIcaos, weatherOf)
   const { profile, msaPts, legs, spans, terrainSource, demPts, grids } = await terrainAndLegs(run, margins, demP, gridsP, airspaceFc, obstaclesFc, landmarksFc)
 
+  const flight = flightWindow(etaMs)
   const warnings = computeWarnings(
     profile, msaPts, aircraft, waypoints, legOverrides, undefined, terrainSource !== 'dem', legWinds, margins,
     {
       terrainPts: demPts, airspaceLevels: input.airspaceLevels,
-      // Restricted areas created by NOTAM: those in force at some moment of the flight (an hour either side).
-      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (depMs + arrivalMs) / 2, windowMs: (arrivalMs - depMs) / 2 + HOUR_MS }), airspace: airspaceFc, nowMs: depMs, notamWindow: flightWindow(etaMs), closures,
+      // Restricted areas created by NOTAM: those in force at some moment of the flight, with its margins.
+      aerodromes: aerodromesFc, notams: deps.regionalNotams({ ms: (flight.fromMs + flight.toMs) / 2, windowMs: (flight.toMs - flight.fromMs) / 2 }), airspace: airspaceFc, nowMs: depMs, notamWindow: flight, closures,
       surfaceWinds: winds, surfaceTempsC: temps,
       mefGrids: grids, lakes: lakesFc,
     },

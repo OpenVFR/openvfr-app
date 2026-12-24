@@ -61,7 +61,7 @@ describe('closureChecks with planned times', () => {
   it('checks each use of an aerodrome at its own time', () => {
     const c = closureChecks([A, B, A], { icao: 'ESCC', lat: 59, lng: 15 }, { ESAA: [], ESBB: [], ESCC: null }, [NOW, NOW + H, NOW + 6 * H])
     expect(c.map(x => [x.icao, x.roles[0], (x.window!.fromMs - NOW) / H, (x.window!.toMs - NOW) / H])).toEqual([
-      ['ESAA', 'departure', -1, 1], ['ESAA', 'destination', 5, 7], ['ESCC', 'alternate', 6, 8]])
+      ['ESAA', 'departure', -1, 1], ['ESAA', 'destination', 5, 8], ['ESCC', 'alternate', 6, 8]])
     expect(c[2]!.notams).toBeNull()
     expect(c[1]!.focusNm).toBeCloseTo(120, 0)
   })

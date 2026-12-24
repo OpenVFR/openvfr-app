@@ -64,7 +64,9 @@ back to global or forecast wind.
 ## Takeoff time, wind and alternate
 
 - **Departure:** set a planned takeoff date and time (UTC). Wind forecasts
-  and ETAs use it. If you leave it blank, "now" is used.
+  and ETAs use it, and the pre-flight check looks at the NOTAMs for that
+  flight. The web app shows the same moment in local time below it. If you
+  leave it blank, "now" is used.
 - **Wind (WND):** leave blank to use the forecast per leg, or enter one
   direction and speed for all legs. A per-leg wind still wins. A refresh
   button re-fetches the forecast.
@@ -114,8 +116,9 @@ MSA in red in the route table:
   warning. Aerodromes without an ICAO code have no NOTAMs to check.
 - **Time the NOTAMs are checked for:** with a takeoff time set and still
   ahead, each aerodrome is checked from an hour before to an hour after you
-  are due there, the alternate for two hours from your arrival, and
-  restricted areas for the whole flight with an hour either side. Without a
+  are due there (the destination to two hours after), the alternate for two
+  hours from your arrival, and restricted areas from an hour before takeoff
+  to two hours after your arrival. Without a
   takeoff time, or once it has passed, the check looks from now to 3 hours
   ahead. The card names the period. New NOTAMs can be issued after you plan:
   check again before departure. You need to be signed in; NOTAMs that could

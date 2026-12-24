@@ -298,6 +298,14 @@
   color-scheme: dark;
 }
 
+/* Under the departure field: its time zone and the local time (no room beside it) */
+.depLocal {
+  padding: 0 10px 5px;
+  color: var(--text-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .depClear {
   background: none;
   border: none;

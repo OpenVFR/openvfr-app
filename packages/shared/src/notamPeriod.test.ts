@@ -20,9 +20,9 @@ describe('period', () => {
     expect(flightFetchWindow([DEP + 60_000, at('2026-12-25T11:25:00Z')])).toEqual(w)
   })
   it('words the period', () => {
-    expect(notamPeriodText(flightWindow([DEP, at('2026-12-25T11:30:00Z')]), DEP, NOW)).toMatch(/^NOTAMs checked for Fri 25 Dec 09:00Z to 12:30Z, .*check again before departure/)
-    expect(notamPeriodText(flightWindow([DEP, at('2026-12-25T23:30:00Z')]), DEP, NOW)).toContain('to Sat 26 Dec 00:30Z')
-    expect(notamPeriodText(null, null, NOW)).toBe('NOTAMs checked from now to 17:00Z: no takeoff time is set.')
+    expect(notamPeriodText(flightWindow([DEP, at('2026-12-25T11:30:00Z')]), DEP, NOW)).toMatch(/^NOTAMs checked for Fri 25 Dec 09:00Z to 13:30Z, .*check again before departure/)
+    expect(notamPeriodText(flightWindow([DEP, at('2026-12-25T23:30:00Z')]), DEP, NOW)).toContain('to Sat 26 Dec 01:30Z')
+    expect(notamPeriodText(null, null, NOW)).toBe('NOTAMs checked from now to 17:00Z: no takeoff time is set. Set a takeoff time to check a later flight.')
     expect(notamPeriodText(null, NOW - 1, NOW)).toContain('has passed')
   })
   it('moves the takeoff day, never before today', () => {
