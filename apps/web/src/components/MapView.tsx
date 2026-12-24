@@ -1505,9 +1505,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
+    let pushed = -1
     const push = () => {
       const src = map.getSource('live-trail') as GeoJSONSource | undefined
       const t = flyingMode !== 'off' && flownTrail ? liveTrack() : null
+      // nothing recorded since (parked): the map need not draw again
+      if ((t?.length ?? 0) === pushed) return
+      pushed = t?.length ?? 0
       src?.setData(t && t.length > 1 ? liveTrailGeoJson(t) : { type: 'FeatureCollection', features: [] })
     }
     push()
@@ -1797,12 +1801,16 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // Track which icao24s were already proximate (urgency=3) to avoid repeat beeps
   const proxAlertedRef = useRef(new Set<string>())
 
+  const trafficEmptyRef = useRef(false)
   // Feed dead-reckoned traffic positions into the MapLibre GeoJSON source
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
     const src = map.getSource('traffic') as import('maplibre-gl').GeoJSONSource | undefined
     if (!src) return
+    // No traffic, before or now: writing the empty source again draws the whole map, with every position fix.
+    if (trafficTargets.length === 0 && trafficEmptyRef.current) return
+    trafficEmptyRef.current = trafficTargets.length === 0
 
     const ownLat = gpsPosition?.lat ?? null
     const ownLon = gpsPosition?.lng ?? null
@@ -5016,6 +5024,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // a 1 Hz GPS never misses a turn.
   const FLAT_OWN_SHIP_3D_MS = 900
   const flatOwnShipAtRef = useRef(0)
+  const flatOwnShipRef = useRef<{ lat: number; lng: number } | null>(null)
   const glideEmptyRef = useRef(false)
   const trajEmptyRef = useRef(false)
   const slowOverlayAtRef = useRef(0)
@@ -5024,11 +5033,14 @@ export default function MapView({ auth }: { auth: AuthState }) {
     if (!map || !mapReady || !gpsPosition) return
     gpsPositionRef.current = gpsPosition
     const nowMs = performance.now()
-    const slowDue = nowMs - slowOverlayAtRef.current >= SLOW_OVERLAY_MS
+    // Standing in 3D: a receiver wanders by a few metres with every fix, and every source written draws the scene again.
+    const flat = flatOwnShipRef.current
+    const standing = view3d && !!flat && gpsPosition.speedKts < 5 && distNm(flat, gpsPosition) * 1852 < 15
+    const slowDue = !standing && nowMs - slowOverlayAtRef.current >= SLOW_OVERLAY_MS
     if (slowDue) slowOverlayAtRef.current = nowMs
 
-    const flatDue = !view3d || nowMs - flatOwnShipAtRef.current >= FLAT_OWN_SHIP_3D_MS
-    if (flatDue) flatOwnShipAtRef.current = nowMs
+    const flatDue = !view3d || (!standing && nowMs - flatOwnShipAtRef.current >= FLAT_OWN_SHIP_3D_MS)
+    if (flatDue) { flatOwnShipAtRef.current = nowMs; flatOwnShipRef.current = { lat: gpsPosition.lat, lng: gpsPosition.lng } }
 
     // Update the aircraft symbol layer.
     if (flatDue) (map.getSource('aircraft-position') as GeoJSONSource | undefined)?.setData({
