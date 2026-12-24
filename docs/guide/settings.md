@@ -110,7 +110,7 @@ See [Virtual Radar and vertical profile](./virtual-radar.md).
 | Flight instrument: instrument | GPS turn | Attitude (experimental) only with the device fixed to the aircraft, or with a simulator. |
 | Flight instrument: slip ball on the turn indicator | off | Only for a device in a fixed mount. Turned on by setting the level in the turn indicator's sheet. See [GPS turn indicator](./flying-and-alerts.md#gps-turn-indicator). |
 | Flight instrument: place on the map | bottom left | Hold the instrument in flying mode, then drag. Kept per orientation, on this device only. See [Moving the instrument](./flying-and-alerts.md#moving-the-instrument). |
-| Flight instrument: level | not set | Set by tapping the instrument; *Forget level* clears it. Includes the aircraft-symbol adjustment and any mount-angle correction. Kept on this device only. |
+| Flight instrument: level | not set | Set by tapping the instrument; *Forget level* clears it. Includes the pitch adjustment and any mount-angle correction. Kept on this device only. |
 
 ## Data and account
 

@@ -245,8 +245,10 @@ For a usable picture from the device:
    has been steady for two seconds. If that does not happen within 15
    seconds, OpenVFR says so and you can try again. The level is kept on this
    device until you set it again or forget it in Settings.
-3. **Aircraft symbol − / +** moves the pitch reference by a degree, like the
-   adjustment knob on a real instrument.
+3. **Pitch adjustment − / +** moves the aircraft symbol by a degree, like the
+   adjustment knob on a real instrument. In level cruise, adjust until the
+   horizon meets the symbol: **+** when the horizon is below it, **−** when it
+   is above. 0° is no adjustment.
 4. The device should face straight back from the nose. On every takeoff
    run OpenVFR measures which way the device really faces, from the
    direction of the acceleration. If it is turned 15° or more (a device on a

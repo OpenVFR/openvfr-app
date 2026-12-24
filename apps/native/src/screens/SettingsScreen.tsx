@@ -729,7 +729,7 @@ export function SettingsScreen() {
             label="Level"
             value={settings.attitudeMount
               ? `Set ${new Date(settings.attitudeMount.at).toISOString().slice(0, 10)}`
-                + (settings.attitudeMount.pitchTrimDeg ? `, symbol ${settings.attitudeMount.pitchTrimDeg > 0 ? '+' : ''}${settings.attitudeMount.pitchTrimDeg}°` : '')
+                + (settings.attitudeMount.pitchTrimDeg ? `, pitch ${settings.attitudeMount.pitchTrimDeg > 0 ? '+' : ''}${settings.attitudeMount.pitchTrimDeg}°` : '')
                 + (settings.attitudeMount.yawDeg ? `, angled ${Math.abs(Math.round(settings.attitudeMount.yawDeg))}° ${settings.attitudeMount.yawDeg > 0 ? 'L' : 'R'}` : '')
               : 'Not set (tap the instrument)'}
           />

@@ -693,16 +693,21 @@ function AttitudeSheet({ open, onClose, health, source, mount, levelMsg, onSetLe
               cruise (tailwheel aircraft, which sit nose-high on the ground).
             </Text>
             {mount && (
+              <>
               <View style={styles.trimRow}>
-                <Text style={styles.trimLabel}>Aircraft symbol</Text>
-                <TouchableOpacity style={styles.trimBtn} onPress={() => onTrim(-1)} accessibilityLabel="Lower the aircraft symbol one degree" disabled={trimDeg <= -TRIM_LIMIT}>
+                <Text style={styles.trimLabel}>Pitch adjustment</Text>
+                <TouchableOpacity style={styles.trimBtn} onPress={() => onTrim(-1)} accessibilityLabel="Pitch adjustment: lower the aircraft symbol one degree" disabled={trimDeg <= -TRIM_LIMIT}>
                   <Text style={styles.trimBtnTxt}>−</Text>
                 </TouchableOpacity>
                 <Text style={styles.trimValue}>{trimDeg > 0 ? `+${trimDeg}` : trimDeg}°</Text>
-                <TouchableOpacity style={styles.trimBtn} onPress={() => onTrim(1)} accessibilityLabel="Raise the aircraft symbol one degree" disabled={trimDeg >= TRIM_LIMIT}>
+                <TouchableOpacity style={styles.trimBtn} onPress={() => onTrim(1)} accessibilityLabel="Pitch adjustment: raise the aircraft symbol one degree" disabled={trimDeg >= TRIM_LIMIT}>
                   <Text style={styles.trimBtnTxt}>+</Text>
                 </TouchableOpacity>
               </View>
+              <Text style={styles.hint}>
+                In level cruise, adjust until the horizon meets the aircraft symbol: + when the horizon is below it, − when it is above.
+              </Text>
+              </>
             )}
           </>
         )}
