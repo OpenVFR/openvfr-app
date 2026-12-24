@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NotamItem } from './fetchNotam'
 import { clearAerodromeNotamCache } from './notamAvailability'
 import { computeWarnings } from './preflightWarnings'
-import { closureChecks, closurePoints, fetchClosureNotams, type ClosureCheck, type ClosureRole } from './routeClosures'
+import { TIME_SOON } from './notamPeriod'
+import { closureChecks, closureNotamsAfterError, closurePoints, fetchClosureNotams, type ClosureCheck, type ClosureRole } from './routeClosures'
 import type { VirtualRadarProfile } from './virtualRadarCalc'
 
 const A = { lat: 58, lng: 15, name: 'ESAA' }
@@ -35,31 +36,44 @@ describe('fetchClosureNotams', () => {
   beforeEach(() => { clearAerodromeNotamCache(); vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
   const down = { ok: false, status: 503, json: async () => ({}) }
+  const ok = (notams: NotamItem[] = []) => ({ ok: true, status: 200, json: async () => ({ notams, window: {} }) })
+  const planned = { mode: 'planned' as const, window: { fromMs: NOW, toMs: NOW + 3_600_000 } }
+  const settle = async <T>(p: Promise<T>) => { const r = p.then(v => ({ v }), (e: unknown) => ({ e })); await vi.runAllTimersAsync(); return r as Promise<{ v?: T; e?: unknown }> }
 
-  it('asks for the window, and marks an aerodrome that failed as null', async () => {
-    const f = vi.fn(async (url: string) => (url.includes('ESBB') ? down : { ok: true, status: 200, json: async () => ({ notams: [], window: {} }) }))
+  it('asks for the window, and marks an aerodrome that failed', async () => {
+    const f = vi.fn(async (url: string) => (url.includes('ESBB') ? down : ok()))
     vi.stubGlobal('fetch', f)
-    const p = fetchClosureNotams(['ESAA', 'ESBB'], { fromMs: NOW, toMs: NOW + 3_600_000 }, 'https://x')
-    await vi.runAllTimersAsync()
-    expect(await p).toEqual({ ESAA: [], ESBB: null })
+    const { v } = await settle(fetchClosureNotams(['ESAA', 'ESBB'], planned, 'https://x'))
+    expect(v).toMatchObject({ ESAA: { unavailable: false }, ESBB: { unavailable: true, fetchedAt: null } })
     expect(f.mock.calls[0]![0]).toBe('https://x/api/notam?icao=ESAA&from=2026-11-10T12%3A00%3A00.000Z&to=2026-11-10T13%3A00%3A00.000Z')
   })
-  it('a server that ignores the window has not checked it', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ notams: [] }) })))
-    await expect(fetchClosureNotams(['ESAA'], null, 'https://x')).rejects.toThrow()
-  })
-  it('throws when nothing could be loaded', async () => {
+  it('an outage after a good answer keeps the known closure, marked old', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok([closed()])))
+    await settle(fetchClosureNotams(['ESBB'], TIME_SOON, 'https://x'))
     vi.stubGlobal('fetch', vi.fn(async () => down))
-    const p = expect(fetchClosureNotams(['ESAA'], null, 'https://x')).rejects.toThrow()
-    await vi.runAllTimersAsync()
-    await p
+    const { e } = await settle(fetchClosureNotams(['ESBB'], TIME_SOON, 'https://x'))
+    const after = closureNotamsAfterError(e, ['ESBB'], null)
+    expect(after['ESBB']).toMatchObject({ unavailable: true, fetchedAt: expect.any(Number), notams: [{ id: 'A1/26' }] })
+    expect(closureChecks([A, B], null, after, null)[1]).toMatchObject({ icao: 'ESBB', staleFromMs: expect.any(Number) })
+  })
+  it('a failure before any request marks what was held', () => {
+    const held = { ESAA: { notams: [], unavailable: false, fetchedAt: 5 } }
+    expect(closureNotamsAfterError(new Error('no token'), ['ESAA', 'ESBB'], held)).toEqual({
+      ESAA: { notams: [], unavailable: true, fetchedAt: 5 }, ESBB: { notams: [], unavailable: true, fetchedAt: null } })
+  })
+  it('a server without windows answers for now, but not for a planned flight', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ notams: [] }) })))
+    expect((await settle(fetchClosureNotams(['ESAA'], TIME_SOON, 'https://x'))).v).toMatchObject({ ESAA: { unavailable: false } })
+    expect((await settle(fetchClosureNotams(['ESAA'], planned, 'https://x'))).e).toBeInstanceOf(Error)
   })
 })
+
+const LIST = { notams: [], unavailable: false, fetchedAt: 1 }
 
 describe('closureChecks with planned times', () => {
   const H = 3_600_000
   it('checks each use of an aerodrome at its own time', () => {
-    const c = closureChecks([A, B, A], { icao: 'ESCC', lat: 59, lng: 15 }, { ESAA: [], ESBB: [], ESCC: null }, [NOW, NOW + H, NOW + 6 * H])
+    const c = closureChecks([A, B, A], { icao: 'ESCC', lat: 59, lng: 15 }, { ESAA: LIST, ESBB: LIST }, [NOW, NOW + H, NOW + 6 * H])
     expect(c.map(x => [x.icao, x.roles[0], (x.window!.fromMs - NOW) / H, (x.window!.toMs - NOW) / H])).toEqual([
       ['ESAA', 'departure', -1, 1], ['ESAA', 'destination', 5, 8], ['ESCC', 'alternate', 6, 8]])
     expect(c[2]!.notams).toBeNull()
@@ -88,5 +102,10 @@ describe('closure warnings', () => {
   })
   it('says so when the NOTAMs did not load', () => {
     expect(run(check(null))).toMatchObject([{ level: 'info', code: 'closures-unavailable', detail: expect.stringContaining('ESBB') }])
+  })
+  it('warns from an older list, and says that it is old', () => {
+    const w = run({ ...check([closed()]), staleFromMs: NOW - 20 * 60_000 })
+    expect(w.map(x => x.code)).toEqual(['aerodrome-closed', 'closures-unavailable'])
+    expect(w[1]!.detail).toMatch(/ESBB from 20 min ago/)
   })
 })

@@ -4,7 +4,6 @@
  * as text to check and copy, and what is still missing. Nothing is sent from
  * here: the text is filed with the ATS service you use.
  */
-import { parseUtcInput, utcInputValue } from '../utils/utcInput'
 import { useEffect, useMemo, useState } from 'react'
 import { useModalFocus } from '../hooks/useModalFocus'
 import { createPortal } from 'react-dom'
@@ -18,6 +17,7 @@ import {
 import { normaliseIcaoType } from '@open-vfr/shared/icaoFlightPlan'
 import type { AircraftProfileDocType, TransponderMode } from '@open-vfr/shared/types'
 import type { RouteWaypoint } from '../utils/routeCalc'
+import { parseUtcInput, utcInputValue } from '../utils/utcInput'
 import type { LegOverride } from '../db/index'
 import css from './FlightPlanDialog.module.css'
 
@@ -26,8 +26,6 @@ const STORE = 'openvfr.fplDefaults'
 function loadDefaults(): Partial<FplDefaults> {
   try { return JSON.parse(localStorage.getItem(STORE) ?? '{}') as Partial<FplDefaults> } catch { return {} }
 }
-
-/** A local date and time input value for a Date, shown in UTC. */
 
 export default function FlightPlanDialog({ waypoints, legOverrides, aircraft: aircraftProp, legWinds, takeoffTime, alternateIcao, accountName, returnFocusTo, onClose }: {
   waypoints: RouteWaypoint[]

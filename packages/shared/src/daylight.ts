@@ -3,6 +3,7 @@
  * sunset. Night (SERA) starts at the end of evening civil twilight, so a
  * landing shortly after sunset is said to be in twilight, not at night.
  */
+import { fmtUtcClock } from './notamValidity'
 import { landingPoints } from './routeCalc'
 import { sunriseSunset, CIVIL_ZENITH_DEG } from './sunCalc'
 import type { RouteWaypoint } from './types'
@@ -59,16 +60,14 @@ export function routeDaylight(waypoints: readonly RouteWaypoint[], etaMs: readon
   })
 }
 
-const z = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)}Z`
-
 /** "Arrival at ESBB about 15:40Z is after sunset (14:32Z): night VFR rules apply (from 15:15Z)." */
 export function daylightText(i: Pick<DaylightIssue, 'name' | 'role' | 'atMs' | 'event' | 'eventMs' | 'civilMs' | 'night'>): string {
   const what = i.role === 'departure' ? `Departure from ${i.name} at` : `${i.role === 'destination' ? 'Arrival' : 'Landing'} at ${i.name} about`
   const evening = i.event === 'sunset'
   const rule = i.night
-    ? `night VFR rules apply (${evening ? 'from' : 'until'} ${z(i.civilMs!)})`
+    ? `night VFR rules apply (${evening ? 'from' : 'until'} ${fmtUtcClock(i.civilMs!)})`
     : i.civilMs === null
       ? 'civil twilight, which lasts all night there'
-      : `civil twilight, night ${evening ? 'starts' : 'ends'} at ${z(i.civilMs)}`
-  return `${what} ${z(i.atMs)} is ${evening ? 'after sunset' : 'before sunrise'} (${z(i.eventMs)}): ${rule}.`
+      : `civil twilight, night ${evening ? 'starts' : 'ends'} at ${fmtUtcClock(i.civilMs)}`
+  return `${what} ${fmtUtcClock(i.atMs)} is ${evening ? 'after sunset' : 'before sunrise'} (${fmtUtcClock(i.eventMs)}): ${rule}.`
 }

@@ -18,7 +18,7 @@
  */
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import { distanceNm, landingPoints } from '@open-vfr/shared/routeCalc'
-import { STOP_GROUND_MIN, legAltTas, routeEtasMs } from '@open-vfr/shared/routeEtas'
+import { STOP_GROUND_MIN, legWindQueries, routeEtasMs } from '@open-vfr/shared/routeEtas'
 import { effectiveLegWind } from '@open-vfr/shared/legWind'
 import { routeDaylight, daylightText } from '@open-vfr/shared/daylight'
 import { flightWindow } from '@open-vfr/shared/notamPeriod'
@@ -176,16 +176,7 @@ interface Run {
  */
 async function legWindsAndEtas(run: Run, globalWind: { dirDeg: number; speedKts: number } | null | undefined) {
   const { waypoints, legOverrides, aircraft, depMs, nLegs, limits, deps } = run
-  const legAlt = (i: number) => legAltTas(legOverrides[i], aircraft).altFt
-  const legTas = (i: number) => legAltTas(legOverrides[i], aircraft).tasKts
-  const queries: { lat: number; lng: number; altFt: number; at: Date }[] = []
-  let cum = 0
-  for (let i = 0; i < nLegs; i++) {
-    const a = waypoints[i]!, b = waypoints[i + 1]!
-    const m = (distanceNm(a, b) / legTas(i)) * 60
-    queries.push({ lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2, altFt: legAlt(i), at: new Date(depMs + (cum + m / 2) * 60_000) })
-    cum += m + (b.fuelStop ? STOP_GROUND_MIN : 0)
-  }
+  const queries = legWindQueries(waypoints, legOverrides, aircraft, depMs)
   const allOverridden = queries.every((_, i) => legOverrides[i]?.windDir != null && legOverrides[i]?.windSpd != null)
   const forecast = !allOverridden && !globalWind && deps.legWinds
     ? await deps.legWinds(queries).catch(() => queries.map(() => null))

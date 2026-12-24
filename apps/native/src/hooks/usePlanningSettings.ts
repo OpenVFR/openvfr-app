@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState, useCallback } from 'react'
+import { createSettingBroadcast } from '@open-vfr/shared/settingBroadcast'
 import { settings as db } from '../db'
 
 // ---------------------------------------------------------------------------
@@ -15,35 +16,26 @@ import { settings as db } from '../db'
 // ---------------------------------------------------------------------------
 const TAKEOFF_TIME_KEY = 'takeoff_time'
 
-// Every mounted hook hears a change made by any other (the plan and the map both use it).
-const takeoffListeners = new Set<(v: Date | null) => void>()
+const takeoffSetting = createSettingBroadcast<Date>()
+
+/** The value lives on in memory when storing it fails: say so in the log, nothing else to do. */
+const notStored = (err: unknown) => console.warn('[planning settings] not stored:', err)
 
 export function useTakeoffTime(): [Date | null, (d: Date | null) => void] {
   const [time, setTimeState] = useState<Date | null>(null)
-  const [loaded, setLoaded] = useState(false)
 
-  useEffect(() => {
-    takeoffListeners.add(setTimeState)
-    return () => { takeoffListeners.delete(setTimeState) }
-  }, [])
-
-  useEffect(() => {
-    db.get<string>(TAKEOFF_TIME_KEY).then((iso) => {
-      if (iso) {
-        const d = new Date(iso)
-        if (!isNaN(d.getTime())) setTimeState(d)
-      }
-      setLoaded(true)
-    })
-  }, [])
+  useEffect(() => takeoffSetting.attach(setTimeState, async () => {
+    const iso = await db.get<string>(TAKEOFF_TIME_KEY)
+    const d = iso ? new Date(iso) : null
+    return d && !isNaN(d.getTime()) ? d : null
+  }), [])
 
   const setTime = useCallback((d: Date | null) => {
-    for (const l of takeoffListeners) l(d)
-    if (d) db.set(TAKEOFF_TIME_KEY, d.toISOString())
-    else db.remove(TAKEOFF_TIME_KEY)
+    takeoffSetting.emit(d)
+    void (d ? db.set(TAKEOFF_TIME_KEY, d.toISOString()) : db.remove(TAKEOFF_TIME_KEY)).catch(notStored)
   }, [])
 
-  return loaded ? [time, setTime] : [null, setTime]
+  return [time, setTime]
 }
 
 // ---------------------------------------------------------------------------
@@ -83,25 +75,16 @@ export interface GlobalWind {
 }
 const GLOBAL_WIND_KEY = 'global_wind'
 
-// Every mounted hook hears a change made by any other (the plan and the map both use it).
-const globalWindListeners = new Set<(v: GlobalWind | null) => void>()
+const globalWindSetting = createSettingBroadcast<GlobalWind>()
 
 export function useGlobalWind(): [GlobalWind | null, (w: GlobalWind | null) => void] {
   const [wind, setWindState] = useState<GlobalWind | null>(null)
 
-  useEffect(() => {
-    globalWindListeners.add(setWindState)
-    return () => { globalWindListeners.delete(setWindState) }
-  }, [])
-
-  useEffect(() => {
-    db.get<GlobalWind>(GLOBAL_WIND_KEY).then((v) => { if (v) setWindState(v) })
-  }, [])
+  useEffect(() => globalWindSetting.attach(setWindState, () => db.get<GlobalWind>(GLOBAL_WIND_KEY)), [])
 
   const setWind = useCallback((w: GlobalWind | null) => {
-    for (const l of globalWindListeners) l(w)
-    if (w) db.set(GLOBAL_WIND_KEY, w)
-    else db.remove(GLOBAL_WIND_KEY)
+    globalWindSetting.emit(w)
+    void (w ? db.set(GLOBAL_WIND_KEY, w) : db.remove(GLOBAL_WIND_KEY)).catch(notStored)
   }, [])
 
   return [wind, setWind]

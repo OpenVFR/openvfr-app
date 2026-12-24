@@ -26,7 +26,7 @@ import { routeNotamAreas } from './preflightNotams'
 import { routeDaylight } from './daylight'
 import { closureInWindow } from './aerodromeClosure'
 import { routeNmAt, type ClosureCheck } from './routeClosures'
-import { periodWindow } from './notamPeriod'
+import { soonWindow } from './notamPeriod'
 import type { NotamItem, NotamWindow } from './fetchNotam'
 import { legSpans, legMsaList, legBelowMsa } from './legLevelDrag'
 import { airspaceCategory, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels, type AirspaceCategory } from './airspaceAlertLevel'
@@ -172,6 +172,8 @@ export interface PreflightUnavailable {
   obstacles?:  boolean
   aerodromes?: boolean
   notams?:     string
+  /** The server cannot look at another time than now, which the planned flight needs. */
+  notamWindow?: boolean
 }
 
 /** Lateral distance and height above the field inside which a pass is flagged. */
@@ -352,11 +354,15 @@ export function computeWarnings(
 
   // ── 1c. Aerodromes of the route closed by NOTAM ─────────────────────────
   if (closures) {
-    const unchecked = [...new Set(closures.filter(c => c.notams === null).map(c => c.icao))]
-    if (unchecked.length > 0) warnings.push({ level: 'info', code: 'closures-unavailable', params: { icaos: unchecked } })
     const now = nowMs ?? Date.now()
+    const missing = [...new Set(closures.filter(c => c.notams === null).map(c => c.icao))]
+    const stale = [...new Map(closures.flatMap(c => (c.staleFromMs !== undefined ? [[c.icao, c.staleFromMs] as const] : [])))]
+      .map(([icao, fetchedAtMs]) => ({ icao, fetchedAtMs }))
+    if (missing.length > 0 || stale.length > 0) {
+      warnings.push({ level: 'info', code: 'closures-unavailable', params: { missing, stale, nowMs: now, noWindow: !!unavailable?.notamWindow } })
+    }
     for (const c of closures) {
-      const { fromMs, toMs } = c.window ?? periodWindow(null, now)
+      const { fromMs, toMs } = c.window ?? soonWindow(now)
       const closure = c.notams && closureInWindow(c.notams, c, fromMs, toMs)
       if (!closure) continue
       // Serious only when it surely closes a place the route uses: not a restriction, not unreadable times, not the alternate.

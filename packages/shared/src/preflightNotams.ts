@@ -19,7 +19,7 @@ import { lineString } from '@turf/helpers'
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson'
 import { NOTAM_AHEAD_H, type NotamItem } from './fetchNotam'
 import { buildAirspaceIndex, matchNotamsToAirspace, notamMapFeatures, notamsInWindow, NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
-import { notamsValidDuring } from './notamView'
+import { notamsValidDuring } from './notamValidity'
 import { nearestRoutePoint } from './notamRouteFilter'
 import type { RouteWaypoint } from './types'
 

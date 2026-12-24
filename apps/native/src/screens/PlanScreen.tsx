@@ -58,7 +58,9 @@ import { useAssistantMcpUrl } from '../hooks/useAssistantMcpUrl'
 import { AssistantHelpModal } from '../components/AssistantHelpModal'
 import { useFlightLogViewContext } from '../context/FlightLogViewContext'
 import { effectiveLegWind } from '@open-vfr/shared/legWind'
-import { fmtUtcDay, shiftTakeoffDay } from '@open-vfr/shared/notamPeriod'
+import { shiftTakeoffDay, utcDayStart } from '@open-vfr/shared/notamPeriod'
+import { fmtUtcDay } from '@open-vfr/shared/notamValidity'
+import { legWindQueries } from '@open-vfr/shared/routeEtas'
 import { useTakeoffTime, useAlternate, useGlobalWind } from '../hooks/usePlanningSettings'
 import { getAerodromeLookup } from '../utils/aerodromeLookup'
 import type { UserWaypointDocType } from '../types/db'
@@ -98,7 +100,7 @@ import { routeToGpx, gpxToRoute, waypointsToGpx, gpxToWaypoints, flightLogToGpx,
 import { iasToTas } from '@open-vfr/shared/airspeed'
 import { legBelowMsa, legMsaApplies } from '@open-vfr/shared/legLevelDrag'
 import { useLegMsa } from '../hooks/useLegMsa'
-import { useLegForecastWind, type LegWindQuery } from '../hooks/useLegForecastWind'
+import { useLegForecastWind } from '../hooks/useLegForecastWind'
 import * as FileSystem from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import * as DocumentPicker from 'expo-document-picker'
@@ -473,8 +475,8 @@ export function PlanScreen() {
   function commitTakeoff() {
     if (takeoffMins == null) { setTakeoffTime(null); return }
     // The day chosen before stays, unless it has passed: then today.
-    const today = new Date()
-    const d = takeoffTime && takeoffTime.getTime() > today.setUTCHours(0, 0, 0, 0) ? new Date(takeoffTime) : new Date()
+    const todayMs = utcDayStart(Date.now())
+    const d = takeoffTime && takeoffTime.getTime() >= todayMs ? new Date(takeoffTime) : new Date()
     d.setUTCHours(Math.floor(takeoffMins / 60), takeoffMins % 60, 0, 0)
     // A time more than an hour ago is tomorrow's: planned in the evening, 08:00 stored as today gave this morning's wind.
     if (d.getTime() < Date.now() - 3_600_000) d.setUTCDate(d.getUTCDate() + 1)
@@ -539,22 +541,12 @@ export function PlanScreen() {
   // Forecast wind per leg: leg midpoint, altitude and expected time
   // (takeoff time, or now when unset, plus still-air time flown so far). Per-leg manual
   // wind and the global wind take precedence over it.
-  const legWindQueries = useMemo<LegWindQuery[]>(() => {
-    const startMs = (takeoffTime ?? new Date()).getTime()
-    let cumMin = 0
-    return waypoints.slice(0, -1).map((from, i) => {
-      const to  = waypoints[i + 1]
-      const ovr = legOverrides[i]
-      const alt = ovr?.altFt ?? cruiseAltFt
-      const tas = iasToTas(ovr?.speedKts ?? cruiseIas, alt)
-      const legMin = tas > 0 ? (distanceNm(from, to) / tas) * 60 : 0
-      const q = { lat: (from.lat + to.lat) / 2, lng: (from.lng + to.lng) / 2, altFt: alt, at: new Date(startMs + (cumMin + legMin / 2) * 60_000) }
-      cumMin += legMin
-      return q
-    })
-  }, [waypoints, legOverrides, cruiseIas, cruiseAltFt, takeoffTime])
+  const windQueries = useMemo(
+    () => legWindQueries(waypoints, legOverrides, profile, (takeoffTime ?? new Date()).getTime()),
+    [waypoints, legOverrides, profile, takeoffTime],
+  )
   const { winds: forecastWinds, loading: forecastLoading, error: forecastError, refresh: refreshForecast } =
-    useLegForecastWind(legWindQueries, !wind)
+    useLegForecastWind(windQueries, !wind)
 
   // Keep the wind fields on the auto wind (global / forecast) until the pilot types an override.
   const activeAutoWind = activeLeg != null ? (wind ? { dirDeg: wind.dirDeg, speedKts: wind.speedKts } : forecastWinds[activeLeg] ?? null) : null

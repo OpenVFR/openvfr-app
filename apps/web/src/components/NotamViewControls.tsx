@@ -22,12 +22,12 @@ export default function NotamViewControls({ showVfr = true }: { showVfr?: boolea
     <span className={css.row}>
       {planned && (
         <span className={css.period}>
-        <span className={css.seg} role="group" aria-label="Time the NOTAMs are for">
-          <button type="button" className={`${css.segBtn}${showNow ? ` ${css.segBtnOn}` : ''}`} aria-pressed={showNow}
-            title="NOTAMs in force now" onClick={() => setShowNow(true)}>Now</button>
-          <button type="button" className={`${css.segBtn}${showNow ? '' : ` ${css.segBtnOn}`}`} aria-pressed={!showNow}
-            title="NOTAMs for your planned flight: from an hour before takeoff to two hours after arrival" onClick={() => setShowNow(false)}>{periodLabel(planned.window)}</button>
-        </span>
+          <span className={css.seg} role="group" aria-label="Time the NOTAMs are for">
+            <button type="button" className={`${css.segBtn}${showNow ? ` ${css.segBtnOn}` : ''}`} aria-pressed={showNow}
+              title="NOTAMs in force now" onClick={() => setShowNow(true)}>Now</button>
+            <button type="button" className={`${css.segBtn}${showNow ? '' : ` ${css.segBtnOn}`}`} aria-pressed={!showNow}
+              title="NOTAMs for your planned flight: from an hour before takeoff to two hours after arrival" onClick={() => setShowNow(false)}>{periodLabel(planned.window)}</button>
+          </span>
         </span>
       )}
       <span className={css.seg} role="group" aria-label="NOTAM text view">

@@ -65,12 +65,17 @@ export function fmtUtcClock(now: number = Date.now()): string {
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`
 }
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DAY_MS = 86_400_000
 
-/** "10:00Z" on the same UTC day as `now`, "Wed 10:00Z" within the next 6 days, else "01 Jul 10:00Z", with the year when it is
- *  another one: on 31 December "until 31 Dec 16:00Z" read as today for an area valid a year longer. */
+/** "Fri 25 Dec" (UTC). */
+export function fmtUtcDay(ms: number): string {
+  const d = new Date(ms)
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
+}
+
+/** "10:00Z" on the same UTC day as `now`, "Wed 10:00Z" within the next 6 days, else "01 Jul 10:00Z". */
 export function fmtUtcDayClock(ms: number, now: number): string {
   const days = Math.floor(ms / DAY_MS) - Math.floor(now / DAY_MS)
   if (days === 0) return fmtUtcClock(ms)
@@ -78,6 +83,11 @@ export function fmtUtcDayClock(ms: number, now: number): string {
   if (days > 0 && days <= 6) return `${WEEKDAYS[d.getUTCDay()]} ${fmtUtcClock(ms)}`
   const year = d.getUTCFullYear() === new Date(now).getUTCFullYear() ? '' : ` ${d.getUTCFullYear()}`
   return `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]}${year} ${fmtUtcClock(ms)}`
+}
+
+/** NOTAMs whose dates touch the window. An unreadable date never leaves one out. Schedules are not looked at. */
+export function notamsValidDuring<T extends { effective?: string | null; expires?: string | null }>(notams: readonly T[], w: { fromMs: number; toMs: number }): T[] {
+  return notams.filter(n => !(n.effective && Date.parse(n.effective) >= w.toMs) && !(n.expires && Date.parse(n.expires) <= w.fromMs))
 }
 
 /**

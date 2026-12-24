@@ -16,7 +16,8 @@ import {
 } from '@open-vfr/shared/fetchWx'
 import { fetchAmbientWx, type AmbientWx } from '@open-vfr/shared/fetchWind'
 import { NotamNoIcaoError, type NotamItem } from '@open-vfr/shared/fetchNotam'
-import { fetchCardNotams, type PlannedPeriod } from '@open-vfr/shared/notamView'
+import { fetchCardNotams, nowNotamsNote } from '@open-vfr/shared/notamView'
+import type { PlannedPeriod } from '@open-vfr/shared/notamPeriod'
 import { useNotamView } from './useNotamView'
 import { distanceNm } from '@open-vfr/shared/routeCalc'
 import { loadStations, type StationRecord } from '@open-vfr/shared/wxStations'
@@ -43,6 +44,8 @@ export interface AerodromeBriefing {
   ambientWx:    AmbientWx | null
   /** Its own NOTAMs in force now or starting within 24 h: for what a card says about now (closure, ATC hints). */
   nowNotams:    NotamItem[]
+  /** The list for now failed while the one shown is fine: what to say beside the closure line. */
+  nowNote:      string | null
   /** The planned period `notams` is for; null = now. */
   notamPeriod:  PlannedPeriod | null
   /** The list to show: now, or the planned flight's. Fresh list, or after a failed request the last good list for this aerodrome (see notamFetchedAt). */
@@ -66,6 +69,7 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
   const [ambientWx, setAmbientWx] = useState<AmbientWx | null>(null)
   const [notams, setNotams] = useState<NotamItem[]>([])
   const [nowNotams, setNowNotams] = useState<NotamItem[]>([])
+  const [nowNote, setNowNote] = useState<string | null>(null)
   const { shown: notamPeriod } = useNotamView()
   const [notamLoading, setNotamLoading] = useState(true)
   const [wxFetchFailed, setWxFetchFailed] = useState(false)
@@ -134,7 +138,7 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
     if (!icao) return
     if (notamIcaoRef.current !== icao) {
       notamIcaoRef.current = icao
-      setNotams([]); setNowNotams([]); setNotamFetchFailed(false); setNotamFetchedAt(null); setNotamNoIcao(false)
+      setNotams([]); setNowNotams([]); setNowNote(null); setNotamFetchFailed(false); setNotamFetchedAt(null); setNotamNoIcao(false)
     }
     // A list for another time is not shown under this one while the new one loads.
     if (notamPeriodRef.current !== notamPeriod) { notamPeriodRef.current = notamPeriod; setNotams([]) }
@@ -142,9 +146,10 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
     setNotamLoading(true)
     authHeaders()
       .then((headers) => fetchCardNotams(icao, notamPeriod, API_BASE, ac.signal, headers))
-      .then(({ now, shown: st }) => {
+      .then((card) => {
+        const { now, shown: st } = card
         if (ac.signal.aborted) return          // an answer for the previous aerodrome must never be listed under this one
-        setNowNotams(now.notams); setNotams(st.notams); setNotamFetchFailed(st.unavailable); setNotamFetchedAt(st.fetchedAt)
+        setNowNotams(now.notams); setNowNote(nowNotamsNote(card)); setNotams(st.notams); setNotamFetchFailed(st.unavailable); setNotamFetchedAt(st.fetchedAt)
         setNotamLoading(false)
       })
       .catch((err) => {
@@ -157,5 +162,5 @@ export function useAerodromeBriefing(icao: string | null, lat?: number, lng?: nu
   }, [icao, notamRetry, notamPeriod])
   const retryNotams = useCallback(() => setNotamRetry((n) => n + 1), [])
 
-  return { wx, wxLoading, wxSourceName, ambientWx, notams, nowNotams, notamPeriod, notamLoading, wxFetchFailed, notamFetchFailed, notamFetchedAt, retryNotams, notamNoIcao }
+  return { wx, wxLoading, wxSourceName, ambientWx, notams, nowNotams, nowNote, notamPeriod, notamLoading, wxFetchFailed, notamFetchFailed, notamFetchedAt, retryNotams, notamNoIcao }
 }

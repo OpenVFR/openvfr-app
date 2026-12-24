@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NotamItem } from './fetchNotam'
 import { clearAerodromeNotamCache } from './notamAvailability'
-import { fetchCardNotams, getNotamView, notamsValidDuring, periodLabel, plannedPeriod, setPlannedPeriod, setShowNow, shownPeriod, subscribeNotamView } from './notamView'
+import { plannedPeriod } from './notamPeriod'
+import { notamsValidDuring } from './notamValidity'
+import { fetchCardNotams, getNotamView, nowNotamsNote, periodLabel, setPlannedPeriod, setShowNow, shownPeriod, subscribeNotamView } from './notamView'
 
 const at = (iso: string) => Date.parse(iso)
 const ETA = [at('2026-12-25T10:00:00Z'), at('2026-12-25T10:38:40Z')]
@@ -56,5 +58,17 @@ describe('fetchCardNotams', () => {
     const r = await fetchCardNotams('ESMS', P, 'https://x')
     expect(r.now).toMatchObject({ unavailable: false, notams: [{ id: 'now' }] })
     expect(r.shown).toMatchObject({ unavailable: true, notams: [] })
+  })
+  it('says so when only the list for now failed', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => (u.includes('from=2026-12-25T09') ? ok({ window: {}, notams: [] }) : { ok: false, status: 500, json: async () => ({}) })))
+    const p = fetchCardNotams('ESMS', P, 'https://x')
+    await vi.runAllTimersAsync()
+    const r = await p
+    vi.useRealTimers()
+    expect(r.shown.unavailable).toBe(false)
+    expect(nowNotamsNote(r)).toMatch(/could not be loaded: a closure now is not shown/)
+    expect(nowNotamsNote({ ...r, now: { ...r.now, fetchedAt: 0 } }, 600_000)).toMatch(/from 10 min ago/)
+    expect(nowNotamsNote({ now: r.now, shown: r.now })).toBeNull()
   })
 })

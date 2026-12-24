@@ -44,6 +44,7 @@ import { SnapPicker, type SnapCandidate } from '../components/SnapPicker'
 import { useTraffic }        from '../hooks/useTraffic'
 import { useAppActive }      from '../hooks/useAppActive'
 import { useShownRegionalNotams } from '../hooks/useRegionalNotams'
+import { notamListStatus } from '@open-vfr/shared/notamView'
 import { usePlannedNotamPeriod } from '../hooks/usePlannedNotamPeriod'
 import { useNotamAirspaceMatch } from '../hooks/useNotamAirspaceMatch'
 import { useDailyUsePlanAreas } from '../hooks/useDailyUsePlanAreas'
@@ -1026,7 +1027,8 @@ function MapScreenForCountry() {
       : notamsInWindow(regionalNotams, notamClock * 300_000, notamClock * 300_000 + NOTAM_MAP_HORIZON_MS)),
     [regionalNotams, notamClock, notamPeriod],
   )
-  const notamPillStatus = regionalNotamsState.unavailable ? 'unavailable' : regionalNotamsState.fetchedAt === null ? 'loading' : 'ok'
+  // No label without a list being asked for (signed out): it would say "loading" for ever.
+  const notamPillStatus = authenticated && mapReady && layers.notamCircles ? notamListStatus(regionalNotamsState) : undefined
   const { matches: notamAirspaceMatches, matchedNotamIds } = useNotamAirspaceMatch(mapNotams)
   const notamAirspaceMatchesRef = React.useRef(notamAirspaceMatches)
   useEffect(() => { notamAirspaceMatchesRef.current = notamAirspaceMatches }, [notamAirspaceMatches])
@@ -2313,7 +2315,7 @@ function MapScreenForCountry() {
           windLabel={windOverlay.label}
           windSurface={windSurface}
           onToggleWindSurface={toggleWindSurface}
-          notamStatus={layers.notamCircles ? notamPillStatus : undefined}
+          notamStatus={notamPillStatus}
           trafficStore={trafficStore}
           notamCirclesFC={notamCirclesFC}
           notamPointsFC={notamPointsFC}

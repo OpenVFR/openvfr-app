@@ -1,6 +1,6 @@
-import { localTimeNote, parseUtcInput, utcInputValue } from '../utils/utcInput'
 import { Fragment, useState, useRef, useEffect, useContext } from 'react'
 import { bearingDeg, magneticBearingDeg, distanceNm, type RouteWaypoint } from '../utils/routeCalc'
+import { localTimeNote, parseUtcInput, utcInputValue } from '../utils/utcInput'
 import type { LegOverride } from '../db/index'
 import { routeToGpx, gpxToRoute, gpxPoints } from '@open-vfr/shared/gpx'
 import { iasToTas } from '@open-vfr/shared/airspeed'
@@ -291,7 +291,6 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
     }
   }
 
-  // Format a Date as a local datetime-local input value (YYYY-MM-DDTHH:MM).
   // Format a Date as UTC time string for display (e.g. "14:32Z").
   function fmtUtc(d: Date): string {
     return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`

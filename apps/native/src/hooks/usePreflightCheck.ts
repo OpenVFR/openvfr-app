@@ -36,9 +36,9 @@ import { useRegionalNotamsState } from './useRegionalNotams'
 import { useClosureNotams } from './useClosureNotams'
 import { useAlternate } from './usePlanningSettings'
 import { closureChecks, closurePoints } from '@open-vfr/shared/routeClosures'
-import { routeEtasMs } from '@open-vfr/shared/routeEtas'
-import { isPlannedAhead, notamPeriodText } from '@open-vfr/shared/notamPeriod'
-import { plannedPeriod } from '@open-vfr/shared/notamView'
+import { checkTime } from '@open-vfr/shared/notamPeriod'
+import { notamCheckStatus, plannedTimes } from '@open-vfr/shared/preflightNotamCheck'
+import { usePlannedAhead } from './usePlannedAhead'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import type { LegMsa } from './useLegMsa'
 import { useSettingsContext } from '../context/SettingsContext'
@@ -139,13 +139,12 @@ export function usePreflightCheck(opts: {
 
   const takeoffMs = opts.takeoffTime?.getTime() ?? null
   // The time the NOTAM checks look at: the planned flight while its takeoff is ahead, else from now on.
-  const plannedAhead = isPlannedAhead(takeoffMs, Date.now())
-  const etaMs = useMemo(
-    () => (plannedAhead && waypoints.length >= 2 ? routeEtasMs({ waypoints, legOverrides, aircraft, legWinds, depMs: takeoffMs! }) : null),
-    [plannedAhead, takeoffMs, waypoints, legOverrides, aircraft, legWinds],
+  const ahead = usePlannedAhead(takeoffMs)
+  const { etaMs, period } = useMemo(
+    () => plannedTimes({ takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds }),
+    [takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds],
   )
-  const period = useMemo(() => plannedPeriod(etaMs), [etaMs])
-  const planned = period && period.fetch
+  const notamTime = checkTime(period)
 
   // Regional NOTAMs for the countries the route touches (poller shared with the map).
   const notamRegions = useMemo(
@@ -153,23 +152,21 @@ export function usePreflightCheck(opts: {
     [selectedCountries, waypoints],
   )
   const appActive = useAppActive()
-  const regional = useRegionalNotamsState(active && signedIn && appActive, notamRegions, { planned })
+  const regional = useRegionalNotamsState(active && signedIn && appActive, notamRegions, notamTime)
   const regionalNotams = regional.notams
   const vfrNotams = useMemo(() => regionalNotams.filter((n) => !isIfrOnly(n)), [regionalNotams])
 
   // NOTAMs of the aerodromes the route uses, for the closure check.
   const [alternate] = useAlternate()
   const closureAds = useMemo(() => closurePoints(waypoints, alternate), [waypoints, alternate])
-  const closureNotams = useClosureNotams(active && signedIn, closureAds.map((a) => a.icao), planned, !appActive || !focused)
+  const closureNotams = useClosureNotams(active && signedIn, closureAds.map((a) => a.icao), notamTime, !appActive || !focused)
   const closures = useMemo(
     () => (closureNotams ? closureChecks(waypoints, alternate, closureNotams, etaMs) : undefined),
     [waypoints, alternate, closureNotams, etaMs],
   )
-  const closuresPending = signedIn && closureAds.length > 0 && !closures
-  const notamsPending = signedIn && appActive && regional.fetchedAt === null && !regional.failed
-  // Said only when everything it covers was loaded; a part that failed has its own notice.
-  const notamPeriod = active && signedIn && regional.fetchedAt !== null && !closuresPending && !closures?.some((c) => c.notams === null)
-    ? notamPeriodText(period && period.window, takeoffMs) : null
+  const notamCheck = notamCheckStatus({
+    signedIn, enabled: active && signedIn && appActive, regional, closureCount: closureAds.length, closures, period, takeoffMs,
+  })
 
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile || !msa.ready) return []
@@ -177,17 +174,14 @@ export function usePreflightCheck(opts: {
     if (airspaceFailed) unavailable.airspace = true
     if (msa.obstaclesFailed) unavailable.obstacles = true
     if (aerodromesFailed) unavailable.aerodromes = true
-    if (!signedIn) unavailable.notams = 'Sign in to check restricted areas and aerodrome closures by NOTAM.'
-    else if (regional.failed) unavailable.notams = 'The NOTAM service could not be reached, so restricted areas created by NOTAM were not checked.'
-    else if (regional.fetchedAt == null) unavailable.notams = 'The NOTAMs are still loading.'
-    else if (regional.unavailable) unavailable.notams = `The NOTAM service cannot be reached: areas were checked against the list from ${fmtListAge(regional.fetchedAt)}.`
-    const notamCheck = notamCheckTime(opts.takeoffTime?.getTime(), clock * NOTAM_CHECK_STEP_MS)
+    if (notamCheck.notams) unavailable.notams = notamCheck.notams
+    if (notamCheck.notamWindow) unavailable.notamWindow = true
     return computeWarnings(
       profile, msa.msaPts, aircraft ?? undefined, waypoints, legOverrides, aircraftId ?? undefined,
       msa.terrainFailed, legWinds, resolveMsaMargins(margins),
       { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: period?.window, airspace: airspaceGeo, closures, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, routeReview: opts.routeReview, mefGrids, lakes },
     )
-  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, period, closures, airspaceFailed, aerodromesFailed, signedIn, regional.failed, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
+  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, period, closures, airspaceFailed, aerodromesFailed, notamCheck.notams, notamCheck.notamWindow, opts.surfaceWinds, opts.surfaceTempsC, opts.routeReview, mefGrids, lakes])
 
   // Route coverage: countries without OpenVFR data at all (served list), and served route countries whose aviation data
   // is not on the device or is stored from an ended cycle. Online, the automatic save fills the device within seconds
@@ -209,5 +203,5 @@ export function usePreflightCheck(opts: {
     [waypoints, legWinds, windsLoading, served, aerodromeGeo, device, mapGaps, settings.onlineMapInFlight],
   )
 
-  return { warnings, prompts, loading: active && (!msa.ready || !profile || closuresPending || notamsPending), notamPeriod, waypoints }
+  return { warnings, prompts, loading: active && (!msa.ready || !profile || notamCheck.pending), notamPeriod: notamCheck.periodText, waypoints }
 }

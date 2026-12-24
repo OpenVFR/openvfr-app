@@ -151,6 +151,7 @@ import { useAirfieldProximity } from '../hooks/useAirfieldProximity'
 import { useFlightLog } from '../hooks/useFlightLog'
 import { useTraffic } from '../hooks/useTraffic'
 import { useShownRegionalNotams } from '../hooks/useRegionalNotams'
+import { notamListStatus } from '@open-vfr/shared/notamView'
 import { usePlannedNotamPeriod } from '../hooks/usePlannedNotamPeriod'
 import { useCountries } from '../hooks/useCountries'
 import { usePassivePosition, readLastPosition, geolocationAlreadyGranted } from '../hooks/usePassivePosition'
@@ -1656,6 +1657,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // What is shown (map, lists, print) follows the planned flight; alerts always use the NOTAMs in force now.
   usePlannedNotamPeriod(routeWaypoints, legOverrides, selectedAircraftProfile, flyingMode !== 'off')
   const { now: regionalNotamsNow, shown: regionalNotamsState, period: notamPeriod } = useShownRegionalNotams(regionalNotamsEnabled && mapReady, notamRegions)
+  // No label without a list being asked for (signed out): it would say "loading" for ever.
+  const notamPillStatus = regionalNotamsEnabled && mapReady && (visibility['notamCircles'] ?? false) ? notamListStatus(regionalNotamsState) : undefined
   const regionalNotamsAll = regionalNotamsState.notams
   const notamVfrOnly = useNotamVfrOnly()
   const regionalNotams = useMemo(
@@ -5512,7 +5515,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           canCourse={routeWaypoints.length >= 2}
           onOrientationChange={handleOrientation}
         />
-        <MapInfoBar map={mapReady ? mapRef.current : null} ceilingFt={ceilingFt} units={units} windLabel={windEnabled ? windOverlay.label : undefined} windSurface={windSurface} onToggleWindSurface={() => setWindSurface((v) => !v)} notamStatus={(visibility['notamCircles'] ?? false) ? regionalNotamsState : undefined} />
+        <MapInfoBar map={mapReady ? mapRef.current : null} ceilingFt={ceilingFt} units={units} windLabel={windEnabled ? windOverlay.label : undefined} windSurface={windSurface} onToggleWindSurface={() => setWindSurface((v) => !v)} notamStatus={notamPillStatus} />
 
       {/* ── Data-update notification banner ──────────────────────────── */}
       {hasUpdate && (

@@ -6,13 +6,13 @@
  */
 
 import { useMemo } from 'react'
-import { iasToTas } from '@open-vfr/shared/airspeed'
 import { effectiveLegWind } from '@open-vfr/shared/legWind'
+import { legWindQueries } from '@open-vfr/shared/routeEtas'
 import type { WindAloft } from '@open-vfr/shared/fetchWind'
 import type { LegOverride } from '../db/index'
 import type { GlobalWind } from '../db/useSettings'
-import { distanceNm, type RouteWaypoint } from '../utils/routeCalc'
-import { useLegForecastWind, type LegWindQuery } from './useLegForecastWind'
+import type { RouteWaypoint } from '../utils/routeCalc'
+import { useLegForecastWind } from './useLegForecastWind'
 
 export interface RouteWinds {
   /** Effective wind per leg (override → global → forecast); null when none is known. */
@@ -32,22 +32,10 @@ export function useRouteWinds(
   takeoffTime: Date | null,
   globalWind: GlobalWind | null,
 ): RouteWinds {
-  const queries = useMemo<LegWindQuery[]>(() => {
-    const startMs = (takeoffTime ?? new Date()).getTime()
-    let cumMin = 0
-    const out: LegWindQuery[] = []
-    for (let i = 0; i < waypoints.length - 1; i++) {
-      const from = waypoints[i], to = waypoints[i + 1]
-      const ovr = legOverrides[i] ?? {}
-      const alt = ovr.altFt ?? defaultAltFt ?? 3500
-      const ias = ovr.speedKts ?? defaultSpeedKts
-      const tas = ias && ias > 0 ? iasToTas(ias, alt) : 100
-      const legMin = (distanceNm(from, to) / tas) * 60
-      out.push({ lat: (from.lat + to.lat) / 2, lng: (from.lng + to.lng) / 2, altFt: alt, at: new Date(startMs + (cumMin + legMin / 2) * 60_000) })
-      cumMin += legMin
-    }
-    return out
-  }, [waypoints, legOverrides, defaultAltFt, defaultSpeedKts, takeoffTime])
+  const queries = useMemo(
+    () => legWindQueries(waypoints, legOverrides, { cruiseAltFt: defaultAltFt, cruiseIas: defaultSpeedKts }, (takeoffTime ?? new Date()).getTime()),
+    [waypoints, legOverrides, defaultAltFt, defaultSpeedKts, takeoffTime],
+  )
 
   const { winds: forecast, loading, error, refresh } = useLegForecastWind(queries, !globalWind)
 

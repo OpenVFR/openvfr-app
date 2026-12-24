@@ -8,17 +8,11 @@
  * labelled with its period, and the pilot can switch to "now". In flight, and
  * once the takeoff time has passed, it is always now. Alerts never read it.
  */
-import type { NotamItem, NotamWindow } from './fetchNotam'
-import { fetchAerodromeNotamsState, type AerodromeNotamState } from './notamAvailability'
-import { flightFetchWindow, flightWindow, fmtUtcDay, periodKey } from './notamPeriod'
-import { fmtUtcClock } from './notamValidity'
+import type { NotamWindow } from './fetchNotam'
+import { fetchAerodromeNotamsState, fmtListAge, type AerodromeNotamState, type NotamAvailability } from './notamAvailability'
+import { checkTime, type NotamTime, type PlannedPeriod } from './notamPeriod'
+import { fmtUtcClock, fmtUtcDay, notamsValidDuring } from './notamValidity'
 
-export interface PlannedPeriod {
-  /** The flight with its margins: what is shown. */
-  window: NotamWindow
-  /** What is asked for (whole hours, so a small change of the times does not ask again). */
-  fetch: NotamWindow
-}
 export interface NotamView {
   planned: PlannedPeriod | null
   /** The pilot chose "now" although a planned flight is known. */
@@ -35,18 +29,9 @@ export function subscribeNotamView(l: () => void): () => void {
   return () => { listeners.delete(l) }
 }
 
-const MIN = 60_000
-
-/** The period of a flight, to the minute; null without planned times. */
-export function plannedPeriod(etaMs: readonly number[] | null): PlannedPeriod | null {
-  if (!etaMs || etaMs.length < 2) return null
-  const w = flightWindow(etaMs)
-  return { window: { fromMs: Math.floor(w.fromMs / MIN) * MIN, toMs: Math.ceil(w.toMs / MIN) * MIN }, fetch: flightFetchWindow(etaMs) }
-}
-
 /** Without a planned flight the choice of "now" is forgotten: the next plan shows its own time again. */
 export function setPlannedPeriod(p: PlannedPeriod | null): void {
-  const key = (x: PlannedPeriod | null) => (x ? `${periodKey(x.window)}|${periodKey(x.fetch)}` : '')
+  const key = (x: PlannedPeriod | null) => (x ? [x.window, x.fetch].map(w => `${w.fromMs}-${w.toMs}`).join('|') : '')
   if (key(p) === key(view.planned)) return
   set({ planned: p, showNow: p ? view.showNow : false })
 }
@@ -65,13 +50,12 @@ export function periodLabel(w: NotamWindow): string {
   return `${fmtUtcDay(w.fromMs)} ${clock(w.fromMs)}–${end}${clock(w.toMs)}Z`
 }
 
-/** NOTAMs whose dates touch the window. An unreadable date never leaves one out. Schedules are not looked at. */
-export function notamsValidDuring<T extends Pick<NotamItem, 'effective' | 'expires'>>(notams: readonly T[], w: NotamWindow): T[] {
-  return notams.filter(n => !(n.effective && Date.parse(n.effective) >= w.toMs) && !(n.expires && Date.parse(n.expires) <= w.fromMs))
-}
+/** State of the list drawn, for the label on the map. */
+export type NotamListStatus = 'ok' | 'loading' | 'unavailable'
+export const notamListStatus = (a: NotamAvailability): NotamListStatus => (a.unavailable ? 'unavailable' : a.fetchedAt === null ? 'loading' : 'ok')
 
 /** How far ahead an aerodrome's card looks for its own NOTAMs: "Closed from ..." needs those that have not started. */
-const CARD_AHEAD_MS = 24 * 3_600_000
+const CARD_TIME: NotamTime = { mode: 'soon', aheadMs: 24 * 3_600_000 }
 
 export interface CardNotams {
   /** In force now or starting within 24 hours: the closure line and the ATC hints, which are about now. */
@@ -85,12 +69,19 @@ export async function fetchCardNotams(
   icao: string | null | undefined, period: PlannedPeriod | null,
   baseUrl = '', signal?: AbortSignal, headers?: Record<string, string>,
 ): Promise<CardNotams> {
-  const nowMs = Date.now()
-  const get = (window: NotamWindow, key: string, orNow = false) =>
-    fetchAerodromeNotamsState(icao, baseUrl, signal, headers, Date.now, { window, key, orNow })
-  const [now, planned] = await Promise.all([
-    get({ fromMs: nowMs, toMs: nowMs + CARD_AHEAD_MS }, 'card', true),
-    period ? get(period.fetch, periodKey(period.fetch)) : null,
-  ])
+  const get = (time: NotamTime) => fetchAerodromeNotamsState(icao, baseUrl, { signal, headers, time })
+  const [now, planned] = await Promise.all([get(CARD_TIME), period ? get(checkTime(period)) : null])
   return { now, shown: planned && period ? { ...planned, notams: notamsValidDuring(planned.notams, period.window) } : now }
+}
+
+/**
+ * What the card must say when the list it shows is fine but the one for now is
+ * not: the closure line and ATC hints about now are then missing or old. Null
+ * when the list shown has the same problem (it carries its own notice).
+ */
+export function nowNotamsNote({ now, shown }: CardNotams, nowMs: number = Date.now()): string | null {
+  if (!now.unavailable || shown.unavailable) return null
+  return now.fetchedAt === null
+    ? 'NOTAMs in force now could not be loaded: a closure now is not shown here.'
+    : `NOTAMs in force now could not be refreshed: closures now are from ${fmtListAge(now.fetchedAt, nowMs)}.`
 }

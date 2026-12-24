@@ -16,9 +16,9 @@ import { fmtListAge } from '@open-vfr/shared/notamAvailability'
 import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
 import { useClosureNotams } from '../hooks/useClosureNotams'
 import { closureChecks, closurePoints } from '@open-vfr/shared/routeClosures'
-import { routeEtasMs } from '@open-vfr/shared/routeEtas'
-import { isPlannedAhead, notamPeriodText } from '@open-vfr/shared/notamPeriod'
-import { plannedPeriod } from '@open-vfr/shared/notamView'
+import { checkTime } from '@open-vfr/shared/notamPeriod'
+import { notamCheckStatus, plannedTimes } from '@open-vfr/shared/preflightNotamCheck'
+import { usePlannedAhead } from '../hooks/usePlannedAhead'
 import { obstacleTipsForMsa } from '@open-vfr/shared/obstacleHeights'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
 import { useMefGrids } from '../hooks/useMefGrids'
@@ -175,13 +175,12 @@ export default function PreflightWarnings(props: Props) {
   )
 
   // The time the NOTAM checks look at: the planned flight while its takeoff is ahead, else from now on.
-  const plannedAhead = isPlannedAhead(takeoffMs, Date.now())
-  const etaMs = useMemo(
-    () => (plannedAhead && waypoints.length >= 2 ? routeEtasMs({ waypoints, legOverrides, aircraft, legWinds, depMs: takeoffMs! }) : null),
-    [plannedAhead, takeoffMs, waypoints, legOverrides, aircraft, legWinds],
+  const ahead = usePlannedAhead(takeoffMs)
+  const { etaMs, period } = useMemo(
+    () => plannedTimes({ takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds }),
+    [takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds],
   )
-  const period = useMemo(() => plannedPeriod(etaMs), [etaMs])
-  const planned = period && period.fetch
+  const notamTime = checkTime(period)
 
   // Regional NOTAMs for the countries the route touches (restricted areas a NOTAM creates).
   const { selected: selectedRegions, available: availableCountries } = useCountries()
@@ -192,14 +191,14 @@ export default function PreflightWarnings(props: Props) {
     () => notamRegionsFor({ selected: selectedRegions, route: waypoints }),
     [selectedRegions, waypoints],
   )
-  const regional = useRegionalNotamsState(waypoints.length >= 2 && !!props.signedIn, notamRegions, { planned })
+  const regional = useRegionalNotamsState(waypoints.length >= 2 && !!props.signedIn, notamRegions, notamTime)
   const regionalNotams = regional.notams
   const vfrNotams = useMemo(() => regionalNotams.filter((n) => !isIfrOnly(n)), [regionalNotams])
 
   // NOTAMs of the aerodromes the route uses, for the closure check.
   const [alternate] = useAlternate()
   const closureAds = useMemo(() => closurePoints(waypoints, alternate), [waypoints, alternate])
-  const closureNotams = useClosureNotams(!!props.signedIn, closureAds.map((a) => a.icao), planned)
+  const closureNotams = useClosureNotams(!!props.signedIn, closureAds.map((a) => a.icao), notamTime)
   const closures = useMemo(
     () => (closureNotams ? closureChecks(waypoints, alternate, closureNotams, etaMs) : undefined),
     [waypoints, alternate, closureNotams, etaMs],
@@ -215,17 +214,18 @@ export default function PreflightWarnings(props: Props) {
     [msaTerrain, msaMargins, profile],
   )
 
+  const notamCheck = notamCheckStatus({
+    signedIn: !!props.signedIn, enabled: !!props.signedIn && waypoints.length >= 2, regional, closureCount: closureAds.length, closures, period, takeoffMs,
+  })
   const unavailable = useMemo(() => {
     const u: PreflightUnavailable = {}
     if (airspace.failed) u.airspace = true
     if (obstacles.failed || landmarks.failed) u.obstacles = true
     if (aerodromes.failed) u.aerodromes = true
-    if (!props.signedIn) u.notams = 'Sign in to check restricted areas and aerodrome closures by NOTAM.'
-    else if (regional.failed) u.notams = 'The NOTAM service could not be reached, so restricted areas created by NOTAM were not checked.'
-    else if (regional.fetchedAt == null) u.notams = 'The NOTAMs are still loading.'
-    else if (regional.unavailable) u.notams = `The NOTAM service cannot be reached: areas were checked against the list from ${fmtListAge(regional.fetchedAt)}.`
+    if (notamCheck.notams) u.notams = notamCheck.notams
+    if (notamCheck.notamWindow) u.notamWindow = true
     return u
-  }, [airspace, obstacles, landmarks, aerodromes, regional, props.signedIn])
+  }, [airspace.failed, obstacles.failed, landmarks.failed, aerodromes.failed, notamCheck.notams, notamCheck.notamWindow])
 
   // Wind each aerodrome reports itself (not a neighbour's METAR), for the crosswind check.
   const { surfaceWinds, surfaceTempsC } = useMemo(() => ownSurfaceConditions(props.weatherStations ?? []), [props.weatherStations])
@@ -241,12 +241,7 @@ export default function PreflightWarnings(props: Props) {
     [waypoints, legWinds, windsLoading, served, aerodromeGeo],
   )
 
-  const closuresPending = !!props.signedIn && closureAds.length > 0 && !closures
-  const notamsPending = !!props.signedIn && regional.fetchedAt === null && !regional.failed
-  // Said only when everything it covers was loaded; a part that failed has its own notice.
-  const notamPeriod = !!props.signedIn && regional.fetchedAt !== null && !closuresPending && !closures?.some((c) => c.notams === null)
-    ? notamPeriodText(period && period.window, takeoffMs) : null
-  const loading = (!terrainDone || closuresPending || notamsPending) && waypoints.length >= 2
+  const loading = (!terrainDone || notamCheck.pending) && waypoints.length >= 2
 
   if (waypoints.length < 2) return null
 
@@ -263,7 +258,7 @@ export default function PreflightWarnings(props: Props) {
         </div>
       )}
 
-      {notamPeriod && <p className={css.loading}>{notamPeriod}</p>}
+      {notamCheck.periodText && <p className={css.loading}>{notamCheck.periodText}</p>}
 
       {warnings.map((w, i) => {
         const fix = w.fix

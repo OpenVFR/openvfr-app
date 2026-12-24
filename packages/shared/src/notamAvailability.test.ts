@@ -30,7 +30,7 @@ describe('fetchAerodromeNotamsState', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
   async function run(icao: string, now: number) {
-    const p = fetchAerodromeNotamsState(icao, 'https://x', undefined, undefined, () => now)
+    const p = fetchAerodromeNotamsState(icao, 'https://x', { now: () => now })
     await vi.runAllTimersAsync()
     return p
   }

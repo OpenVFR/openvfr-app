@@ -7,13 +7,14 @@
  */
 import { useEffect, useMemo } from 'react'
 import { effectiveLegWind } from '@open-vfr/shared/legWind'
-import { isPlannedAhead } from '@open-vfr/shared/notamPeriod'
-import { plannedPeriod, setPlannedPeriod } from '@open-vfr/shared/notamView'
+import { plannedPeriod } from '@open-vfr/shared/notamPeriod'
+import { setPlannedPeriod } from '@open-vfr/shared/notamView'
 import { legWindQueries, routeEtasMs } from '@open-vfr/shared/routeEtas'
 import { ROUTE_SETTLE_MS } from '@open-vfr/shared/routeSettle'
 import type { AircraftProfileDocType, LegOverride, RouteWaypoint } from '../types/db'
 import { useLegForecastWind } from './useLegForecastWind'
 import { useGlobalWind, useTakeoffTime } from './usePlanningSettings'
+import { usePlannedAhead } from './usePlannedAhead'
 
 const NO_ROUTE: RouteWaypoint[] = []
 
@@ -21,7 +22,8 @@ export function usePlannedNotamPeriod(waypoints: RouteWaypoint[], legOverrides: 
   const [takeoffTime] = useTakeoffTime()
   const [globalWind] = useGlobalWind()
   const depMs = takeoffTime?.getTime() ?? 0
-  const on = !flying && waypoints.length >= 2 && isPlannedAhead(takeoffTime?.getTime(), Date.now())
+  const ahead = usePlannedAhead(takeoffTime?.getTime())
+  const on = !flying && waypoints.length >= 2 && ahead
   const queries = useMemo(() => legWindQueries(on ? waypoints : NO_ROUTE, legOverrides, aircraft, depMs), [on, waypoints, legOverrides, aircraft, depMs])
   // Forecasts are cached: the plan screen asks for the same ones.
   const { winds } = useLegForecastWind(queries, on && !globalWind)

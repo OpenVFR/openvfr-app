@@ -4,8 +4,7 @@ import { ATTRIBUTION_SOURCES, FULL_CREDITS_LINK } from '@open-vfr/shared/attribu
 import { computeMapScale, type MapScale } from '@open-vfr/shared/mapScale'
 import { MAX_FT, ftToLabel } from './AltitudeSlider'
 import type { Units } from '../utils/units'
-import type { NotamAvailability } from '@open-vfr/shared/notamAvailability'
-import { periodLabel, setShowNow } from '@open-vfr/shared/notamView'
+import { periodLabel, setShowNow, type NotamListStatus } from '@open-vfr/shared/notamView'
 import { useNotamView } from '../hooks/useNotamView'
 import css from './MapInfoBar.module.css'
 import { IconInfoCircle } from '@tabler/icons-react'
@@ -28,8 +27,8 @@ interface Props {
   /** True while the pilot forced ground wind; the label is a button that toggles it. */
   windSurface?: boolean
   onToggleWindSurface?: () => void
-  /** The NOTAM list drawn; omit when the layer is off. */
-  notamStatus?: NotamAvailability
+  /** State of the NOTAM list drawn, for the period label; omit when the layer is off or no list is asked for. */
+  notamStatus?: NotamListStatus
 }
 
 const MAX_BAR_PX = 110
@@ -39,10 +38,9 @@ function computeScale(map: maplibregl.Map, nm: boolean): MapScale {
 }
 
 /** Which time the NOTAMs on the map are for, while a planned flight is known. Click to switch between it and now. */
-function NotamPeriodPill({ unavailable, fetchedAt }: NotamAvailability) {
+function NotamPeriodPill({ status }: { status: NotamListStatus }) {
   const { planned, showNow: shownNow } = useNotamView()
   if (!planned) return null
-  const status = unavailable ? 'unavailable' : fetchedAt === null ? 'loading' : 'ok'
   return (
     <button
       type="button"
@@ -50,7 +48,7 @@ function NotamPeriodPill({ unavailable, fetchedAt }: NotamAvailability) {
       onClick={() => setShowNow(!shownNow)}
       title={shownNow
         ? 'The map shows NOTAMs in force now. Click for your planned flight.'
-        : 'The map shows NOTAMs for your planned flight (DEP), not for now. Click for now.'}
+        : 'The map shows NOTAMs for your planned flight (the departure time in the route panel), not for now. Click for now.'}
     >
       {shownNow ? 'NOTAMs: now' : `NOTAMs: ${periodLabel(planned.window)}${status === 'ok' ? '' : ` (${status})`}`}
     </button>
@@ -91,7 +89,7 @@ export default function MapInfoBar({ map, ceilingFt, units, windLabel, windSurfa
 
   return (
     <>
-      {notamStatus && <NotamPeriodPill {...notamStatus} />}
+      {notamStatus && <NotamPeriodPill status={notamStatus} />}
       <div className={css.bar}>
         <button
           type="button"

@@ -15,7 +15,7 @@ export function legAltTas(
   return { altFt, tasKts: ias && ias > 0 ? iasToTas(ias, altFt) : 100 }
 }
 
-/** Where, how high and when to ask for the forecast wind of each leg: its midpoint, in still air. */
+/** Where, how high and when to ask for the forecast wind of each leg: its midpoint, in still air, with the ground time at fuel stops. */
 export function legWindQueries(
   waypoints: readonly RouteWaypoint[], legOverrides: readonly LegOverride[],
   aircraft: { cruiseAltFt?: number; cruiseIas?: number } | null | undefined, depMs: number,
@@ -26,7 +26,7 @@ export function legWindQueries(
     const { altFt, tasKts } = legAltTas(legOverrides[i], aircraft)
     const min = (distanceNm(a, b) / tasKts) * 60
     const q = { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2, altFt, at: new Date(depMs + (cumMin + min / 2) * 60_000) }
-    cumMin += min
+    cumMin += min + (b.fuelStop ? STOP_GROUND_MIN : 0)
     return q
   })
 }

@@ -1,5 +1,6 @@
 import { PARK_TIMEOUT_OPTIONS, PARK_TIMEOUT_DEFAULT, parseParkTimeout, type ParkTimeoutOption } from '@open-vfr/shared/parkTimeout'
 import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react'
+import { createSettingBroadcast } from '@open-vfr/shared/settingBroadcast'
 import { DEFAULT_MSA_MARGINS, resolveMsaMargins, type MsaMargins } from '@open-vfr/shared/msaMargins'
 import { resolveAirspaceLevels, DEFAULT_AIRSPACE_LEVELS, type AirspaceAlertLevels } from '@open-vfr/shared/airspaceAlertLevel'
 import { getDb } from './index'
@@ -93,29 +94,19 @@ export function useUnits(): [Units, (u: Units) => void] {
 // ---------------------------------------------------------------------------
 const TAKEOFF_TIME_KEY = 'takeoff_time'
 
-// Every mounted hook hears a change made by any other (the plan and the map both use it).
-const takeoffListeners = new Set<(v: Date | null) => void>()
+const takeoffSetting = createSettingBroadcast<Date>()
 
 export function useTakeoffTime(): [Date | null, (d: Date | null) => void] {
   const [time, setTimeState] = useState<Date | null>(null)
 
-  useEffect(() => {
-    takeoffListeners.add(setTimeState)
-    return () => { takeoffListeners.delete(setTimeState) }
-  }, [])
-
-  useEffect(() => {
-    getDb().then(async (db) => {
-      const doc = await db.settings.findOne(TAKEOFF_TIME_KEY).exec()
-      if (doc) {
-        const d = new Date(doc.value)
-        if (!isNaN(d.getTime())) setTimeState(d)
-      }
-    }).catch(() => {})
-  }, [])
+  useEffect(() => takeoffSetting.attach(setTimeState, async () => {
+    const doc = await (await getDb()).settings.findOne(TAKEOFF_TIME_KEY).exec()
+    const d = doc ? new Date(doc.value) : null
+    return d && !isNaN(d.getTime()) ? d : null
+  }), [])
 
   const setTime = useCallback((d: Date | null) => {
-    for (const l of takeoffListeners) l(d)
+    takeoffSetting.emit(d)
     getDb().then(async (db) => {
       if (d === null) {
         const doc = await db.settings.findOne(TAKEOFF_TIME_KEY).exec()
@@ -223,28 +214,18 @@ export interface GlobalWind {
 
 const GLOBAL_WIND_KEY = 'global_wind'
 
-// Every mounted hook hears a change made by any other (the plan and the map both use it).
-const globalWindListeners = new Set<(v: GlobalWind | null) => void>()
+const globalWindSetting = createSettingBroadcast<GlobalWind>()
 
 export function useGlobalWind(): [GlobalWind | null, (w: GlobalWind | null) => void] {
   const [wind, setWindState] = useState<GlobalWind | null>(null)
 
-  useEffect(() => {
-    globalWindListeners.add(setWindState)
-    return () => { globalWindListeners.delete(setWindState) }
-  }, [])
-
-  useEffect(() => {
-    getDb().then(async (db) => {
-      const doc = await db.settings.findOne(GLOBAL_WIND_KEY).exec()
-      if (doc) {
-        try { setWindState(JSON.parse(doc.value) as GlobalWind) } catch { /* ignore */ }
-      }
-    }).catch(() => {})
-  }, [])
+  useEffect(() => globalWindSetting.attach(setWindState, async () => {
+    const doc = await (await getDb()).settings.findOne(GLOBAL_WIND_KEY).exec()
+    return doc ? JSON.parse(doc.value) as GlobalWind : null
+  }), [])
 
   const setWind = useCallback((w: GlobalWind | null) => {
-    for (const l of globalWindListeners) l(w)
+    globalWindSetting.emit(w)
     getDb().then(async (db) => {
       if (w === null) {
         const doc = await db.settings.findOne(GLOBAL_WIND_KEY).exec()

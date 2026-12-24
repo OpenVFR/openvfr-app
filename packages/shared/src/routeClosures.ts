@@ -7,8 +7,8 @@
  * list: the check then says it did not run for that aerodrome.
  */
 import type { NotamItem, NotamWindow } from './fetchNotam'
-import { fetchAerodromeNotamsState } from './notamAvailability'
-import { ALTERNATE_HOLD_MS, ARRIVAL_MARGIN_MS, NOTAM_MARGIN_MS, periodKey, periodWindow } from './notamPeriod'
+import { fetchAerodromeNotamsState, type AerodromeNotamState } from './notamAvailability'
+import { ALTERNATE_HOLD_MS, ARRIVAL_MARGIN_MS, NOTAM_MARGIN_MS, type NotamTime } from './notamPeriod'
 import { distanceNm, landingPoints } from './routeCalc'
 import { STOP_GROUND_MIN } from './routeEtas'
 import type { RouteWaypoint } from './types'
@@ -28,12 +28,14 @@ export interface ClosurePoint {
 /** A point with its NOTAMs (null = could not be loaded) and, when known, the time the aircraft is there. */
 export interface ClosureCheck extends ClosurePoint {
   notams:  readonly NotamItem[] | null
+  /** The latest request failed: `notams` is the last good list, from this time. Known closures still count, and the check says it is old. */
+  staleFromMs?: number
   /** Default: from now to 3 h ahead. */
   window?: NotamWindow
 }
 
-/** NOTAMs per ICAO code; null = could not be loaded. */
-export type NotamsByIcao = Readonly<Record<string, readonly NotamItem[] | null>>
+/** NOTAMs per ICAO code, each with its age and whether the latest request failed. */
+export type NotamsByIcao = Readonly<Record<string, AerodromeNotamState>>
 
 /** Only these have a NOTAM lookup: a strip without an ICAO code has none. */
 const ICAO = /^[A-Z]{4}$/
@@ -45,25 +47,33 @@ export function routeNmAt(waypoints: readonly RouteWaypoint[], index: number): n
   return nm
 }
 
-export function closurePoints(
-  waypoints: readonly RouteWaypoint[],
-  alternate?: { icao: string; lat: number; lng: number } | null,
-): ClosurePoint[] {
+type Alternate = { icao: string; lat: number; lng: number } | null | undefined
+
+/** One use of an aerodrome by the route. `index` = its waypoint, absent for the alternate. */
+interface ClosureUse { icao: string; role: ClosureRole; lat: number; lon: number; index?: number }
+
+function closureUses(waypoints: readonly RouteWaypoint[], alternate: Alternate): ClosureUse[] {
   if (waypoints.length < 2) return []
-  const byIcao = new Map<string, ClosurePoint>()
-  for (const p of landingPoints(waypoints)) {
-    const icao = p.name.trim().toUpperCase()
-    if (!ICAO.test(icao)) continue
-    const known = byIcao.get(icao)
-    if (known) { if (!known.roles.includes(p.role)) known.roles.push(p.role); continue }
+  const uses: ClosureUse[] = landingPoints(waypoints).map(p => {
     const w = waypoints[p.index]!
-    byIcao.set(icao, { icao, roles: [p.role], lat: w.lat, lon: w.lng, focusNm: routeNmAt(waypoints, p.index) })
-  }
-  const alt = alternate?.icao.trim().toUpperCase()
-  if (alternate && alt && ICAO.test(alt)) {
-    const known = byIcao.get(alt)
-    if (known) known.roles.push('alternate')
-    else byIcao.set(alt, { icao: alt, roles: ['alternate'], lat: alternate.lat, lon: alternate.lng })
+    return { icao: p.name, role: p.role, lat: w.lat, lon: w.lng, index: p.index }
+  })
+  if (alternate) uses.push({ icao: alternate.icao, role: 'alternate', lat: alternate.lat, lon: alternate.lng })
+  return uses.map(u => ({ ...u, icao: u.icao.trim().toUpperCase() })).filter(u => ICAO.test(u.icao))
+}
+
+const pointOf = (u: ClosureUse, waypoints: readonly RouteWaypoint[]): ClosurePoint => ({
+  icao: u.icao, roles: [u.role], lat: u.lat, lon: u.lon,
+  ...(u.index !== undefined ? { focusNm: routeNmAt(waypoints, u.index) } : {}),
+})
+
+/** The aerodromes of a route, each once with every role it has. */
+export function closurePoints(waypoints: readonly RouteWaypoint[], alternate?: Alternate): ClosurePoint[] {
+  const byIcao = new Map<string, ClosurePoint>()
+  for (const u of closureUses(waypoints, alternate)) {
+    const known = byIcao.get(u.icao)
+    if (!known) byIcao.set(u.icao, pointOf(u, waypoints))
+    else if (!known.roles.includes(u.role)) known.roles.push(u.role)
   }
   return [...byIcao.values()]
 }
@@ -81,36 +91,38 @@ export function timeAtPoint(role: ClosureRole, atMs: number): NotamWindow {
  * midday is no problem for a round trip that leaves before and returns after.
  */
 export function closureChecks(
-  waypoints: readonly RouteWaypoint[],
-  alternate: { icao: string; lat: number; lng: number } | null | undefined,
-  notams: NotamsByIcao,
-  etaMs: readonly number[] | null,
+  waypoints: readonly RouteWaypoint[], alternate: Alternate, notams: NotamsByIcao, etaMs: readonly number[] | null,
 ): ClosureCheck[] {
-  const points = closurePoints(waypoints, alternate).map(p => ({ ...p, notams: notams[p.icao] ?? null }))
-  if (!etaMs) return points
-  const uses: { icao: string; role: ClosureRole; index: number }[] = [
-    ...landingPoints(waypoints).map(p => ({ icao: p.name, role: p.role as ClosureRole, index: p.index })),
-    ...(alternate ? [{ icao: alternate.icao, role: 'alternate' as const, index: -1 }] : []),
-  ]
-  return uses.flatMap(u => {
-    const p = points.find(x => x.icao === u.icao.trim().toUpperCase())
-    if (!p) return []
-    const { focusNm: _, ...rest } = p
-    const onRoute = u.index >= 0
-    return [{
-      ...rest, roles: [u.role], window: timeAtPoint(u.role, onRoute ? etaMs[u.index]! : etaMs[etaMs.length - 1]!),
-      ...(onRoute ? { focusNm: routeNmAt(waypoints, u.index) } : {}),
-    }]
-  })
+  const withNotams = (p: ClosurePoint): ClosureCheck => {
+    const s = notams[p.icao]
+    if (!s || s.fetchedAt === null) return { ...p, notams: null }
+    return { ...p, notams: s.notams, ...(s.unavailable ? { staleFromMs: s.fetchedAt } : {}) }
+  }
+  if (!etaMs) return closurePoints(waypoints, alternate).map(withNotams)
+  return closureUses(waypoints, alternate).map(u => ({
+    ...withNotams(pointOf(u, waypoints)),
+    // The alternate is needed from the planned arrival on.
+    window: timeAtPoint(u.role, etaMs[u.index ?? etaMs.length - 1]!),
+  }))
 }
 
-/** Each aerodrome's NOTAMs for the planned time (null = now to 3 h ahead). Throws when none could be loaded, so the poller asks again. */
+/** No aerodrome could be asked: `notams` has the last good lists, marked unavailable. Thrown so the poller does not count it as an answer. */
+export class ClosureNotamsUnavailableError extends Error {
+  constructor(readonly notams: NotamsByIcao) { super('Aerodrome NOTAMs unavailable') }
+}
+
+/** Each aerodrome's NOTAMs for a time (checkTime). One that failed keeps its last good list, marked unavailable. */
 export async function fetchClosureNotams(
-  icaos: readonly string[], planned: NotamWindow | null, baseUrl = '', headers?: Record<string, string>,
+  icaos: readonly string[], time: NotamTime, baseUrl = '', headers?: Record<string, string>,
 ): Promise<NotamsByIcao> {
-  const period = { window: periodWindow(planned), key: periodKey(planned) }
-  const states = await Promise.all(icaos.map(i => fetchAerodromeNotamsState(i, baseUrl, undefined, headers, Date.now, period)))
-  const loaded = states.map(s => (s.fetchedAt === null ? null : s.notams))
-  if (loaded.length > 0 && loaded.every(n => n === null)) throw new Error('Aerodrome NOTAMs unavailable')
-  return Object.fromEntries(icaos.map((icao, i) => [icao, loaded[i]!]))
+  const states = await Promise.all(icaos.map(i => fetchAerodromeNotamsState(i, baseUrl, { headers, time })))
+  const byIcao = Object.fromEntries(icaos.map((icao, i) => [icao, states[i]!]))
+  if (states.length > 0 && states.every(s => s.unavailable)) throw new ClosureNotamsUnavailableError(byIcao)
+  return byIcao
+}
+
+/** What a failed request leaves: the last good lists (from the error, else the answer held before), all marked unavailable. */
+export function closureNotamsAfterError(err: unknown, icaos: readonly string[], held: NotamsByIcao | null): NotamsByIcao {
+  if (err instanceof ClosureNotamsUnavailableError) return err.notams
+  return Object.fromEntries(icaos.map(i => [i, { notams: [], fetchedAt: null, ...held?.[i], unavailable: true }]))
 }

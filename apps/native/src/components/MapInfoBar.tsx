@@ -13,7 +13,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, use
 import { View, Text, TouchableOpacity } from 'react-native'
 import { computeMapScale } from '@open-vfr/shared/mapScale'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
-import { periodLabel, setShowNow } from '@open-vfr/shared/notamView'
+import { periodLabel, setShowNow, type NotamListStatus } from '@open-vfr/shared/notamView'
 import { useNotamView } from '../hooks/useNotamView'
 import { MAX_FT, ftToLabel } from './AltitudeSlider'
 
@@ -44,7 +44,7 @@ interface Props {
   windSurface?: boolean
   onToggleWindSurface?: () => void
   /** State of the NOTAM list drawn; omit when the layer is off. */
-  notamStatus?: 'ok' | 'loading' | 'unavailable'
+  notamStatus?: NotamListStatus
   /** Extra distance above the bottom edge, when the map bleeds under the bottom inset. */
   bottomOffset?: number
   /** Extra distance from the right edge (the iPhone Duo cover's rail). */
@@ -130,7 +130,7 @@ export const MapInfoBar = forwardRef<MapInfoBarHandle, Props>(function MapInfoBa
 })
 
 /** Which time the NOTAMs on the map are for, while a planned flight is known. Tap to switch between it and now. */
-function NotamPeriodPill({ status }: { status: 'ok' | 'loading' | 'unavailable' }) {
+function NotamPeriodPill({ status }: { status: NotamListStatus }) {
   const styles = useThemedStyles(makeStyles)
   const { planned, showNow: shownNow } = useNotamView()
   if (!planned) return null

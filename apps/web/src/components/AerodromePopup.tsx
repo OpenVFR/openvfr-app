@@ -38,7 +38,7 @@ import ctlCss from './NotamViewControls.module.css'
 import RegionalNotamsPanel from './RegionalNotamsPanel'
 import { sunriseSunset, fmtSunTime } from '../utils/sunCalc'
 import { notamStatus } from '@open-vfr/shared/notamValidity'
-import { fetchCardNotams, periodLabel } from '@open-vfr/shared/notamView'
+import { fetchCardNotams, nowNotamsNote, periodLabel } from '@open-vfr/shared/notamView'
 import { useNotamView } from '../hooks/useNotamView'
 import { aerodromeClosure, closureInWindow, closureLabel, closureWhen } from '@open-vfr/shared/aerodromeClosure'
 import { computeAtcStatus, anyNotamAtcRelated, anyNotamHoursChangeRelated } from '@open-vfr/shared/atcStatus'
@@ -425,6 +425,7 @@ export default function AerodromePopup({
   // is the planned flight's when the NOTAM views are set to it.
   const [notams, setNotams] = useState<NotamItem[]>([])
   const [listNotams, setListNotams] = useState<NotamItem[]>([])
+  const [nowNote, setNowNote] = useState<string | null>(null)
   const { shown: notamPeriod } = useNotamView()
   const [notamLoading, setNotamLoading] = useState(true)
   const [notamError, setNotamError] = useState<string | null>(null)
@@ -523,7 +524,7 @@ export default function AerodromePopup({
   useEffect(() => {
     if (notamIcaoRef.current !== p.icao) {
       notamIcaoRef.current = p.icao
-      setNotams([]); setListNotams([]); setNotamAvail({ unavailable: false, fetchedAt: null })
+      setNotams([]); setListNotams([]); setNowNote(null); setNotamAvail({ unavailable: false, fetchedAt: null })
     }
     // A list for another time is not shown under this one while the new one loads.
     if (notamPeriodRef.current !== notamPeriod) { notamPeriodRef.current = notamPeriod; setListNotams([]) }
@@ -532,9 +533,11 @@ export default function AerodromePopup({
     const ac = new AbortController()
     setNotamLoading(true)
     fetchCardNotams(p.icao, notamPeriod, API_BASE_URL, ac.signal)
-      .then(({ now, shown: st }) => {
+      .then((card) => {
+        const { now, shown: st } = card
         if (ac.signal.aborted) return          // an answer for the previous aerodrome must never be listed under this one
         setNotams(now.notams)
+        setNowNote(nowNotamsNote(card))
         setListNotams(st.notams)
         setNotamAvail({ unavailable: st.unavailable, fetchedAt: st.fetchedAt })
         setNotamLoading(false)
@@ -755,6 +758,7 @@ export default function AerodromePopup({
                 ⛔ Planned flight, {periodLabel(notamPeriod.window)}: {closureWhen(plannedClosure, notamPeriod.window.fromMs)} — check NOTAMs tab
               </div>
             )}
+            {nowNote && <div className={css.notamHint} role="status">⚠ {nowNote}</div>}
             {notamAtcHint && (
               <div className={css.notamHint}>⚠ Active NOTAM may affect ATC/tower — check NOTAMs tab</div>
             )}

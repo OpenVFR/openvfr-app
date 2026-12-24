@@ -212,7 +212,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
   // reused across selections, not remounted).
   const [wxSource, setWxSource] = useState<'metar' | 'station'>('metar')
 
-  const { wx, wxLoading, wxSourceName, ambientWx, notams, nowNotams, notamPeriod, notamLoading, wxFetchFailed, notamFetchFailed, notamFetchedAt, retryNotams, notamNoIcao } =
+  const { wx, wxLoading, wxSourceName, ambientWx, notams, nowNotams, nowNote, notamPeriod, notamLoading, wxFetchFailed, notamFetchFailed, notamFetchedAt, retryNotams, notamNoIcao } =
     useAerodromeBriefing(feature?.icao ?? null, feature?.lat, feature?.lng)
   // Badge counts what the NOTAMs tab lists (after the VFR-only filter).
   const ownNotamCount = useNotamLists({ notams }).notams.length
@@ -337,6 +337,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
             {plannedClosure && notamPeriod && (
               <Text style={styles.closureBanner}>⛔ Planned flight, {periodLabel(notamPeriod.window)}: {closureWhen(plannedClosure, notamPeriod.window.fromMs)} — see NOTAMs</Text>
             )}
+            {nowNote && <Text style={styles.notamHint}>⚠ {nowNote}</Text>}
             {notamAtcHint && (
               <Text style={styles.notamHint}>⚠ Active NOTAM may affect ATC/tower — see NOTAMs</Text>
             )}

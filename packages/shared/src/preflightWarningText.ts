@@ -11,6 +11,7 @@ import type { AssistantReview } from './types'
 import { assistantReviewLabel } from './types'
 import { fmtNotamDate, type NotamItem } from './fetchNotam'
 import { notamTitle } from './notamQCode'
+import { fmtListAge } from './notamAvailability'
 import { notamSummary } from './preflightNotams'
 import { closureWhen, type AerodromeClosure } from './aerodromeClosure'
 import { daylightText, type DaylightIssue } from './daylight'
@@ -47,7 +48,15 @@ export interface WarningParamsByCode {
     fromMs: number
   }
   'outside-daylight': Pick<DaylightIssue, 'name' | 'role' | 'atMs' | 'event' | 'eventMs' | 'civilMs' | 'night'>
-  'closures-unavailable': { icaos: string[] }
+  'closures-unavailable': {
+    /** No list at all. */
+    missing: string[]
+    /** Checked with an older list, because the latest request failed. */
+    stale: { icao: string; fetchedAtMs: number }[]
+    nowMs: number
+    /** The server cannot look at the planned time. */
+    noWindow: boolean
+  }
   'below-msa': { fromName: string; toName: string; plannedFt: number; requiredFt: number; terrainClearanceFt: number; abeamNm: number; obstacleClearanceFt: number }
   'airfield-proximity': { label: string; lateralNm: number; distNm: number; plannedFt: number; elevationFt: number }
   'fuel-insufficient': { hop: { from: string; to: string } | null; requiredL: number; availableL: number }
@@ -174,8 +183,13 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
     detail: daylightText(p),
   }),
   'closures-unavailable': p => ({
-    title: 'Aerodrome closures not checked',
-    detail: `The NOTAMs for ${p.icaos.join(', ')} could not be loaded, so a closure there would not be shown.`,
+    title: p.missing.length > 0 ? 'Aerodrome closures not checked' : 'Aerodrome closures: NOTAMs not up to date',
+    detail: [
+      p.missing.length > 0 && (p.noWindow
+        ? `This server can only look up NOTAMs in force now, so closures at ${p.missing.join(', ')} were not checked for your planned flight.`
+        : `The NOTAMs for ${p.missing.join(', ')} could not be loaded, so a closure there would not be shown.`),
+      p.stale.length > 0 && `The latest request failed. Checked with older lists: ${p.stale.map(s => `${s.icao} from ${fmtListAge(s.fetchedAtMs, p.nowMs)}`).join(', ')}. A newer closure would not be shown.`,
+    ].filter(Boolean).join(' '),
   }),
   'below-msa': p => ({
     title: `Leg ${p.fromName} → ${p.toName} below Minimum Safe Altitude`,

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { notamCheckTime, routeNotamAreas } from './preflightNotams'
 import { computeWarnings } from './preflightWarnings'
+import { flightWindow } from './notamPeriod'
 import type { NotamItem } from './fetchNotam'
 import type { VirtualRadarProfile } from './virtualRadarCalc'
 
@@ -64,24 +65,13 @@ describe('NOTAM area warning', () => {
   })
 })
 
-describe('the time the NOTAM check is for', () => {
-  const now = Date.parse('2026-12-30T18:00:00Z'), h = 3_600_000
-  const at = (iso: string) => Date.parse(iso)
-  const tomorrow = notam({ effective: '2026-12-31T08:30:00Z', expires: '2026-12-31T16:00:00Z' })
-  it('uses the planned take-off, or now without one or with an old one', () => {
-    expect(notamCheckTime(null, now)).toEqual({ kind: 'now', fromMs: now })
-    expect(notamCheckTime(now - h, now)).toEqual({ kind: 'now', fromMs: now })
-    expect(notamCheckTime(now + 14 * h, now)).toEqual({ kind: 'takeoff', fromMs: now + 14 * h })
-    expect(notamCheckTime(now + 46 * h, now).kind).toBe('too-far')
-  })
-  it('an area that starts later counts for a flight then, not now', () => {
-    expect(routeNotamAreas({ notams: [tomorrow], waypoints: wps, nowMs: now })).toEqual([])
-    expect(routeNotamAreas({ notams: [tomorrow], waypoints: wps, nowMs: at('2026-12-31T08:00:00Z') })).toHaveLength(1)
-    expect(routeNotamAreas({ notams: [tomorrow], waypoints: wps, nowMs: at('2026-12-31T17:00:00Z') })).toEqual([])
-  })
-  it('the card says what was covered', () => {
-    const codes = (kind: 'now' | 'too-far') => computeWarnings(profile(2000), [], undefined, wps as never, [], undefined, false, undefined, undefined, { notams: [], nowMs: now, notamCheck: { kind, fromMs: now } }).map((w) => `${w.level}:${w.code}`)
-    expect(codes('now')).toContain('info:notams-window')
-    expect(codes('too-far')).toContain('warn:notams-unavailable')
+describe('restricted areas in the planned window', () => {
+  const dep = Date.parse('2026-12-25T10:00:00Z')
+  const area = (effective: string, expires: string) => ({ id: 'R1', nmsId: 'r1', text: 'TEMPO RESTRICTED AREA', qCode: 'QRTCA', effective, expires, polygon: null, lat: 58.5, lon: 15, radiusNm: 5, icao: null }) as unknown as NotamItem
+  const run = (n: NotamItem) => routeNotamAreas({ notams: [n], waypoints: [{ lat: 58, lng: 15 }, { lat: 59, lng: 15 }] as never, window: flightWindow([dep, dep + 3_600_000]) }).length
+  it('counts one in force during the flight, not before or after it', () => {
+    expect(run(area('2026-12-25T10:30:00Z', '2026-12-25T18:00:00Z'))).toBe(1)
+    expect(run(area('2026-12-24T10:00:00Z', '2026-12-24T18:00:00Z'))).toBe(0)
+    expect(run(area('2026-12-25T15:00:00Z', '2026-12-25T18:00:00Z'))).toBe(0)
   })
 })

@@ -97,8 +97,13 @@ const windowParams = (w: NotamWindow) =>
 
 export class NotamWindowUnsupportedError extends Error {}
 
+let serverHasNoWindows = false
+/** True when the last answer to a request with a window came without one: an API older than the parameter. */
+export function notamWindowsUnsupported(): boolean { return serverHasNoWindows }
+
 /** An older server ignores the window and answers for now: that is not an answer to the question. */
 function checkWindow(r: NotamResult, w: NotamWindow | undefined, what: string): NotamResult {
+  if (w) serverHasNoWindows = !r.window
   if (w && !r.window) throw new NotamWindowUnsupportedError(`${what}: this server cannot look at another time than now`)
   return r
 }

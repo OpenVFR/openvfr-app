@@ -7,7 +7,8 @@
  * when an earlier request succeeded, keeps showing that list with its age.
  * Shared by web and native (aerodrome card, NOTAM lists, briefs).
  */
-import { fetchNotams, NotamWindowUnsupportedError, NotamNoIcaoError, notamsNotConfigured, type NotamItem, type NotamWindow } from './fetchNotam'
+import { fetchNotams, NotamNoIcaoError, notamsNotConfigured, type NotamItem } from './fetchNotam'
+import { fetchForTime, timeKey, TIME_NOW, type NotamTime } from './notamPeriod'
 
 export interface NotamAvailability {
   /** The latest request failed: the list shown (if any) is the last good one, not a fresh answer. */
@@ -67,18 +68,17 @@ export function clearAerodromeNotamCache(): void {
 export async function fetchAerodromeNotamsState(
   icao: string | null | undefined,
   baseUrl = '',
-  signal?: AbortSignal,
-  headers?: Record<string, string>,
-  now: () => number = Date.now,
-  /** Another time than now. Its last good list is kept under `key`, apart from the list for now. */
-  period?: { window: NotamWindow; key: string; /** On a server without windows take the list for now. */ orNow?: boolean },
+  { signal, headers, now = Date.now, time = TIME_NOW }: {
+    signal?: AbortSignal
+    headers?: Record<string, string>
+    now?: () => number
+    /** The time the list is for. The last good lists of different times are kept apart. */
+    time?: NotamTime
+  } = {},
 ): Promise<AerodromeNotamState> {
-  const key = `${(icao ?? '').trim().toUpperCase()}${period ? `|${period.key}` : ''}`
+  const key = `${(icao ?? '').trim().toUpperCase()}|${timeKey(time)}`
   try {
-    const { notams } = await fetchNotams(icao, baseUrl, signal, headers, period?.window).catch((err: unknown) => {
-      if (period?.orNow && err instanceof NotamWindowUnsupportedError) return fetchNotams(icao, baseUrl, signal, headers)
-      throw err
-    })
+    const { notams } = await fetchForTime(time, (window) => fetchNotams(icao, baseUrl, signal, headers, window))
     const at = now()
     keep(key, notams, at)
     return { notams, unavailable: false, fetchedAt: at }

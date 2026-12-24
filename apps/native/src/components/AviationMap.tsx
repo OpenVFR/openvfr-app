@@ -3,6 +3,7 @@
  * Uses @maplibre/maplibre-react-native v11 API (named exports, Layer component).
  */
 
+import type { NotamListStatus } from '@open-vfr/shared/notamView'
 import {
   BASEMAP_TOGGLE_LAYERS, PYLON_IMAGE, aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, stackBaseId, stackSlotId, type AnyLayer,
 } from '@open-vfr/shared/basemapStack'
@@ -214,7 +215,7 @@ export type AviationMapProps = {
   windSurface?: boolean
   onToggleWindSurface?: () => void
   /** State of the NOTAM list drawn, for the period pill; omit when the layer is off. */
-  notamStatus?: 'ok' | 'loading' | 'unavailable'
+  notamStatus?: NotamListStatus
   followGps?: boolean
   /** Called when the pilot manually pans/zooms/rotates the map while
    *  followGps is on -- lets the parent drop out of follow mode instead of

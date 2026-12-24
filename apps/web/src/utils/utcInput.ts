@@ -1,5 +1,7 @@
 /** Date fields in UTC: a datetime-local input has no time zone of its own, so its text is written and read as UTC. */
 
+import { WEEKDAYS } from '@open-vfr/shared/notamValidity'
+
 /** The input's value ("2026-12-25T10:00"), '' for none. */
 export function utcInputValue(d: Date | null): string {
   return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 16) : ''
@@ -16,6 +18,6 @@ export function parseUtcInput(value: string): Date | null {
 /** "11:00 local", with the weekday when the local date is another one than the UTC date. */
 export function localTimeNote(d: Date): string {
   const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  const day = d.getDate() === d.getUTCDate() ? '' : `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} `
+  const day = d.getDate() === d.getUTCDate() ? '' : `${WEEKDAYS[d.getDay()]} `
   return `${day}${time} local`
 }
