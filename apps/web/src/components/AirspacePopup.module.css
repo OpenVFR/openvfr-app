@@ -100,22 +100,6 @@
   /* block container — height drives .stripWrap via absolute positioning */
 }
 
-/* ── Gap marker: uncontrolled airspace between adjacent layers ────────── */
-
-.gapRow {
-  padding: 3px 14px 3px 10px;
-  border-left: 2px dashed var(--border-default);
-}
-
-.gapLabel {
-  font-size: 9px;
-  font-style: italic;
-  letter-spacing: 0.03em;
-  color: var(--text-faint);
-}
-
-/* ── Airspace band rows ──────────────────────────────────────────────── */
-
 .row {
   padding: 8px 14px 8px 10px;
   border-bottom: 1px solid var(--border-subtle);
@@ -351,9 +335,6 @@
 .pushRight { margin-left: auto; }
 .titleSubject { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--text-primary); }
 .pushRight ~ .chevron { margin-left: 0; }
-.bandTopNoWrap { flex-wrap: nowrap; }
-.bandTopNoWrap .altBadge { white-space: nowrap; }
-.bandTopNoWrap .classBadge, .bandTopNoWrap .typeTag { white-space: nowrap; flex: none; }
 .airspaceHere { padding: 8px 12px 2px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
 .titleSubject { flex: 1; }
 .routeAction { flex-shrink: 0; display: flex; }

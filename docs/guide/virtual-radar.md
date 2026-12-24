@@ -104,7 +104,7 @@ The MSA for a leg is the highest of:
 
 Defaults: corridor half-width 5 NM, terrain clearance 800 ft, obstacle
 clearance 1,000 ft. You can change all three in Settings (corridor 1 to 10
-NM, clearances 300 to 2,000 ft). Both the chart, the pre-flight check and
+NM, terrain clearance 500 to 2,000 ft, obstacle clearance 300 to 2,000 ft). Both the chart, the pre-flight check and
 the automatic cruise level for new legs use the same numbers.
 
 Where the terrain service has no height for a point on the route, that

@@ -1423,7 +1423,7 @@ export default function AerodromePopup({
                         ...hiddenNotes,
                       ].join(' '),
                       sections: [
-                        { heading: `${p.icao || 'Aerodrome'} NOTAMs`, notams: ownRel.kept },
+                        { heading: `${p.icao || 'Aerodrome'} NOTAMs`, notams: ownRel.kept, notLoaded: notamsUnavailable },
                         ...(regRel !== undefined ? [
                           hasRegionalNotamRoute && routeWaypoints
                             ? {
@@ -1431,10 +1431,12 @@ export default function AerodromePopup({
                                 note: `Within ${DEFAULT_ROUTE_NOTAM_BUFFER_NM} NM of the planned route, in along-route order.`,
                                 // already route-filtered upstream -- sort only
                                 notams: filterAndSortNotamsNearRoute(regional, routeWaypoints, Infinity),
+                                notLoaded: regionalNotamsUnavailable,
                               }
                             : {
                                 heading: 'Other NOTAMs',
                                 note: `Within ${DEFAULT_VICINITY_NOTAM_NM} NM of ${p.icao || 'the aerodrome'} (no route loaded).`,
+                                notLoaded: regionalNotamsUnavailable,
                                 notams: regional, // already vicinity-filtered and distance-sorted above
                               },
                         ] : []),

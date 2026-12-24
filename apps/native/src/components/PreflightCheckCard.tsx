@@ -43,7 +43,7 @@ export function PreflightCheckCard({ warnings, prompts, loading, onShowOnMap, on
           <Text style={styles.detail}>Checking route…</Text>
         </View>
       )}
-      {!loading && !problems && <Text style={styles.ok}>✓ No issues found</Text>}
+      {!loading && !problems && <Text style={styles.ok}>✓ {warnings.some((w) => w.code === 'notams-unavailable') ? 'No issues found in what was checked (not NOTAMs)' : 'No issues found'}</Text>}
       {warnings.map((w, i) => {
         const fix = w.fix
         return (

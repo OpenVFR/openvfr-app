@@ -8,6 +8,7 @@
  * with createElement/textContent, never innerHTML, so nothing in a NOTAM
  * body can inject markup or script into the print window.
  */
+import { NOTAM_AHEAD_H } from '@open-vfr/shared/fetchNotam'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { fmtNotamDate } from '@open-vfr/shared/fetchNotam'
 import { notamTitle } from '@open-vfr/shared/notamQCode'
@@ -19,6 +20,8 @@ export interface BriefingSection {
   /** Optional one-line note under the heading (e.g. route-filter scope). */
   note?: string
   notams: NotamItem[]
+  /** The list could not be loaded: an empty one is not "none". */
+  notLoaded?: boolean
 }
 
 export interface BriefingDoc {
@@ -99,9 +102,9 @@ export function printBriefingDoc(b: BriefingDoc, now: Date = new Date()): boolea
     body.appendChild(el(d, 'p', 'Raw view: ICAO item layout reconstructed from the published NOTAM fields, not the verbatim original message.', 'note'))
   }
   for (const sec of sections) {
-    body.appendChild(el(d, 'h2', `${sec.heading} (${sec.notams.length})`))
+    body.appendChild(el(d, 'h2', sec.notLoaded && sec.notams.length === 0 ? `${sec.heading} (NOT LOADED)` : `${sec.heading} (${sec.notams.length})`))
     if (sec.note) body.appendChild(el(d, 'p', sec.note, 'note'))
-    if (sec.notams.length === 0) { body.appendChild(el(d, 'div', 'None.', 'empty')); continue }
+    if (sec.notams.length === 0) { body.appendChild(el(d, 'div', sec.notLoaded ? 'This list could not be loaded: check these NOTAMs elsewhere.' : `None in force now or in the next ${NOTAM_AHEAD_H} h.`, 'empty')); continue }
     for (const n of sec.notams) {
       const row = el(d, 'div', undefined, 'n')
       const head = el(d, 'div')

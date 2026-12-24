@@ -239,7 +239,7 @@ export function computeWarnings(
   if (unavailable?.notams) {
     warnings.push({ level: 'info', code: 'notams-unavailable', params: { reason: unavailable.notams } })
   } else if (notamCheck?.kind === 'too-far') {
-    warnings.push({ level: 'warn', code: 'notams-unavailable', params: { reason: `Take-off is more than ${NOTAM_AHEAD_H} hours ahead, and NOTAMs that start later are not loaded yet. Check again closer to the flight.` } })
+    warnings.push({ level: 'warn', code: 'notams-unavailable', params: { reason: `NOTAMs are loaded for the next ${NOTAM_AHEAD_H} hours only, and this flight reaches beyond that. Check again closer to the flight.` } })
   } else if (notamCheck && waypoints.length >= 2) {
     warnings.push({ level: 'info', code: 'notams-window', params: { fromMs: notamCheck.fromMs, planned: notamCheck.kind === 'takeoff' } })
   }

@@ -36,7 +36,8 @@ function humanUtc(iso: string | null | undefined): string | null {
   if (Number.isNaN(d.getTime())) return null
   const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]
   const p = (n: number) => String(n).padStart(2, '0')
-  return `${p(d.getUTCDate())} ${mon} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}Z`
+  const year = d.getUTCFullYear() === new Date().getUTCFullYear() ? '' : ` ${d.getUTCFullYear()}`
+  return `${p(d.getUTCDate())} ${mon}${year} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}Z`
 }
 
 /** Far-future sentinel ends ("PERM") come through as year 9999/2099-style dates. */

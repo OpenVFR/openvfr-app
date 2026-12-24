@@ -80,7 +80,7 @@ const OFF_TRACK_BADGE_NM = 3
 // scales and ticks native's VerticalProfile uses). Left margin = 4 px gutter
 // + 36 px altitude-label column; bottom margin = distance-tick band, which
 // the wind row shares.
-const MARGIN = { top: 8, right: 12, bottom: 32, left: 40 }
+const MARGIN = { top: 8, right: 12, bottom: 32, left: 48 }
 /** Chart svg height implied by a layout (the user can resize the chart). */
 const chartHeightOf = (L: { plotBottom: number }) => L.plotBottom + MARGIN.bottom
 /** Centre of the wind row, px below the plot bottom (inside the x-axis band). */

@@ -9,7 +9,7 @@
 
 import type { AssistantReview } from './types'
 import { assistantReviewLabel } from './types'
-import type { NotamItem } from './fetchNotam'
+import { fmtNotamDate, type NotamItem } from './fetchNotam'
 import { notamTitle } from './notamQCode'
 import { notamSummary } from './preflightNotams'
 import type { PreflightWarning, WarningFix, WarningLevel } from './preflightWarnings'
@@ -86,6 +86,13 @@ const hopLabel = (hop: { from: string; to: string } | null) => (hop ? ` (${hop.f
 
 type Words = { title: string; detail: string }
 
+/** "31 Dec 08:30Z to 16:00Z (estimated). " with what is known; '' without dates. */
+function notamTimes(n: NotamItem): string {
+  const from = fmtNotamDate(n.effective), to = fmtNotamDate(n.expires)
+  if (!from && !to) return ''
+  return `${from ?? '?'} to ${to ?? 'further notice'}${to && n.icao?.estimated ? ' (estimated end)' : ''}${n.icao?.schedule ? `, ${n.icao.schedule}` : ''}. `
+}
+
 const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   'terrain-unavailable': p => ({
     title: 'Terrain data unavailable',
@@ -106,8 +113,8 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   'notams-window': p => ({
     title: p.planned ? 'NOTAM areas checked for the planned take-off' : 'NOTAM areas checked for now only',
     detail: p.planned
-      ? `Restricted areas created by NOTAM were checked for the ${NOTAM_MAP_HORIZON_MS / 3_600_000} hours from ${fmtUtcDayClock(p.fromMs, Date.now())}. New NOTAMs can still come: check again before take-off.`
-      : `Restricted areas created by NOTAM were checked for the next ${NOTAM_MAP_HORIZON_MS / 3_600_000} hours. Flying later? Set the take-off time, and check again before take-off.`,
+      ? `Restricted areas created by NOTAM were checked for the ${NOTAM_MAP_HORIZON_MS / 3_600_000} hours from ${fmtUtcDayClock(p.fromMs, Date.now())}. New NOTAMs can still come: check again before take-off. NOTAMs of the aerodromes, such as a closure, are on their cards and not part of this check.`
+      : `Restricted areas created by NOTAM were checked for the next ${NOTAM_MAP_HORIZON_MS / 3_600_000} hours. Flying later? Set the take-off time, and check again before take-off. NOTAMs of the aerodromes, such as a closure, are on their cards and not part of this check.`,
   }),
   'aircraft-profile-missing': () => ({
     title: 'Aircraft not found',
@@ -144,7 +151,7 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
   }),
   'notam-airspace': p => ({
     title: `${notamTitle(p.notam)} on route`,
-    detail: `About ${Math.round(p.alongNm)} NM along the route, planned ${formatNumber(Math.round(p.plannedFt))} ft. ${notamSummary(p.notam)}`,
+    detail: `About ${Math.round(p.alongNm)} NM along the route, planned ${formatNumber(Math.round(p.plannedFt))} ft. ${notamTimes(p.notam)}${notamSummary(p.notam)}`,
   }),
   'below-msa': p => ({
     title: `Leg ${p.fromName} → ${p.toName} below Minimum Safe Altitude`,

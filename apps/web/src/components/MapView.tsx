@@ -5889,7 +5889,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
               airspaceCeilingFt={ceilingFt}
               aircraftProfile={selectedAircraftProfile}
               currentDistNm={aircraftDistNm}
-              currentAltFt={flyingMode !== 'off' ? chartPos?.altFt : undefined}
+              currentAltFt={flyingMode !== 'off' && !chartPos?.noAlt ? chartPos?.altFt : undefined}
               currentSpeedKts={flyingMode !== 'off' ? chartPos?.speedKts : undefined}
               currentVSpeedFpm={flyingMode !== 'off' ? chartVSpeedFpm ?? undefined : undefined}
               crossTrackNm={crossTrackNm}
@@ -5928,7 +5928,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
                 airspaceCeilingFt={ceilingFt}
                 aircraftProfile={selectedAircraftProfile}
                 currentDistNm={aheadDistNm}
-                currentAltFt={chartPos?.altFt}
+                currentAltFt={chartPos?.noAlt ? undefined : chartPos?.altFt}
                 currentSpeedKts={chartPos?.speedKts}
                 currentVSpeedFpm={chartVSpeedFpm ?? undefined}
                 weatherStations={routeWeatherStations}

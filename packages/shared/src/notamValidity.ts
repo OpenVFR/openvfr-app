@@ -56,7 +56,7 @@ export function notamValidity(
 
 /** Row note for a NOTAM that does not apply right now ("Starts in 2h 15m", "Off schedule · ..."); null when it does. */
 export function notInForceNote(s: ValidityStatus): string | null {
-  return s.state === 'scheduled' || s.state === 'upcoming' || s.label.startsWith('Estimated end') ? s.label : null
+  return s.state === 'scheduled' || s.state === 'upcoming' || s.state === 'ended' || s.label.startsWith('Estimated end') ? s.label : null
 }
 
 /** "14:05Z" for the given instant (UTC). */

@@ -164,8 +164,8 @@ export default function GoFlyingPanel({
             {/* GPS ALT, not ALT: the browser has no barometer, and ALT means
                 the barometric (QNH) altitude in the native gauges. */}
             <span className={css.cellLabel}>GPS ALT</span>
-            <span className={`${css.cellValue} ${pos.altFt === 0 && mode === 'gps' ? css.dimmed : ''}`}>
-              {fmtAlt(pos.altFt)}<span className={css.cellUnit}>ft</span>
+            <span className={`${css.cellValue} ${pos.noAlt ? css.dimmed : ''}`}>
+              {pos.noAlt ? '–' : <>{fmtAlt(pos.altFt)}<span className={css.cellUnit}>ft</span></>}
             </span>
           </div>
 

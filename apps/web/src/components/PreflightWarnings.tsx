@@ -233,7 +233,7 @@ export default function PreflightWarnings(props: Props) {
       {!loading && !warnings.some((w) => w.level !== 'info') && (
         <div className={css.ok}>
           <span className={css.okIcon}><IconCheck size={14} aria-hidden="true" /></span>
-          No issues found
+          {warnings.some((w) => w.code === 'notams-unavailable') ? 'No issues found in what was checked (not NOTAMs)' : 'No issues found'}
         </div>
       )}
 

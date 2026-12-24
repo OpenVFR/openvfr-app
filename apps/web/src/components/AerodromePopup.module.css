@@ -886,6 +886,7 @@
   cursor: pointer;
   width: 100%;
   display: flex;
+  flex-wrap: wrap;   /* title, "Starts in ..." and dates never push each other out of the card */
   align-items: baseline;
   gap: 6px;
   padding: 2px 0;
@@ -897,13 +898,14 @@
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 .notamPeriod {
   font-size: 10px;
   color: var(--text-faint);
-  flex: 1;
+  flex: 1 1 auto;
+  white-space: nowrap;   /* a line of its own when there is no room, not a narrow column */
 }
 
 .notamChevron {

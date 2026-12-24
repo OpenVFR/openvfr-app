@@ -294,7 +294,7 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
   function toInputValue(d: Date | null): string {
     if (!d) return ''
     const pad = (n: number) => String(n).padStart(2, '0')
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
   }
 
   // Format a Date as UTC time string for display (e.g. "14:32Z").
@@ -465,15 +465,17 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
 
       {/* ── Takeoff Date/Time ───────────────────────────────────────── */}
       <div className={css.depRow}>
-        <span className={css.depLabel}>DEP</span>
+        <span className={css.depLabel}>DEP UTC</span>
         <input
           className={css.depInput}
           type="datetime-local"
-          title="Planned departure date and time"
+          title="Planned departure date and time, UTC"
+          aria-label="Planned departure, UTC"
           value={toInputValue(takeoffTime)}
           onChange={e => {
             const val = e.target.value
-            setTakeoffTime(val ? new Date(val) : null)
+            // The field has no time zone of its own: read as UTC, like every other time in the app and on native.
+            setTakeoffTime(val ? new Date(`${val}Z`) : null)
           }}
         />
         {takeoffTime && (

@@ -127,7 +127,6 @@ export function notamRowKey(nmsId: string): string {
 
 type RowItem =
   | { kind: 'airspace'; feature: AirspaceFeature }
-  | { kind: 'gap'; lowerFt: number; upperFt: number }
   | { kind: 'notam'; hit: RegionalNotamHit }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -417,20 +416,13 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
     }),
   })).filter((h) => h.notams.length > 0)
 
-  // Insert gap markers where uncontrolled airspace exists between adjacent layers.
+  // No "uncontrolled" rows between the layers: worked out from neighbouring rows they were wrong wherever a deeper area
+  // stands higher in the list ("uncontrolled 2500-3500 ft" inside FRANKFURT class C from 2500), and AGL limits do not compare.
   // Regional NOTAMs shown first, matching a reference NOTAM app's own
   // ordering (its own "Activity NOTAM" entries lead a multi-select list,
   // charted airspace layers follow).
   const items: RowItem[] = dedupedNotams.map((h) => ({ kind: 'notam' as const, hit: h }))
-  sorted.forEach((f, i) => {
-    items.push({ kind: 'airspace', feature: f })
-    if (i < sorted.length - 1) {
-      const next = sorted[i + 1]
-      if (f.lower_ft > next.upper_ft + 100) {
-        items.push({ kind: 'gap', lowerFt: next.upper_ft, upperFt: f.lower_ft })
-      }
-    }
-  })
+  for (const f of sorted) items.push({ kind: 'airspace', feature: f })
 
   const focusIdx = focusKey
     ? items.findIndex((it) =>
@@ -559,16 +551,6 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
         {/* Airspace rows + gap markers */}
         <div className={css.rows}>
           {items.map((item, i) => {
-            if (item.kind === 'gap') {
-              const lo = item.lowerFt === 0 ? 'SFC' : `${item.lowerFt}ft`
-              const hi = `${item.upperFt}ft`
-              return (
-                <div key={i} className={css.gapRow}>
-                  <span className={css.gapLabel}>uncontrolled · {lo} – {hi}</span>
-                </div>
-              )
-            }
-
             if (item.kind === 'notam') {
               // First (soonest-published) NOTAM in the group drives the
               // header id/dates -- see groupRegionalNotamHits(). A group of
@@ -667,7 +649,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
                 <div className={css.rowContent}>
                 {/* Type tag + class badge + altitude badge -- always visible,
                     even collapsed: this is the "only important info" line. */}
-                <div className={`${css.bandTop} ${css.bandTopNoWrap}`}>
+                <div className={css.bandTop}>
                   {/* Altitude first and biggest: the one thing a pilot
                       needs from this row at a glance. */}
                   <span className={css.altBadge}>{airspaceLimitLabel(f.lower, units)} – {isUnl ? 'UNL' : airspaceLimitLabel(f.upper, units)}</span>

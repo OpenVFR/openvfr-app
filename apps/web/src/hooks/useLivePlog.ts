@@ -239,7 +239,7 @@ export function useLivePlog(
         const best = [...ad.freqs].sort(
           (a, b) => COMM_PRIORITY.indexOf(a.service) - COMM_PRIORITY.indexOf(b.service)
         )[0]
-        if (best) freqs.push({ icao: ad.icao, name: ad.name, service: best.service, freq: best.freq, distNm: Math.round(minDist * 10) / 10 })
+        if (best) freqs.push({ icao: ad.icao, name: ad.name, service: best.service, freq: best.freq, distNm: Math.round(distanceNm(pos, ad) * 10) / 10 })   // from the aircraft; minDist is how near the route passes
       }
       freqs.sort((a, b) => a.distNm - b.distNm)
       setUpcomingFreqs(freqs.slice(0, 5))
