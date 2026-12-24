@@ -722,6 +722,10 @@ function pruneCache(): number {
 const NMS_TOKEN_TIMEOUT_MS = 30_000
 const NMS_DATA_TIMEOUT_MS  = 180_000
 let _pollRunning = false
+
+// NMS answers HTTP 400 when lastUpdatedDate is more than 24 h back. A cursor older than this (long outage, stopped
+// container, restored cache file) can never succeed again, so the next poll loads everything instead. One hour of margin.
+const MAX_DELTA_AGE_MS = 23 * 60 * 60 * 1000
 let _militaryPollRunning = false
 
 async function pollOnce(): Promise<void> {
@@ -733,14 +737,17 @@ async function pollOnce(): Promise<void> {
 async function pollOnceUnguarded(): Promise<void> {
   if (!notamConfig.available) return
 
-  const wasBootstrap = !_lastPollAt
+  // An old cursor is only ignored here, not cleared: until the full load succeeds the list stays marked 'stale'.
+  const cursor = _lastPollAt && Date.now() - Date.parse(_lastPollAt) < MAX_DELTA_AGE_MS ? _lastPollAt : null
+  const wasBootstrap = !cursor
+  if (_lastPollAt && !cursor) console.warn(`[notam] Last successful poll ${_lastPollAt} is too old for a delta -- loading everything`)
   const pollStartedAt = new Date().toISOString()
   try {
     const token = await getNmsToken()
     const params = new URLSearchParams({ classification: 'INTERNATIONAL' })
     // A little before the last poll's start: this clock is not NMS's, and a record updated just before that
     // poll but stored just after would be skipped for good. Records are keyed by id, so re-reading is harmless.
-    if (_lastPollAt) params.set('lastUpdatedDate', new Date(Date.parse(_lastPollAt) - 2 * 60_000).toISOString())
+    if (cursor) params.set('lastUpdatedDate', new Date(Date.parse(cursor) - 2 * 60_000).toISOString())
 
     const resp = await fetch(`${NMS_API_HOST}/v1/notams?${params.toString()}`, {
       headers: {
@@ -768,6 +775,9 @@ async function pollOnceUnguarded(): Promise<void> {
     const parsed = JSON.parse(text) as NmsGeoJsonFeature[] | NmsNotamsResponse
     const features = Array.isArray(parsed) ? parsed : (parsed.data?.geojson ?? [])
     let kept = 0
+    // A full load is collected apart and then replaces the old entries: NOTAMs cancelled during the gap are simply
+    // absent from it, and would otherwise stay in the cache as if in force.
+    const target = wasBootstrap ? new Map<string, Map<string, NmsNotam>>() : _cache
     for (const feature of features) {
       const n = feature.properties?.coreNOTAMData?.notam
       if (!n?.icaoLocation || !n.id) continue
@@ -786,16 +796,22 @@ async function pollOnceUnguarded(): Promise<void> {
       // Keyed by the location the NOTAM is filed under (an aerodrome or a
       // FIR). On a delta, a record moved to another location by an update is
       // dropped from its old key so it never shows twice (skipped on
-      // bootstrap: the cache starts empty, and the scan is per record).
+      // bootstrap: it starts from an empty map, and the scan is per record).
       if (!wasBootstrap) {
         for (const [key, other] of _cache) {
           if (key !== n.icaoLocation && key !== MILITARY_EU_KEY && other.delete(n.id) && other.size === 0) _cache.delete(key)
         }
       }
-      let byId = _cache.get(n.icaoLocation)
-      if (!byId) { byId = new Map(); _cache.set(n.icaoLocation, byId) }
+      let byId = target.get(n.icaoLocation)
+      if (!byId) { byId = new Map(); target.set(n.icaoLocation, byId) }
       byId.set(n.id, n)
       kept++
+    }
+    if (wasBootstrap) {
+      // Europe is never without NOTAMs: an empty full load is a fault upstream, not "none in force".
+      if (kept === 0) throw new Error(`full load had no usable NOTAMs (${features.length} received)`)
+      for (const key of [..._cache.keys()]) if (key !== MILITARY_EU_KEY) _cache.delete(key)
+      for (const [key, byId] of target) _cache.set(key, byId)
     }
 
     const pruned = pruneCache()
@@ -950,6 +966,7 @@ export const _cacheTesting = {
   seed: (icao: string, id: string, n: unknown) => { const m = _cache.get(icao) ?? new Map<string, NmsNotam>(); m.set(id, n as NmsNotam); _cache.set(icao, m) },
   reset: () => { _cache.clear(); _lastMilitaryPullAt = null; _lastPollAt = null },
   setLastPoll: (iso: string | null) => { _lastPollAt = iso },
+  poll: () => pollOnce(),
   file: NMS_CACHE_FILE,
 }
 
