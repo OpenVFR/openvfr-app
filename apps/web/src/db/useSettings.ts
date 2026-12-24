@@ -127,29 +127,18 @@ const ALTERNATE_KEY = 'alternate'
 
 export type AlternateAirfield = { icao: string; name: string; lng: number; lat: number }
 
-// Every mounted useAlternate() hears changes made through any other one (the
-// route pane and the map both use it), not only after a reload.
-const alternateListeners = new Set<(a: AlternateAirfield | null) => void>()
+const alternateSetting = createSettingBroadcast<AlternateAirfield>()
 
 export function useAlternate(): [AlternateAirfield | null, (a: AlternateAirfield | null) => void] {
   const [alt, setAltState] = useState<AlternateAirfield | null>(null)
 
-  useEffect(() => {
-    alternateListeners.add(setAltState)
-    return () => { alternateListeners.delete(setAltState) }
-  }, [])
-
-  useEffect(() => {
-    getDb().then(async (db) => {
-      const doc = await db.settings.findOne(ALTERNATE_KEY).exec()
-      if (doc) {
-        try { setAltState(JSON.parse(doc.value) as AlternateAirfield) } catch { /* ignore */ }
-      }
-    }).catch(() => {})
-  }, [])
+  useEffect(() => alternateSetting.attach(setAltState, async () => {
+    const doc = await (await getDb()).settings.findOne(ALTERNATE_KEY).exec()
+    return doc ? JSON.parse(doc.value) as AlternateAirfield : null
+  }), [])
 
   const setAlt = useCallback((a: AlternateAirfield | null) => {
-    for (const l of alternateListeners) l(a)
+    alternateSetting.emit(a)
     getDb().then(async (db) => {
       if (a === null) {
         const doc = await db.settings.findOne(ALTERNATE_KEY).exec()
