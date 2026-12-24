@@ -3,6 +3,7 @@
  * ("Restart") or leaves it ("Later").
  *
  *  - Not for an urgent update: AppUpdateGate restarts into it by itself (a card would flash and vanish).
+ *  - Android (canRestartInPlace false): no Restart button, the card asks to close and reopen the app, also for an urgent update.
  *  - Not for an update with the same version as the running code (appUpdates.isSameCodeAsRunning).
  *  - Never in flight (isFlightActive): nothing here may ask for attention while flying, and a restart then is refused anyway.
  *  - "Later" hides it until the next real return from the background (at least MIN_BACKGROUND_MS away: a dialog or picker is not a
@@ -17,13 +18,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Updates from 'expo-updates'
 import { useFlightActive } from '../utils/flightActive'
 import { isSameCodeAsRunning, isUrgentUpdate } from '../appUpdates'
+import { canRestartInPlace, REOPEN_TEXT } from '../utils/updateRestart'
 import { theme } from '../styles/theme'
 
 const MIN_BACKGROUND_MS = 5 * 1000
 
 export function AppUpdateBanner() {
   const insets = useSafeAreaInsets()
-  const { isUpdatePending, downloadedUpdate } = Updates.useUpdates()
+  const { isUpdatePending, downloadedUpdate, isUpdateAvailable, availableUpdate } = Updates.useUpdates()
+  const canRestart = canRestartInPlace()
   const flying = useFlightActive()
   const [later, setLater] = useState(false)
   const [restarting, setRestarting] = useState(false)
@@ -43,7 +46,10 @@ export function AppUpdateBanner() {
 
   // Not for an update with the code that already runs (a store build and its seeded update differ only in id).
   // An urgent update (and a roll back to the built-in bundle) is restarted into by AppUpdateGate at the next safe moment: no card, it would flash and vanish.
-  if (!isUpdatePending || later || flying || isSameCodeAsRunning(downloadedUpdate) || isUrgentUpdate(downloadedUpdate)) return null
+  // Where the app does not restart itself, the card shows for those too. A roll back is only reported as available, see AppUpdateGate.
+  const rollbackFound = !canRestart && isUpdateAvailable && availableUpdate?.type === Updates.UpdateInfoType.ROLLBACK
+  if (later || flying) return null
+  if (!rollbackFound && (!isUpdatePending || isSameCodeAsRunning(downloadedUpdate) || (canRestart && isUrgentUpdate(downloadedUpdate)))) return null
 
   const restart = () => {
     setRestarting(true)
@@ -69,7 +75,7 @@ export function AppUpdateBanner() {
         <View>
           <Text style={{ color: theme.textPrimary, fontSize: 14, fontWeight: '600' }}>Update ready</Text>
           <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2 }}>
-            Restart OpenVFR to use it. Your route is kept.
+            {canRestart ? 'Restart OpenVFR to use it.' : REOPEN_TEXT} Your route is kept.
           </Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
@@ -82,7 +88,7 @@ export function AppUpdateBanner() {
           >
             <Text style={{ color: theme.textSecondary, fontSize: 14, fontWeight: '600' }}>Later</Text>
           </TouchableOpacity>
-          <TouchableOpacity
+          {canRestart && <TouchableOpacity
             onPress={restart}
             disabled={restarting}
             accessibilityRole="button"
@@ -90,7 +96,7 @@ export function AppUpdateBanner() {
             style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, backgroundColor: '#2563eb', opacity: restarting ? 0.6 : 1 }}
           >
             <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: '700' }}>{restarting ? 'Restarting…' : 'Restart'}</Text>
-          </TouchableOpacity>
+          </TouchableOpacity>}
         </View>
       </View>
     </View>

@@ -8,9 +8,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import * as Application from 'expo-application'
 import * as Updates from 'expo-updates'
+import { canRestartInPlace, REOPEN_TEXT } from '../utils/updateRestart'
 import { theme } from '../styles/theme'
 
-type Phase = 'checking' | 'restarting' | 'none' | 'failed'
+type Phase = 'checking' | 'restarting' | 'ready' | 'none' | 'failed'
 
 const CHECK_TIMEOUT_MS = 30_000
 const DOWNLOAD_TIMEOUT_MS = 180_000
@@ -39,6 +40,7 @@ export function SafeModeScreen({ onStartNormally }: { onStartNormally: () => voi
       if (c.isAvailable || c.isRollBackToEmbedded) {
         await withTimeout(Updates.fetchUpdateAsync(), DOWNLOAD_TIMEOUT_MS)
         if (gone.current) return
+        if (!canRestartInPlace()) { setPhase('ready'); return }
         setPhase('restarting')
         await Updates.reloadAsync()
         return
@@ -68,6 +70,7 @@ export function SafeModeScreen({ onStartNormally }: { onStartNormally: () => voi
         </Text>
         {phase === 'checking' && <View style={styles.row}><ActivityIndicator color={theme.accentBlue} /><Text style={styles.note}>  Looking for an update…</Text></View>}
         {phase === 'restarting' && <View style={styles.row}><ActivityIndicator color={theme.accentBlue} /><Text style={styles.note}>  Restarting into the update…</Text></View>}
+        {phase === 'ready' && <Text style={styles.note} accessibilityRole="alert">An update is ready. {REOPEN_TEXT}</Text>}
         {phase === 'none' && <Text style={styles.note}>No update available yet.</Text>}
         {phase === 'failed' && <Text style={styles.note}>Could not look for an update. Check your internet connection.</Text>}
         {(phase === 'none' || phase === 'failed') && Updates.isEnabled && (

@@ -12,6 +12,7 @@
  *    download finishes within JUST_OPENED_MS of a cold start or of such a
  *    return (the pilot has only just opened the app). Other updates are used
  *    from the next cold start, as before.
+ *  - Not on Android (canRestartInPlace): an urgent update is used from the next cold start there, and AppUpdateBanner asks for it.
  *  - "Back in the foreground" means a real stay in `background`: inactive ->
  *    active (iOS Control Centre, system prompts) and short background trips
  *    (Android permission dialogs, pickers, the passkey sheet) do not count, so
@@ -34,6 +35,7 @@ import { AppState, type AppStateStatus } from 'react-native'
 import * as Updates from 'expo-updates'
 import { File, Paths } from 'expo-file-system'
 import { isFlightActive } from '../utils/flightActive'
+import { canRestartInPlace } from '../utils/updateRestart'
 import { PROCESS_STARTED_AT, isUrgentUpdate } from '../appUpdates'
 
 const FOREGROUND_CHECK_AFTER_MS = 60 * 60 * 1000
@@ -74,7 +76,7 @@ function rememberRestart(key: string | null): boolean {
 }
 
 function restartIntoUpdate(key: string | null, why: string): void {
-  if (restarting || !key || isFlightActive()) return
+  if (!canRestartInPlace() || restarting || !key || isFlightActive()) return
   if (lastRestartedInto() === key) return  // tried before: not again
   // Without the record, an update that fails to launch could restart the app
   // on every start: no record, no restart (it is used from the next cold start).
