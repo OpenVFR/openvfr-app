@@ -9,8 +9,13 @@
  * and a keyword match is only ever a "go check the NOTAM tab" hint, shown
  * as plain text next to the AIP-schedule-derived badge, never overriding
  * it. `hours_of_operation` and `towered` come from the tile pipeline
- * (OFMX + OpenAIP gap-fill) -- see docs/self-hosting.md.
+ * (OFMX + OpenAIP gap-fill) -- see docs/self-hosting.md. Where there is no
+ * usable schedule, the published hours as text (`hours_remarks`) are read: a
+ * tower open round the clock (atsH24FromRemarks) or plain weekly tower hours
+ * (atsHoursText.ts). Anything less clear stays 'unknown'.
  */
+import { atsLineStatus } from './atsHoursText'
+
 
 export type AtcStatus = 'open' | 'closed' | 'unknown'
 
@@ -56,21 +61,67 @@ function minutesUtc(d: Date | null): number | null {
 
 export interface AtcStatusResult {
   status: AtcStatus
-  /** The schedule entry that put it "open", if status === 'open'. */
+  /** The schedule entry that put it "open" (null when the hours text says so). */
   activeEntry: HoursEntry | null
+}
+
+/** `hours_remarks` as an array, or as the JSON text map features carry. */
+function remarkLines(v: unknown): string[] {
+  let a = v
+  if (typeof a === 'string') { try { a = JSON.parse(a) } catch { return [] } }
+  return Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string').map((x) => x.trim()) : []
+}
+
+const ATS_LINE     = /^(?:ATS|TWR)\b/i
+const ATS_H24_LINE = /^(?:ATS|TWR)\s*:?\s*H24\s*(?:\(H24\))?\s*[.;]?$/i
+const SEASON       = /^(SUM|WIN)(?:MER|TER)?\b\s*:?\s*/i
+
+/**
+ * True if the published hours text says the tower is open round the clock:
+ *  - "ATS: H24" / "TWR: H24 (H24)" (every ATS/TWR line must say so), or
+ *  - without such a line, aerodrome AND control zone H24 ("H24, CTR H24"), in both seasons when given per season.
+ * Hours of the aerodrome, its operator, customs or fuel alone say nothing about the tower.
+ */
+export function atsH24FromRemarks(remarks: unknown): boolean {
+  const lines = remarkLines(remarks)
+  const ats = lines.filter((l) => ATS_LINE.test(l))
+  if (ats.length > 0) return ats.every((l) => ATS_H24_LINE.test(l))
+
+  const ad = new Set<string>()
+  const ctr = new Set<string>()
+  for (const line of lines) {
+    const season = SEASON.exec(line)
+    const text = season ? line.slice(season[0].length) : line
+    const seasons = season ? [season[1].toUpperCase()] : ['SUM', 'WIN']
+    if (/^H24\b/i.test(text)) seasons.forEach((s) => ad.add(s))
+    if (/\bCTR\s+H24\b/i.test(text)) seasons.forEach((s) => ctr.add(s))
+  }
+  return ad.size === 2 && ctr.size === 2
+}
+
+/** The published hours text of an aerodrome (`hours_remarks`), with its ICAO code for the public holidays. */
+export interface HoursText { remarks: unknown; icao: string | null | undefined }
+
+function statusFromText({ remarks, icao }: HoursText, now: Date): AtcStatus {
+  if (atsH24FromRemarks(remarks)) return 'open'
+  const ats = remarkLines(remarks).filter((l) => ATS_LINE.test(l))
+  return (ats.length === 1 && icao && atsLineStatus(ats[0]!, icao, now)) || 'unknown'
 }
 
 /**
  * Compute AIP-schedule-derived ATC status. Returns 'unknown' whenever there
  * isn't enough usable data to say either way (no hours at all, or every
- * entry is a "by NOTAM" placeholder) — deliberately does not guess.
+ * entry is a "by NOTAM" placeholder, and the hours text does not settle it) —
+ * deliberately does not guess.
  */
 export function computeAtcStatus(
   hours: HoursEntry[] | null | undefined,
   sunTimes: SunTimes,
   now: Date = new Date(),
+  text?: HoursText,
 ): AtcStatusResult {
-  if (!hours || hours.length === 0) return { status: 'unknown', activeEntry: null }
+  const noSchedule = (): AtcStatusResult => ({ status: text ? statusFromText(text, now) : 'unknown', activeEntry: null })
+  if (!hours || hours.length === 0) return noSchedule()
 
   const nowMin  = now.getUTCHours() * 60 + now.getUTCMinutes()
   const nowDow  = now.getUTCDay()
@@ -101,7 +152,7 @@ export function computeAtcStatus(
     if (within) return { status: 'open', activeEntry: h }
   }
 
-  if (!anyFixedEntry) return { status: 'unknown', activeEntry: null }
+  if (!anyFixedEntry) return noSchedule()
   return { status: 'closed', activeEntry: null }
 }
 

@@ -280,7 +280,7 @@ export function AerodromePopup({ feature, maxCrosswindKts, onClose, onRunwayWind
   const sunTimes = feature.lat != null && feature.lng != null
     ? sunriseSunset(feature.lat, feature.lng)
     : { rise: null, set: null }
-  const atc = feature.towered ? computeAtcStatus(hours, sunTimes) : null
+  const atc = feature.towered ? computeAtcStatus(hours, sunTimes, undefined, { remarks: feature.local?.hoursRemarks, icao: feature.icao }) : null
   const activeNotamTexts = nowNotams
     .filter((n) => {
       const now = Date.now()

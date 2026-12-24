@@ -1367,7 +1367,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   // (see the effect below). Cached independently of the ofm-aerodromes map
   // source so the ring color is correct even for airports currently outside
   // the viewport, not just whatever's been tile-loaded.
-  const toweredAerodromesRef = useRef<{ icao: string; lat: number; lng: number; hours: AtcHoursEntry[] }[]>([])
+  const toweredAerodromesRef = useRef<{ icao: string; lat: number; lng: number; hours: AtcHoursEntry[]; hoursRemarks?: unknown }[]>([])
   const stopFlyingRef   = useRef(stopFlying)
   const teleportRef     = useRef(teleport)
   const setSimTargetRef = useRef(setSimTarget)
@@ -4887,6 +4887,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
             lat:   (f.geometry as GeoJSON.Point).coordinates[1],
             lng:   (f.geometry as GeoJSON.Point).coordinates[0],
             hours: ((f.properties as Record<string, unknown>).hours_of_operation as AtcHoursEntry[] | undefined) ?? [],
+            hoursRemarks: (f.properties as Record<string, unknown>).hours_remarks,
           }))
       })
       .catch(() => { /* non-fatal -- ring just stays 'unknown' grey for everyone */ })
@@ -4911,7 +4912,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       const matchArgs: (string | number)[] = []
       for (const e of entries) {
         const sun = sunriseSunset(e.lat, e.lng, now)
-        const { status } = computeAtcStatus(e.hours, sun, now)
+        const { status } = computeAtcStatus(e.hours, sun, now, { remarks: e.hoursRemarks, icao: e.icao })
         const color =
           status === 'open'   ? AERODROME_COLORS.atcOpen :
           status === 'closed' ? AERODROME_COLORS.atcClosed :

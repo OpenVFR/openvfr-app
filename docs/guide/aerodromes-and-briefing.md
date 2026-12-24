@@ -38,9 +38,11 @@ longest runway's surface and size; both are listed in full below.
   the published schedule. A hint appears if an active NOTAM might affect
   ATC or opening hours: check the NOTAM tab. The hint comes from keywords
   in the text and is never a definitive status.
+  A tower published as open round the clock (H24) shows as open.
   **ATC hours?** means the aerodrome has a tower or information
-  service, but its published hours could not be read as a schedule: check
-  the AIP.
+  service, but its published hours could not be read as a schedule, do
+  not cover today, or may differ because it is a public holiday: read
+  them on the card if they are listed there, or check the AIP.
 - Facilities (fuel and so on), **PPR and restrictions**, and contact
   details. A **PPR** badge means prior permission is required for every
   visitor. **PPR\*** means it is required only in some cases (certain traffic,

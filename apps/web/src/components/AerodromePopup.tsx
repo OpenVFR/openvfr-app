@@ -143,6 +143,8 @@ export interface AerodromeFeatureProps {
   /** Derived at data-prep time: true if any frequency has service === 'TWR'. */
   towered?: boolean
   hours_of_operation?: HoursEntry[]
+  /** Published hours as text: an array, or its JSON text on a tapped map feature. */
+  hours_remarks?: unknown
   handling_facilities?: string[]
   passenger_facilities?: string[]
 }
@@ -439,7 +441,7 @@ export default function AerodromePopup({
   // AIP-schedule-derived only (see @open-vfr/shared/atcStatus) — NOTAM text
   // is checked separately below and only ever surfaces as a plain-text hint,
   // never flips this badge's color/status.
-  const atc = p.towered ? computeAtcStatus(hours, sunTimes) : null
+  const atc = p.towered ? computeAtcStatus(hours, sunTimes, undefined, { remarks: p.hours_remarks, icao: p.icao }) : null
   const activeNotamTexts = notams
     .filter((n) => {
       const now = Date.now()
@@ -731,7 +733,7 @@ export default function AerodromePopup({
               {atc && (
                 <span
                   className={`${css.badge} ${css[atc.status === 'open' ? 'atcOpen' : atc.status === 'closed' ? 'atcClosed' : 'atcUnknown']}`}
-                  title={atc.status === 'unknown' ? 'The published ATC hours could not be read as a schedule: check the AIP or the NOTAMs' : 'Based on published AIP hours (UTC)'}
+                  title={atc.status === 'unknown' ? 'The published ATC hours could not be read as a schedule or may not apply today (public holiday): see the hours on this card if listed, the AIP and the NOTAMs' : 'Based on published AIP hours (UTC)'}
                 >
                   ATC {atc.status === 'open' ? 'Open' : atc.status === 'closed' ? 'Closed' : 'hours?'}
                 </span>

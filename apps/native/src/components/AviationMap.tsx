@@ -2715,7 +2715,7 @@ export const AviationMap = React.memo(function AviationMap({
   // @open-vfr/shared/atcStatus) -- deliberately never NOTAM-driven, matching
   // AerodromePopup's badge. State (not a ref) since this drives a declarative
   // <Layer paint> prop here, unlike web's imperative setPaintProperty.
-  const toweredAerodromesRef = useRef<{ icao: string; lat: number; lng: number; hours: AtcHoursEntry[] }[]>([])
+  const toweredAerodromesRef = useRef<{ icao: string; lat: number; lng: number; hours: AtcHoursEntry[]; hoursRemarks?: unknown }[]>([])
   // ICAO lists per status; the ring layers filter on these (static colour per
   // layer) instead of one data-driven colour expression. Anything in neither
   // list renders with the 'unknown' colour.
@@ -2740,6 +2740,7 @@ export const AviationMap = React.memo(function AviationMap({
         lat:   (f.geometry as GeoJSON.Point).coordinates[1],
         lng:   (f.geometry as GeoJSON.Point).coordinates[0],
         hours: ((f.properties as Record<string, unknown>).hours_of_operation as AtcHoursEntry[] | undefined) ?? [],
+        hoursRemarks: (f.properties as Record<string, unknown>).hours_remarks,
       }))
     recomputeAtcRing()
 
@@ -2751,7 +2752,7 @@ export const AviationMap = React.memo(function AviationMap({
       const closed: string[] = []
       for (const e of entries) {
         const sun = sunriseSunset(e.lat, e.lng, now)
-        const { status } = computeAtcStatus(e.hours, sun, now)
+        const { status } = computeAtcStatus(e.hours, sun, now, { remarks: e.hoursRemarks, icao: e.icao })
         if (status === 'open') open.push(e.icao)
         else if (status === 'closed') closed.push(e.icao)
       }
