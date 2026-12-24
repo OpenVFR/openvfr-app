@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { BASEMAP_TOGGLE_LAYERS, aboveLevelStack, basemapStack, basemapAboveSourceId, basemapSourceId, basemapSlotLayers, interleaveStacks, layersWithBaseId, stackBaseId, stackSlotId } from './basemapStack'
+import { BASEMAP_TOGGLE_LAYERS, aboveLevelStack, basemapStack, basemapAboveSourceId, basemapSourceId, basemapSlotLayers, terrainSlotLayers, interleaveStacks, layersWithBaseId, stackBaseId, stackSlotId } from './basemapStack'
 
 describe('aboveLevelStack', () => {
   const stack = basemapStack('dk', { landuse: false, pylons: true })
@@ -47,6 +47,14 @@ describe('slots (stacks mounted at runtime)', () => {
     expect([...idx].sort((a, b) => a! - b!)).toEqual(idx)
     expect(stackSlotId('water@dk+hi')).toBe('slot:water')
     expect(stackBaseId('village-circle-village@at')).toBe('village-circle-village')
+  })
+})
+
+describe('terrainSlotLayers', () => {
+  it('hidden placeholders in drawing order, none of them a basemap slot', () => {
+    const ids = terrainSlotLayers().map((l) => l.id)
+    expect(ids).toEqual(['slot:hillshade', 'slot:terrain-color', 'slot:hillshade-water-cover', 'slot:contour'])
+    expect(basemapSlotLayers().some((l) => ids.includes(l.id))).toBe(false)
   })
 })
 

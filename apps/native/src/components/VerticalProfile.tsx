@@ -24,6 +24,7 @@
  */
 
 import { useOverdue } from '../hooks/useOverdue'
+import { useStoredTerrainTick } from '../hooks/useStoredTerrainTick'
 import React, { useEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from 'react'
 import {
   View, Text, TouchableOpacity, StyleSheet, Image, PanResponder, ActivityIndicator, useWindowDimensions, Dimensions, Modal, Pressable, type LayoutChangeEvent,
@@ -1469,6 +1470,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // Samples that do not come within a few seconds count as missing: the MSA then comes from the grid and the chart says so,
   // instead of an empty sky until the request gives up.
   const terrainMissing = useOverdue(waypoints.length >= 2 && terrainPts.length === 0, TERRAIN_OVERDUE_MS) || terrainFailed
+  const storedTick = useStoredTerrainTick(terrainMissing || terrainPts.some((p) => p.noData))
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
   // Last route whose terrain arrived (look-ahead: carried forward while the next loads).
   const lastTerrainRef = useRef<{ wps: RouteWaypoint[]; pts: TerrainPoint[] } | null>(null)
@@ -1513,7 +1515,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       })
     return () => controller.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKey])
+  }, [routeKey, storedTick])
 
   // Obstacles are collected out to the same abeam distance the MSA uses, so an
   // obstacle that raises the MSA is always on the chart.

@@ -5,7 +5,7 @@
  * The aviation data is served by the web Vite dev server (port 5173).
  */
 import { layers, LIGHT } from '@protomaps/basemaps'
-import { basemapSlotLayers } from '@open-vfr/shared/basemapStack'
+import { basemapSlotLayers, terrainSlotLayers } from '@open-vfr/shared/basemapStack'
 import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec'
 
 import { Platform } from 'react-native'
@@ -236,7 +236,10 @@ export const SATELLITE_STYLE = {
       attribution: 'Tiles © Esri',
     },
   },
-  layers: [{ id: 'satellite', type: 'raster' as const, source: 'satellite' }],
+  layers: [
+    { id: 'satellite', type: 'raster' as const, source: 'satellite' },
+    ...(terrainSlotLayers() as unknown as StyleSpecification['layers']),
+  ],
   // No fade/transition: see getProtomapsStyle in AviationMap.tsx.
   transition: { duration: 0, delay: 0 },
 }
@@ -273,6 +276,7 @@ export function createProtomapsStyle(
         (l) => (['background', 'earth', 'water'].includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
       ),
       ...(basemapSlotLayers() as unknown as StyleSpecification['layers']),
+      ...(terrainSlotLayers() as unknown as StyleSpecification['layers']),
     ],
   }
 }

@@ -348,6 +348,15 @@ export function basemapSlotLayers(): AnyLayer[] {
   }))
 }
 
+/** The terrain layers mounted at runtime, bottom to top: above the whole basemap, below everything else. */
+export const TERRAIN_LAYERS = ['hillshade', 'terrain-color', 'hillshade-water-cover', 'contour'] as const
+
+/** Their placeholders, the last layers of the style: a layer mounted later without a place lands on top of the map, and
+ *  relief would then fade the airspace, the route and the aircraft. */
+export function terrainSlotLayers(): AnyLayer[] {
+  return TERRAIN_LAYERS.map((id) => ({ id: stackSlotId(id), type: 'background', layout: { visibility: 'none' } }))
+}
+
 /** Per-country source ids of one country, in the style (basemap, landuse, relief, contours). */
 export function countrySourceIds(cc: string): string[] {
   return [basemapSourceId(cc), landuseSourceId(cc), `osm-hillshade@${cc}`, `osm-contours@${cc}`]

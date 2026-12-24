@@ -4,6 +4,7 @@
  */
 
 import type { NotamListStatus } from '@open-vfr/shared/notamView'
+import { demRealAbroad } from '@open-vfr/shared/terrainDem'
 import {
   BASEMAP_TOGGLE_LAYERS, PYLON_IMAGE, aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, stackBaseId, stackSlotId, type AnyLayer,
 } from '@open-vfr/shared/basemapStack'
@@ -117,6 +118,14 @@ const DISPLAY_TILE_KINDS: readonly CountryDisplayTiles[] = ['obstacles', 'landma
  * this session. Offline with tiles published but not stored, the country's GeoJSON is drawn instead (else its airspace
  * was missing from the map although its files were on the device).
  */
+/**
+ * Relief strength per archive, chosen on a device (Alps and flat country). MapLibre Native reads the
+ * height encoding of a PMTiles source from the archive's own metadata, not from the source's `encoding`. The older
+ * `<cc>-hillshade` archives do not name it, so their Terrarium heights are read as Mapbox ones, 25.6 times too steep:
+ * they need a far smaller value, and still look flatter. (Their terrain colour is wrong for the same reason.) `<cc>-terrain` archives name it.
+ */
+const reliefStrength = (url: string): number => (demRealAbroad(url) ? 0.2 : 0.02)
+
 function hasDisplayTiles(cc: string, kind: CountryDisplayTiles): boolean {
   const f = countryDisplayTilesFile(cc, kind)
   if (isStored(f)) return true
@@ -1946,6 +1955,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         >
           <Layer
             id={`hillshade@${cc}`}
+            beforeId="slot:hillshade"
             type="hillshade"
             source={`osm-hillshade@${cc}`}
             // BUG FIX (overzoom blockiness at the border, mirrors web's
@@ -1960,27 +1970,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             maxzoom={11}
             layout={{ visibility: showHillshade ? 'visible' : 'none' }}
             paint={{
-              // MUCH lower than web's 0.5 (map-style.ts) -- confirmed via a
-              // real-device A/B test that MapLibre Native's Android
-              // hillshade renderer is far more sensitive to this value
-              // than the JS SDK: web's own comment notes 0.5 was barely
-              // visible even over genuinely steep, snow-capped Kiruna
-              // fjell terrain, whereas 0.5 on native rendered dramatic,
-              // unrealistic mountain-ridge relief even over flat Skåne
-              // farmland (near-zero real elevation variation). Same
-              // underlying Terrarium-encoded DEM data on both platforms
-              // (round-trip verified at the pipeline level, see
-              // hillshade_to_pmtiles.sh) -- this is a genuine rendering-
-              // engine difference, not a data or maxzoom bug (that fix
-              // above was real and necessary, but didn't address this).
-              // Revisit if a maplibre-react-native/MapLibre Native update
-              // changes this sensitivity. Goal is visual parity with web's
-              // actual rendered look (near-invisible over flat terrain,
-              // subtle even over real mountains at 0.5), not just "less bad"
-              // -- 0.15 was still visibly too strong per live device testing
-              // over southern Sweden (Skåne, genuinely flat). Dropped much
-              // further to 0.02.
-              'hillshade-exaggeration': 0.02,
+              'hillshade-exaggeration': reliefStrength(hillshade),
               // hillshade-shadow-color/highlight-color intentionally NOT
               // set (library default used instead) -- confirmed against
               // the installed @maplibre/maplibre-react-native 11.3.10
@@ -2014,6 +2004,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
               device/chipset until MapLibre Native ships a fix. */}
           <Layer
             id={`terrain-color@${cc}`}
+            beforeId="slot:terrain-color"
             type="color-relief"
             source={`osm-hillshade@${cc}`}
             layout={{ visibility: showTerrainColor ? 'visible' : 'none' }}
@@ -2041,6 +2032,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
           <Layer
             key={`hillshade-water-cover@${cc}`}
             id={`hillshade-water-cover@${cc}`}
+            beforeId="slot:hillshade-water-cover"
             type="fill"
             source={`protomaps@${cc}`}
             {...{'source-layer': 'water'} as any}
@@ -2080,6 +2072,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         >
           <Layer
             id={`contour-line@${cc}`}
+            beforeId="slot:contour"
             type="line"
             source={`osm-contours@${cc}`}
             {...{'source-layer': 'contours'} as any}
@@ -2093,6 +2086,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
           />
           <Layer
             id={`contour-label@${cc}`}
+            beforeId="slot:contour"
             type="symbol"
             source={`osm-contours@${cc}`}
             {...{'source-layer': 'contours'} as any}

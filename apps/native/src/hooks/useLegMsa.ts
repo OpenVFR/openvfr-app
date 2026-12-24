@@ -5,6 +5,7 @@
  * abeam corridor maximum from the offline grid when available, obstacle tips
  * on the route, and the user's margins. See web hooks/useLegMsa.ts.
  */
+import { useStoredTerrainTick } from './useStoredTerrainTick'
 import { missingCountriesOf } from '@open-vfr/shared/countryData'
 import { useEffect, useMemo, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
@@ -68,6 +69,7 @@ export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMa
   }, [dataTick])
 
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
+  const storedTick = useStoredTerrainTick(failed || terrain.some((p) => p.noData))
   useEffect(() => {
     setFailed(false)
     if (waypoints.length < 2) { setTerrain([]); return }
@@ -77,7 +79,7 @@ export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMa
       .catch(() => { if (!ctrl.signal.aborted) { setTerrain([]); setFailed(true); setDoneKey(routeKey) } })
     return () => ctrl.abort()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKey])
+  }, [routeKey, storedTick])
 
   // Geometry and obstacles only: airspace and level overrides do not change
   // leg spans or obstacle positions.
