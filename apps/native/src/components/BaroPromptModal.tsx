@@ -8,6 +8,7 @@
 
 import React from 'react'
 import { Modal, View, Text, TouchableOpacity, Platform } from 'react-native'
+import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { useSettingsContext } from '../context/SettingsContext'
 import { useInternalBarometer, type BaroAvailability } from '../hooks/useInternalBarometer'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
@@ -29,7 +30,7 @@ export function BaroPromptModal() {
   const visible = baroOfferVisible(settings, loaded, baro.availability)
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => update({ baroPromptSeen: true })}>
+    <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={visible} transparent animationType="fade" onRequestClose={() => update({ baroPromptSeen: true })}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <Text style={styles.title}>Use device barometer?</Text>

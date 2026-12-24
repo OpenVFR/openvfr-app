@@ -12,6 +12,7 @@
 
 import React, { useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import IconGridDots from '@tabler/icons-react-native/IconGridDots'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 
@@ -76,7 +77,7 @@ export function MapToolbar({ groups }: { groups: ToolGroupDef[] }) {
         <IconGridDots size={20} strokeWidth={2} color={anyActive ? theme.accentBlue : theme.textPrimary} />
       </TouchableOpacity>
 
-      <Modal visible={!!anchor} transparent animationType="fade" onRequestClose={close} supportedOrientations={['portrait', 'landscape']}>
+      <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={!!anchor} transparent animationType="fade" onRequestClose={close}>
         <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Close map tools" />
         {anchor && (
           <View style={[styles.menu, { top: anchor.top, right: anchor.right, maxWidth: winW - 16, maxHeight: winH - anchor.top - 8 }]} testID="map-tools-menu">

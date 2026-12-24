@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react'
 import { claimModal } from '@open-vfr/shared/modalGate'
 import { Modal, View, Text, TouchableOpacity, ActivityIndicator } from 'react-native'
+import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { AppIcon } from './AppIcon'
 import { canOfferNever, startPasskeyOffer, type PasskeyPromptState } from '@open-vfr/shared/passkeyPrompt'
 import { useAuthContext } from '../context/AuthContext'
@@ -67,7 +68,7 @@ export function PasskeyPromptModal() {
   }
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) close() }}>
+    <Modal supportedOrientations={MODAL_ORIENTATIONS} visible transparent animationType="fade" onRequestClose={() => { if (!busy) close() }}>
       <View style={styles.backdrop}>
         <View style={styles.card} testID="passkey-prompt">
           <AppIcon name="key" size={32} color={theme.accentBlue} />

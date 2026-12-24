@@ -5,13 +5,14 @@
  */
 import React from 'react'
 import { Modal, Pressable, ScrollView, Share, Text, TouchableOpacity, View } from 'react-native'
+import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { ASSISTANT_STEPS, ASSISTANT_DISCLAIMER, assistantExamples, type AssistantHelpTopic } from '@open-vfr/shared/assistantHelp'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
 
 export function AssistantHelpModal({ visible, topic, mcpUrl, onClose }: { visible: boolean; topic: AssistantHelpTopic; mcpUrl: string; onClose: () => void }) {
   const styles = useThemedStyles(makeStyles)
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <ScrollView contentContainerStyle={styles.content}>

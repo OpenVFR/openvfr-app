@@ -5,6 +5,7 @@
  */
 import React, { useEffect, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
 import {
@@ -54,7 +55,7 @@ export default function ChartViewer() {
   const shownW = winW * zoom
   const shownH = img ? shownW * (img.height / img.width) : 0
   return (
-    <Modal visible animationType="slide" onRequestClose={chartUi.closeViewer} statusBarTranslucent>
+    <Modal supportedOrientations={MODAL_ORIENTATIONS} visible animationType="slide" onRequestClose={chartUi.closeViewer} statusBarTranslucent>
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={styles.bar}>
           <View style={styles.titleCol}>

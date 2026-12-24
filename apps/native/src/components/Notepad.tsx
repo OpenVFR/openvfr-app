@@ -30,6 +30,7 @@
  */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, AppState, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View, type LayoutChangeEvent } from 'react-native'
+import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import Svg, { Line, Path, Text as SvgText } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as KeepAwake from 'expo-keep-awake'
@@ -366,7 +367,7 @@ function NotepadModal({ onClose, alert }: { onClose: () => void; alert: string |
   const shrunk = !!page && pageHasInk(page) && scale != null && scale < SHRUNK_HINT_SCALE
 
   return (
-    <Modal visible animationType="fade" onRequestClose={menuOpen ? () => setMenuOpen(false) : close} statusBarTranslucent supportedOrientations={['portrait', 'landscape']}>
+    <Modal supportedOrientations={MODAL_ORIENTATIONS} visible animationType="fade" onRequestClose={menuOpen ? () => setMenuOpen(false) : close} statusBarTranslucent>
       {/* A Modal is its own window on Android: gestures inside need their own root. */}
       <GestureHandlerRootView style={styles.fill}>
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]} testID="notepad">

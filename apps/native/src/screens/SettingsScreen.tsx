@@ -8,6 +8,7 @@ import {
   View, Text, Switch, ScrollView, TextInput,
   TouchableOpacity, Alert, Modal, Pressable, Linking,
 } from 'react-native'
+import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { AppIcon } from '../components/AppIcon'
 import { SponsorLogo } from '../components/SponsorLogo'
 import Slider from '@react-native-community/slider'
@@ -869,7 +870,7 @@ export function SettingsScreen() {
               </Text>
             </TouchableOpacity>
           ))}
-          <Modal visible={editingPk != null} transparent animationType="fade" onRequestClose={() => setEditingPk(null)}>
+          <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={editingPk != null} transparent animationType="fade" onRequestClose={() => setEditingPk(null)}>
             <Pressable style={styles.dropdownBackdrop} onPress={() => setEditingPk(null)} accessibilityLabel="Close">
               <Pressable style={styles.dropdownMenu} onPress={() => {}}>
                 <TextInput
@@ -1023,7 +1024,7 @@ function CountriesSection() {
       >
         <Text style={styles.noteText}>{COUNTRY_TESTER.question}{'\n'}<Text style={{ color: scaledTheme.accentBlue }}>{COUNTRY_TESTER.action}</Text>.</Text>
       </TouchableOpacity>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         {/* Same card as the first-run question. Tapping outside cancels; Done applies. */}
         <Pressable style={styles.countryBackdrop} onPress={() => setOpen(false)} accessible={false}>
           {/* Neither wrapper is an accessibility element: the rows and buttons inside stay reachable one by one. */}
@@ -1106,7 +1107,7 @@ function HomeAirfieldSection() {
         <Text style={styles.dropdownValue}>{home || HOME_AIRFIELD_NONE}{'  \u25BE'}</Text>
       </TouchableOpacity>
       <Text style={[styles.optionalWithout, { paddingHorizontal: 12 }]}>{HOME_AIRFIELD_HELP}</Text>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         {/* near the top: the results stay above the on-screen keyboard */}
         <Pressable style={[styles.countryBackdrop, { justifyContent: 'flex-start', paddingTop: theme.space6 }]} onPress={() => setOpen(false)} accessible={false}>
           <Pressable style={[styles.countryCardWrap, { alignItems: 'stretch' }]} onPress={() => {}} accessible={false}>

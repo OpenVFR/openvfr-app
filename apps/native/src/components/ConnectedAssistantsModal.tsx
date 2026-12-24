@@ -5,6 +5,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native'
+import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { listAssistantConsents, revokeAssistantConsent, type AssistantConsent } from '../utils/assistantConnections'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
 
@@ -38,7 +39,7 @@ export function ConnectedAssistantsModal({ visible, onClose }: { visible: boolea
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <ScrollView contentContainerStyle={styles.content}>

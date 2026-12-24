@@ -27,6 +27,7 @@ import React, { useEffect, useMemo, useRef, useState, useCallback, useSyncExtern
 import {
   View, Text, TouchableOpacity, StyleSheet, Image, PanResponder, ActivityIndicator, useWindowDimensions, Dimensions, Modal, Pressable, type LayoutChangeEvent,
 } from 'react-native'
+import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { COLLAPSE_THRESHOLD, DEFAULT_CHART_H, MAX_CHART_H, MIN_CHART_H } from '../utils/chartHeight'
 import type { FeatureCollection } from 'geojson'
 import IconStack2 from '@tabler/icons-react-native/IconStack2'
@@ -2585,7 +2586,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
           )}
         </View>
       </View>
-      <Modal visible={layersAt != null} transparent animationType="fade" onRequestClose={() => setLayersAt(null)}>
+      <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={layersAt != null} transparent animationType="fade" onRequestClose={() => setLayersAt(null)}>
         <Pressable style={StyleSheet.absoluteFill} onPress={() => setLayersAt(null)} accessibilityLabel="Close chart layers">
           {layersAt && (
             <View style={[styles.layersMenu, { top: layersAt.top, right: layersAt.right }]}>
