@@ -32,7 +32,8 @@ bar at the bottom, or the 3D button again, to go back to the flat map.
   - AGL limits follow the terrain, and are marked ≈: the terrain drawn is
     generalised.
   - Flight levels are placed with the QNH from the nearest METARs. The note
-    at the top shows that QNH. Without one, they are placed on 1013 hPa and
+    at the top shows that QNH. It is renewed every 30 minutes; when that fails,
+    the last one is kept for up to 2 hours. Without one, they are placed on 1013 hPa and
     the note says so. A ≈ after a volume's limits means its height is
     approximate.
   - Airspace far away fades out, so the horizon stays readable.
