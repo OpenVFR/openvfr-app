@@ -79,7 +79,9 @@ export function windsForUse(i: { metar?: ParsedWind; taf?: string; atMs: number 
   if (metar && i.atMs - i.nowMs <= METAR_HORIZON_MS) return metar
   // The TAF's day and hour fields are read from now, when it was fetched.
   const periods = i.taf ? parseTaf(i.taf, i.nowMs) : null
-  return (periods && tafWindsDuring(periods, i.atMs, i.atMs - HOUR_MS, i.atMs + HOUR_MS))?.map(w => ({ ...w, source: 'taf' as const })) ?? null
+  const winds = periods && tafWindsDuring(periods, i.atMs, i.atMs - HOUR_MS, i.atMs + HOUR_MS)
+  // A forecast without a readable wind is no answer.
+  return winds && winds.length > 0 ? winds.map(w => ({ ...w, source: 'taf' as const })) : null
 }
 
 export interface CrosswindExceedance {

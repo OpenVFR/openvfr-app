@@ -3,10 +3,11 @@
  * about its NOTAM part: the times it looks at, whether it is still loading,
  * and what the card says about it. Pure; the apps supply the lists.
  */
-import { notamsOnlyForNow } from './fetchNotam'
+import { notamsOnlyForNow, type NotamWindow } from './fetchNotam'
 import { fmtListAge, type NotamAvailability } from './notamAvailability'
-import { notamPeriodText, plannedPeriod, type PlannedPeriod } from './notamPeriod'
-import type { ClosureCheck } from './routeClosures'
+import { NOTAM_MAP_HORIZON_MS } from './notamMapLayers'
+import { notamPeriodText, plannedPeriod, soonWindow, type PlannedPeriod } from './notamPeriod'
+import type { ClosureCheck, ClosureFlight } from './routeClosures'
 import { routeEtasMs } from './routeEtas'
 import type { LegOverride, RouteWaypoint } from './types'
 
@@ -14,20 +15,30 @@ export interface PlannedTimes {
   /** Time over each point (routeEtasMs); null without a planned flight. */
   etaMs: number[] | null
   period: PlannedPeriod | null
+  /** What the closure check goes by: the planned times, or a departure at any time in the next 3 hours. */
+  flight: ClosureFlight | null
+  /** The time restricted areas are checked for. */
+  areaWindow: NotamWindow
 }
 
-/** The planned flight's times while its takeoff is ahead (`ahead`), else none: the checks then look from now on. */
+/** The planned flight's times while its takeoff is ahead (`ahead`), else those of a flight that leaves within 3 hours from `nowMs`. */
 export function plannedTimes(i: {
   takeoffMs: number | null
   ahead: boolean
+  nowMs: number
   waypoints: readonly RouteWaypoint[]
   legOverrides: readonly LegOverride[]
   aircraft?: { cruiseAltFt?: number; cruiseIas?: number } | null
   legWinds?: readonly ({ dirDeg: number; speedKts: number } | null)[]
 }): PlannedTimes {
-  if (!i.ahead || i.takeoffMs === null || i.waypoints.length < 2) return { etaMs: null, period: null }
-  const etaMs = routeEtasMs({ ...i, depMs: i.takeoffMs })
-  return { etaMs, period: plannedPeriod(etaMs) }
+  const planned = i.ahead && i.takeoffMs !== null
+  if (i.waypoints.length < 2) return { etaMs: null, period: null, flight: null, areaWindow: soonWindow(i.nowMs) }
+  const etaMs = routeEtasMs({ ...i, depMs: planned ? i.takeoffMs! : i.nowMs })
+  if (planned) return { etaMs, period: plannedPeriod(etaMs), flight: { etaMs }, areaWindow: plannedPeriod(etaMs)!.window }
+  return {
+    etaMs: null, period: null, flight: { etaMs, leavesWithinMs: NOTAM_MAP_HORIZON_MS },
+    areaWindow: { fromMs: i.nowMs, toMs: etaMs[etaMs.length - 1]! + NOTAM_MAP_HORIZON_MS },
+  }
 }
 
 export interface NotamCheckStatus {
@@ -50,6 +61,8 @@ export function notamCheckStatus(i: {
   /** How many aerodromes the closure check covers, and its input once loaded. */
   closureCount: number
   closures: readonly ClosureCheck[] | undefined
+  /** Route ends and fuel stops that have no NOTAM lookup (closureGaps). */
+  noLookup?: readonly string[]
   period: PlannedPeriod | null
   takeoffMs: number | null
   nowMs?: number
@@ -67,10 +80,12 @@ export function notamCheckStatus(i: {
       : 'The NOTAM service could not be reached, so restricted areas created by NOTAM were not checked.'
   }
   const closuresCurrent = !closuresPending && !i.closures?.some(c => c.notams === null || c.staleFromMs !== undefined)
-  if (i.enabled && !pending && i.regional.fetchedAt !== null) {
+  if (i.enabled && !pending) {
+    const loaded = i.regional.fetchedAt !== null
     const texts = [
-      closuresCurrent && notamPeriodText(i.period && i.period.window, i.takeoffMs, nowMs, noWindow),
-      i.regional.unavailable && `The NOTAM service could not be reached: restricted areas were checked with the list from ${fmtListAge(i.regional.fetchedAt, nowMs)}.`,
+      loaded && closuresCurrent && notamPeriodText(i.period && i.period.window, i.takeoffMs, nowMs, noWindow),
+      !!i.noLookup?.length && `Closures not checked at ${i.noLookup.join(', ')}: no ICAO code, so no NOTAMs to look up.`,
+      loaded && i.regional.unavailable && `The NOTAM service could not be reached: restricted areas were checked with the list from ${fmtListAge(i.regional.fetchedAt!, nowMs)}.`,
     ].filter(Boolean)
     status.periodText = texts.length > 0 ? texts.join(' ') : null
   }

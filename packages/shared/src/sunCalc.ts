@@ -27,7 +27,7 @@ export function sunriseSunset(
   lng: number,
   date: Date = new Date(),
   zenithDeg = 90.833,
-): { rise: Date | null; set: Date | null } {
+): { rise: Date | null; set: Date | null; /** Without a rise and set: the sun stays up, or stays down, all day. */ polar?: 'day' | 'night' } {
   // Day-of-year (1–366)
   const startOfYear = Date.UTC(date.getUTCFullYear(), 0, 0)
   const thisDay     = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
@@ -58,8 +58,8 @@ export function sunriseSunset(
     (Math.cos(lat * DEG) * Math.cos(decl))
 
   // Polar night or polar day
-  if (cosHA > 1)  return { rise: null, set: null }
-  if (cosHA < -1) return { rise: null, set: null }
+  if (cosHA > 1)  return { rise: null, set: null, polar: 'night' }
+  if (cosHA < -1) return { rise: null, set: null, polar: 'day' }
 
   const ha = Math.acos(cosHA) / DEG  // hours-angle in degrees
 

@@ -11,8 +11,8 @@ import type { RouteWaypoint } from './types'
 const DAY_MS = 86_400_000
 
 export interface OutsideDaylight {
-  /** Which end of the day it is nearest to. */
-  event: 'sunrise' | 'sunset'
+  /** Which end of the day it is nearest to; 'no-sunrise' = the sun does not rise there that day (`eventMs` is then the time itself). */
+  event: 'sunrise' | 'sunset' | 'no-sunrise'
   eventMs: number
   /** Civil dawn / dusk belonging to the event; null when the twilight lasts all night. */
   civilMs: number | null
@@ -27,9 +27,14 @@ export interface DaylightIssue extends OutsideDaylight {
   atMs: number
 }
 
-/** Null by day, and where the sun does not rise or set that day (polar day or night: nothing to compare with). */
+/** Null by day, also where the sun does not set that day. */
 export function outsideDaylight(lat: number, lng: number, atMs: number): OutsideDaylight | null {
   const today = sunriseSunset(lat, lng, new Date(atMs))
+  if (today.polar === 'night') {
+    const dawn = sunriseSunset(lat, lng, new Date(atMs), CIVIL_ZENITH_DEG)
+    const twilight = !!dawn.rise && !!dawn.set && atMs >= dawn.rise.getTime() && atMs <= dawn.set.getTime()
+    return { event: 'no-sunrise', eventMs: atMs, civilMs: twilight ? dawn.set!.getTime() : null, night: !twilight }
+  }
   if (!today.rise || !today.set) return null
   let next: { ms: number; civil: number | null } | null = null   // the first sunrise after atMs
   let last: { ms: number; civil: number | null } | null = null   // the last sunset before it
@@ -63,6 +68,9 @@ export function routeDaylight(waypoints: readonly RouteWaypoint[], etaMs: readon
 /** "Arrival at ESBB about 15:40Z is after sunset (14:32Z): night VFR rules apply (from 15:15Z)." */
 export function daylightText(i: Pick<DaylightIssue, 'name' | 'role' | 'atMs' | 'event' | 'eventMs' | 'civilMs' | 'night'>): string {
   const what = i.role === 'departure' ? `Departure from ${i.name} at` : `${i.role === 'destination' ? 'Arrival' : 'Landing'} at ${i.name} about`
+  if (i.event === 'no-sunrise') {
+    return `${what} ${fmtUtcClock(i.atMs)}: the sun does not rise there that day. ${i.night ? 'Night VFR rules apply.' : `Civil twilight until ${fmtUtcClock(i.civilMs!)}, then night.`}`
+  }
   const evening = i.event === 'sunset'
   const rule = i.night
     ? `night VFR rules apply (${evening ? 'from' : 'until'} ${fmtUtcClock(i.civilMs!)})`

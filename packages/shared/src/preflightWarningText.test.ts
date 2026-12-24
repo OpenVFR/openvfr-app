@@ -53,7 +53,7 @@ describe('formatPreflightWarning: the English of every warning code', () => {
     expect(f({ level: 'danger', code: 'fuel-insufficient', params: { hop: null, requiredL: 61.234, availableL: 50 } })).toEqual(['Insufficient fuel', 'Requires 61.2 L — available 50.0 L'])
     expect(f({ level: 'warn', code: 'fuel-tight', params: { hop: { from: 'ESSL', to: 'WP3' }, requiredL: 45, availableL: 50 } })).toEqual(['Tight fuel margin (ESSL → WP3)', 'Requires 45.0 L of 50.0 L available'])
     expect(f({ level: 'warn', code: 'crosswind', params: { icao: 'ESSB', role: 'destination', windText: '270/20', crosswindKt: 18, runway: '12', limitKt: 15 } }))
-      .toEqual(['Crosswind at ESSB (destination)', "Current wind 270/20: 18 kt across runway 12, the best runway, above the aircraft's 15 kt maximum demonstrated crosswind. Check the forecast for your arrival time."])
+      .toEqual(['Crosswind at ESSB (destination)', "Current wind 270/20: 18 kt across runway 12, the best open runway, at or above the aircraft's 15 kt maximum demonstrated crosswind. Check the forecast for your arrival time."])
     const rw = { designator: '06', lengthM: 600, surface: 'GRASS', paved: false }
     expect(f({ level: 'danger', code: 'runway-short', params: { op: 'takeoff', icao: 'ESMS', role: 'departure', requiredM: 1234, tempC: 25, safety: 1.33, runway: rw } }))
       .toEqual(['Runway short for take-off at ESMS (departure)', "Needs about 1,234 m: the aircraft's take-off distance over 50 ft, scaled for elevation, 25 °C, surface and a 1.33 safety factor. Best is runway 06 (600 m grass). Check the POH for today's mass and conditions."])

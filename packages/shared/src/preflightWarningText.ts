@@ -71,11 +71,11 @@ export interface WarningParamsByCode {
   'crosswind-unchecked': { uses: { icao: string; atMs: number }[]; nowMs: number }
   'runway-closed': {
     icao: string; roles: string[]; closure: RunwayClosure; fromMs: number
-    /** The data has the aerodrome's runways: else it is not known whether another one is open. */
-    othersKnown: boolean
+    /** 'none': the data has no runways here. 'not-which': the NOTAM does not say which of several it is. */
+    known: 'all' | 'none' | 'not-which'
   }
   /** Every known runway is closed for `ops`. */
-  'no-open-runway': { icao: string; roles: string[]; ops: RunwayOp[]; closures: RunwayClosure[]; fromMs: number }
+  'no-open-runway': { icao: string; roles: string[]; ops: RunwayOp[]; /** False: some are only perhaps closed. */ sure: boolean; closures: RunwayClosure[]; fromMs: number }
   'runway-short': {
     op: 'takeoff' | 'landing'; icao: string; role: string; requiredM: number; tempC: number | null; safety: number
     /** `tempC` is measured now, the aircraft is there later. */
@@ -118,7 +118,7 @@ function classLabel(cls: string, type: string): string {
 
 const hopLabel = (hop: { from: string; to: string } | null) => (hop ? ` (${hop.from} → ${hop.to})` : '')
 
-const runwayNames = (c: RunwayClosure) => (c.runways.length > 0 ? `runway ${c.runways.join(', ')}` : 'a runway')
+const runwayNames = (c: RunwayClosure) => (c.all ? 'all runways' : c.runways.length > 0 ? `runway ${c.runways.join(', ')}` : 'a runway')
 const forOps = (ops: readonly RunwayOp[]) => (ops.length === 1 ? (ops[0] === 'landing' ? ' for landing' : ' for take-off') : '')
 const runwayNotam = (c: RunwayClosure, fromMs: number) => `${closureWhen(c.closure, fromMs)}. NOTAM ${c.closure.notam.id}: ${notamSummary(c.closure.notam)}`
 const TAF_GROUP: Partial<Record<TafPeriodKind, string>> = { TEMPO: ' at times (TEMPO)', PROB30: ' possible (PROB30)', PROB40: ' possible (PROB40)' }
@@ -226,19 +226,22 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
     title: `Crosswind at ${p.icao} (${p.role})`,
     detail: p.forecast
       ? `Forecast wind ${p.windText}${TAF_GROUP[p.forecast.kind ?? 'BASE'] ?? ''} around ${fmtUtcDayClock(p.forecast.atMs, p.forecast.nowMs)}: ${p.crosswindKt} kt across runway ${p.runway}, the best open runway, against the aircraft's ${p.limitKt} kt maximum demonstrated crosswind. Check the latest TAF before departure.`
-      : `Current wind ${p.windText}: ${p.crosswindKt} kt across runway ${p.runway}, the best runway, above the aircraft's ${p.limitKt} kt maximum demonstrated crosswind. Check the forecast for your arrival time.`,
+      : `Current wind ${p.windText}: ${p.crosswindKt} kt across runway ${p.runway}, the best open runway, at or above the aircraft's ${p.limitKt} kt maximum demonstrated crosswind. Check the forecast for your arrival time.`,
   }),
   'crosswind-unchecked': p => ({
     title: 'Crosswind not checked',
-    detail: `No forecast (TAF) here for ${p.uses.map(u => `${u.icao} around ${fmtUtcDayClock(u.atMs, p.nowMs)}`).join(', ')}. A TAF is published about a day ahead, and only for larger aerodromes.`,
+    detail: `No usable forecast (TAF) here for ${p.uses.map(u => `${u.icao} around ${fmtUtcDayClock(u.atMs, p.nowMs)}`).join(', ')}. A TAF is published about a day ahead, and only for larger aerodromes.`,
   }),
   'runway-closed': p => ({
     title: `${p.icao} (${p.roles.join(', ')}): ${runwayNames(p.closure)} ${p.closure.kind === 'limited' ? 'limited or partly closed' : `${p.closure.sure ? 'closed' : 'may be closed'}${forOps(p.closure.ops)}`} by NOTAM`,
-    detail: `${runwayNotam(p.closure, p.fromMs)}`
-      + (p.closure.kind === 'limited' ? ' The runway length check uses the published distances, not the limited ones.' : p.othersKnown ? '' : ' The data here does not show whether another runway is open.'),
+    detail: `${runwayNotam(p.closure, p.fromMs).replace(/([^.\s])\s*$/, '$1.')}`
+      + (p.closure.kind === 'limited' ? ' The runway length check uses the published distances, not the limited ones.' : {
+        all: '', none: ' The data here does not show whether another runway is open.',
+        'not-which': ' The NOTAM does not say which one: the runway length and crosswind checks may be using it.',
+      }[p.known]),
   }),
   'no-open-runway': p => ({
-    title: `${p.icao} (${p.roles.join(', ')}): no runway open${forOps(p.ops)}`,
+    title: `${p.icao} (${p.roles.join(', ')}): ${p.sure ? 'no runway' : 'perhaps no runway'} open${forOps(p.ops)}`,
     detail: `Closed by NOTAM: ${p.closures.map(c => `${runwayNames(c)}. ${runwayNotam(c, p.fromMs)}`).join(' ')}`,
   }),
   'runway-short': p => {

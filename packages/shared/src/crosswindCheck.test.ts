@@ -70,6 +70,13 @@ describe('wind for the planned time', () => {
     expect(windsForUse({ metar, atMs: NOW + 5 * H, nowMs: NOW })).toBeNull()
     expect(windsForUse({ taf, atMs: NOW, nowMs: NOW })).toMatchObject([{ source: 'taf' }])
   })
+  it('a PROB group with its own hours counts', () => {
+    const prob = windsForUse({ taf: 'TAF ESXX 240500Z 2406/2506 27005KT 9999 PROB30 2412/2416 18025G40KT', atMs: NOW + 4 * H, nowMs: NOW })!
+    expect(crosswindExceedances([{ icao: 'ESXX', role: 'destination', atMs: NOW + 4 * H, winds: prob }], ths, 15)).toMatchObject([{ crosswindKt: 40, kind: 'PROB30' }])
+  })
+  it('a forecast without a readable wind is no check', () => {
+    expect(windsForUse({ taf: 'TAF ESXX 240500Z 2406/2506 /////KT 9999', atMs: NOW + 4 * H, nowMs: NOW })).toBeNull()
+  })
   it('warns on the worst of them', () => {
     const winds = windsForUse({ taf, atMs: NOW + 10 * H, nowMs: NOW })!
     expect(crosswindExceedances([{ icao: 'ESXX', role: 'destination', atMs: NOW + 10 * H, winds }], ths, 15)).toMatchObject([{ crosswindKt: 30, kind: 'TEMPO', source: 'taf' }])

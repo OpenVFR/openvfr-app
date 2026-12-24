@@ -75,7 +75,7 @@ export function notamPeriodText(
 ): string {
   if (!planned && nowOnly) return 'NOTAMs in force now were checked. This server cannot look ahead: check again before departure.'
   if (!planned) {
-    return `NOTAMs checked from now to ${fmtUtcClock(nowMs + NOTAM_MAP_HORIZON_MS)}: ${takeoffMs != null ? 'your takeoff time has passed' : 'no takeoff time is set'}. Set a takeoff time to check a later flight.`
+    return `NOTAMs checked for a departure between now and ${fmtUtcClock(nowMs + NOTAM_MAP_HORIZON_MS)}: ${takeoffMs != null ? 'your takeoff time has passed' : 'no takeoff time is set'}. Set a takeoff time to check a later flight.`
   }
   const { fromMs, toMs } = planned
   const sameDay = fmtUtcDay(fromMs) === fmtUtcDay(toMs)

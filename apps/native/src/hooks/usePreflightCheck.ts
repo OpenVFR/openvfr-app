@@ -33,7 +33,7 @@ import { missingCountriesOf } from '@open-vfr/shared/countryData'
 import { useRegionalNotamsState } from './useRegionalNotams'
 import { useClosureNotams } from './useClosureNotams'
 import { useAlternate } from './usePlanningSettings'
-import { closureChecks, closurePoints } from '@open-vfr/shared/routeClosures'
+import { closureChecks, closureGaps, closurePoints } from '@open-vfr/shared/routeClosures'
 import { listTime } from '@open-vfr/shared/notamPeriod'
 import { notamCheckStatus, plannedTimes } from '@open-vfr/shared/preflightNotamCheck'
 import { usePlannedAhead } from './usePlannedAhead'
@@ -44,6 +44,8 @@ import { useAuthContext } from '../context/AuthContext'
 import type { RouteWaypoint, LegOverride, AircraftProfileDocType } from '../types/db'
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+const CLOCK_STEP_MS = 5 * 60_000
 
 export interface PreflightCheck {
   warnings: PreflightWarning[]
@@ -136,9 +138,11 @@ export function usePreflightCheck(opts: {
   const takeoffMs = opts.takeoffTime?.getTime() ?? null
   // The time the NOTAM checks look at: the planned flight while its takeoff is ahead, else from now on.
   const ahead = usePlannedAhead(takeoffMs)
-  const { etaMs, period } = useMemo(
-    () => plannedTimes({ takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds }),
-    [takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds],
+  // Without a planned flight the check goes by the clock, in steps of 5 minutes while the screen is in front.
+  const [clockMs, setClockMs] = useState(() => Math.floor(Date.now() / CLOCK_STEP_MS) * CLOCK_STEP_MS)
+  const { etaMs, period, flight, areaWindow } = useMemo(
+    () => plannedTimes({ takeoffMs, ahead, nowMs: clockMs, waypoints, legOverrides, aircraft, legWinds }),
+    [takeoffMs, ahead, clockMs, waypoints, legOverrides, aircraft, legWinds],
   )
   const notamTime = listTime(period)
 
@@ -148,6 +152,13 @@ export function usePreflightCheck(opts: {
     [selectedCountries, waypoints],
   )
   const appActive = useAppActive()
+  useEffect(() => {
+    if (!active || !focused || !appActive) return
+    const tick = () => setClockMs(Math.floor(Date.now() / CLOCK_STEP_MS) * CLOCK_STEP_MS)
+    tick()
+    const timer = setInterval(tick, 60_000)
+    return () => clearInterval(timer)
+  }, [active, focused, appActive])
   const regional = useRegionalNotamsState(active && signedIn && appActive, notamRegions, notamTime)
   const regionalNotams = regional.notams
   const vfrNotams = useMemo(() => regionalNotams.filter((n) => !isIfrOnly(n)), [regionalNotams])
@@ -157,11 +168,11 @@ export function usePreflightCheck(opts: {
   const closureAds = useMemo(() => closurePoints(waypoints, alternate), [waypoints, alternate])
   const closureNotams = useClosureNotams(active && signedIn, closureAds.map((a) => a.icao), notamTime, !appActive || !focused)
   const closures = useMemo(
-    () => (closureNotams ? closureChecks(waypoints, alternate, closureNotams, etaMs) : undefined),
-    [waypoints, alternate, closureNotams, etaMs],
+    () => (closureNotams ? closureChecks(waypoints, alternate, closureNotams, flight) : undefined),
+    [waypoints, alternate, closureNotams, flight],
   )
   const notamCheck = notamCheckStatus({
-    signedIn, enabled: active && signedIn && appActive, regional, closureCount: closureAds.length, closures, period, takeoffMs,
+    signedIn, enabled: active && signedIn && appActive, regional, closureCount: closureAds.length, closures, noLookup: closureGaps(waypoints), period, takeoffMs,
   })
 
   const warnings = useMemo<PreflightWarning[]>(() => {
@@ -178,9 +189,9 @@ export function usePreflightCheck(opts: {
     return computeWarnings(
       profile, msa.msaPts, aircraft ?? undefined, waypoints, legOverrides, aircraftId ?? undefined,
       msa.terrainFailed, legWinds, resolveMsaMargins(margins),
-      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: period?.window, airspace: airspaceGeo, closures, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, surfaceTafs: opts.surfaceTafs, routeReview: opts.routeReview, mefGrids, lakes },
+      { terrainPts: msa.terrain, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: areaWindow, airspace: airspaceGeo, closures, unavailable, surfaceWinds: opts.surfaceWinds, surfaceTempsC: opts.surfaceTempsC, surfaceTafs: opts.surfaceTafs, routeReview: opts.routeReview, mefGrids, lakes },
     )
-  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, period, closures, airspaceFailed, aerodromesFailed, notamCheck.notams, notamCheck.notamWindow, opts.surfaceWinds, opts.surfaceTempsC, opts.surfaceTafs, opts.routeReview, mefGrids, lakes])
+  }, [profile, msa, aircraft, waypoints, legOverrides, aircraftId, legWinds, margins, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, areaWindow, closures, airspaceFailed, aerodromesFailed, notamCheck.notams, notamCheck.notamWindow, opts.surfaceWinds, opts.surfaceTempsC, opts.surfaceTafs, opts.routeReview, mefGrids, lakes])
 
   // Route coverage: countries without OpenVFR data at all (served list), and served route countries whose aviation data
   // is not on the device or is stored from an ended cycle. Online, the automatic save fills the device within seconds

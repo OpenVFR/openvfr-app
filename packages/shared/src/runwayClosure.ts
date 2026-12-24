@@ -2,80 +2,132 @@
  * runwayClosure -- runways closed or limited by an aerodrome's own NOTAMs at
  * the time the route uses it, for the pre-flight check.
  *
- * A closure is Q-code subject MR (runway) with a closing condition, or --
- * when the Q-code is missing or generic -- text such as "RWY 09/27 CLSD".
+ * Read from the Q-code (subject MR, runway) and the text ("RWY 09/27 CLSD").
+ * Every runway named in a NOTAM gets its own verdict.
  *
  * Fail-safe:
- *  - A runway that cannot be read from the text is reported as "a runway",
- *    never dropped.
- *  - "Closed between ...", "first 300 m closed", "except ..." and times that
- *    cannot be read never count as a full closure: the runway stays usable
- *    for the other checks, and the pilot gets a caution.
+ *  - closed, sure: closed to everyone, or in words this file knows.
+ *  - closed, not sure ("closed except ...", "to non-based aircraft", closing
+ *    times that cannot be read): the pilot is told it may be closed, and the
+ *    other checks do not rely on it while another runway is open.
+ *  - limited (a part closed, shorter, closed to heavier aircraft only): the
+ *    runway can be used, with a caution.
+ *  - A runway that cannot be read is reported as "a runway", never dropped.
  *  - "Closed for landing" closes it for landings only.
  */
 import { closureCertain, closureInForceDuring, closureTiming, isPartialClosure, qParts, type AerodromeClosure } from './aerodromeClosure'
 import type { NotamItem } from './fetchNotam'
+import { notamScheduleFor } from './notamSchedule'
 import type { RunwayOp } from './runwayDistances'
 
 /** Conditions of a runway NOTAM that take it away from a VFR flight, and those that limit it. */
-const CLOSED = new Set(['LC', 'LV', 'AS', 'LP'])
-const LIMITED = new Set(['LL', 'LT', 'LN', 'LD', 'LR'])
+const CLOSED = new Set(['LC', 'LV', 'AS', 'AU', 'LP', 'LN'])
+const LIMITED = new Set(['LL', 'LT', 'LD', 'LR', 'LH'])
 const NOT_IN_FORCE = new Set(['TT', 'AW', 'CD', 'CC', 'CN'])
 
 const DES = String.raw`(?:0?[1-9]|[12]\d|3[0-6])[LRC]?(?!\d)`
 const PAIR = String.raw`${DES}(?:\s*\/\s*${DES})?`
 const RUNWAYS = new RegExp(String.raw`\b(?:RWYS?|RUNWAYS?)\s*(${PAIR}(?:\s*(?:,|&|\+|AND)\s*(?:RWY\s*)?${PAIR})*)`, 'gi')
-const CLOSING = /\b(?:CLSD|CLOSED|U\/S|UNSERVICEABLE|NOT\s+AVBL|NOT\s+AVAILABLE)\b/i
-/** Something else on or beside the runway is closed, not the runway. */
-const OTHER_THING = /\b(?:TWYS?|TAXIWAYS?|APRON|LGTS?|LIGHTS?|LIGHTING|ILS|LOC|PAPI|VASI|ALS|STAND)\b/i
-const PART_OF_IT = /\b(?:BTN|BETWEEN|FIRST|LAST|PART(?:LY|IALLY)?|PORTION|WIDTH|INTERSECTION|\d+\s?(?:M|FT)\b)/i
-const FOR_LANDING = /\bFOR\s+(?:LDG|LANDINGS?|ARR|ARRIVALS?)\b/i
-const FOR_TAKEOFF = /\bFOR\s+(?:TKOF|T\/O|TAKE-?\s?OFFS?|DEP|DEPARTURES?)\b/i
-const ALSO_LANDING = /\b(?:LDG|LANDINGS?|ARR|ARRIVALS?)\b/i
-const ALSO_TAKEOFF = /\b(?:TKOF|T\/O|TAKE-?\s?OFFS?|DEP|DEPARTURES?)\b/i
+const CLOSE_WORD = String.raw`(?:CLSD|CLOSED|U\/S|UNSERVICEABLE|NOT\s+AVBL|NOT\s+AVAILABLE|NOT\s+USABLE)`
+const CLOSING = new RegExp(String.raw`\b${CLOSE_WORD}\b`, 'i')
+/** All runways, or one without its number. */
+const ALL_RUNWAYS = new RegExp(String.raw`\b(?:(?:ALL|BOTH)\s+(?:RWYS?|RUNWAYS?)|RWYS|RUNWAYS)\b(?!\s*\d)[^.]{0,20}?\b${CLOSE_WORD}\b`, 'i')
+const SOME_RUNWAY = new RegExp(String.raw`\b(?:RWY|RUNWAY)\s+(?:IS\s+|TEMPO\s+|TEMPORARILY\s+)?${CLOSE_WORD}\b`, 'i')
+/** Something else on or beside the runway, not the runway ("RWY 09 PAPI U/S"). */
+const OTHER_THING = /\b(?:TWYS?|TAXIWAYS?|APRON|LGTS?|LIGHTS?|LIGHTING|ILS|LOC|LLZ|GP|GLIDE|DME|PAPI|VASIS?|ALS|RVR|STAND|SHOULDERS?|MARKINGS?|SIGNS?)\b/i
+/** ... unless both are closed: "RWY 09/27 AND TWY A CLSD". */
+const TOGETHER_WITH = /^\s*(?:,|&|AND\b)/i
+const NEGATED = /\b(?:NOT|NO\s+LONGER)\s*$/i
+/** A part of the runway, beside the closing word. */
+const PART_BEFORE = /\b(?:FIRST|LAST|PART(?:LY|IALLY)?|PORTION|(?:NORTH|SOUTH|EAST|WEST)(?:ERN)?|\d+\s?(?:M|FT)\b)/i
+const PART_AFTER = /^\s*(?:BTN|BETWEEN|FM|FROM|PARTLY|PARTIALLY|FIRST|LAST|BEYOND|(?:NORTH|SOUTH|EAST|WEST)\s+OF|\d+\s?(?:M|FT)\b)/i
+/** Who or what it is closed to: "CLSD TO ...", "CLSD FOR ... ACFT". */
+const CLOSED_TO = /^\s*(TO|FOR)\s+(.*)$/i
+const LANDING = /\b(?:LDG|LANDINGS?|ARR|ARRIVALS?)\b/i
+const TAKEOFF = /\b(?:TKOF|T\/O|TAKE-?\s?OFFS?|DEP|DEPARTURES?)\b/i
+const EVERYONE = /^(?:ALL|ANY|VFR|TFC\b|TRAFFIC\b|OPS\b|ACFT\s*$|OPERATIONS\b)/i
+const HEAVIER = /\b(?:ABV|ABOVE|MORE\s+THAN|EXCEEDING|OVER|HEAVIER|GREATER)\b/i
+const OTHERS_ONLY = /^(?:IFR|HEL|HELICOPTERS?|JETS?|WIDE-?\s?BODY|MIL|CODE\s+[C-F])\b/i
+const SOMEONE = /\b(?:ACFT|AIRCRAFT|TFC|TRAFFIC|FLIGHTS?|OPS|OPERATIONS|USERS?|PILOTS?)\b/i
+/** Hours in the text that nothing else has read. */
+const HOURS = /\b\d{4}\s?-\s?\d{4}\b/
 
-export interface RunwayClosure {
-  /** As written, normalised: "09/27", or one direction "09". Empty when it cannot be read. */
-  runways: string[]
-  /** 'closed': the runway cannot be used for `ops`. 'limited': shorter, narrower, a moved threshold, or partly closed. */
+const BOTH: RunwayOp[] = ['takeoff', 'landing']
+
+interface Verdict {
+  /** 'closed': cannot be used for `ops`. 'limited': usable, but shorter, narrower, partly closed or not for heavier aircraft. */
   kind: 'closed' | 'limited'
   ops: RunwayOp[]
+  /** False: may be closed (exceptions, or times that cannot be read). */
+  sure: boolean
+}
+interface Reading extends Verdict {
+  /** As written, normalised: "09/27", or one direction "09". Empty when it cannot be read, or with `all`. */
+  runways: string[]
+  all?: boolean
+}
+
+export interface RunwayClosure extends Reading {
   /** When it applies (state, end, NOTAM); `partial` for a limited one. */
   closure: AerodromeClosure
-  /** Closed for certain at some moment of the time looked at (not limited, times readable). */
-  sure: boolean
 }
 
 const normEnd = (d: string) => { const m = /^(\d{1,2})([LRC]?)$/.exec(d.trim().toUpperCase()); return m ? m[1]!.padStart(2, '0') + m[2]! : '' }
 const normRunway = (r: string) => r.split('/').map(normEnd).filter(Boolean).join('/')
 const listOf = (s: string) => [...s.matchAll(new RegExp(PAIR, 'gi'))].map(m => normRunway(m[0])).filter(Boolean)
 
-/** Both directions of a runway: "09/27" -> 09, 27; a single "09" is that direction only. */
-export const runwayEnds = (designator: string): string[] =>
-  [...designator.matchAll(new RegExp(DES, 'gi'))].map(m => normEnd(m[0]))
+/** Both directions of a runway: "09/27" -> 09, 27; a single "09" is that direction only. Empty for a helipad or a name. */
+export const runwayEnds = (designator: string): string[] => {
+  const m = new RegExp(String.raw`^\s*(${DES})(?:\s*\/\s*(${DES}))?(?![A-Z0-9])`, 'i').exec(designator)
+  return m ? [m[1], m[2]].flatMap(d => (d ? [normEnd(d)] : [])) : []
+}
 
-interface Reading { runways: string[]; clause: string }
+const closed = (sure: boolean, ops = BOTH): Verdict => ({ kind: 'closed', ops, sure })
+const LIMIT: Verdict = { kind: 'limited', ops: BOTH, sure: true }
 
-/** The runways the text closes, with the sentence that says so; null when no sentence closes one. */
-function readClosed(text: string): Reading | null {
-  const runways = new Set<string>()
-  const clauses: string[] = []
-  for (const sentence of text.replace(/\s+/g, ' ').split(/\.(?=\s|$)/)) {
+/** What the words after "closed" say. Null: closed to others only (IFR), nothing for this flight. */
+function verdictOf(tail: string): Verdict | null {
+  if (PART_AFTER.test(tail)) return LIMIT
+  const exceptions = isPartialClosure(`CLSD${tail.replace(CLOSED_TO, ' $2')}`)   // EXC, PPR
+  const m = CLOSED_TO.exec(tail)
+  if (!m) return closed(!exceptions)
+  const group = m[2]!
+  const ldg = LANDING.test(group), tkof = TAKEOFF.test(group)
+  if (ldg !== tkof) return closed(!exceptions, [ldg ? 'landing' : 'takeoff'])
+  if (HEAVIER.test(group)) return LIMIT
+  if (OTHERS_ONLY.test(group)) return /^IFR\b/i.test(group) ? null : LIMIT
+  if (ldg || EVERYONE.test(group)) return closed(!exceptions)
+  // "closed for maintenance" is a reason; "closed to non-based aircraft" may or may not mean this pilot.
+  return closed(!exceptions && m[1]!.toUpperCase() === 'FOR' && !SOMEONE.test(group))
+}
+
+/** The runways the text closes, each with its verdict; empty when no sentence closes one. */
+function readClosed(raw: string): Reading[] {
+  const text = raw.replace(/\s+/g, ' ')
+  const out: Reading[] = []
+  for (const sentence of text.split(/\.(?=\s|$)/)) {
     const found = [...sentence.matchAll(RUNWAYS)]
-    let hit = false
     for (const [i, m] of found.entries()) {
-      const end = m.index! + m[0].length
       // Up to the next runway: "RWY 09/27 CLSD, RWY 01/19 AVBL".
-      const after = sentence.slice(end, found[i + 1]?.index ?? sentence.length)
-      const c = CLOSING.exec(after)
+      const after = sentence.slice(m.index! + m[0].length, found[i + 1]?.index ?? sentence.length)
       const before = i === 0 ? sentence.slice(0, m.index!) : ''
-      if ((c && !OTHER_THING.test(after.slice(0, c.index))) || /\b(?:CLSD|CLOSED|CLOSURE OF)\s*:?\s*$/i.test(before)) {
-        listOf(m[1]!).forEach(r => runways.add(r)); hit = true
+      let v: Verdict | null = null
+      const c = CLOSING.exec(after)
+      if (c) {
+        const between = after.slice(0, c.index).replace(/\([^)]*\)/g, ' ')   // "(GRASS 600M)" describes the runway
+        if (NEGATED.test(between) || (OTHER_THING.test(between) && !TOGETHER_WITH.test(between))) continue
+        v = PART_BEFORE.test(between) ? LIMIT : verdictOf(after.slice(c.index + c[0].length).replace(/[,;]\s*(?:AND\s*)?$/i, ''))
+      } else if (/\b(?:CLSD|CLOSED|CLOSURE\s+OF)\s*:?\s*$/i.test(before) && !NEGATED.test(before.replace(/\S+\s*:?\s*$/, ''))) {
+        v = verdictOf(after)
       }
+      if (v) out.push({ ...v, runways: listOf(m[1]!) })
     }
-    if (hit) clauses.push(sentence)
+    if (found.length > 0) continue
+    const some = ALL_RUNWAYS.exec(sentence) ?? SOME_RUNWAY.exec(sentence)
+    const v = some && !NEGATED.test(sentence.slice(0, some.index + some[0].length).replace(/\S+$/, '')) ? verdictOf(sentence.slice(some.index + some[0].length)) : null
+    if (v) out.push({ ...v, runways: [], ...(ALL_RUNWAYS.test(sentence) ? { all: true } : {}) })
   }
-  return clauses.length > 0 ? { runways: [...runways], clause: clauses.join('. ') } : null
+  return out
 }
 
 function mentioned(text: string): string[] {
@@ -83,25 +135,34 @@ function mentioned(text: string): string[] {
   return m ? listOf(m[1]!) : []
 }
 
-function classify(n: NotamItem): Pick<RunwayClosure, 'runways' | 'kind' | 'ops'> | null {
-  const q = qParts(n.qCode)
-  if (q && NOT_IN_FORCE.has(q.cond)) return null
-  const both: RunwayOp[] = ['takeoff', 'landing']
-  const generic = !q || q.subject === 'XX' || (q.subject === 'FA' && q.cond !== 'LC') || (q.subject === 'MR' && q.cond === 'XX')
-  if (q && !generic) {
-    // Declared distances changed, a displaced threshold: the length used by the runway check is not today's.
-    if (q.subject === 'MD' || (q.subject === 'MT' && q.cond === 'CM')) return { runways: mentioned(n.text), kind: 'limited', ops: both }
-    if (q.subject !== 'MR' || !(CLOSED.has(q.cond) || LIMITED.has(q.cond))) return null
-    if (LIMITED.has(q.cond)) return { runways: mentioned(n.text), kind: 'limited', ops: both }
+/** The same verdict for several runways is one entry. */
+function grouped(rs: Reading[]): Reading[] {
+  const by = new Map<string, Reading>()
+  for (const r of rs) {
+    const key = `${r.kind}|${r.ops}|${r.sure}|${!!r.all}|${r.runways.length === 0}`
+    const known = by.get(key)
+    if (known) known.runways = [...new Set([...known.runways, ...r.runways])]
+    else by.set(key, { ...r })
   }
+  return [...by.values()]
+}
+
+function classify(n: NotamItem): Reading[] {
+  const q = qParts(n.qCode)
+  if (q && NOT_IN_FORCE.has(q.cond)) return []
+  // Declared distances changed, a displaced threshold: the length used by the runway check is not today's.
+  if (q && (q.subject === 'MD' || (q.subject === 'MT' && q.cond === 'CM'))) return [{ ...LIMIT, runways: mentioned(n.text) }]
+  const runwayCode = q?.subject === 'MR'
+  if (q && !runwayCode && q.subject !== 'XX' && (q.subject !== 'FA' || q.cond === 'LC')) return []
+  if (runwayCode && q.cond === 'LI') return []
   const read = readClosed(n.text)
-  if (!read && generic) return null
-  const clause = read?.clause ?? n.text
-  const runways = read?.runways ?? mentioned(n.text)
-  if (PART_OF_IT.test(clause) || isPartialClosure(clause)) return { runways, kind: 'limited', ops: both }
-  if (FOR_LANDING.test(clause) && !ALSO_TAKEOFF.test(clause)) return { runways, kind: 'closed', ops: ['landing'] }
-  if (FOR_TAKEOFF.test(clause) && !ALSO_LANDING.test(clause)) return { runways, kind: 'closed', ops: ['takeoff'] }
-  return { runways, kind: 'closed', ops: both }
+  if (runwayCode && read.length === 0) {
+    if (CLOSED.has(q.cond)) return [{ ...closed(!PART_BEFORE.test(n.text) && !/\bNOT\s+CL(?:SD|OSED)\b/i.test(n.text)), runways: mentioned(n.text) }]
+    if (LIMITED.has(q.cond)) return [{ ...LIMIT, runways: mentioned(n.text) }]
+  }
+  // Closed at night, or hours only the text gives: when is not known here.
+  const unreadHours = (runwayCode && q.cond === 'LN') || (HOURS.test(n.text) && !notamScheduleFor(n))
+  return grouped(unreadHours ? read.map(r => (r.kind === 'closed' ? { ...r, sure: false } : r)) : read)
 }
 
 /** Runways closed or limited at some moment of [fromMs, toMs]. */
@@ -109,21 +170,24 @@ export function runwayClosuresInWindow(
   notams: readonly NotamItem[], aerodrome: { lat: number; lon: number }, fromMs: number, toMs: number,
 ): RunwayClosure[] {
   return notams.flatMap(n => {
-    const c = classify(n)
-    if (!c || !closureInForceDuring(n, aerodrome, fromMs, toMs)) return []
-    const closure = closureTiming(n, aerodrome, fromMs, c.kind === 'limited')
-    if (!closure) return []
-    return [{ ...c, closure, sure: c.kind === 'closed' && closureCertain(closure) }]
+    const readings = classify(n)
+    if (readings.length === 0 || !closureInForceDuring(n, aerodrome, fromMs, toMs)) return []
+    return readings.flatMap(r => {
+      const closure = closureTiming(n, aerodrome, fromMs, r.kind === 'limited')
+      return closure ? [{ ...r, closure, sure: r.sure && (r.kind === 'limited' || closureCertain(closure)) }] : []
+    })
   })
 }
 
 export interface RunwayState {
-  /** Is this direction closed for the operation? */
+  /** Is this direction out for the other checks: closed, or perhaps closed while another runway is open? */
   endClosed: (end: string, op: RunwayOp) => boolean
-  /** Are all directions of this runway closed for the operation? */
+  /** The same for all directions of this runway. */
   runwayClosed: (designator: string, op: RunwayOp) => boolean
-  /** Every known runway is closed for the operation. False when the runways are not known. */
-  noneLeft: (op: RunwayOp) => boolean
+  /** No known runway is left: 'sure' closed, 'maybe' (some only perhaps closed), or null. Null when the runways are not known. */
+  noneLeft: (op: RunwayOp) => 'sure' | 'maybe' | null
+  /** A closure whose runway cannot be read, at an aerodrome with several: the other checks may use a closed runway. */
+  unknownRunway: boolean
 }
 
 /**
@@ -134,17 +198,27 @@ export interface RunwayState {
 export function runwayState(designators: readonly string[], closures: readonly RunwayClosure[]): RunwayState {
   const known = designators.map(runwayEnds).filter(e => e.length > 0)
   const allEnds = new Set(known.flat())
-  const closed = new Set<string>()
+  const sure = new Set<string>(), maybe = new Set<string>()
+  let unknownRunway = false
   for (const c of closures) {
-    if (!c.sure) continue
-    let ends = c.runways.flatMap(runwayEnds)
+    if (c.kind !== 'closed') continue
+    let ends = c.all ? [...allEnds] : c.runways.flatMap(runwayEnds)
     if (known.length === 1 && !ends.some(e => allEnds.has(e))) ends = known[0]!
-    for (const e of ends) for (const op of c.ops) closed.add(`${e}|${op}`)
+    if (known.length > 1 && !ends.some(e => allEnds.has(e))) unknownRunway = true
+    for (const e of ends) for (const op of c.ops) (c.sure ? sure : maybe).add(`${e}|${op}`)
   }
-  const endClosed = (end: string, op: RunwayOp) => closed.has(`${normEnd(end)}|${op}`)
-  const runwayClosed = (designator: string, op: RunwayOp) => { const e = runwayEnds(designator); return e.length > 0 && e.every(x => endClosed(x, op)) }
+  // A strip without a number cannot be told open or closed; a helipad is not a runway.
+  const unnamed = designators.some(d => runwayEnds(d).length === 0 && !/^\s*(?:H|FATO|TLOF)/i.test(d))
+  const out = (e: string, op: RunwayOp) => sure.has(`${e}|${op}`) || maybe.has(`${e}|${op}`)
+  const noneLeft = (op: RunwayOp) => {
+    const ends = [...allEnds]
+    if (ends.length === 0 || !ends.every(e => out(e, op))) return null
+    return !unnamed && ends.every(e => sure.has(`${e}|${op}`)) ? 'sure' as const : 'maybe' as const
+  }
+  // Perhaps closed counts as closed only while something else is open: else there would be nothing left to check.
+  const endClosed = (end: string, op: RunwayOp) => { const e = normEnd(end); return sure.has(`${e}|${op}`) || (maybe.has(`${e}|${op}`) && noneLeft(op) === null) }
   return {
-    endClosed, runwayClosed,
-    noneLeft: op => known.length > 0 && known.length === designators.length && known.every(e => e.every(x => endClosed(x, op))),
+    endClosed, noneLeft, unknownRunway,
+    runwayClosed: (designator, op) => { const e = runwayEnds(designator); return e.length > 0 && e.every(x => endClosed(x, op)) },
   }
 }

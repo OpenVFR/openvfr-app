@@ -32,6 +32,8 @@ export interface ClosureCheck extends ClosurePoint {
   staleFromMs?: number
   /** Default: from now to 3 h ahead. */
   window?: NotamWindow
+  /** Its waypoint, when this is one use of the aerodrome. */
+  index?: number
 }
 
 /** NOTAMs per ICAO code, each with its age and whether the latest request failed. */
@@ -48,6 +50,19 @@ export function routeNmAt(waypoints: readonly RouteWaypoint[], index: number): n
 }
 
 type Alternate = { icao: string; lat: number; lng: number } | null | undefined
+
+/** The flight the closures are checked for: its time over each point, and how much later it may leave (no takeoff time set). */
+export interface ClosureFlight { etaMs: readonly number[]; leavesWithinMs?: number }
+
+/** Where the route takes off or lands without an ICAO code: there are no NOTAMs to look up. Named, so the card can say so. */
+export function closureGaps(waypoints: readonly RouteWaypoint[]): string[] {
+  if (waypoints.length < 2) return []
+  const names = waypoints.flatMap((w, i) => {
+    const role = i === 0 ? 'the departure' : i === waypoints.length - 1 ? 'the destination' : w.fuelStop ? `fuel stop ${i + 1}` : null
+    return role && !ICAO.test((w.name ?? '').trim().toUpperCase()) ? [w.name?.trim() || role] : []
+  })
+  return [...new Set(names)]
+}
 
 /** One use of an aerodrome by the route. `index` = its waypoint, absent for the alternate. */
 interface ClosureUse { icao: string; role: ClosureRole; lat: number; lon: number; index?: number }
@@ -85,24 +100,31 @@ export function timeAtPoint(role: ClosureRole, atMs: number): NotamWindow {
   return { fromMs: atMs - NOTAM_MARGIN_MS, toMs: atMs + stay + (role === 'destination' ? ARRIVAL_MARGIN_MS : NOTAM_MARGIN_MS) }
 }
 
+/** timeAtPoint for a flight that may still leave later: from its earliest time there (never before now) to its latest. */
+function timeOfUse(role: ClosureRole, flight: ClosureFlight, atMs: number): NotamWindow {
+  const w = timeAtPoint(role, atMs)
+  if (flight.leavesWithinMs === undefined) return w
+  return { fromMs: Math.max(flight.etaMs[0]!, w.fromMs), toMs: Math.max(w.toMs, atMs + flight.leavesWithinMs) }
+}
+
 /**
- * The closure checks of a route. With planned times (`etaMs`, routeEtasMs)
- * every use of an aerodrome is checked for its own time: a field closed at
+ * The closure checks of a route. With the times of a flight every use of an aerodrome is checked for its own time: a field closed at
  * midday is no problem for a round trip that leaves before and returns after.
  */
 export function closureChecks(
-  waypoints: readonly RouteWaypoint[], alternate: Alternate, notams: NotamsByIcao, etaMs: readonly number[] | null,
+  waypoints: readonly RouteWaypoint[], alternate: Alternate, notams: NotamsByIcao, flight: ClosureFlight | null,
 ): ClosureCheck[] {
   const withNotams = (p: ClosurePoint): ClosureCheck => {
     const s = notams[p.icao]
     if (!s || s.fetchedAt === null) return { ...p, notams: null }
     return { ...p, notams: s.notams, ...(s.unavailable ? { staleFromMs: s.fetchedAt } : {}) }
   }
-  if (!etaMs) return closurePoints(waypoints, alternate).map(withNotams)
+  if (!flight) return closurePoints(waypoints, alternate).map(withNotams)
   return closureUses(waypoints, alternate).map(u => ({
     ...withNotams(pointOf(u, waypoints)),
-    // The alternate is needed from the planned arrival on.
-    window: timeAtPoint(u.role, etaMs[u.index ?? etaMs.length - 1]!),
+    ...(u.index !== undefined ? { index: u.index } : {}),
+    // The alternate is needed from the arrival on.
+    window: timeOfUse(u.role, flight, flight.etaMs[u.index ?? flight.etaMs.length - 1]!),
   }))
 }
 

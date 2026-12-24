@@ -2,25 +2,13 @@
  * parseTaf — bounded TAF (Terminal Aerodrome Forecast) parsing for the
  * Virtual Radar chart's weather overlay.
  *
- * ── Scope note (read before extending) ──────────────────────────────────
- * A full "TAF period active at the aircraft's predicted position along the
- * route" overlay is NOT implemented here, and isn't a small addition on top
- * of this file — it needs a real ETD (estimated departure time) input to
- * convert route distance into wall-clock time, and no such field exists
- * anywhere in RouteDocType/LegOverride/AircraftProfileDocType today. That's
- * tracked separately in the maintainers' todo (schema change + UI).
- *
- * What IS implemented: evaluate the TAF at the real current wall-clock time
- * (same as METAR is already used — "current best data", not a predicted
- * future state) via getActiveTafConditions(), for two uses in the chart:
- *   1. Fallback clouds/wind when no current METAR is available for a
- *      station (better than nothing, same "best available source" pattern
- *      used elsewhere in this app, e.g. baroAltitude.ts's altitude tiering).
- *   2. A "check the bulletin" warning flag when a real trend change
- *      (FM/BECMG — not TEMPO/PROB, which are temporary/probabilistic, not a
- *      prevailing-conditions change) is coming up soon — a nudge to check
- *      the full weather bulletin for changes to the forecast conditions,
- *      not a fully time-sliced overlay.
+ * ── Uses ────────────────────────────────────────────────────────────────
+ *  - The chart: the TAF at the current time (getActiveTafConditions), as a
+ *    fallback when a station has no METAR, and a "check the bulletin" flag
+ *    when a trend change (FM/BECMG) is due soon.
+ *  - The pre-flight crosswind check and the server briefing: the winds the
+ *    TAF gives around the time the aircraft is there (tafWindsDuring).
+ * The chart does not slice the forecast along the route by time.
  *
  * ICAO Annex 3 TAF format handled: header (ICAO, issue DDHHMMZ, validity
  * DDHH/DDHH), base forecast group, then zero or more change groups

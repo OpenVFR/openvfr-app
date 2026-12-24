@@ -29,6 +29,13 @@ describe('outsideDaylight', () => {
     expect(o).toMatchObject({ civilMs: null, night: false })
     expect(outsideDaylight(68.5, 18, at('2026-06-21T23:00:00Z'))).toBeNull()
   })
+  it('polar night is night, with a twilight around noon', () => {
+    const kiruna = (iso: string) => outsideDaylight(68.4, 20.3, at(iso))
+    expect(kiruna('2026-12-20T22:00:00Z')).toMatchObject({ event: 'no-sunrise', night: true })
+    expect(kiruna('2026-12-20T10:45:00Z')).toMatchObject({ event: 'no-sunrise', night: false })
+    expect(daylightText({ name: 'ESNQ', role: 'destination', atMs: at('2026-12-20T22:00:00Z'), ...kiruna('2026-12-20T22:00:00Z')! }))
+      .toBe('Arrival at ESNQ about 22:00Z: the sun does not rise there that day. Night VFR rules apply.')
+  })
 })
 
 describe('route and wording', () => {

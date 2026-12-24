@@ -14,9 +14,10 @@ import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { useCountries } from '../hooks/useCountries'
 import { useRegionalNotamsState } from '../hooks/useRegionalNotams'
 import { useClosureNotams } from '../hooks/useClosureNotams'
-import { closureChecks, closurePoints } from '@open-vfr/shared/routeClosures'
+import { closureChecks, closureGaps, closurePoints } from '@open-vfr/shared/routeClosures'
 import { listTime } from '@open-vfr/shared/notamPeriod'
 import { notamCheckStatus, plannedTimes } from '@open-vfr/shared/preflightNotamCheck'
+import { useMinuteTick } from '../hooks/useMinuteTick'
 import { usePlannedAhead } from '../hooks/usePlannedAhead'
 import { obstacleTipsForMsa } from '@open-vfr/shared/obstacleHeights'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
@@ -171,9 +172,11 @@ export default function PreflightWarnings(props: Props) {
 
   // The time the NOTAM checks look at: the planned flight while its takeoff is ahead, else from now on.
   const ahead = usePlannedAhead(takeoffMs)
-  const { etaMs, period } = useMemo(
-    () => plannedTimes({ takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds }),
-    [takeoffMs, ahead, waypoints, legOverrides, aircraft, legWinds],
+  // Without a planned flight the check goes by the clock, in steps of 5 minutes.
+  const clockMs = Math.floor(useMinuteTick() / 5) * 5 * 60_000
+  const { etaMs, period, flight, areaWindow } = useMemo(
+    () => plannedTimes({ takeoffMs, ahead, nowMs: clockMs, waypoints, legOverrides, aircraft, legWinds }),
+    [takeoffMs, ahead, clockMs, waypoints, legOverrides, aircraft, legWinds],
   )
   const notamTime = listTime(period)
 
@@ -195,8 +198,8 @@ export default function PreflightWarnings(props: Props) {
   const closureAds = useMemo(() => closurePoints(waypoints, alternate), [waypoints, alternate])
   const closureNotams = useClosureNotams(!!props.signedIn, closureAds.map((a) => a.icao), notamTime)
   const closures = useMemo(
-    () => (closureNotams ? closureChecks(waypoints, alternate, closureNotams, etaMs) : undefined),
-    [waypoints, alternate, closureNotams, etaMs],
+    () => (closureNotams ? closureChecks(waypoints, alternate, closureNotams, flight) : undefined),
+    [waypoints, alternate, closureNotams, flight],
   )
 
   // Fetched terrain, or (once the fetch failed) route samples from the terrain grid.
@@ -210,7 +213,7 @@ export default function PreflightWarnings(props: Props) {
   )
 
   const notamCheck = notamCheckStatus({
-    signedIn: !!props.signedIn, enabled: !!props.signedIn && waypoints.length >= 2, regional, closureCount: closureAds.length, closures, period, takeoffMs,
+    signedIn: !!props.signedIn, enabled: !!props.signedIn && waypoints.length >= 2, regional, closureCount: closureAds.length, closures, noLookup: closureGaps(waypoints), period, takeoffMs,
   })
   const unavailable = useMemo(() => {
     const u: PreflightUnavailable = {}
@@ -229,8 +232,8 @@ export default function PreflightWarnings(props: Props) {
 
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile) return []
-    return computeWarnings(profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, resolveMsaMargins(msaMargins), { terrainPts: msaTerrain.fromGridOnly ? terrainPts : msaTerrain.pts, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: period?.window, airspace: airspaceGeo, closures, unavailable, surfaceWinds, surfaceTempsC, surfaceTafs, routeReview: props.routeReview, mefGrids, lakes })
-  }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, msaTerrain, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, period, closures, unavailable, surfaceWinds, surfaceTempsC, surfaceTafs, props.routeReview, mefGrids, lakes])
+    return computeWarnings(profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, resolveMsaMargins(msaMargins), { terrainPts: msaTerrain.fromGridOnly ? terrainPts : msaTerrain.pts, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: areaWindow, airspace: airspaceGeo, closures, unavailable, surfaceWinds, surfaceTempsC, surfaceTafs, routeReview: props.routeReview, mefGrids, lakes })
+  }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, msaTerrain, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, areaWindow, closures, unavailable, surfaceWinds, surfaceTempsC, surfaceTafs, props.routeReview, mefGrids, lakes])
 
   const prompts = useMemo(
     () => computePrompts({ waypoints, legWinds, windsLoading, served, aerodromes: aerodromeGeo }),

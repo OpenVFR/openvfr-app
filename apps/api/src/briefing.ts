@@ -260,7 +260,7 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
     if (notamState.available) {
       closures.push({
         icao: s.icao, roles: [s.role], lat: waypoints[s.idx]!.lat, lon: waypoints[s.idx]!.lng, focusNm: routeNmAt(waypoints, s.idx),
-        notams: filed, window: timeAtPoint(s.role, atMs),
+        notams: filed, window: timeAtPoint(s.role, atMs), index: s.idx,
       })
     }
     const notams = filed

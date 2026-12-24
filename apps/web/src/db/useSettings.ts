@@ -106,15 +106,16 @@ export function useTakeoffTime(): [Date | null, (d: Date | null) => void] {
   }), [])
 
   const setTime = useCallback((d: Date | null) => {
-    takeoffSetting.emit(d)
-    getDb().then(async (db) => {
+    const stored = getDb().then(async (db) => {
       if (d === null) {
         const doc = await db.settings.findOne(TAKEOFF_TIME_KEY).exec()
         if (doc) await doc.remove()
       } else {
         await db.settings.upsert({ id: TAKEOFF_TIME_KEY, value: d.toISOString() })
       }
-    }).catch(() => {})
+    })
+    takeoffSetting.emit(d, stored)
+    stored.catch(() => {})
   }, [])
 
   return [time, setTime]
@@ -138,15 +139,16 @@ export function useAlternate(): [AlternateAirfield | null, (a: AlternateAirfield
   }), [])
 
   const setAlt = useCallback((a: AlternateAirfield | null) => {
-    alternateSetting.emit(a)
-    getDb().then(async (db) => {
+    const stored = getDb().then(async (db) => {
       if (a === null) {
         const doc = await db.settings.findOne(ALTERNATE_KEY).exec()
         if (doc) await doc.remove()
       } else {
         await db.settings.upsert({ id: ALTERNATE_KEY, value: JSON.stringify(a) })
       }
-    }).catch(() => {})
+    })
+    alternateSetting.emit(a, stored)
+    stored.catch(() => {})
   }, [])
 
   return [alt, setAlt]
@@ -214,15 +216,16 @@ export function useGlobalWind(): [GlobalWind | null, (w: GlobalWind | null) => v
   }), [])
 
   const setWind = useCallback((w: GlobalWind | null) => {
-    globalWindSetting.emit(w)
-    getDb().then(async (db) => {
+    const stored = getDb().then(async (db) => {
       if (w === null) {
         const doc = await db.settings.findOne(GLOBAL_WIND_KEY).exec()
         if (doc) await doc.remove()
       } else {
         await db.settings.upsert({ id: GLOBAL_WIND_KEY, value: JSON.stringify(w) })
       }
-    }).catch(() => {})
+    })
+    globalWindSetting.emit(w, stored)
+    stored.catch(() => {})
   }, [])
 
   return [wind, setWind]

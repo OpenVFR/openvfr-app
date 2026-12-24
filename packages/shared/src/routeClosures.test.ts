@@ -3,7 +3,7 @@ import type { NotamItem } from './fetchNotam'
 import { clearAerodromeNotamCache } from './notamAvailability'
 import { computeWarnings } from './preflightWarnings'
 import { TIME_NOW } from './notamPeriod'
-import { closureChecks, closureNotamsAfterError, closurePoints, fetchClosureNotams, type ClosureCheck, type ClosureRole } from './routeClosures'
+import { closureChecks, closureGaps, closureNotamsAfterError, closurePoints, fetchClosureNotams, type ClosureCheck, type ClosureRole } from './routeClosures'
 import type { VirtualRadarProfile } from './virtualRadarCalc'
 
 const A = { lat: 58, lng: 15, name: 'ESAA' }
@@ -28,6 +28,10 @@ describe('closurePoints', () => {
   it('lists an aerodrome once, with every role', () => {
     expect(closurePoints([A, B, A], { icao: 'ESAA', lat: 58, lng: 15 }).map(p => [p.icao, p.roles]))
       .toEqual([['ESAA', ['departure', 'destination', 'alternate']]])
+  })
+  it('names the ends and fuel stops without a NOTAM lookup', () => {
+    expect(closureGaps([A, { lat: 58.2, lng: 15, name: 'WPT' }, { lat: 58.5, lng: 15, name: 'Farm strip', fuelStop: true }, { lat: 59, lng: 15 }])).toEqual(['Farm strip', 'the destination'])
+    expect(closureGaps([A, B])).toEqual([])
   })
   it('needs a route', () => expect(closurePoints([A], null)).toEqual([]))
 })
@@ -73,7 +77,7 @@ const LIST = { notams: [], unavailable: false, fetchedAt: 1 }
 describe('closureChecks with planned times', () => {
   const H = 3_600_000
   it('checks each use of an aerodrome at its own time', () => {
-    const c = closureChecks([A, B, A], { icao: 'ESCC', lat: 59, lng: 15 }, { ESAA: LIST, ESBB: LIST }, [NOW, NOW + H, NOW + 6 * H])
+    const c = closureChecks([A, B, A], { icao: 'ESCC', lat: 59, lng: 15 }, { ESAA: LIST, ESBB: LIST }, { etaMs: [NOW, NOW + H, NOW + 6 * H] })
     expect(c.map(x => [x.icao, x.roles[0], (x.window!.fromMs - NOW) / H, (x.window!.toMs - NOW) / H])).toEqual([
       ['ESAA', 'departure', -1, 1], ['ESAA', 'destination', 5, 8], ['ESCC', 'alternate', 6, 8]])
     expect(c[2]!.notams).toBeNull()

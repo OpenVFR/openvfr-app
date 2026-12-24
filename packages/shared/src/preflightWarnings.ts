@@ -357,6 +357,7 @@ export function computeWarnings(
   // Runways closed by NOTAM, for the crosswind and runway length checks below: per use of an aerodrome (its role).
   const runwayData = aerodromes ? runwaysByIcao(aerodromes) : null
   const runwayStates = new Map<string, RunwayState>()
+  const useKey = (icao: string, role: string, index?: number) => `${icao}|${role}|${index ?? ''}`
 
   // ── 1c. Aerodromes of the route, and their runways, closed by NOTAM ─────
   if (closures) {
@@ -377,19 +378,21 @@ export function computeWarnings(
       if (runwayClosures.length > 0) {
         const designators = (runwayData?.get(c.icao)?.runways ?? []).map(r => r.designator ?? '')
         const state = runwayState(designators, runwayClosures)
-        for (const r of c.roles) runwayStates.set(`${c.icao}|${r}`, state)
+        for (const r of c.roles) runwayStates.set(useKey(c.icao, r, c.index), state)
         // The whole aerodrome closed for certain says it all.
         const aerodromeShut = closure && !closure.partial && closureCertain(closure)
         if (!aerodromeShut) {
           const ops = new Set<RunwayOp>(c.roles.flatMap((r): RunwayOp[] => (r === 'departure' ? ['takeoff'] : r === 'fuel stop' ? ['takeoff', 'landing'] : ['landing'])))
-          const shut = [...ops].filter(op => state.noneLeft(op))
-          const counts = (r: RunwayClosure) => r.sure && r.ops.some(op => shut.includes(op))
+          const shut = [...ops].filter(op => state.noneLeft(op) !== null)
+          const sureShut = shut.some(op => state.noneLeft(op) === 'sure')
+          const counts = (r: RunwayClosure) => r.kind === 'closed' && r.ops.some(op => shut.includes(op))
           if (shut.length > 0) {
-            warnings.push({ level: routeUse ? 'danger' : 'warn', code: 'no-open-runway', params: { icao: c.icao, roles: c.roles, ops: shut, closures: runwayClosures.filter(counts), fromMs }, ...at })
+            warnings.push({ level: routeUse && sureShut ? 'danger' : 'warn', code: 'no-open-runway', params: { icao: c.icao, roles: c.roles, ops: shut, sure: sureShut, closures: runwayClosures.filter(counts), fromMs }, ...at })
           }
           for (const r of runwayClosures) {
             if ((shut.length > 0 && counts(r)) || !r.ops.some(op => ops.has(op))) continue
-            warnings.push({ level: 'warn', code: 'runway-closed', params: { icao: c.icao, roles: c.roles, closure: r, fromMs, othersKnown: designators.length > 0 }, ...at })
+            const known = designators.length === 0 ? 'none' : state.unknownRunway && r.kind === 'closed' && r.runways.length === 0 ? 'not-which' : 'all'
+            warnings.push({ level: 'warn', code: 'runway-closed', params: { icao: c.icao, roles: c.roles, closure: r, fromMs, known }, ...at })
           }
         }
       }
@@ -465,7 +468,10 @@ export function computeWarnings(
   // ── 4. Crosswind where the route takes off or lands ───────────────────
   // The current METAR, or for a planned time later on the TAF, against the profile's maximum demonstrated crosswind.
   const uses = landingPoints(waypoints)
-  const stateOf = (p: { name: string; role: string }) => runwayStates.get(`${p.name.trim().toUpperCase()}|${p.role}`)
+  const stateOf = (p: { name: string; role: string; index: number }) => {
+    const icao = p.name.trim().toUpperCase()
+    return runwayStates.get(useKey(icao, p.role, p.index)) ?? runwayStates.get(useKey(icao, p.role))
+  }
   if (aircraft && (aircraft.maxCrosswindKts ?? 0) > 0 && surfaceWinds && aerodromes && waypoints.length >= 2) {
     const thresholds = thresholdsByIcao(aerodromes)
     const checked: CrosswindUse[] = []

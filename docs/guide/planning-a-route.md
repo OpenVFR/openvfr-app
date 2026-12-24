@@ -117,26 +117,30 @@ MSA in red in the route table:
   warning. Aerodromes without an ICAO code have no NOTAMs to check.
 - **Closed runways:** a NOTAM closes a runway at the departure, a fuel stop,
   the destination or the alternate at the time you are there. No open runway
-  left is a serious warning (a caution for the alternate); otherwise it is a caution that names the closed
-  runway, and the runway length and crosswind checks leave that runway out.
-  "Closed for landing" counts for landings only. A runway that is partly
-  closed, shorter than published or closed at times the app cannot read is a
-  caution, and the other checks still use it with its published length: read
-  the NOTAM.
+  left is a serious warning (a caution for the alternate); otherwise it is a
+  caution that names the closed runway, and the runway length and crosswind
+  checks leave that runway out. "Closed for landing" counts for landings only.
+  A runway closed with exceptions, closed to some aircraft, or at times the app
+  cannot read "may be closed": the other checks use it only when no other
+  runway is open. One that is partly closed, shorter than published or closed
+  to heavier aircraft only is a caution, and the other checks still use its
+  published length: read the NOTAM.
 - **Time the NOTAMs are checked for:** with a takeoff time set and still
   ahead, each aerodrome is checked from an hour before to an hour after you
   are due there (the destination to two hours after), the alternate for two
   hours from your arrival, and restricted areas from an hour before takeoff
-  to two hours after your arrival. Without a
-  takeoff time, or once it has passed, the check looks from now to 3 hours
-  ahead. The card names the period. New NOTAMs can be issued after you plan:
-  check again before departure. You need to be signed in; NOTAMs that could
-  not be loaded are listed as not checked.
+  to two hours after your arrival. Without a takeoff time, or once it has
+  passed, the check assumes that you leave within the next 3 hours and looks at
+  each aerodrome for the time you would then be there. The card names the
+  period. New NOTAMs can be issued after you plan: check again before
+  departure. You need to be signed in; NOTAMs that could not be loaded, and
+  places without an ICAO code, are listed as not checked.
 - **Night or twilight:** with a takeoff time set and still ahead, a
   departure or landing (fuel stops too) outside sunrise to sunset is listed
   with the time of sunset or sunrise. After the end of evening civil twilight
   (before the start of the morning one) it is a caution, because night VFR
-  rules apply; in twilight it is only information.
+  rules apply; in twilight it is only information. Where the sun does not rise
+  that day (polar night) it says so.
 - **Below MSA:** a leg is below its minimum safe altitude (not counted near
   the departure and destination).
 - **Equipment:** the route enters a TMZ and the aircraft profile says it

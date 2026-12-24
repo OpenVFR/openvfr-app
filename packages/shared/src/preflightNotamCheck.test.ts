@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchNotams } from './fetchNotam'
+import { closureChecks } from './routeClosures'
 import { notamCheckStatus, plannedTimes } from './preflightNotamCheck'
 
 const NOW = Date.parse('2026-12-24T14:00:00Z')
@@ -7,7 +8,7 @@ const wps = [{ lat: 58, lng: 15, name: 'ESAA' }, { lat: 59, lng: 15, name: 'ESBB
 const good = { unavailable: false, failed: false, fetchedAt: NOW }
 const none = { unavailable: false, failed: false, fetchedAt: null }
 const closure = { icao: 'ESAA', roles: ['departure' as const], lat: 58, lon: 15, notams: [] }
-const planned = plannedTimes({ takeoffMs: NOW + 3_600_000, ahead: true, waypoints: wps, legOverrides: [] })
+const planned = plannedTimes({ takeoffMs: NOW + 3_600_000, ahead: true, nowMs: NOW, waypoints: wps, legOverrides: [] })
 const status = (over: Partial<Parameters<typeof notamCheckStatus>[0]> = {}) =>
   notamCheckStatus({ signedIn: true, enabled: true, regional: good, closureCount: 1, closures: [closure], period: null, takeoffMs: null, nowMs: NOW, ...over })
 
@@ -16,7 +17,17 @@ describe('notam check', () => {
 
   it('has times only for a takeoff that is ahead', () => {
     expect(planned.etaMs).toHaveLength(2)
-    expect(plannedTimes({ takeoffMs: NOW, ahead: false, waypoints: wps, legOverrides: [] })).toEqual({ etaMs: null, period: null })
+    expect(plannedTimes({ takeoffMs: NOW, ahead: false, nowMs: NOW, waypoints: wps, legOverrides: [] })).toMatchObject({ etaMs: null, period: null })
+  })
+  it('without one: a departure within 3 hours, each aerodrome when it would be reached', () => {
+    const H = 3_600_000
+    // 300 NM at 100 kt: 3 h.
+    const far = [{ lat: 55, lng: 15, name: 'ESAA' }, { lat: 60, lng: 15, name: 'ESBB' }]
+    const t = plannedTimes({ takeoffMs: null, ahead: false, nowMs: NOW, waypoints: far, legOverrides: [] })
+    const lists = { ESAA: { notams: [], unavailable: false, fetchedAt: 1 }, ESBB: { notams: [], unavailable: false, fetchedAt: 1 } }
+    const hours = closureChecks(far, null, lists, t.flight).map(c => [c.icao, ...[c.window!.fromMs, c.window!.toMs].map(ms => Math.round((ms - NOW) / H))])
+    expect(hours).toEqual([['ESAA', 0, 3], ['ESBB', 2, 6]])
+    expect([t.areaWindow.fromMs, Math.round((t.areaWindow.toMs - NOW) / H)]).toEqual([NOW, 6])
   })
   it('is pending until both lists are there, and only while they are asked for', () => {
     expect(status({ regional: none }).pending).toBe(true)
@@ -25,8 +36,9 @@ describe('notam check', () => {
     expect(status({ regional: none, enabled: false }).pending).toBe(false)
   })
   it('names the period only when everything was checked with current closure lists', () => {
-    expect(status().periodText).toMatch(/^NOTAMs checked from now/)
+    expect(status().periodText).toMatch(/^NOTAMs checked for a departure between now/)
     expect(status({ period: planned.period }).periodText).toMatch(/^NOTAMs checked for Thu 24 Dec/)
+    expect(status({ noLookup: ['Farm strip'] }).periodText).toMatch(/Closures not checked at Farm strip: no ICAO code/)
     expect(status({ closures: [{ ...closure, notams: null }] }).periodText).toBeNull()
     expect(status({ closures: [{ ...closure, staleFromMs: 1 }] }).periodText).toBeNull()
     expect(status({ regional: { ...good, unavailable: true, fetchedAt: NOW - 600_000 } }).periodText).toMatch(/^NOTAMs checked.*list from 10 min ago\.$/)

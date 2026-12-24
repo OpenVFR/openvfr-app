@@ -20,6 +20,15 @@ describe('settingBroadcast', () => {
     s.attach(late, load); await flush()
     expect(late.mock.calls).toEqual([[2]]); expect(load).not.toHaveBeenCalled()
   })
+  it('after the value is stored, a later mount reads storage again (it may have been synced); a failed write keeps it', async () => {
+    const s = createSettingBroadcast<number>(), a = vi.fn(), b = vi.fn()
+    s.emit(2, Promise.resolve()); await flush()
+    s.attach(a, async () => 3); await flush()
+    expect(a.mock.calls).toEqual([[3]])
+    s.emit(4, Promise.reject(new Error('full'))); await flush()
+    s.attach(b, async () => 3); await flush()
+    expect(b.mock.calls).toEqual([[4]])
+  })
   it('a failing load is no value', async () => {
     const s = createSettingBroadcast<number>(), a = vi.fn()
     s.attach(a, async () => { throw new Error('x') }); await flush()
