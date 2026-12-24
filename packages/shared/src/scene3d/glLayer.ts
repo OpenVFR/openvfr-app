@@ -19,9 +19,11 @@ import { VOLUME_STRIDE } from './airspaceMesh'
 import { mercX, mercY, metresPerMercUnit } from './mercator'
 
 /** View depths (m) where airspace starts and has finished fading, then the same for the 1,000 ft wall lines, for a view
- *  centre `centreM` away from the camera. */
-export function fadeDistancesM(centreM: number): [number, number, number, number] {
-  return [Math.max(20_000, 1.3 * centreM), Math.max(75_000, 4 * centreM), Math.max(6_000, centreM), Math.max(22_000, 2 * centreM)]
+ *  centre `centreM` away from the camera. Gone before `builtM` past the centre, where no airspace has been built: it must
+ *  fade there, not end as if there were none. */
+export function fadeDistancesM(centreM: number, builtM = Infinity): [number, number, number, number] {
+  const end = Math.min(Math.max(75_000, 4 * centreM), centreM + 0.9 * builtM)
+  return [Math.min(Math.max(20_000, 1.3 * centreM), 0.7 * end), end, Math.max(6_000, centreM), Math.max(22_000, 2 * centreM)]
 }
 
 /** View depths (m) up to which a path is see-through and from which it is solid, for a followed aircraft at view depth
@@ -119,11 +121,13 @@ export interface SceneStyle {
   inside: number[]
   /** The followed aircraft: a path between it and the camera is drawn see-through, so that it never hides the aircraft. */
   aircraft: { lng: number; lat: number; altM: number } | null
+  /** Airspace is built this far (m) around the focus point. */
+  airspaceRadiusM: number
   /** Overall airspace opacity factor (0..1). */
   opacity: number
 }
 
-const DEFAULT_STYLE: SceneStyle = { exaggeration: 1, showCaps: true, band: null, highlight: [], inside: [], aircraft: null, opacity: 1 }
+const DEFAULT_STYLE: SceneStyle = { exaggeration: 1, showCaps: true, band: null, highlight: [], inside: [], aircraft: null, airspaceRadiusM: Infinity, opacity: 1 }
 
 export class Scene3dLayer implements CustomLayerInterface {
   readonly id: string
@@ -174,9 +178,10 @@ export class Scene3dLayer implements CustomLayerInterface {
       return o
     }
     const p = gl.createProgram()!
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, VS))
-    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS))
+    const shaders = [sh(gl.VERTEX_SHADER, VS), sh(gl.FRAGMENT_SHADER, FS)]
+    for (const o of shaders) gl.attachShader(p, o)
     gl.linkProgram(p)
+    for (const o of shaders) gl.deleteShader(o) // freed with the program
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`scene3d program: ${gl.getProgramInfoLog(p) ?? ''}`)
     this.prog = p
     for (const n of ['u_matrix', 'u_exag', 'u_band', 'u_hiVol', 'u_inVol', 'u_far', 'u_clear', 'u_alpha', 'u_mode']) this.loc[n] = gl.getUniformLocation(p, n)
@@ -289,7 +294,7 @@ export class Scene3dLayer implements CustomLayerInterface {
     const c = map.getCenter()
     const mPerPx = metresPerMercUnit(c.lat) / ws
     const centreM = Math.max(0, M[3]! * mercX(c.lng) * ws + M[7]! * mercY(c.lat) * ws + M[15]!) * mPerPx
-    const f = fadeDistancesM(centreM)
+    const f = fadeDistancesM(centreM, st.airspaceRadiusM)
     gl.uniform4f(this.loc.u_far!, f[0] / mPerPx, f[1] / mPerPx, f[2] / mPerPx, f[3] / mPerPx)
     const near = st.aircraft
       ? clearDepthsM((M[3]! * mercX(st.aircraft.lng) * ws + M[7]! * mercY(st.aircraft.lat) * ws + M[11]! * st.aircraft.altM * st.exaggeration + M[15]!) * mPerPx)

@@ -188,7 +188,7 @@ import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/d
 import css from './MapView.module.css'
 import MapInfoBar from './MapInfoBar'
 import MapCompass from './MapCompass'
-import Scene3dView from '../map3d/Scene3dView'
+import Scene3dView, { Scene3dFailed } from '../map3d/Scene3dView'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 import { truePosition } from '@open-vfr/shared/symbolDeclutter'
 import { glideReachNm } from '@open-vfr/shared/findDestination'
@@ -1667,6 +1667,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
   const view3dRef = useRef(false)
   view3dRef.current = view3d
   const exit3d = useCallback(() => setView3d(false), [])
+  const [view3dFailed, setView3dFailed] = useState(false)
+  const failed3d = useCallback(() => { setView3d(false); setView3dFailed(true) }, [])
   // The flight log shown on the map, for its 3D track and replay (stable while the same log is shown).
   const log3d = useMemo(() => (selectedLogId && selectedLogProfile && selectedLogProfile.points.length >= 2
     ? { points: selectedLogProfile.points, route: selectedLogRoute } : null), [selectedLogId, selectedLogProfile, selectedLogRoute])
@@ -5130,8 +5132,8 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // Optionally pan / rotate to follow. The map moves in steps, not on every
     // position tick: only after the aircraft has moved a meaningful distance
     // across the screen or the map heading is off by 15 deg (recenterNeeded).
-    // In 3D the 3D camera follows (useScene3d); the 2D follow would fight it.
-    if (followAircraft && !view3dRef.current) {
+    // In 3D the 3D camera follows (useScene3d); the 2D follow would fight it. Without an altitude it cannot: this one does.
+    if (followAircraft && !(view3dRef.current && !gpsPosition.noAlt)) {
       const legBearing =
         routeWaypoints.length >= 2 && activeWpIdx > 0 && activeWpIdx < routeWaypoints.length
           ? bearingDeg(routeWaypoints[activeWpIdx - 1], routeWaypoints[activeWpIdx])
@@ -5206,7 +5208,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     }
   }, [gpsPosition, mapReady, followAircraft, mapOrientation, routeWaypoints, activeWpIdx, selectedAircraftProfile, view3d])
   // Anything that changes where / how the map should sit forces the next move.
-  useEffect(() => { lastFollowRef.current = null }, [followAircraft, mapOrientation, activeWpIdx, autoZoom, autoZoomPaused])
+  useEffect(() => { lastFollowRef.current = null }, [followAircraft, mapOrientation, activeWpIdx, autoZoom, autoZoomPaused, view3d])
 
   // Waypoint reminder — fire when activeWpIdx changes while flying.
   const [reminderNote, setReminderNote] = useState<{ text: string; wpName: string } | null>(null)
@@ -5544,7 +5546,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           // Brief is the most-used lookup, so it stays one tap away on the map.
           const solos: ToolItem[] = [
             { id: 'brief', label: 'Brief', description: 'Frequencies, weather and NOTAMs for the aerodromes near you or the map centre', icon: <IconNews {...CTRL_ICON} />, active: showVicinityBrief, onSelect: () => setShowVicinityBrief(m => !m) },
-            { id: '3d', label: view3d ? '2D map' : '3D view', description: view3d ? 'Back to the flat map' : 'Terrain and airspace in 3D, the route at its altitudes; follows you in flight. Not for navigation.', icon: <IconBadge3d {...CTRL_ICON} />, active: view3d, onSelect: () => setView3d(v => !v) },
+            { id: '3d', label: view3d ? '2D map' : '3D view', description: view3d ? 'Back to the flat map' : 'Terrain and airspace in 3D, the route at its altitudes; follows you in flight. Not for navigation.', icon: <IconBadge3d {...CTRL_ICON} />, active: view3d, onSelect: () => { setView3dFailed(false); setView3d(v => !v) } },
           ]
           return <MapToolbar groups={groups} solos={solos} />
         })(), toolbarHost)}
@@ -5571,8 +5573,10 @@ export default function MapView({ auth }: { auth: AuthState }) {
             traffic={trafficEnabled ? trafficTargets : NO_TRAFFIC}
             log={log3d}
             onExit={exit3d}
+            onFailed={failed3d}
           />
         )}
+        {view3dFailed && <Scene3dFailed onClose={() => setView3dFailed(false)} />}
         <MapInfoBar map={mapReady ? mapRef.current : null} ceilingFt={ceilingFt} units={units} windLabel={windEnabled ? windOverlay.label : undefined} windSurface={windSurface} onToggleWindSurface={() => setWindSurface((v) => !v)} notamStatus={notamPillStatus} />
 
       {/* ── Data-update notification banner ──────────────────────────── */}

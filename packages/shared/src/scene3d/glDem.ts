@@ -15,8 +15,9 @@
  * that ignores Range, see AGENTS.md). The caller supplies the archive URLs
  * (versioned, with the tile key where needed) and MapLibre's addProtocol.
  * The same archives answer point lookups for AGL airspace limits
- * (`groundElevationsM`): there a height must be real, so the country decides
- * (demsForPoint) and unknown ground stays unknown.
+ * (`groundElevationsM`) with the same rule, so that what stands on the ground
+ * stands on the ground drawn. For drawing only: alerts and the MSA ask
+ * demsForPoint, where unknown ground stays unknown.
  */
 import { FetchSource, type Source } from 'pmtiles'
 import { PmtilesDem, elevationsByCountryM } from '../terrainDem'
@@ -140,10 +141,24 @@ export function createSceneDem(
       }
     },
 
-    /** Terrain heights (m AMSL, smoothed: see DEM_SAMPLE_ZOOM) of many points (lng, lat pairs), NaN where unknown: no
-     *  archive of the country there, or not readable. */
-    groundElevationsM(lngLat: ArrayLike<number>, signal?: AbortSignal): Promise<Float32Array> {
-      return elevationsByCountryM(archives().map(demOf), lngLat, { maxZoom: DEM_SAMPLE_ZOOM, concurrency: 6, signal })
+    /** Heights (m AMSL, smoothed: see DEM_SAMPLE_ZOOM) of the terrain DRAWN at many points (lng, lat pairs), NaN where it is
+     *  drawn flat because no archive reaches there. Like the tiles above: the country's own archive, else any that covers
+     *  the point (past a border into a country without one the drawn ground is the neighbour's continuation, and what
+     *  stands on it must not sink into it). `onError`: some terrain could not be read (NaN there); worth another try. */
+    async groundElevationsM(lngLat: ArrayLike<number>, signal?: AbortSignal, onError?: (err: unknown) => void): Promise<Float32Array> {
+      const dems = archives().map(demOf)
+      let failure: unknown = null
+      const opts = { maxZoom: DEM_SAMPLE_ZOOM, concurrency: 6, signal, onError: (err: unknown) => { failure ??= err ?? new Error('terrain not readable') } }
+      const out = await elevationsByCountryM(dems, lngLat, opts)
+      for (const dem of dems) {
+        const open: number[] = []
+        for (let i = 0; i < out.length; i++) if (!Number.isFinite(out[i]!)) open.push(i)
+        if (open.length === 0 || failure || signal?.aborted) break
+        const v = await dem.elevationsM(open.flatMap((i) => [lngLat[2 * i]!, lngLat[2 * i + 1]!]), opts)
+        open.forEach((i, k) => { out[i] = v[k]! })
+      }
+      if (failure && !signal?.aborted) onError?.(failure)
+      return out
     },
 
     /** Drop cached archives (frees memory on leaving 3D). */

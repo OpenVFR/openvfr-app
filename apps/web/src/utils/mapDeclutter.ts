@@ -81,7 +81,8 @@ export function useBaseWaypointDeclutter(map: maplibregl.Map | null, waypoints: 
     if (!map) return
     const again = () => {
       const src = map.getSource('ofm-waypoints') as maplibregl.GeoJSONSource | undefined
-      if (!waypoints || !src) return
+      // Tilted (3D view), nothing is moved: not worth asking the map for every symbol on each step of a camera that follows.
+      if (!waypoints || !src || (map.getPitch() > 1 && !shownWaypoints.current?.features.some(f => (f.properties as Record<string, unknown> | null)?.['displaced']))) return
       const d = displaceWaypoints(waypoints, renderedSymbolBlockers(map), viewOf(map))
       const none = !d.features.some(f => (f.properties as Record<string, unknown> | null)?.['displaced'])
       // The source already holds this placement of this country's data (or the plain file, when nothing is moved and we never wrote anything).

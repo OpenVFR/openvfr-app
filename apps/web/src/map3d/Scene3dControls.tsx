@@ -50,13 +50,15 @@ function Chips<T extends string | number>({ value, options, label, onChange }: {
   )
 }
 
-export default function Scene3dControls({ state, settings, onSettings, player, flying, onExit }: {
+export default function Scene3dControls({ state, settings, onSettings, player, flying, noAltitude, onExit }: {
   state: Scene3dState
   settings: View3dSettings
   onSettings: (patch: Partial<View3dSettings>) => void
   /** The route preview or a flight-log replay; null when there is nothing to play. */
   player: Player3d | null
   flying: boolean
+  /** In flight without an altitude from the GPS: no aircraft in 3D, the flat map follows instead. */
+  noAltitude: boolean
   onExit: () => void
 }) {
   const [sheet, setSheet] = useState(false)
@@ -70,6 +72,7 @@ export default function Scene3dControls({ state, settings, onSettings, player, f
     <>
       <div className={css.note} role="note">
         <strong>3D</strong> · not for navigation{flying ? '' : ` · terrain is generalised · ${qnhText}`}
+        {noAltitude && <span className={css.incomplete}> · no GPS altitude: seen from above</span>}
         {missing && <span className={css.incomplete}> · {missing}</span>}
         {state.building ? ' · building…' : ''}
       </div>

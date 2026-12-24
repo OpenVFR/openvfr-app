@@ -5,7 +5,7 @@
  * component, never the whole map screen (AGENTS.md, "fast-changing data does
  * not belong in screen state").
  */
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import type * as maplibregl from 'maplibre-gl'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
@@ -40,6 +40,8 @@ export interface Scene3dViewProps {
   /** A flight log shown on the map: its recorded track and the route planned for it. Replaces the working route. */
   log: { points: readonly Flown3dPoint[]; route: FlightLogRoute | null } | null
   onExit: () => void
+  /** The 3D view could not be started: the map is back to 2D. */
+  onFailed: () => void
 }
 
 const NONE: never[] = []
@@ -68,15 +70,9 @@ function Scene3dView(p: Scene3dViewProps) {
   })
   const playerPath = useMemo(() => (log ? flown : [route.path]), [log, flown, route.path])
   const status = useAirspaceStatus(p.map, !p.flying && settings.volumes, state.volumes, playerPath, player?.active ? player.value : null, settings.exaggeration)
-  if (!p.map) return null
-  if (state.failed) {
-    return (
-      <div className={`${css.note} ${css.failed}`} role="alert">
-        The 3D view could not be started in this browser.
-        <button type="button" className={css.btn} onClick={p.onExit}>Back to the map</button>
-      </div>
-    )
-  }
+  const { failed } = state, { onFailed } = p
+  useEffect(() => { if (failed) onFailed() }, [failed, onFailed])
+  if (!p.map || failed) return null
   return (
     <>
       {status && <Scene3dStatus status={status} aheadLabel={(at) => player?.aheadLabel(at) ?? ''} onGoTo={(at) => { player?.pause(); player?.seek(at) }} />}
@@ -86,9 +82,20 @@ function Scene3dView(p: Scene3dViewProps) {
         onSettings={setSettings}
         player={player}
         flying={p.flying}
+        noAltitude={p.flying && !!p.position?.noAlt}
         onExit={p.onExit}
       />
     </>
+  )
+}
+
+/** Said on the 2D map after a start that failed. */
+export function Scene3dFailed({ onClose }: { onClose: () => void }) {
+  return (
+    <div className={`${css.note} ${css.failed}`} role="alert">
+      The 3D view could not be started in this browser.
+      <button type="button" className={css.btn} onClick={onClose}>OK</button>
+    </div>
   )
 }
 

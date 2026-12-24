@@ -76,10 +76,12 @@ export function useSceneObstacles(map: MLMap | null, layer: Scene3dLayer, active
   // The flat icons of modelled landmarks are hidden meanwhile (all of them in the clean view); a tap still finds them.
   useEffect(() => {
     if (!map || !active) return
-    const ids = layerIdsStarting(map, LANDMARK_ICONS)
+    const done = new Set<string>()
     const hide = clean ? 0 : ['case', ['in', ['get', 'kind'], ['literal', [...MODELLED_LANDMARKS]]], 0, 1]
-    for (const id of ids) map.setPaintProperty(id, 'icon-opacity', hide as never)
-    return () => { for (const id of ids) if (map.getLayer(id)) map.setPaintProperty(id, 'icon-opacity', undefined) }
+    const apply = () => { for (const id of layerIdsStarting(map, LANDMARK_ICONS)) if (!done.has(id)) { done.add(id); map.setPaintProperty(id, 'icon-opacity', hide as never) } }
+    apply()
+    map.on('styledata', apply) // another country's layers, added later
+    return () => { map.off('styledata', apply); for (const id of done) if (map.getLayer(id)) map.setPaintProperty(id, 'icon-opacity', undefined) }
   }, [map, active, clean])
 }
 

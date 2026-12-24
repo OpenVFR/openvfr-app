@@ -36,14 +36,16 @@ describe('scene DEM', () => {
     return v
   })
 
-  it('takes a height from the country the point lies in, and none where no archive is real', async () => {
+  it('takes a height from the country the point lies in; without one, the neighbour\'s that is drawn there', async () => {
     heights((cc) => (cc === 'at' ? 580 : 1580))
     const h = await createSceneDem('dem', () => REFS, source).groundElevationsM([...IBK, ...ROS, ...BOZ])
-    expect([...h]).toEqual([580, 1580, NaN])
+    expect([...h]).toEqual([580, 1580, 1580])
   })
   it('an unreadable archive leaves its country unknown, not at the neighbour\'s made-up height', async () => {
     heights((cc) => (cc === 'at' ? new Error('network') : 1580))
-    expect([...await createSceneDem('dem', () => REFS, source).groundElevationsM([...IBK, ...ROS])]).toEqual([NaN, 1580])
+    const onError = vi.fn()
+    expect([...await createSceneDem('dem', () => REFS, source).groundElevationsM([...IBK, ...ROS], undefined, onError)]).toEqual([NaN, 1580])
+    expect(onError).toHaveBeenCalledOnce()
   })
   it('draws a tile from the country under its centre, else from any archive that has it', async () => {
     tiles((cc) => (cc === 'at' ? bytes(1) : bytes(2)))

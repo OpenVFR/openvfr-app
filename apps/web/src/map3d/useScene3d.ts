@@ -29,7 +29,7 @@ import { levelBandM, type View3dSettings } from '@open-vfr/shared/scene3d/view3d
 import { onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import type { PlannedRoute } from './plannedRoute'
 import type { FollowView, MLMap } from './sceneMap'
-import { useAirspaceVolumes, type MissingAirspace } from './useAirspaceVolumes'
+import { useAirspaceVolumes, volumeRadiusM, type MissingAirspace } from './useAirspaceVolumes'
 import { useFollowCamera, type FollowCamera } from './useFollowCamera'
 import { useFlownGeometry, useRouteGeometry } from './usePathGeometry'
 import { useQnhNear, type QnhNear } from './useQnhNear'
@@ -89,7 +89,7 @@ function useFocus(map: MLMap | null, active: boolean, position: GpsPosition | nu
 /** The map zoom in half levels: line-like shapes are sized in screen pixels and rebuilt when it changes. Holds still while
  *  an aircraft is followed: sizes then go by the camera's distance, and the zoom drifts with every camera move. */
 function useZoomStep(map: MLMap | null, active: boolean, tracking: boolean): number {
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(() => (map ? Math.round(map.getZoom() * 2) / 2 : 12))
   useEffect(() => {
     if (!map || !active || tracking) return
     const update = () => setStep(Math.round(map.getZoom() * 2) / 2)
@@ -121,13 +121,13 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
   const [layer] = useState(() => new Scene3dLayer())
   const follow: FollowView = position ? settings.view : null
 
-  const { active, failed } = useSceneLifecycle(map, layer, settings, { satellite, hillshade2dOn: !!visibility.hillshade, flying })
+  const { active, failed } = useSceneLifecycle(map, layer, settings, { satellite, hillshade2dOn: !!visibility.hillshade, flying, tracked: !!position })
   const focus = useFocus(map, active, position)
   const zoomStep = useZoomStep(map, active, !!position)
   const [dataTick, reload] = useDataTick(active)
   const { qnh, settled: qnhSettled } = useQnhNear(focus, active)
 
-  const airspace = useAirspaceVolumes(layer, { on: active && settings.volumes, focus, visibility, ceilingFt, qnh, qnhSettled, dataTick, reload })
+  const airspace = useAirspaceVolumes(layer, { on: active && settings.volumes, focus, radiusM: volumeRadiusM(position ? 12 : zoomStep), visibility, ceilingFt, qnh, qnhSettled, dataTick, reload })
   useRouteGeometry(map, layer, active, route, { follow, zoomStep })
   useFlownGeometry(map, layer, active, input.flown, { follow, zoomStep })
   useSceneObstacles(map, layer, active, { route, clean: settings.clean, flying, exaggeration: settings.exaggeration, follow, zoomStep })

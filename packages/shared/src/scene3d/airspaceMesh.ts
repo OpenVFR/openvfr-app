@@ -17,7 +17,7 @@
  */
 import earcut from 'earcut'
 import { airspaceVolumeColor, rgbaUnit } from '../airspaceColors'
-import { limit3d, limitHeightM, limitNeedsGround, type Limit3d } from './limits3d'
+import { limit3d, limitHeightM, limitNeedsGround, type Limit3d, UNLIMITED_M } from './limits3d'
 import { localDistanceM, mercX, mercY } from './mercator'
 
 export const VOLUME_STRIDE = 11
@@ -141,7 +141,9 @@ export function planAirspaceMesh(features: readonly VolumeFeature[], opts: Airsp
     if (!f.geometry) return
     if (opts.include && !opts.include(p, featureIndex)) return
     const lower = limit3d(str(p.lower), num(p.lower_ft), opts.qnhHpa)
-    const upper = limit3d(str(p.upper), num(p.upper_ft), opts.qnhHpa)
+    let upper = limit3d(str(p.upper), num(p.upper_ft), opts.qnhHpa)
+    // A ceiling without a number is unknown: drawn to the top, never at the ground (where the airspace would be invisible).
+    if (upper.kind === 'ground' && upper.approx) upper = { kind: 'amsl', m: UNLIMITED_M, approx: true }
     const needsGround = limitNeedsGround(lower) || limitNeedsGround(upper)
     const polygons: PlannedPolygon[] = []
     let minLng = Infinity, minLat = Infinity, maxLng = -Infinity, maxLat = -Infinity

@@ -11,6 +11,17 @@ import { clearDepthsM, fadeDistancesM, Scene3dLayer } from './glLayer'
 import { PmtilesDem } from '../terrainDem'
 import { AIRSPACE_COLORS, airspaceVolumeColor, rgbaUnit } from '../airspaceColors'
 
+describe('a ceiling without a number', () => {
+  it('is drawn to the top, not at the ground', () => {
+    const f = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[13, 55], [13.1, 55], [13.1, 55.1], [13, 55]]] }, properties: { name: 'X', class: 'R', lower: 'GND', lower_ft: 0, upper: 'by NOTAM', upper_ft: null } } as unknown as VolumeFeature
+    const plan = planAirspaceMesh([f])
+    const mesh = buildAirspaceMesh(plan, null, [0.5, 0.5])
+    let top = -Infinity
+    for (let k = 2; k < mesh.triangles.length; k += VOLUME_STRIDE) top = Math.max(top, mesh.triangles[k]!)
+    expect(top).toBeCloseTo(UNLIMITED_M, -1)
+  })
+})
+
 describe('limits3d', () => {
   it('GND / SFC floors sit below the terrain', () => {
     for (const s of ['GND', 'SFC', '0ft AGL']) {
@@ -402,6 +413,14 @@ describe('path in front of the followed aircraft', () => {
 })
 
 describe('far airspace fade', () => {
+  it('is gone before the edge of what was built, and never fades the view centre', () => {
+    for (const [centre, built] of [[4_000, 120_000], [60_000, 120_000], [235_000, 400_000], [500_000, 400_000]] as const) {
+      const [from, to] = fadeDistancesM(centre, built)
+      expect(to).toBeLessThan(centre + built)
+      expect(from).toBeLessThan(to)
+      expect(to).toBeGreaterThan(centre)
+    }
+  })
   it('never starts before the view centre, however far out the camera is', () => {
     for (const m of [0, 3_000, 50_000, 400_000]) {
       const [a, b, c, d] = fadeDistancesM(m)

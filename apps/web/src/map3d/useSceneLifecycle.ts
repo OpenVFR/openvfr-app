@@ -3,6 +3,7 @@
  * MapLibre's runtime API: the style is never reloaded (AGENTS.md).
  */
 import { useEffect, useRef, useState } from 'react'
+import type * as maplibregl from 'maplibre-gl'
 import { onServedCountriesChange } from '@open-vfr/shared/countryData'
 import { SKY_TOP, SKY_BOTTOM } from '@open-vfr/shared/radarStyle'
 import { ensureBasemap3d, removeBasemap3d } from '@open-vfr/shared/scene3d/glBasemap'
@@ -64,17 +65,20 @@ function enter3d(map: MLMap, layer: Scene3dLayer, s: View3dSettings, satellite: 
 }
 
 /** Takes all of it away again. Each step on its own: one that throws must not leave the rest of 3D on the map. */
-function exit3d(map: MLMap, layerId: string, bearing: number | null): void {
+function exit3d(map: MLMap, layerId: string, bearing: number | null, zoom: number | null): void {
   const step = (what: string, run: () => void) => { try { run() } catch (err) { console.warn(`[3d] leaving 3D, ${what}:`, err) } }
   step('scene', () => { if (map.getLayer(layerId)) map.removeLayer(layerId) })
   step('basemap extras', () => removeBasemap3d(map))
   step('terrain', () => { map.setTerrain(null) })
-  step('sky', () => { map.setSky({}) })
+  // undefined, not {}: with no keys to compare MapLibre keeps the old sky in the style
+  step('sky', () => { map.setSky(undefined as unknown as maplibregl.SkySpecification) })
   step('relief', () => { if (map.getLayer(RELIEF_ID)) map.removeLayer(RELIEF_ID) })
   step('terrain source', () => { if (map.getSource(DEM_SOURCE_ID)) map.removeSource(DEM_SOURCE_ID) })
   step('gestures', () => { map.touchPitch.disable(); mousePitch(map)?.disable() })
   step('archives', releaseDemArchives)
   step('camera', () => {
+    // at once, not eased: in flight the 2D follow moves the map right after this and would cut an eased zoom short
+    if (zoom != null) map.jumpTo({ zoom })
     map.easeTo({ pitch: 0, duration: 400, ...(bearing != null ? { bearing } : {}) })
     map.once('moveend', () => { if (!map.getTerrain()) map.setMaxPitch(0) })
   })
@@ -82,7 +86,7 @@ function exit3d(map: MLMap, layerId: string, bearing: number | null): void {
 
 export function useSceneLifecycle(
   map: MLMap | null, layer: Scene3dLayer, settings: View3dSettings,
-  opts: { satellite: boolean; hillshade2dOn: boolean; flying: boolean },
+  opts: { satellite: boolean; hillshade2dOn: boolean; flying: boolean; /** The camera follows an aircraft (own, preview, replay). */ tracked: boolean },
 ): { active: boolean; failed: boolean } {
   const { satellite, flying } = opts
   const reliefOn = settings.relief && !opts.hillshade2dOn
@@ -90,6 +94,8 @@ export function useSceneLifecycle(
   const [failed, setFailed] = useState(false)
   const latest = useRef({ settings, satellite, reliefOn, flying })
   latest.current = { settings, satellite, reliefOn, flying }
+  const everTracked = useRef(false)
+  if (opts.tracked) everTracked.current = true
 
   // ── enter / leave: only with the map; option changes are applied by the effects below ──
   useEffect(() => {
@@ -97,8 +103,10 @@ export function useSceneLifecycle(
     const at = latest.current
     // North up again after a preview or a follow camera has turned the map. Entered in flight the bearing was the track.
     const bearing = at.flying ? 0 : map.getBearing()
-    // Still flying: the 2D follow sets the bearing for its own orientation.
-    const leave = () => exit3d(map, layer.id, latest.current.flying ? null : bearing)
+    const zoom = map.getZoom()
+    // Still flying: the 2D follow sets the bearing for its own orientation. A camera that followed an aircraft had its own
+    // zoom, far closer than the pilot's: that one comes back.
+    const leave = () => exit3d(map, layer.id, latest.current.flying ? null : bearing, everTracked.current ? zoom : null)
     try {
       enter3d(map, layer, at.settings, at.satellite, at.reliefOn)
     } catch (err) {
@@ -160,8 +168,10 @@ export function useSceneLifecycle(
   useEffect(() => {
     if (!map || !active || !settings.clean) return
     const undo: (() => void)[] = []
-    for (const id of map.getLayersOrder()) {
-      if (!CLEAN_HIDDEN.some((p) => id.startsWith(p))) continue
+    const done = new Set<string>()
+    const hide = () => { for (const id of map.getLayersOrder()) {
+      if (done.has(id) || !CLEAN_HIDDEN.some((p) => id.startsWith(p))) continue
+      done.add(id)
       const type = map.getLayer(id)?.type
       const props = type === 'symbol' ? ['text-opacity', 'icon-opacity'] : type === 'line' ? ['line-opacity'] : type === 'circle' ? ['circle-opacity', 'circle-stroke-opacity'] : []
       for (const prop of props) {
@@ -169,8 +179,11 @@ export function useSceneLifecycle(
         map.setPaintProperty(id, prop as never, 0 as never)
         undo.push(() => { if (map.getLayer(id)) map.setPaintProperty(id, prop as never, before as never) })
       }
-    }
-    return () => { for (const u of undo) u() }
+    } }
+    hide()
+    // Another country's layers are added while 3D is on. (Its own paint changes fire this too: then there is nothing left to do.)
+    map.on('styledata', hide)
+    return () => { map.off('styledata', hide); for (const u of undo) u() }
   }, [map, active, settings.clean])
 
   return { active, failed }

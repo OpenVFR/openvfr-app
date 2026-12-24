@@ -295,7 +295,7 @@ export class PmtilesDem implements ElevationLookup {
    * however many points fall in it (the per-point lookup would thrash the small LRU for a long airspace outline).
    * `maxZoom` caps the zoom read (coarser = fewer tiles); `concurrency` tiles are in flight at once.
    */
-  async elevationsM(lngLat: ArrayLike<number>, opts: { maxZoom?: number; concurrency?: number; signal?: AbortSignal } = {}): Promise<Float32Array> {
+  async elevationsM(lngLat: ArrayLike<number>, opts: ManyOptions = {}): Promise<Float32Array> {
     const n = Math.floor(lngLat.length / 2)
     const out = new Float32Array(n).fill(NaN)
     if (n === 0) return out
@@ -316,7 +316,7 @@ export class PmtilesDem implements ElevationLookup {
     const worker = async () => {
       for (let g = queue.shift(); g; g = queue.shift()) {
         if (opts.signal?.aborted) return
-        const dem = await this.tile(z, g.x, g.y).catch(() => null)
+        const dem = await this.tile(z, g.x, g.y).catch((err) => { opts.onError?.(err); return null })
         if (!dem) continue
         for (let k = 0; k < g.idx.length; k++) out[g.idx[k]!] = dem[g.px[k]!] ?? NaN
       }
@@ -325,6 +325,10 @@ export class PmtilesDem implements ElevationLookup {
     return out
   }
 }
+
+/** For many points at once: `maxZoom` caps the zoom read, `concurrency` tiles are in flight, `onError` hears of every tile or
+ *  archive that could not be read (its points are NaN, like points without terrain). */
+export interface ManyOptions { maxZoom?: number; concurrency?: number; signal?: AbortSignal; onError?: (err: unknown) => void }
 
 /** How far (km) the coarse country outlines (countryShapes, ~3-4 km simplification) may be off the real border. */
 const BORDER_TOLERANCE_KM = 4
@@ -371,7 +375,7 @@ export function* demsForPoint<T extends { readonly country?: string; readonly re
  */
 export async function elevationsByCountryM(
   dems: readonly PmtilesDem[], lngLat: ArrayLike<number>,
-  opts: { maxZoom?: number; concurrency?: number; signal?: AbortSignal } = {},
+  opts: ManyOptions = {},
 ): Promise<Float32Array> {
   const n = Math.floor(lngLat.length / 2)
   const out = new Float32Array(n).fill(NaN)
@@ -388,7 +392,7 @@ export async function elevationsByCountryM(
     open = []
     await Promise.all([...asked].map(async ([dem, idx]) => {
       const v = await dem.elevationsM(idx.flatMap((i) => [lngLat[2 * i]!, lngLat[2 * i + 1]!]), opts)
-        .catch((err) => { console.warn(`[terrainDem] ${dem.country ?? 'terrain'} archive not readable:`, err); return null })
+        .catch((err) => { console.warn(`[terrainDem] ${dem.country ?? 'terrain'} archive not readable:`, err); opts.onError?.(err); return null })
       idx.forEach((i, k) => { const e = v ? v[k]! : NaN; if (Number.isFinite(e)) out[i] = e; else open.push(i) })
     }))
   }

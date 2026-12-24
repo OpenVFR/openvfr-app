@@ -9,8 +9,11 @@ import { groundElevationsM } from './terrainDem3d'
 import { NOTHING, originAt } from './sceneMap'
 import type { QnhNear } from './useQnhNear'
 
-/** Built for this radius around the focus point: past where it has faded (75 km) plus the focus step (30 km). */
-const VOLUME_RADIUS_M = 120_000
+/** Built this far (m) around the focus point: past where it has faded plus the focus step (30 km). Zoomed out more is in
+ *  view; what lies past it fades out (fadeDistancesM). */
+export function volumeRadiusM(zoom: number): number {
+  return zoom >= 10 ? 120_000 : zoom >= 9 ? 220_000 : 400_000
+}
 /** The first build waits this long for the QNH, so that it is not built twice on entering. */
 const QNH_WAIT_MS = 2_500
 
@@ -23,6 +26,8 @@ export function useAirspaceVolumes(layer: Scene3dLayer, input: {
   /** 3D is on and volumes are wanted. */
   on: boolean
   focus: { lng: number; lat: number } | null
+  /** volumeRadiusM() of the view. */
+  radiusM: number
   visibility: Readonly<Record<string, boolean>>
   ceilingFt: number
   qnh: QnhNear | null
@@ -32,7 +37,7 @@ export function useAirspaceVolumes(layer: Scene3dLayer, input: {
   dataTick: number
   reload: () => void
 }): { volumes: readonly AirspaceVolume[]; building: boolean; missing: MissingAirspace } {
-  const { on, focus, visibility, ceilingFt, qnhSettled, dataTick, reload } = input
+  const { on, focus, radiusM, visibility, ceilingFt, qnhSettled, dataTick, reload } = input
   const qnhHpa = input.qnh?.qnhHpa ?? null
   const [volumes, setVolumes] = useState<AirspaceVolume[]>(NONE)
   const [building, setBuilding] = useState(false)
@@ -56,13 +61,18 @@ export function useAirspaceVolumes(layer: Scene3dLayer, input: {
         const fc = await loadCountryGeojson('airspace')
         if (ac.signal.aborted) return
         const include = airspaceInclude3d(visibility, ceilingFt)
-        const feats = (fc.features as VolumeFeature[]).filter((f) => f.geometry && featureNear(f, focus.lng, focus.lat, VOLUME_RADIUS_M))
+        const feats = (fc.features as VolumeFeature[]).filter((f) => f.geometry && featureNear(f, focus.lng, focus.lat, radiusM))
         const plan = planAirspaceMesh(feats, { qnhHpa, include })
-        const ground = plan.groundPoints.length ? await groundElevationsM(plan.groundPoints, ac.signal) : null
+        const ground = plan.groundPoints.length ? await groundElevationsM(plan.groundPoints, ac.signal, (err) => {
+          // Limits above ground stand at sea level there: drawn (marked approximate), and built again soon.
+          console.warn('[3d] terrain under airspace not read, trying again', err)
+          retry = window.setTimeout(reload, RETRY_MISSING_MS)
+        }) : null
         if (ac.signal.aborted) return
         const origin = originAt(focus.lng, focus.lat)
         const mesh = buildAirspaceMesh(plan, ground, origin)
         layer.setGeometry({ airspaceTriangles: mesh.triangles, wallVertexCount: mesh.wallVertexCount, airspaceLines: mesh.lines }, origin)
+        layer.setStyle({ airspaceRadiusM: radiusM })
         setVolumes(airspaceVolumes(mesh.volumes, feats))
         setMissing(missingCountriesOf(fc)) // these are retried through onCountryDataRetry
         setBuilding(false)
@@ -75,7 +85,7 @@ export function useAirspaceVolumes(layer: Scene3dLayer, input: {
       }
     })()
     return () => { ac.abort(); clearTimeout(retry); setBuilding(false) }
-  }, [layer, ready, focus, qnhHpa, visibility, ceilingFt, dataTick, reload])
+  }, [layer, ready, focus, radiusM, qnhHpa, visibility, ceilingFt, dataTick, reload])
 
   useEffect(() => {
     if (on) return

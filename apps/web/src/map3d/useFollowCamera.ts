@@ -43,6 +43,8 @@ export function useFollowCamera(
   const lastTrack = useRef<number | null>(null)
   const lastPose = useRef<CameraPose | null>(null)
   const lastPoseKey = useRef('')
+  /** Where the aircraft was drawn last. */
+  const drawn = useRef<{ lng: number; lat: number; altFt: number } | null>(null)
   const smoothTimer = useRef(0)
   const heldZoom = useRef<number | null>(null)
 
@@ -66,12 +68,18 @@ export function useFollowCamera(
       lastPoseKey.current = ''
       return
     }
-    // A position that did not change (the simulator stopped, a parked aircraft) draws nothing new: idle stays idle.
-    const poseKey = `${position.lat.toFixed(6)},${position.lng.toFixed(6)},${Math.round(position.altFt)},${Math.round(position.trackDeg * 2)},${following},${view},${exaggeration}`
-    if (poseKey === lastPoseKey.current) return
-    lastPoseKey.current = poseKey
-    const track = cameraTrack(position.noSpeed ? 0 : position.speedKts, position.trackDeg, lastTrack.current)
+    const speedKts = position.noSpeed ? 0 : position.speedKts
+    const track = cameraTrack(speedKts, position.trackDeg, lastTrack.current)
     lastTrack.current = track
+    // A position that did not change draws nothing new: idle stays idle. Standing, a real receiver still wanders by a few
+    // metres with every fix.
+    const poseKey = `${Math.round(track * 2)},${following},${view},${exaggeration}`
+    const d = drawn.current
+    const [slackM, slackFt] = speedKts < 5 ? [15, 50] : [0.2, 1]
+    if (d && poseKey === lastPoseKey.current && Math.abs(position.altFt - d.altFt) < slackFt
+      && localDistanceM(d.lng, d.lat, position.lng, position.lat) < slackM) return
+    lastPoseKey.current = poseKey
+    drawn.current = { lng: position.lng, lat: position.lat, altFt: position.altFt }
     const groundAt = (lng: number, lat: number) => terrainHeightM(map, lng, lat, exaggeration)
     // Never drawn inside the terrain model: on the ground, or where the generalised terrain is higher than the real
     // ground, the aircraft sits on the model's surface (the altitude shown elsewhere is unchanged).
