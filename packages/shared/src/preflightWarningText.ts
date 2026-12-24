@@ -13,6 +13,7 @@ import { fmtNotamDate, type NotamItem } from './fetchNotam'
 import { notamTitle } from './notamQCode'
 import { notamSummary } from './preflightNotams'
 import type { AerodromeClosure } from './aerodromeClosure'
+import { daylightText, type DaylightIssue } from './daylight'
 import { fmtUtcDayClock } from './notamValidity'
 import type { PreflightWarning, WarningFix, WarningLevel } from './preflightWarnings'
 import { countryName } from './preflightPrompts'
@@ -46,6 +47,7 @@ export interface WarningParamsByCode {
     /** Start of the time looked at: clock times are written relative to its day. */
     fromMs: number
   }
+  'outside-daylight': Pick<DaylightIssue, 'name' | 'role' | 'atMs' | 'event' | 'eventMs' | 'civilMs' | 'night'>
   'closures-unavailable': { icaos: string[] }
   'below-msa': { fromName: string; toName: string; plannedFt: number; requiredFt: number; terrainClearanceFt: number; abeamNm: number; obstacleClearanceFt: number }
   'airfield-proximity': { label: string; lateralNm: number; distNm: number; plannedFt: number; elevationFt: number }
@@ -177,6 +179,10 @@ const WORDS: { [C in WarningCode]: (p: WarningParamsByCode[C]) => Words } = {
       detail: `${closureWhen(p.closure, p.fromMs)}. NOTAM ${p.closure.notam.id}: ${notamSummary(p.closure.notam)}`,
     }
   },
+  'outside-daylight': p => ({
+    title: `${p.role === 'departure' ? 'Departure' : p.role === 'destination' ? 'Arrival' : 'Landing'} ${p.night ? 'at night' : 'in twilight'}: ${p.name}`,
+    detail: daylightText(p),
+  }),
   'closures-unavailable': p => ({
     title: 'Aerodrome closures not checked',
     detail: `The NOTAMs for ${p.icaos.join(', ')} could not be loaded, so a closure there would not be shown.`,

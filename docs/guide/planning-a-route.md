@@ -73,7 +73,8 @@ back to global or forecast wind.
 - **Alternate (ALT row):** type an alternate aerodrome's ICAO code. The row
   shows its distance from the destination. Remove it with the ✕.
 
-Wind for each leg comes from, in priority order:
+Wind for each leg comes from, in priority order (type only a direction or
+only a speed for a leg, and the other half comes from the next in the list):
 
 1. A wind you typed for that leg.
 2. A wind you typed for the whole route.
@@ -123,6 +124,11 @@ MSA in red in the route table:
   ahead. The card names the period. New NOTAMs can be issued after you plan:
   check again before departure. You need to be signed in; NOTAMs that could
   not be loaded are listed as not checked.
+- **Night or twilight:** with a takeoff time set and still ahead, a
+  departure or landing (fuel stops too) outside sunrise to sunset is listed
+  with the time of sunset or sunrise. After the end of evening civil twilight
+  (before the start of the morning one) it is a caution, because night VFR
+  rules apply; in twilight it is only information.
 - **Below MSA:** a leg is below its minimum safe altitude (not counted near
   the departure and destination).
 - **Equipment:** the route enters a TMZ and the aircraft profile says it

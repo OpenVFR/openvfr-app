@@ -231,7 +231,7 @@ export default function PreflightWarnings(props: Props) {
   const minute = Math.floor(useMinuteTick() / 5) * 5   // the NOTAM check moves on with the clock, in steps of 5 min
   const warnings = useMemo<PreflightWarning[]>(() => {
     if (!profile) return []
-    return computeWarnings(profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, resolveMsaMargins(msaMargins), { terrainPts: msaTerrain.fromGridOnly ? terrainPts : msaTerrain.pts, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, notamWindow: etaMs ? flightWindow(etaMs) : undefined, airspace: airspaceGeo, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview: props.routeReview, mefGrids, lakes })
+    return computeWarnings(profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, resolveMsaMargins(msaMargins), { terrainPts: msaTerrain.fromGridOnly ? terrainPts : msaTerrain.pts, airspaceLevels, aerodromes: aerodromeGeo, notams: vfrNotams, etaMs, notamWindow: etaMs ? flightWindow(etaMs) : undefined, airspace: airspaceGeo, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview: props.routeReview, mefGrids, lakes })
   }, [profile, msaPts, aircraft, waypoints, legOverrides, aircraftId, terrainFailed, legWinds, msaMargins, terrainPts, msaTerrain, airspaceLevels, aerodromeGeo, vfrNotams, airspaceGeo, etaMs, closures, unavailable, surfaceWinds, surfaceTempsC, props.routeReview, mefGrids, lakes])
 
   const prompts = useMemo(

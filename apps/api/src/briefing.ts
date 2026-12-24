@@ -19,6 +19,8 @@
 import type { RouteWaypoint } from '@open-vfr/shared/routeCalc'
 import { distanceNm, landingPoints } from '@open-vfr/shared/routeCalc'
 import { STOP_GROUND_MIN, legAltTas, routeEtasMs } from '@open-vfr/shared/routeEtas'
+import { effectiveLegWind } from '@open-vfr/shared/legWind'
+import { routeDaylight, daylightText } from '@open-vfr/shared/daylight'
 import { flightWindow } from '@open-vfr/shared/notamPeriod'
 import { resolveStationWeather, tafChangeSoon, parseTaf } from '@open-vfr/shared/parseTaf'
 import { sunriseSunset } from '@open-vfr/shared/sunCalc'
@@ -142,7 +144,6 @@ const pointName = (w: RouteWaypoint, i: number) => w.name || `WP${i + 1}`
 const HOUR_MS = 3_600_000
 const EN_ROUTE_MAX = 6
 const EN_ROUTE_NM = 10
-const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16)
 const fmtWind = (w: ParsedWind | null) => !w ? 'wind not given' : w.calm ? 'calm' : `${w.variable || w.dirDeg == null ? 'VRB' : String(w.dirDeg).padStart(3, '0')}/${w.speedKt}${w.gustKt ? `G${w.gustKt}` : ''} kt`
 /** 1-based leg containing a distance along the route. */
 function legAt(spans: readonly { fromNm: number; toNm: number }[], nm: number): number {
@@ -189,12 +190,7 @@ async function legWindsAndEtas(run: Run, globalWind: { dirDeg: number; speedKts:
   const forecast = !allOverridden && !globalWind && deps.legWinds
     ? await deps.legWinds(queries).catch(() => queries.map(() => null))
     : queries.map(() => null)
-  const legWinds: ({ dirDeg: number; speedKts: number } | null)[] = queries.map((_, i) => {
-    const o = legOverrides[i]
-    if (o?.windDir != null && o?.windSpd != null) return { dirDeg: o.windDir, speedKts: o.windSpd }
-    if (globalWind) return { dirDeg: globalWind.dirDeg, speedKts: globalWind.speedKts }
-    return forecast[i] ?? null
-  })
+  const legWinds: ({ dirDeg: number; speedKts: number } | null)[] = queries.map((_, i) => effectiveLegWind(legOverrides[i], globalWind, forecast[i]))
   const windSource = allOverridden ? 'set on every leg' : globalWind ? 'your global wind setting' : legWinds.some(w => w) ? 'forecast at each leg\'s altitude and time' : 'none (still air)'
   // No wind at all: the shared "wind data unavailable" prompt says so.
   if (legWinds.some(w => w) && legWinds.some(w => !w)) limits.push(`No wind for ${legWinds.filter(w => !w).length} of ${nLegs} legs: still air there.`)
@@ -252,7 +248,8 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
   const winds = new Map<string, ParsedWind>()
   const temps = new Map<string, number>()
   const aerodromes: BriefingAerodrome[] = []
-  const daylight: string[] = []
+  const stopIdx = new Set(stops.map(s => s.idx))
+  const daylight = routeDaylight(waypoints, etaMs).filter(i => stopIdx.has(i.index)).map(daylightText)
   const closures: ClosureCheck[] = []
   const stopWx = await Promise.all(stops.map(s => weatherOf(s.icao)))
   for (const [k, s] of stops.entries()) {
@@ -288,18 +285,6 @@ async function briefAerodromes(run: Run, etaMs: number[], aerodromesFc: FC | nul
       tafAtTime: fc && (fc.wind || fc.clouds.length) ? { wind: fmtWind(fc.wind), clouds: fc.clouds.map(c => `${c.cover}${String(Math.round(c.baseFt / 100)).padStart(3, '0')}${c.type ?? ''}`).join(' ') || 'no cloud given', changeSoon: fc.tafChangeSoon } : null,
       sunriseIso: sun.rise?.toISOString() ?? null, sunsetIso: sun.set?.toISOString() ?? null,
     })
-    // Take-off or landing outside the hours of sun at the aerodrome (also across 00Z).
-    const isDay = [-1, 0, 1].some((d) => {
-      const x = sunriseSunset(spot.lat, spot.lng, new Date(atMs + d * 86_400_000))
-      return !!x.rise && !!x.set && atMs >= x.rise.getTime() && atMs <= x.set.getTime()
-    })
-    // Polar day or night: no rise or set to compare with, nothing to say.
-    if (!isDay && sun.rise && sun.set) {
-      const what = s.role === 'departure' ? `Departure from ${s.icao} at` : `${s.role === 'destination' ? 'Arrival' : 'Landing'} at ${s.icao} about`
-      daylight.push(atMs < sun.rise.getTime()
-        ? `${what} ${hhmm(atMs)}Z is before sunrise (${hhmm(sun.rise.getTime())}Z): night VFR rules apply.`
-        : `${what} ${hhmm(atMs)}Z is after sunset (${hhmm(sun.set.getTime())}Z): night VFR rules apply.`)
-    }
   }
   if (stops.some(s => !winds.has(s.icao))) limits.push('Some aerodromes have no current METAR here: their crosswind and temperature were not checked.')
   return { aerodromes, daylight, closures, winds, temps, stopIcaos: new Set(stops.map(s => s.icao)) }

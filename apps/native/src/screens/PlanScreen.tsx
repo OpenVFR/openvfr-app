@@ -57,6 +57,7 @@ import { isRouteDirty } from '@open-vfr/shared/routeDirty'
 import { useAssistantMcpUrl } from '../hooks/useAssistantMcpUrl'
 import { AssistantHelpModal } from '../components/AssistantHelpModal'
 import { useFlightLogViewContext } from '../context/FlightLogViewContext'
+import { effectiveLegWind } from '@open-vfr/shared/legWind'
 import { fmtUtcDay, shiftTakeoffDay } from '@open-vfr/shared/notamPeriod'
 import { useTakeoffTime, useAlternate, useGlobalWind } from '../hooks/usePlanningSettings'
 import { getAerodromeLookup } from '../utils/aerodromeLookup'
@@ -574,9 +575,9 @@ export function PlanScreen() {
       const trueHdg = bearingDeg(from, to)
       const magHdg  = magneticBearingDeg(from, to)
       const tas     = iasToTas(ovr?.speedKts ?? cruiseIas, ovr?.altFt ?? cruiseAltFt)
-      const fw      = forecastWinds[i]
-      const effDir  = ovr?.windDir  ?? wind?.dirDeg ?? fw?.dirDeg
-      const effSpd  = ovr?.windSpd  ?? wind?.speedKts ?? fw?.speedKts
+      const effWind = effectiveLegWind(ovr, wind, forecastWinds[i])
+      const effDir  = effWind?.dirDeg
+      const effSpd  = effWind?.speedKts
       const hasWind = effDir != null && effSpd != null && effSpd > 0
       const wca     = hasWind ? wcaDeg(trueHdg, effDir!, effSpd!, tas) : 0
       const gs      = hasWind ? groundSpeedKts(tas, trueHdg, { dirDeg: effDir!, speedKts: effSpd! }) : tas
@@ -615,11 +616,7 @@ export function PlanScreen() {
 
   // Pre-flight check: effective wind per leg (leg override > global > forecast), like the route table.
   // One entry per leg, whatever the forecast has loaded (it is empty while a global wind is set).
-  const effectiveLegWinds = useMemo(() => waypoints.slice(0, -1).map((_, i) => {
-    const o = legOverrides[i]
-    if (o?.windDir != null && o?.windSpd != null) return { dirDeg: o.windDir, speedKts: o.windSpd }
-    return wind ? { dirDeg: wind.dirDeg, speedKts: wind.speedKts } : forecastWinds[i] ?? null
-  }), [waypoints, forecastWinds, legOverrides, wind])
+  const effectiveLegWinds = useMemo(() => waypoints.slice(0, -1).map((_, i) => effectiveLegWind(legOverrides[i], wind, forecastWinds[i])), [waypoints, forecastWinds, legOverrides, wind])
   // The linked saved route's "check before use" mark (written by an AI assistant): re-read when
   // the route tab opens, which is also after the library sheet saved it.
   const [routeReview, setRouteReview] = useState<AssistantReview | null>(null)

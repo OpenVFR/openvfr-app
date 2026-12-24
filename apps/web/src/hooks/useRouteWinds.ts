@@ -7,6 +7,7 @@
 
 import { useMemo } from 'react'
 import { iasToTas } from '@open-vfr/shared/airspeed'
+import { effectiveLegWind } from '@open-vfr/shared/legWind'
 import type { WindAloft } from '@open-vfr/shared/fetchWind'
 import type { LegOverride } from '../db/index'
 import type { GlobalWind } from '../db/useSettings'
@@ -50,12 +51,7 @@ export function useRouteWinds(
 
   const { winds: forecast, loading, error, refresh } = useLegForecastWind(queries, !globalWind)
 
-  const effective = useMemo(() => queries.map((_, i): WindAloft | null => {
-    const o = legOverrides[i]
-    if (o?.windDir != null && o?.windSpd != null) return { dirDeg: o.windDir, speedKts: o.windSpd }
-    if (globalWind) return { dirDeg: globalWind.dirDeg, speedKts: globalWind.speedKts }
-    return forecast[i] ?? null
-  }), [queries, legOverrides, globalWind, forecast])
+  const effective = useMemo(() => queries.map((_, i): WindAloft | null => effectiveLegWind(legOverrides[i], globalWind, forecast[i])), [queries, legOverrides, globalWind, forecast])
 
   return { effective, forecast, loading, error, refresh }
 }

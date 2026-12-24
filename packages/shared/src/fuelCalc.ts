@@ -16,6 +16,7 @@ import { distanceNm, bearingDeg, groundSpeedKts } from './routeCalc'
 import type { RouteWaypoint } from './routeCalc'
 import type { LegOverride, AircraftProfileDocType } from './types'
 import { iasToTas } from './airspeed'
+import { effectiveLegWind } from './legWind'
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -261,9 +262,7 @@ export function computeFuelPlan(
     tasSum += ias
 
     // Ground speed with wind correction (identical to RoutePlan.tsx ETE logic).
-    const wDirDeg = ovr.windDir ?? legWinds?.[i]?.dirDeg
-    const wSpdKts = ovr.windSpd ?? legWinds?.[i]?.speedKts
-    const gs = groundSpeedKts(ias, bearingDeg(from, to), wDirDeg != null && wSpdKts != null ? { dirDeg: wDirDeg, speedKts: wSpdKts } : null)
+    const gs = groundSpeedKts(ias, bearingDeg(from, to), effectiveLegWind(ovr, legWinds?.[i]))
 
     totalCruiseOnlyMins += (dist / gs) * 60
     totalDistNm += dist

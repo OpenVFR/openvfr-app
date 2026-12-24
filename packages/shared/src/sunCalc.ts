@@ -10,18 +10,23 @@
 
 const DEG = Math.PI / 180
 
+/** Sun's centre 6 degrees below the horizon: the end of civil twilight. */
+export const CIVIL_ZENITH_DEG = 96
+
 /**
  * Compute sunrise and sunset UTC times for a given position and calendar date.
  *
  * @param lat     Latitude (°N positive)
  * @param lng     Longitude (°E positive)
  * @param date    The calendar date to use (UTC date fields are used). Defaults to today.
+ * @param zenithDeg Zenith angle that counts as the horizon: default sunrise / sunset; CIVIL_ZENITH_DEG for civil dawn / dusk.
  * @returns       `{ rise, set }` — either may be `null` for polar day/night.
  */
 export function sunriseSunset(
   lat: number,
   lng: number,
   date: Date = new Date(),
+  zenithDeg = 90.833,
 ): { rise: Date | null; set: Date | null } {
   // Day-of-year (1–366)
   const startOfYear = Date.UTC(date.getUTCFullYear(), 0, 0)
@@ -47,9 +52,9 @@ export function sunriseSunset(
     0.002697 * Math.cos(3 * g) + 0.001480 * Math.sin(3 * g)
 
   // Hour angle at sunrise/sunset.
-  // Zenith = 90°50' (90.833°) accounts for atmospheric refraction + solar disc half-diameter.
+  // Default zenith = 90°50' (90.833°) accounts for atmospheric refraction + solar disc half-diameter.
   const cosHA =
-    (Math.cos(90.833 * DEG) - Math.sin(lat * DEG) * Math.sin(decl)) /
+    (Math.cos(zenithDeg * DEG) - Math.sin(lat * DEG) * Math.sin(decl)) /
     (Math.cos(lat * DEG) * Math.cos(decl))
 
   // Polar night or polar day

@@ -8,6 +8,7 @@
  *     restricted areas
  *   - restricted areas created by NOTAM (preflightNotams.ts)
  *   - departure, fuel stop, destination or alternate closed by NOTAM (routeClosures.ts)
+ *   - take-off or landing at night or in twilight, for a planned takeoff time (daylight.ts)
  *   - below Minimum Safe Altitude, one warning per leg, with a "raise" fix
  *   - airfield proximity
  *   - fuel
@@ -22,8 +23,9 @@ import { runwayShortfalls, runwaysByIcao, PERF_FACTORS, isPavedSurface, type Run
 import type { ParsedWind } from './fetchWx'
 import { collectRoutePois, poiBaseFt } from './routePois'
 import { routeNotamAreas } from './preflightNotams'
+import { routeDaylight } from './daylight'
 import { closureInWindow } from './aerodromeClosure'
-import type { ClosureCheck } from './routeClosures'
+import { routeNmAt, type ClosureCheck } from './routeClosures'
 import { periodWindow } from './notamPeriod'
 import type { NotamItem, NotamWindow } from './fetchNotam'
 import { legSpans, legMsaList, legBelowMsa } from './legLevelDrag'
@@ -142,6 +144,8 @@ export interface PreflightExtras {
   airspace?:       GeoJSON.FeatureCollection | null
   /** Time the NOTAM check is for: now, or the planned take-off. */
   nowMs?:          number
+  /** Planned time over each point (routeEtasMs), for the daylight check; without a planned takeoff it does not run. */
+  etaMs?:          readonly number[] | null
   /** The time the NOTAM restricted areas are checked for; default from nowMs to 3 h ahead. */
   notamWindow?:    NotamWindow
   /** The aerodromes the route uses with their own NOTAMs, for the closure check. */
@@ -224,7 +228,7 @@ export function computeWarnings(
   margins: MsaMargins = DEFAULT_MSA_MARGINS,
   extras: PreflightExtras = {},
 ): PreflightWarning[] {
-  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, notamWindow, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview, mefGrids, lakes } = extras
+  const { terrainPts = [], airspaceLevels = DEFAULT_AIRSPACE_LEVELS, aerodromes, notams, airspace, nowMs, etaMs, notamWindow, closures, unavailable, surfaceWinds, surfaceTempsC, routeReview, mefGrids, lakes } = extras
   const warnings: PreflightWarningItem[] = []
 
   // ── Terrain unavailable: the MSA check below is silently skipped and AGL
@@ -363,6 +367,13 @@ export function computeWarnings(
         params: { icao: c.icao, roles: c.roles, closure, fromMs },
         ...(c.focusNm !== undefined ? { focusNm: c.focusNm } : {}),
       })
+    }
+  }
+
+  // ── 1d. Take-off or landing outside daylight ────────────────────────────
+  if (etaMs) {
+    for (const { index, name, role, atMs, event, eventMs, civilMs, night } of routeDaylight(waypoints, etaMs)) {
+      warnings.push({ level: night ? 'warn' : 'info', code: 'outside-daylight', params: { name, role, atMs, event, eventMs, civilMs, night }, focusNm: routeNmAt(waypoints, index) })
     }
   }
 

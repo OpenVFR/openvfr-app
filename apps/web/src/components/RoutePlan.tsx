@@ -4,6 +4,7 @@ import { bearingDeg, magneticBearingDeg, distanceNm, type RouteWaypoint } from '
 import type { LegOverride } from '../db/index'
 import { routeToGpx, gpxToRoute, gpxPoints } from '@open-vfr/shared/gpx'
 import { iasToTas } from '@open-vfr/shared/airspeed'
+import { effectiveLegWind } from '@open-vfr/shared/legWind'
 import { type Units, DEFAULT_UNITS, nmToDisplay, distLabel, ktsToDisplay, displayToKts, speedLabel } from '../utils/units'
 import { useAlternate, type GlobalWind } from '../db/useSettings'
 import LegPropsPanel from './LegPropsPanel'
@@ -320,9 +321,9 @@ export default function RoutePlan({ selectedLeg, onSelectLeg, onFindDestination,
     const iasKts = ovr.speedKts ?? defaultSpeedKts
     if (!iasKts || iasKts <= 0) return { ete: undefined, wcaDeg: undefined }
     // Effective wind: per-leg override takes precedence over global wind.
-    const fw = forecastWinds[i]
-    const effDir = ovr.windDir  ?? globalWind?.dirDeg ?? fw?.dirDeg
-    const effSpd = ovr.windSpd  ?? globalWind?.speedKts ?? fw?.speedKts
+    const effWind = effectiveLegWind(ovr, globalWind, forecastWinds[i])
+    const effDir = effWind?.dirDeg
+    const effSpd = effWind?.speedKts
     // Leg speed is indicated; time and wind correction use TAS at the leg altitude.
     const tas = iasToTas(iasKts, ovr.altFt ?? defaultAltFt ?? 3500)
     let gs = tas
