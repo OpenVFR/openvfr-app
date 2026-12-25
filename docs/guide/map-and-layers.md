@@ -134,7 +134,7 @@ units. Zoomed out only the highest summits are there and only their
 heights; names and lower ones come as you zoom in. A summit appears only
 once no higher one is close to it on the screen.
 
-The heights are the surveyed ones from OpenStreetMap. **≈** marks a height
+The heights are the surveyed ones from OpenStreetMap. **~** marks a height
 taken from the elevation model because the map data has none: the model
 reads sharp summits low, by up to several hundred feet. Not every summit
 is mapped, so do not read the map as "nothing higher here".

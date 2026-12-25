@@ -1,7 +1,7 @@
 /**
  * Summits and mountain passes with their height on the 2D map, web and native: the layers over one country's
  * `<cc>-summits.pmtiles` (source layer `summits`). The archive decides what shows from which zoom (a summit only while no
- * higher one is close by) and holds the finished texts; "≈" marks a height read from the elevation model, which reads sharp
+ * higher one is close by) and holds the finished texts; "~" marks a height read from the elevation model, which reads sharp
  * summits low.
  */
 import { SUMMIT_COLORS } from './featureColors'
