@@ -108,7 +108,7 @@ Layers are grouped by *kind*, not by class. Layer IDs follow `airspace-{fill,ins
 | TMA / CTA | `-tma` | every other class A–F polygon (TMA, CTA, …), and TMA/CTA of unknown class (`class` TMA/CTA) | A dark magenta; unknown class neutral grey with inset band; B/C/D blue with inset band; E same blue as a thicker line only (no band/fill); F thin lighter line; near-clear map fill |
 | RMZ / ATZ / TMZ | `-g` | `type` in RMZ/ATZ/TMZ (filed under class G in the data) | thin dashed grey outline |
 | Restricted | `-restricted`, `-border-danger` | class `R`, `TRA`, `TSA`, and danger areas (`class D` + `type D`) | red (R, danger dashed), paler orange (TRA and TSA) |
-| Activity | `-activity` | GLDR, MODEL (default off) | yellow/green |
+| Activity | `-activity` | GLDR, MODEL (default off; includes type `DRONE`: areas that only forbid drones and model aircraft, never warned about) | yellow/green |
 
 Class G (the default airspace) is never drawn. The data's class `D` mixes ICAO Class D (type CTR/TMA) with danger areas (type `D`); `airspaceDisplayClass()` in `@open-vfr/shared/airspaceColors` maps the latter to `R`. Every polygon keeps its class in its on-map boundary label (e.g. `C 1500ft MSL-FL065`, `CTR D SFC-2000ft MSL`).
 
