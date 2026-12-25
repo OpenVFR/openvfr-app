@@ -9,7 +9,7 @@ import {
   TEMPORARY_RESERVED_FILTER, controlledFilter as sharedControlledFilter, type ControlledKind,
 } from '@open-vfr/shared/airspaceMapExpressions'
 import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, RUNWAY_COLORS } from '@open-vfr/shared/featureColors'
-import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate, aerodromeIconSize } from '@open-vfr/shared/aerodromeSymbol'
 import {
   RUNWAY_LABEL_DEFAULT_SIZE,
   RUNWAY_LABEL_DEFAULT_OPACITY,
@@ -1801,12 +1801,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           'icon-image': aerodromeIconImage as ExpressionSpecification,
           'icon-rotate': aerodromeIconRotate as ExpressionSpecification,
           'icon-rotation-alignment': 'map',
-          'icon-size': [
-            'interpolate', ['linear'], ['zoom'],
-            6, 0.55,
-            10, 0.8,
-            13, 1,
-          ],
+          'icon-size': aerodromeIconSize([[6, 0.55], [10, 0.8], [13, 1]]) as ExpressionSpecification,
           'icon-allow-overlap': true,
           'icon-ignore-placement': false,
         },

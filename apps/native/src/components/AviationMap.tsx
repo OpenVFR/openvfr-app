@@ -14,7 +14,7 @@ import { reportMapMounting, reportMapStyleLoaded } from '../utils/bootGuard'
 import { Layer } from './SafeLayer'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
 import { NOTAM_OBSTACLE_MIN_ZOOM } from '@open-vfr/shared/notamMapLayers'
-import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, aerodromeActivityPoints, MODEL_FLYING_IMAGE, PARACHUTING_IMAGE, OSM_HELIPAD_IMAGE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_IMAGE, OSM_MODEL_FIELD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, forFullSizeImages, aerodromeIconImage, aerodromeIconRotate } from '@open-vfr/shared/aerodromeSymbol'
+import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, aerodromeActivityPoints, MODEL_FLYING_IMAGE, PARACHUTING_IMAGE, OSM_HELIPAD_IMAGE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_IMAGE, OSM_MODEL_FIELD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, forFullSizeImages, aerodromeIconImage, aerodromeIconRotate, aerodromeIconSize } from '@open-vfr/shared/aerodromeSymbol'
 import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Linking, useWindowDimensions, AppState } from 'react-native'
 import {
   Map,
@@ -2233,7 +2233,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
                 'icon-image': aerodromeIconImage as any,
                 'icon-rotate': aerodromeIconRotate as any,
                 'icon-rotation-alignment': 'map',
-                'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.38, 10, 0.55, 13, 0.7],
+                'icon-size': aerodromeIconSize([[6, 0.38], [10, 0.55], [13, 0.7]]) as any,
                 'icon-allow-overlap': true,
                 'icon-ignore-placement': true,
               }}

@@ -92,6 +92,29 @@ export const aerodromeIconImage: unknown[] = [
   'ad-airport',
 ]
 
+/**
+ * Icon-size expression where heliports are thinned out at low zoom (dense areas drown the airfields in H symbols):
+ * a heliport with an ICAO code shows from z8 at 60 %, any other one (hospital / private pads) only from z10.5; both
+ * reach full size at z12. `stops` are the [zoom, size] pairs of airfields (zoom ascending, covering 6..13).
+ */
+export function aerodromeIconSize(stops: [number, number][]): unknown[] {
+  const hp = ['==', ['get', 'type'], 'HP']
+  const base = (z: number): number => {
+    const [lo, hi] = [stops.filter((s) => s[0] <= z).pop() ?? stops[0], stops.find((s) => s[0] > z) ?? stops[stops.length - 1]]
+    if (hi[0] === lo[0]) return lo[1]
+    return lo[1] + ((hi[1] - lo[1]) * (z - lo[0])) / (hi[0] - lo[0])
+  }
+  const zooms = [...new Set([...stops.map((s) => s[0]), 8, 10.5, 12])].sort((a, b) => a - b)
+  const out: unknown[] = ['interpolate', ['linear'], ['zoom']]
+  for (const z of zooms) {
+    const full = base(z)
+    const icao = z < 8 ? 0 : z < 12 ? full * 0.6 : full
+    const other = z < 10.5 ? 0 : z < 12 ? full * 0.6 : full
+    out.push(z, ['case', hp, ['case', ['has', 'icao'], icao, other], full])
+  }
+  return out
+}
+
 /** Style expression: icon rotation (clockwise degrees), with
  *  `icon-rotation-alignment: 'map'` so it keeps the true runway direction
  *  when the map is turned (track up). */
