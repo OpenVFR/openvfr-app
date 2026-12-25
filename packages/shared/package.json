@@ -240,7 +240,7 @@
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
-    "earcut": "3.2.4",
+    "earcut": "3.3.0",
     "fflate": "^0.8.4",
     "pmtiles": "4.5.0"
   },
