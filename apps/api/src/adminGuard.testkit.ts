@@ -3,6 +3,7 @@
  * database, and every route it has. Two files, because the mode is fixed when the module loads.
  */
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 
 export const ADMIN = 'https://admin.example.org'
 
@@ -10,7 +11,7 @@ export interface Caller { role?: string | null; email?: string; ageMs?: number; 
 
 export async function loadAdmin(env: Record<string, string>) {
   Object.assign(process.env, {
-    DATABASE_URL: 'postgres://none:none@127.0.0.1:1/none', BETTER_AUTH_SECRET: 'test-secret-0123456789-0123456789-0123456789',
+    DATABASE_URL: 'postgres://none:none@127.0.0.1:1/none', BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
     BETTER_AUTH_URL: 'http://localhost:5298', ADMIN_APP_ORIGIN: ADMIN, ADMIN_RATE_PER_MIN: '100000', ...env,
   })
   const { auth } = await import('./auth.js')

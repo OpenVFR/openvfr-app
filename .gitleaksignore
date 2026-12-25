@@ -19,3 +19,6 @@ e9f5fe1fdd01b2e1c8cb57c834c22c70636ad171:packages/shared/src/geoidGrid.ts:generi
 # fixed dummy better-auth secret for in-process PGlite tests, not a credential.
 76a9f913c4cec0e1ed4027be3f18a2e0df1fe9e8:apps/api/src/adminSessionGuard.test.ts:generic-api-key:21
 2d62a1dcce9d5e1f0fc2f742562e804ac1b0083f:apps/api/src/authDisabledPaths.test.ts:generic-api-key:19
+
+# apps/api/src/adminGuard.testkit.ts: the same fixed dummy better-auth secret (random since the next commit), not a credential.
+4404639ccae4110373df35179b5024047ded5aae:apps/api/src/adminGuard.testkit.ts:generic-api-key:13
