@@ -1,6 +1,6 @@
 import { createExpression, featureFilter, latest } from '@maplibre/maplibre-gl-style-spec'
 import { describe, expect, it, vi } from 'vitest'
-import { CONTOUR_LABEL_FILTER, CONTOUR_LABEL_TEXT, CONTOUR_LINE_WIDTH } from './contourStyle'
+import { CONTOUR_LABEL_FILTER, CONTOUR_LABEL_TEXT, CONTOUR_LINE_OPACITY, CONTOUR_LINE_WIDTH } from './contourStyle'
 import { iosUnsafeCaseConditions } from './iosSafeExpression'
 import { summitLayers, summitText } from './summitLayers'
 
@@ -11,7 +11,9 @@ const at = (expr: unknown, prop: unknown, zoom: number, properties: Record<strin
   return e.value.evaluate({ zoom } as never, { type: 'LineString', properties } as never)
 }
 const label = (zoom: number, p: Record<string, unknown>) => String(at(CONTOUR_LABEL_TEXT, spec.layout_symbol!['text-field'], zoom, p))
-const width = (p: Record<string, unknown>) => at(CONTOUR_LINE_WIDTH, spec.paint_line!['line-width'], 10, p)
+const width = (p: Record<string, unknown>) => at(CONTOUR_LINE_WIDTH, spec.paint_line!['line-width'], 14, p)
+const drawn = (zoom: number, key: 'elev_ft' | 'elev_m', heights: number[]) =>
+  heights.filter((h) => (at(CONTOUR_LINE_OPACITY, spec.paint_line!['line-opacity'], zoom, { [key]: h }) as number) > 0)
 const labelled = (p: Record<string, unknown>) => featureFilter(CONTOUR_LABEL_FILTER as never, 'layers[0].filter').filter({ zoom: 11 } as never, { type: 2, properties: p } as never)
 
 describe('contour lines', () => {
@@ -25,8 +27,19 @@ describe('contour lines', () => {
     expect([250, 300].map((elev_m) => labelled({ elev_m }))).toEqual([true, false])
     expect([label(10, { elev_m: 750 }), label(12, { elev_m: 750 })]).toEqual(['750 m', '750 m'])
   })
+  it('zoomed out the coarse ones only, and the lowland is not left without', () => {
+    const ft = [250, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000]
+    expect(drawn(8.5, 'elev_ft', ft)).toEqual([500, 2000, 4000])
+    expect(drawn(9.7, 'elev_ft', ft)).toEqual([500, 1000, 2000, 3000, 4000])
+    expect(drawn(10.3, 'elev_ft', ft)).toEqual([250, 500, 750, 1000, 2000, 3000, 4000])
+    expect(drawn(11, 'elev_ft', ft)).toEqual(ft)
+    const m = [50, 100, 150, 200, 250, 300, 500, 750, 1000]
+    expect(drawn(8.5, 'elev_m', m)).toEqual([100, 200, 500, 1000])
+    expect(drawn(11.5, 'elev_m', m)).toEqual([50, 100, 150, 200, 250, 500, 750, 1000])
+    expect(drawn(12, 'elev_m', m)).toEqual(m)
+  })
   it('survives the way through iOS', () => {
-    for (const e of [CONTOUR_LINE_WIDTH, CONTOUR_LABEL_TEXT]) expect(iosUnsafeCaseConditions(e as never)).toEqual([])
+    for (const e of [CONTOUR_LINE_WIDTH, CONTOUR_LINE_OPACITY, CONTOUR_LABEL_TEXT]) expect(iosUnsafeCaseConditions(e as never)).toEqual([])
   })
 })
 

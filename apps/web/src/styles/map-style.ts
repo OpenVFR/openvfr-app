@@ -20,7 +20,7 @@ import { TILES_BASE_URL } from '../utils/env'
 import { CIRCUIT_LAYER_IDS, HOLDING_ORBIT_LAYER, REPORTING_POINT_LAYER_IDS, LABEL_ANCHORS } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { archiveMaxzoom, versionedTileUrl } from '@open-vfr/shared/tileManifest'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
-import { CONTOUR_LABEL_FILTER, CONTOUR_LABEL_TEXT, CONTOUR_LINE_WIDTH } from '@open-vfr/shared/contourStyle'
+import { CONTOUR_LABEL_FILTER, CONTOUR_LABEL_TEXT, CONTOUR_LINE_OPACITY, CONTOUR_LINE_WIDTH } from '@open-vfr/shared/contourStyle'
 import { SUMMIT_LAYER_IDS } from '@open-vfr/shared/summitLayers'
 import { countryDatasetFile, countryArchiveFile, countryTerrainFile, type CountryDataset } from '@open-vfr/shared/countryData'
 import { BASEMAP_TOGGLE_LAYERS, basemapStack, basemapSourceId, hillshadeWaterCover, interleaveStacks, landuseSourceId } from './basemapStack'
@@ -1276,6 +1276,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         paint: {
           'line-color': 'rgba(120,80,35,0.85)',
           'line-width': CONTOUR_LINE_WIDTH,
+          'line-opacity': CONTOUR_LINE_OPACITY,
         },
       } as StyleSpecification['layers'][number])),
       ...basemapCountries.map((cc) => ({

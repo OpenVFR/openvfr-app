@@ -109,7 +109,7 @@ import { setDisplacedWaypoints, useDisplacedWaypoints } from '../utils/displaced
 import { LogManager } from '@maplibre/maplibre-react-native'
 import { createValueStore, useStoreValue, type ValueStore } from '../utils/valueStore'
 import { getNotamCoordinateFocus, subscribeNotamCoordinateFocus, clearNotamCoordinateFocus, type NotamCoordinateFocus } from '@open-vfr/shared/notamCoordinateFocus'
-import { CONTOUR_LABEL_FILTER, CONTOUR_LABEL_TEXT, CONTOUR_LINE_WIDTH } from '@open-vfr/shared/contourStyle'
+import { CONTOUR_LABEL_FILTER, CONTOUR_LABEL_TEXT, CONTOUR_LINE_OPACITY, CONTOUR_LINE_WIDTH } from '@open-vfr/shared/contourStyle'
 import { summitLayers } from '@open-vfr/shared/summitLayers'
 import { FLOWN_COLOR, FLOWN_GAP_COLOR } from '@open-vfr/shared/radarStyle'
 
@@ -2092,6 +2092,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             paint={{
               'line-color': 'rgba(120,80,35,0.85)',
               'line-width': CONTOUR_LINE_WIDTH as any,
+              'line-opacity': CONTOUR_LINE_OPACITY as any,
             }}
           />
           <Layer

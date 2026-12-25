@@ -140,8 +140,10 @@ reads sharp summits low, by up to several hundred feet. Not every summit
 is mapped, so do not read the map as "nothing higher here".
 
 **Contour lines** are drawn every 500 ft, and every 250 ft below 1,000 ft;
-each 1,000 ft line is thicker. A country whose contour file has not been
-renewed yet still has lines every 50 m, labelled in metres.
+each 1,000 ft line is thicker. Zoomed out only the coarse lines are there
+(every 2,000 ft in the mountains); the others come as you zoom in. A country
+whose contour file has not been renewed yet still has lines every 50 m,
+labelled in metres.
 
 ## Terrain colour
 
