@@ -44,8 +44,13 @@ test('terrain is expected only where it is published, and may stand without hill
   assert.equal(both.filter(f => f === 'se-mef.mef').length, 1)
 })
 
+test('summits are expected only where they are published, and come with the landmarks', () => {
+  assert.ok(!expectedTileFiles('at', new Set()).includes('at-summits.pmtiles'))
+  assert.ok(expectedTileFiles('at', new Set(['at-summits.pmtiles'])).includes('at-summits.pmtiles'))
+})
+
 test('the terrain jobs exist, for every country, and ask before they publish', () => {
-  for (const id of ['terrain', 'mef'] as const) {
+  for (const id of ['terrain', 'mef', 'contours'] as const) {
     assert.ok(isPipelineJob(id) && jobAppliesTo(id, 'no'))
     assert.match(id, /^[a-z][a-z0-9_]{0,31}$/) // pipeline_jobs.job CHECK
     assert.ok(PIPELINE_JOBS[id].confirm.length > 40)

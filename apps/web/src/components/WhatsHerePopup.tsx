@@ -5,6 +5,7 @@ import type { AirspaceFeature } from './AirspacePopup'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import css from './WhatsHerePopup.module.css'
 import { useUnits } from '../db/useSettings'
+import GroundLine from './GroundLine'
 import { airspaceLimitLabel } from '@open-vfr/shared/units'
 import { isClasslessControlled } from '@open-vfr/shared/airspaceColors'
 import { IconChevronDown, IconChevronRight, IconX } from '@tabler/icons-react'
@@ -116,6 +117,8 @@ export default function WhatsHerePopup({
         <span className={css.coords}>{dmmStr(lat, true)} {dmmStr(lng, false)}</span>
         <button className={css.close} onClick={onClose} aria-label="Close"><IconX size={14} aria-hidden="true" /></button>
       </div>
+
+      <GroundLine lat={lat} lng={lng} />
 
       {/* Point features */}
       {items.length > 0 && (

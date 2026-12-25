@@ -21,6 +21,7 @@ import { notamStatus } from '@open-vfr/shared/notamValidity'
 import { notamText } from '@open-vfr/shared/notamIcaoFormat'
 import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import NotamBody from './NotamBody'
+import { useGroundHere } from '../hooks/useGroundHere'
 import { NativeSheet } from './NativeSheet'
 import { RouteActionPill, type RouteActionData } from './RouteActionPill'
 import { PlaceSymbol, PLACE_ICON } from './PlaceSymbol'
@@ -107,6 +108,8 @@ export interface AirspaceSubject {
 
 interface Props {
   features: AirspaceFeatureProps[]
+  /** The tapped point of a plain airspace lookup: its ground height is shown. */
+  at?: { lat: number; lng: number } | null
   /** Tapped obstacle / landmark, shown above the layers. */
   subject?: AirspaceSubject | null
   /** The route action for the subject point (a pill in the header), built by the screen from the current route and flight state. */
@@ -397,8 +400,9 @@ function sortByLower(list: AirspaceFeatureProps[]) {
 }
 
 // ── main component ────────────────────────────────────────────────────────────
-export function AirspacePopup({ features, regionalNotams = [], subject = null, routeAction, onClose }: Props) {
+export function AirspacePopup({ features, regionalNotams = [], subject = null, at = null, routeAction, onClose }: Props) {
   const { settings } = useSettingsContext()
+  const here = useGroundHere(at, settings.units)
   const scaledTheme = useScaledTheme()
   const subjectRows = subject ? [...(subject.rows ?? []), ...obstacleFigureRows(subject.figures ?? {}, settings.units)] : []
   // Re-render every 30 s while open so the UTC clock and NOTAM validity
@@ -493,6 +497,12 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, r
                 <Text style={'plain' in r && r.plain ? styles.subjectValuePlain : styles.subjectValue}>{r.value}</Text>
               </View>
             ))}
+          </View>
+        )}
+        {at && (
+          <View style={[styles.subject, styles.ground]}>
+            <Text style={styles.groundTxt}>{here.ground ?? (here.loading ? 'Ground …' : 'Ground height not known')}</Text>
+            {here.around && <Text style={styles.subjectLabel}>{here.around}</Text>}
           </View>
         )}
         {subject && <Text style={styles.airspaceHere}>Airspace here</Text>}
@@ -683,6 +693,8 @@ function makeStyles(theme: ScaledTheme) {
     paddingHorizontal: theme.space4, paddingVertical: theme.space3,
     borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
   },
+  ground: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: theme.space3 },
+  groundTxt: { color: theme.textPrimary, fontSize: theme.textSm, fontWeight: '600' },
   airspaceHere: { color: theme.textSecondary, fontSize: theme.textXs + 1, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', paddingHorizontal: theme.space4, paddingTop: theme.space3, paddingBottom: theme.space1 },
   subjectIcon:  { fontSize: theme.scale(22), marginRight: theme.space3 },
   subjectIconImg: { width: theme.scale(32), height: theme.scale(32), marginRight: theme.space3 },

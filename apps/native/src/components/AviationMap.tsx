@@ -109,9 +109,11 @@ import { setDisplacedWaypoints, useDisplacedWaypoints } from '../utils/displaced
 import { LogManager } from '@maplibre/maplibre-react-native'
 import { createValueStore, useStoreValue, type ValueStore } from '../utils/valueStore'
 import { getNotamCoordinateFocus, subscribeNotamCoordinateFocus, clearNotamCoordinateFocus, type NotamCoordinateFocus } from '@open-vfr/shared/notamCoordinateFocus'
+import { CONTOUR_LABEL_FILTER, CONTOUR_LABEL_TEXT, CONTOUR_LINE_WIDTH } from '@open-vfr/shared/contourStyle'
+import { summitLayers } from '@open-vfr/shared/summitLayers'
 import { FLOWN_COLOR, FLOWN_GAP_COLOR } from '@open-vfr/shared/radarStyle'
 
-const DISPLAY_TILE_KINDS: readonly CountryDisplayTiles[] = ['obstacles', 'landmarks', 'aeroways', 'airspace']
+const DISPLAY_TILE_KINDS: readonly CountryDisplayTiles[] = ['obstacles', 'landmarks', 'aeroways', 'airspace', 'summits']
 
 /**
  * A country's display tiles of a dataset can be drawn now: stored on the device, or published and the tile host reached
@@ -195,6 +197,10 @@ export type AviationMapProps = {
    * i.e. plain default runway-threshold-label styling everywhere. */
   runwayWindHighlight?: { icao: string; ends: RunwayWindHighlightEnd[] } | null
   showLandmarks?:  boolean
+  /** Summits and mountain passes with their height. */
+  showSummits?:    boolean
+  /** Heights on the map in metres (the metric units). */
+  metricHeights?:  boolean
   showLanduse?:    boolean
   /** Basemap chart layers (BASEMAP_TOGGLE_LAYERS): overhead power lines, aerial cableways and lifts. Default on. */
   showPower?:      boolean
@@ -845,7 +851,7 @@ const DisplayTileLayers = React.memo(function DisplayTileLayers({ kind, countrie
     <>
       {archives.filter(a => countries.includes(a.cc) && a.pointTiles[kind]).map(({ cc, pointTiles }) => (
         <VectorSource key={`${kind}-tiles@${cc}|${pointTiles[kind]}`} id={`${kind}-tiles@${cc}`} url={pointTiles[kind]!} onPress={() => {}}
-          attribution={kind === 'landmarks' || kind === 'aeroways' ? '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors (ODbL)' : undefined}>
+          attribution={kind === 'landmarks' || kind === 'aeroways' || kind === 'summits' ? '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors (ODbL)' : undefined}>
           {layers.map(p => (
             <Layer key={p.id} {...p} id={`${p.id}@${cc}`} {...{ 'source-layer': kind } as any} beforeId={p.id}
               {...(extraFilter?.[cc] ? { filter: withFilter((p as { filter?: unknown }).filter, extraFilter[cc]) as any } : {})} />
@@ -1629,6 +1635,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   showContours,
   showHillshade,
   showLandmarks,
+  showSummits,
+  metricHeights,
   showLanduse,
   hiddenBaseLayers,
   showNavaids,
@@ -1741,6 +1749,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       paint: { 'text-color': lk.col, 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.5 },
     })),
   ] as unknown as LayerProps[], [showLandmarks, landmarkNamesTaken])
+  const summitMapLayers = React.useMemo(() => summitLayers({ distance: metricHeights ? 'km' : 'nm' }, !!showSummits) as unknown as LayerProps[], [showSummits, metricHeights])
   const obstacleLayers = React.useMemo((): LayerProps[] => [
     {
       id: 'obstacles-circle', type: 'symbol', minzoom: 9,
@@ -2082,8 +2091,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             layout={{ visibility: showContours ? 'visible' : 'none', 'line-join': 'round' }}
             paint={{
               'line-color': 'rgba(120,80,35,0.85)',
-              // Index contours (multiples of 250m) drawn wider than intermediate ones.
-              'line-width': ['case', ['==', ['%', ['round', ['get', 'elev_m']], 250], 0], 2.2, 1.1],
+              'line-width': CONTOUR_LINE_WIDTH as any,
             }}
           />
           <Layer
@@ -2093,11 +2101,11 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             source={`osm-contours@${cc}`}
             {...{'source-layer': 'contours'} as any}
             minzoom={10}
-            filter={['==', ['%', ['round', ['get', 'elev_m']], 250], 0] as any}
+            filter={CONTOUR_LABEL_FILTER as any}
             layout={{
               visibility: showContours ? 'visible' : 'none',
               'symbol-placement': 'line',
-              'text-field': ['concat', ['to-string', ['round', ['get', 'elev_m']]], 'm'] as any,
+              'text-field': CONTOUR_LABEL_TEXT as any,
               'text-font': ['Noto Sans Regular'],
               'text-size': 10,
             }}
@@ -2109,6 +2117,12 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
           />
         </VectorSource>
         ))}
+
+        {/* ── Summits and passes ── only from tiles; the empty source holds the layers the tile ones are placed below. */}
+        <GeoJSONSource id="summits" data={EMPTY_FC}>
+          {summitMapLayers.map(p => <Layer key={p.id} {...p} />)}
+        </GeoJSONSource>
+        <DisplayTileLayers kind="summits" countries={pointTileCountries} archives={archives} layers={summitMapLayers} />
 
         {/* A georeferenced official chart (experimental): below the airspace so aviation data stays readable on top. */}
         <ChartOverlayLayer />
@@ -2523,6 +2537,8 @@ export const AviationMap = React.memo(function AviationMap({
   showRunways    = true,
   runwayWindHighlight = null,
   showLandmarks  = false,
+  showSummits    = false,
+  metricHeights  = false,
   showLanduse    = true,
   showPower      = true,
   showAerialways = true,
@@ -4371,6 +4387,8 @@ export const AviationMap = React.memo(function AviationMap({
           showContours={showContours}
           showHillshade={showHillshade}
           showLandmarks={showLandmarks}
+          showSummits={showSummits}
+          metricHeights={metricHeights}
           showLanduse={showLanduse}
           hiddenBaseLayers={hiddenBaseLayers}
           showNavaids={showNavaids}

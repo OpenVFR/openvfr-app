@@ -8,7 +8,7 @@
  * Read-only except for queueing a run; the pipeline itself does the work.
  */
 import { TILE_FETCH_HEADERS } from './tileFetch.js'
-import { countryArchiveFile, countryCuratedFiles, countryDatasetFile, countryMefFile, type CountryArchive } from '@open-vfr/shared/countryData'
+import { countryArchiveFile, countryCuratedFiles, countryDatasetFile, countryDisplayTilesFile, countryMefFile, type CountryArchive } from '@open-vfr/shared/countryData'
 import { ARCHIVE_TWIN_PREFIX, getCachedTileManifest, terrainArchiveName } from '@open-vfr/shared/tileManifest'
 import { pool } from './db.js'
 import { tileManifestReady } from './tileManifestSync.js'
@@ -45,6 +45,9 @@ export const PIPELINE_JOBS = {
   // Highest terrain per cell, for the MSA. Read by every released app.
   mef:          { label: 'MSA grid (highest terrain)', when: 'ready',
     confirm: 'This publishes to all users. The new grid reaches all pilots at once and changes minimum safe altitudes. A grid that is lower than the published one is refused.' },
+  // Elevation lines in feet. The archive ends at zoom 11, which only apps that read its depth from the manifest can draw beyond.
+  contours:     { label: 'Contour lines', when: 'ready',
+    confirm: 'This publishes to all users. The lines are in feet from now on. App versions that expect the old files (every 50 m, to zoom 12) show no contour lines when zoomed in and no labels: publish only when those versions are retired.' },
   build:        { label: 'Full build',                when: 'pending' },
 } as const satisfies Record<string, { label: string; when: 'ready' | 'pending'; countries?: readonly string[]; confirm?: string }>
 
@@ -62,7 +65,7 @@ export function isPipelineJob(v: unknown): v is PipelineJob {
 
 /**
  * Every per-country dataset: its data_loads name, file, and the job that
- * refreshes it (null = only produced by a full build: contours). The `airspace` file is also changed by
+ * refreshes it (null = only produced by a full build). The `airspace` file is also changed by
  * `sup_airspace` (AIP supplement areas added after each OFMX build); `job` names the one that builds it.
  */
 const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | null; archive?: CountryArchive }[] = [
@@ -83,7 +86,9 @@ const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | n
   { id: 'hillshade',         file: cc => countryArchiveFile(cc, 'hillshade'),        job: 'hillshade', archive: 'hillshade' },
   { id: 'terrain',           file: terrainArchiveName,                               job: 'terrain' },
   { id: 'mef',               file: countryMefFile,                                   job: 'mef' },
-  { id: 'contours',          file: cc => countryArchiveFile(cc, 'contours'),         job: null, archive: 'contours' },
+  { id: 'contours',          file: cc => countryArchiveFile(cc, 'contours'),         job: 'contours', archive: 'contours' },
+  // Map labels made with the landmarks from the same extract.
+  { id: 'summits',           file: cc => countryDisplayTilesFile(cc, 'summits'),     job: 'landmarks' },
 ]
 
 // Where the apps download tiles from (manifest.json + per-country files).
@@ -215,7 +220,7 @@ export function expectedTileFiles(cc: string, listed: ReadonlySet<string>): stri
   // Terrain is published per country on purpose, and one day replaces hillshade: each is expected where it is listed, and
   // hillshade as long as there is no terrain.
   const terrain = terrainArchiveName(cc)
-  const notPublishedYet = (d: { id: string }) => d.id === 'terrain' && !listed.has(terrain)
+  const notPublishedYet = (d: { id: string; file: (cc: string) => string }) => (d.id === 'terrain' || d.id === 'summits') && !listed.has(d.file(cc))
   const replacedByTerrain = (d: { id: string }) => d.id === 'hillshade' && listed.has(terrain) && !listed.has(countryArchiveFile(cc, 'hillshade'))
   const out = DATASETS.filter(d => !notPublishedYet(d) && !replacedByTerrain(d)).map(d => d.file(cc))
   for (const d of DATASETS) {

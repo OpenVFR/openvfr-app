@@ -117,6 +117,7 @@
 .groupAerodromes { --group-color: #1a56db; } /* blue    — airports */
 .groupRunways    { --group-color: #64748b; } /* slate   — runways / taxiways */
 .groupObstacles  { --group-color: #f59f00; } /* amber   — wind turbines / towers */
+.groupSummits    { --group-color: #5b3a1e; } /* dark brown — summits and passes */
 .groupLandmarks  { --group-color: #8b5e3c; } /* brown   — OSM ground landmarks */
 .groupTerrain      { --group-color: #5a9e6f; } /* muted green — farmland/wetland fills */
 .groupHillshade    { --group-color: #8d7b5e; } /* warm taupe — relief shading (missing class caused this row to render with no swatch color, looking disabled) */

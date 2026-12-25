@@ -147,6 +147,8 @@ function buildAssets(c: () => string): OfflineAsset[] {
     get fileName() { return countryDisplayTilesFile(c(), 'obstacles') } },
   { key: 'landmarksTiles', label: 'Landmarks (map tiles)', required: false, bundledWith: 'landmarks',
     get fileName() { return countryDisplayTilesFile(c(), 'landmarks') } },
+  { key: 'summitsTiles', label: 'Summits & passes (map tiles)', required: false, bundledWith: 'landmarks',
+    get fileName() { return countryDisplayTilesFile(c(), 'summits') } },
   { key: 'aerowaysTiles', label: 'Taxiways (map tiles)', required: false, bundledWith: 'aeroways',
     get fileName() { return countryDisplayTilesFile(c(), 'aeroways') } },
   // Circuits, noise-sensitive areas, holdings and club-map features: drawn by the aerodrome details layer. Always downloaded

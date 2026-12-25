@@ -3,6 +3,7 @@ import { subjectVsLayer } from '@open-vfr/shared/subjectVsLayer'
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
 import { scrollIntoContainer } from '../utils/scrollIntoContainer'
+import GroundLine from './GroundLine'
 import css from './AirspacePopup.module.css'
 import { AIRSPACE_COLORS as AC, DRONE_RULE_TYPE, GLIDING_SECTOR_TYPE, isClasslessControlled, isControlledLayerClass, airspaceBadgeColors, airspaceOutlineColor, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import { fmtNotamDate, type NotamItem } from '@open-vfr/shared/fetchNotam'
@@ -328,6 +329,8 @@ export interface AirspaceSubject {
 
 interface Props {
   features: AirspaceFeature[]
+  /** The tapped point of a plain airspace lookup: its ground height is shown. */
+  at?: { lat: number; lng: number }
   /** Tapped obstacle / landmark, shown above the layers. */
   subject?: AirspaceSubject | null
   /** The route action for a tapped point (start / add / Direct to), in the header like the plain point popup. */
@@ -368,7 +371,7 @@ const VALIDITY_CLASS = {
 
 const NO_NOTAM_HITS: RegionalNotamHit[] = []
 
-export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS, subject = null, focusKey, routeAction, onClose }: Props) {
+export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS, subject = null, at, focusKey, routeAction, onClose }: Props) {
   const [units] = useUnits()
   const holdRows = useHoldingRows(subject?.holding)
   const subjectRows = subject ? [...(subject.rows ?? []), ...holdRows, ...obstacleFigureRows(subject.figures ?? {}, units)] : []
@@ -485,6 +488,8 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
         {routeAction && <span className={css.routeAction}><RouteActionButton {...routeAction} /></span>}
         <button className={css.close} onClick={onClose} aria-label="Close"><IconX size={14} aria-hidden="true" /></button>
       </div>
+
+      {at && <GroundLine lat={at.lat} lng={at.lng} />}
 
       {subject && (subjectRows.length > 0 || subject.source) && (
         <div className={css.subject}>

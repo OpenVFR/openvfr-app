@@ -20,6 +20,8 @@ import { TILES_BASE_URL } from '../utils/env'
 import { CIRCUIT_LAYER_IDS, HOLDING_ORBIT_LAYER, REPORTING_POINT_LAYER_IDS, LABEL_ANCHORS } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { archiveMaxzoom, versionedTileUrl } from '@open-vfr/shared/tileManifest'
 import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
+import { CONTOUR_LABEL_FILTER, CONTOUR_LABEL_TEXT, CONTOUR_LINE_WIDTH } from '@open-vfr/shared/contourStyle'
+import { SUMMIT_LAYER_IDS } from '@open-vfr/shared/summitLayers'
 import { countryDatasetFile, countryArchiveFile, countryTerrainFile, type CountryDataset } from '@open-vfr/shared/countryData'
 import { BASEMAP_TOGGLE_LAYERS, basemapStack, basemapSourceId, hillshadeWaterCover, interleaveStacks, landuseSourceId } from './basemapStack'
 
@@ -637,6 +639,16 @@ export const LAYER_GROUPS: LayerGroup[] = [
     label: 'Landmarks',
     cssClass: 'groupLandmarks',
     layerIds: ['landmarks-icon', 'landmarks-label'],
+    defaultOn: true,
+    section: 'Navigation',
+  },
+  {
+    id: 'summits',
+    // Summits and mountain passes with their height (OpenStreetMap), one archive per country added at runtime
+    // (utils/summitTiles). In the Navigation section: also useful on the satellite image, which hides the Terrain ones.
+    label: 'Summits & passes',
+    cssClass: 'groupSummits',
+    layerIds: [...SUMMIT_LAYER_IDS],
     defaultOn: true,
     section: 'Navigation',
   },
@@ -1263,8 +1275,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         layout: { visibility: 'none', 'line-join': 'round' },
         paint: {
           'line-color': 'rgba(120,80,35,0.85)',
-          // Index contours (multiples of 250m) drawn wider than intermediate ones.
-          'line-width': ['case', ['==', ['%', ['round', ['get', 'elev_m']], 250], 0], 2.2, 1.1],
+          'line-width': CONTOUR_LINE_WIDTH,
         },
       } as StyleSpecification['layers'][number])),
       ...basemapCountries.map((cc) => ({
@@ -1273,12 +1284,11 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         source: `osm-contours@${cc}`,
         'source-layer': 'contours',
         minzoom: 10,
-        // Only label index contours (every 250m) to avoid clutter.
-        filter: ['==', ['%', ['round', ['get', 'elev_m']], 250], 0],
+        filter: CONTOUR_LABEL_FILTER,
         layout: {
           visibility: 'none',
           'symbol-placement': 'line',
-          'text-field': ['concat', ['to-string', ['round', ['get', 'elev_m']]], 'm'],
+          'text-field': CONTOUR_LABEL_TEXT,
           'text-font': ['Noto Sans Regular'],
           'text-size': 10,
         },
@@ -1287,7 +1297,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           'text-halo-color': 'rgba(255,255,255,0.8)',
           'text-halo-width': 1,
         },
-      } as StyleSpecification['layers'][number])),
+      } as unknown as StyleSpecification['layers'][number])),
       
       // ── Layers 2-5: controlled airspace (CTR, TMA/CTA) and RMZ/ATZ/TMZ zones ──
       // Separate layer sets per kind so each has its own toggle

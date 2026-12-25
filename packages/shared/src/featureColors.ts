@@ -99,6 +99,13 @@ export const CLOUD_COLORS = {
   cb:          'rgba(239,68,68,0.95)',    // red — cumulonimbus
 } as const
 
+/** Summits and mountain passes on the map. */
+export const SUMMIT_COLORS = {
+  mark: 'rgba(91, 58, 30, 1)',
+  text: 'rgba(74, 47, 23, 1)',
+  halo: 'rgba(255, 255, 255, 0.9)',
+} as const
+
 /** Other aircraft in the 3D view: symbol and name tag. */
 export const TRAFFIC_3D_COLOR = 'rgba(34, 211, 238, 1)'   // cyan
 

@@ -319,6 +319,10 @@ of the names. Zooms up to 10 are smoothed and only for relief shading; the deepe
 past the border, and is what every height lookup reads. WebP tiles are decoded by `webpLossless.ts`, plain TypeScript
 because Hermes has neither an image API nor WebAssembly (same speed as the PNG path). Map sources take an archive's depth
 from the manifest (`archiveMaxzoom`), so contours can be published at another depth.
+Contour style: `contourStyle.ts` (reads `elev_ft`, else the older `elev_m`). Summits and passes: `summitLayers.ts` over
+`<cc>-summits.pmtiles`, on the web added per country in view (`utils/summitTiles.ts`), on native a display tile kind. Which
+summit shows from which zoom, and the label texts, are decided when the archive is made. The 3D view hides them and has its
+own peaks. Ground height at a tap: `groundHere.ts`.
 
 Terrain gaps (both apps, `@open-vfr/shared/virtualRadarCalc`): a route sample with no elevation (the elevation API's
 `null`, a DEM without the tile) is unknown ground, never 0 ft. `fetchTerrainProfile` marks it `noData` with the higher

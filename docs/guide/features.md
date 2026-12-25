@@ -11,8 +11,8 @@ see [Web app and native app](./platforms.md).
 ## Map
 - Basemap: vector, satellite (planning only). [Map and layers](./map-and-layers.md)
 - Airspace by class, with a ceiling slider. [Map and layers](./map-and-layers.md)
-- Aerodromes, runways, navaids, reporting points, VFR waypoints, obstacles, landmarks, your places.
-- Terrain: land use, hillshade, contour lines, terrain colour.
+- Aerodromes, runways, navaids, reporting points, VFR waypoints, obstacles, landmarks, summits and mountain passes, your places.
+- Terrain: land use, hillshade, contour lines in feet, terrain colour, ground height where you tap.
 - Wind arrows. Air traffic. [Air traffic](./air-traffic.md)
 - 3D view (web): terrain, airspace volumes, your route at its levels, obstacles, buildings, peaks and traffic; route preview and an in-flight follow camera. [3D view](./3d-view.md)
 - Search by name, coordinate or bearing and distance, and open links that point at an aerodrome or position.

@@ -90,6 +90,7 @@ import {
   onServedCountriesChange, setSafetyCountries, getSafetyCountries, getActiveCountries, onSafetyCountriesChange,
 } from '@open-vfr/shared/countryData'
 import { baseLayerId, idsWithClones, syncPointTiles, withTileClones, POINT_TILE_SOURCES } from '../utils/pointTiles'
+import { setSummitUnits, syncSummits } from '../utils/summitTiles'
 import { scopeSets, countriesNearView } from '@open-vfr/shared/countryScope'
 import { holdCells, trafficCells } from '@open-vfr/shared/trafficCells'
 import { useActiveCountries } from '../utils/countryData'
@@ -480,7 +481,7 @@ const DRAG_ROUTE_FILL = 'rgba(34,211,238,0.18)'
 // Popup state — discriminated union covering every interactive feature type.
 type ActivePopup =
   | { kind: 'aerodrome'; props: AerodromeFeatureProps; lng: number; lat: number; x: number; y: number }
-  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string; subject?: AirspaceSubject | null; routeWp?: RouteWaypoint; x: number; y: number }
+  | { kind: 'airspace';  features: AirspaceFeature[]; regionalNotams?: RegionalNotamHit[]; focusKey?: string; subject?: AirspaceSubject | null; at?: { lat: number; lng: number }; routeWp?: RouteWaypoint; x: number; y: number }
   | { kind: 'point';     feature: PointFeature;        routeWp?: RouteWaypoint; x: number; y: number }
   | { kind: 'whatshere'; items: WhatsHereItem[]; airspaceFeatures: AirspaceFeature[]; lng: number; lat: number; x: number; y: number }
 
@@ -4013,6 +4014,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           features: withNotams,
           regionalNotams: regionalNotamHits,
           focusKey: pickClickedAirspaceRow(map, e.point, withNotams, regionalNotamHits),
+          at: { lat: e.lngLat.lat, lng: e.lngLat.lng },
           x: e.point.x,
           y: e.point.y,
         })
@@ -4295,6 +4297,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
     map.jumpTo({ center: [homeAirfield.lng, homeAirfield.lat], zoom: 11 })
   }, [homeAirfield, mapReady, routeUndo.loaded, routeWaypoints.length])
 
+  // Read when a country's summits are added to the map (utils/summitTiles).
+  const summitsRef = useRef({ units, on: true })
+  summitsRef.current = { units, on: (visibility['summits'] ?? true) && !view3d }
+  useEffect(() => {
+    if (mapRef.current && mapReady) setSummitUnits(mapRef.current, units)
+  }, [units, mapReady])
+
   // Sync visibility toggles → MapLibre
   // basemapMode is also a dependency: terrain is hidden in satellite mode.
   useEffect(() => {
@@ -4309,7 +4318,9 @@ export default function MapView({ auth }: { auth: AuthState }) {
         // over it. Terrain colour is gated the same way in its own effect.
         const on =
           (visibility[group.id] ?? group.defaultOn) &&
-          !(satelliteShown && group.section === 'Terrain')
+          !(satelliteShown && group.section === 'Terrain') &&
+          // the 3D view has its own summits, standing on the terrain
+          !(view3d && group.id === 'summits')
         // a base id also covers its per-country copies (`landuse-fill@se`, see basemapStack.ts)
         const styleLayers = map.getStyle()?.layers ?? []
         group.layerIds.flatMap((id) => layersWithBaseId(styleLayers, id)).forEach((layerId) => {
@@ -4355,7 +4366,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // ready, with no dependency on any toggle actually changing.
     apply()
     if (!map.isStyleLoaded()) map.once('styledata', apply)
-  }, [visibility, satelliteShown, mapReady])
+  }, [visibility, satelliteShown, view3d, mapReady])
 
   // Switch between vector (Protomaps) and satellite (ESRI) basemap.
   // Uses MapLibre runtime API — no full style reload, all aviation layers preserved.
@@ -4706,6 +4717,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           })
       }
       try { syncPointTiles(map, getActiveCountries(), safety) } catch (err) { console.warn('[MapView] display tiles not synced:', err) }
+      try { syncSummits(map, getActiveCountries(), summitsRef.current.units, summitsRef.current.on) } catch (err) { console.warn('[MapView] summits not added:', err) }
     }
     // The scope sets safety, then active: one pan across a border notified twice. Coalesced into one run.
     let queued = false
@@ -5258,7 +5270,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     if (activePopup.kind === 'aerodrome')
       return { kind: 'aerodrome' as const, props: activePopup.props, lng: activePopup.lng, lat: activePopup.lat }
     if (activePopup.kind === 'airspace')
-      return { kind: 'airspace' as const, features: activePopup.features, regionalNotams: activePopup.regionalNotams, focusKey: activePopup.focusKey, subject: activePopup.subject, routeWp: activePopup.routeWp }
+      return { kind: 'airspace' as const, features: activePopup.features, regionalNotams: activePopup.regionalNotams, focusKey: activePopup.focusKey, subject: activePopup.subject, at: activePopup.at, routeWp: activePopup.routeWp }
     if (activePopup.kind === 'point')
       return { kind: 'point' as const, feature: activePopup.feature, routeWp: activePopup.routeWp }
     if (activePopup.kind === 'whatshere')

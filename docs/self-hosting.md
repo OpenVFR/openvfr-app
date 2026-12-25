@@ -46,7 +46,8 @@ native reads the same files over HTTP from wherever you serve them (see
 | `se-landuse.pmtiles` | PMTiles | Landuse polygons (farmland/residential/etc.), tiled |
 | `se-terrain.pmtiles` | PMTiles (raster-dem, Terrarium encoding, 256 px lossless WebP or PNG) | Relief shading (z0-10, may be smoothed) and ground elevation (the deepest zoom, which must hold real, unsmoothed heights: use z11) |
 | `se-hillshade.pmtiles` | PMTiles (raster-dem, Terrarium encoding, PNG) | The older form of the same, used when `manifest.json` lists no `se-terrain.pmtiles` |
-| `se-contours.pmtiles` | PMTiles (vector) | Elevation isolines |
+| `se-contours.pmtiles` | PMTiles (vector) | Elevation isolines (source layer `contours`): `elev_ft`, or `elev_m` for an archive in metres |
+| `se-summits.pmtiles` | PMTiles (vector), optional | Summits and mountain passes (source layer `summits`, z8-12), already thinned: the feature's first zoom is where it shows. `kind` (`peak`, `pass`), `ft` / `m` (height as text, "≈ " in front when approximate), `tf` / `tm` (name and height on two lines), `sort` (smaller = more important) |
 | `se-obstacles.pmtiles`, `se-landmarks.pmtiles`, `se-aeroways.pmtiles` | PMTiles (vector), optional | The same three datasets tiled for display (source layers `obstacles` z8-12, `landmarks` z10-12, `aeroways` z12-14, every feature kept). The native app draws these for countries in view that are not on the route, under the own position or home; without them it draws only the GeoJSON of those countries |
 | `se-airspace.pmtiles` | PMTiles (vector), optional | The country's airspace tiled for display (source layer `airspace`, z4-10, tile buffer 64, every feature kept). Holds ALL of the country's own airspace; an airspace that another country's file also has (same identity, limits and geometry) carries `also_<cc>: 1` for each such country, so the app draws it once. The native app draws airspace from these; without one it draws that country's GeoJSON |
 | `se-mef.mef` | Binary grid, optional | Highest terrain per cell (format in `packages/shared/src/mefGrid.ts`), for the offline minimum safe altitude and for terrain the elevation API could not give. Header flag `SEA_MASKED` (bit 0) says its no-data cells are open sea; grids built before that flag existed lack it, so the apps treat their no-data cells as unknown terrain (sea crossings show terrain gaps) until you rebuild them with the current pipeline (`--force`). Release the rebuilt grids together with app versions that read the flag |
@@ -150,7 +151,7 @@ The general shape of a data-prep pipeline for each dataset type:
 5. **Terrain**: download Copernicus GLO-30 DEM tiles for your region, mosaic,
    then either encode as Terrarium-RGB raster-dem PMTiles (terrain)
    or extract vector isolines with `gdal_contour` and tile with tippecanoe
-   (contours, source-layer `contours`, `elev_m` property).
+   (contours, source-layer `contours`, `elev_ft` property, integer feet).
 5b. **Display tiles and search index** (optional): tile obstacles, landmarks, taxiways and airspace (with the `also_<cc>`
    flags, see the table) with tippecanoe without
    dropping anything (`-r1 --no-feature-limit --no-tile-size-limit`, zooms as in the table above), and write

@@ -202,6 +202,7 @@ import { Location } from 'expo-location/next'
 import * as Crypto from 'expo-crypto'
 import { cautiousGroundFt } from '@open-vfr/shared/mefGrid'
 import { useMefGrids } from '../hooks/useMefGrids'
+import { useGroundHere } from '../hooks/useGroundHere'
 import { GaugesBar }         from '../components/GaugesBar'
 import { distanceAlongRouteNm, routeLengthNm, coordinateAlongRouteNm, routeCrossTrackNm } from '@open-vfr/shared/virtualRadarCalc'
 import { aircraft as aircraftDb, flightLogs as flightLogsDb, routes as routeDb } from '../db'
@@ -1082,6 +1083,8 @@ function MapScreenForCountry() {
   const [regionalNotamHits, setRegionalNotamHits]  = useState<RegionalNotamHit[]>([])
   const [featureInfo,       setFeatureInfo]        = useState<FeatureInfo | null>(null)
   const [airspaceSubject,   setAirspaceSubject]    = useState<AirspaceSubject | null>(null)
+  // The tapped point of a plain airspace lookup (an object's sheet has the object's own elevation).
+  const [airspaceAt,        setAirspaceAt]         = useState<{ lat: number; lng: number } | null>(null)
 
   // GPS itself is auto-started on mount (see effect below) — position
   // tracking starts automatically as soon as permission is granted, with
@@ -1287,6 +1290,7 @@ function MapScreenForCountry() {
   // says what was saved, with Rename. Declared here: the tap handlers below
   // close it.
   const [longPressMenu, setLongPressMenu] = useState<{ lat: number; lng: number; x: number; y: number; saved?: { id: string; name: string }; saveFailed?: boolean } | null>(null)
+  const spotGround = useGroundHere(longPressMenu && !longPressMenu.saved ? longPressMenu : null, settings.units)
   // An obstacle or landmark opens together with the airspace around and above it (one sheet: the object on top, the layers
   // below, each marked against the obstacle's top when that is known). With no airspace there it is the plain feature sheet.
   // The newest tap: a slower lookup of an earlier tap must not replace the sheet of a later one.
@@ -1308,6 +1312,7 @@ function MapScreenForCountry() {
       rows: info.rows,
       routeWp: info.canAddToRoute && info.lngLat ? { lng: info.lngLat[0], lat: info.lngLat[1], name: info.routeName ?? info.name } : undefined,
     })
+    setAirspaceAt(null)
     setAirspaceFeatures(airspaces)
     setRegionalNotamHits(notamHits)
   }, [])
@@ -1518,6 +1523,7 @@ function MapScreenForCountry() {
     const allNotamHits = [...notamHits, ...matchedHits]
     if (airspaces.length > 0 || allNotamHits.length > 0) {
       setAirspaceSubject(null)
+      setAirspaceAt({ lat: tapLat, lng: tapLng })
       setAirspaceFeatures(airspaces)
       setRegionalNotamHits(allNotamHits)
     }
@@ -2304,6 +2310,8 @@ function MapScreenForCountry() {
           showRunways={layers.runways}
           runwayWindHighlight={runwayWindHighlight}
           showLandmarks={layers.landmarks}
+          showSummits={layers.summits}
+          metricHeights={settings.units.distance === 'km'}
           // Terrain layers are never drawn over satellite imagery (see
           // MapDisplaySheet's Terrain section).
           showLanduse={layers.landuse && !layers.satellite}
@@ -2437,7 +2445,7 @@ function MapScreenForCountry() {
         ) : (
           <MapPopover
             x={longPressMenu.x} y={longPressMenu.y}
-            text={longPressMenu.saveFailed ? 'Could not save. Try again.' : undefined}
+            text={longPressMenu.saveFailed ? 'Could not save. Try again.' : [spotGround.ground ?? (spotGround.loading ? 'Ground …' : null), spotGround.around].filter(Boolean).join('\n') || undefined}
             actions={[
               { key: 'save', icon: 'bookmark', label: 'Save', accessibilityLabel: 'Save this spot as a place', onPress: handleQuickSavePlace },
               // Ground: this exact point goes on the end of the route (taps
@@ -2984,8 +2992,9 @@ function MapScreenForCountry() {
         features={airspaceFeatures}
         regionalNotams={regionalNotamHits}
         subject={airspaceSubject}
+        at={airspaceAt}
         routeAction={airspaceSubject?.routeWp ? routeActionFor(airspaceSubject.routeWp, true) : undefined}
-        onClose={() => { setAirspaceFeatures([]); setRegionalNotamHits([]); setAirspaceSubject(null) }}
+        onClose={() => { setAirspaceFeatures([]); setRegionalNotamHits([]); setAirspaceSubject(null); setAirspaceAt(null) }}
       />
       <FeaturePopup
         feature={featureInfo}

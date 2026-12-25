@@ -21,7 +21,7 @@ The map combines a basemap with aviation layers. Open the layer panel (the
 |---|---|
 | Airspace | CTR, TMA / CTA, RMZ / ATZ / TMZ, Restricted / danger / TRA / TSA, Parachute drop zones, Glider areas / sectors, Model flying areas, Nature reserves, Low-flying areas, Regional NOTAMs |
 | Aerodromes | Aerodromes, Runways & taxiways, Traffic circuits |
-| Navigation | VOR, NDB, Mandatory reporting points, VFR reporting points, Holding points, Obstacles, Landmarks, Places (web) |
+| Navigation | VOR, NDB, Mandatory reporting points, VFR reporting points, Holding points, Obstacles, Landmarks, Summits & passes, Places (web) |
 | Terrain | Land use, Power lines, Cableways & lifts, Hillshade, Contour lines, Terrain colour |
 | Live | Air traffic, Wind arrows |
 
@@ -126,6 +126,23 @@ On native the same switches are in the **Map display** sheet:
   active right now is outlined in amber on the map (areas listed for months,
   and the standing ones, are not).
 
+## Summits, passes and contour lines
+
+**Summits & passes** shows summits (a brown dot) and mountain passes (the
+chart sign `)(`) with their height in feet, or in metres with the metric
+units. Zoomed out only the highest summits are there and only their
+heights; names and lower ones come as you zoom in. A summit appears only
+once no higher one is close to it on the screen.
+
+The heights are the surveyed ones from OpenStreetMap. **≈** marks a height
+taken from the elevation model because the map data has none: the model
+reads sharp summits low, by up to several hundred feet. Not every summit
+is mapped, so do not read the map as "nothing higher here".
+
+**Contour lines** are drawn every 500 ft, and every 250 ft below 1,000 ft;
+each 1,000 ft line is thicker. A country whose contour file has not been
+renewed yet still has lines every 50 m, labelled in metres.
+
 ## Terrain colour
 
 An experimental overlay that colours the terrain by how far it is below a
@@ -142,14 +159,20 @@ your GPS altitude. Use it as a hint, not as a clearance tool.
   [Aerodromes and briefing](./aerodromes-and-briefing.md).
 - **Navaids, waypoints, obstacles, landmarks, your places:** a card with
   its details and a button to add it to the route.
-- **Airspace:** the limits and class.
+- **Airspace:** the limits and class, and above them the height of the
+  ground where you tapped.
 - **Air traffic:** callsign, altitude (and height relative to you when
   you have a GPS fix), speed, track, vertical rate, category and the data
   source. The details are a snapshot taken at the tap; they do not update
   while the card is open.
 - **Anywhere else:** on the web app the **What's here** popup lists
   everything under the point; on native a small popover offers to save the
-  spot as a place, fly direct to it, or start or extend a route there.
+  spot as a place, fly direct to it, or start or extend a route there. Both
+  show the height of the ground at that point.
+
+The ground height comes with the **highest terrain within 1 NM** where
+that is clearly higher and the country's minimum-altitude grid is loaded
+(your route, position and home).
 
 ## Search
 

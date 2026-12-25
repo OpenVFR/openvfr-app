@@ -21,7 +21,7 @@ import { type TrafficVertFilter } from '../hooks/useSettings'
 import { useUnavailableAirspaceLayers } from '../hooks/useUnavailableAirspaceLayers'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { AIRSPACE_COLORS as AC } from '@open-vfr/shared/airspaceColors'
-import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS } from '@open-vfr/shared/featureColors'
+import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, SUMMIT_COLORS } from '@open-vfr/shared/featureColors'
 import { DETAIL_KIND_COLOR } from '@open-vfr/shared/aerodromeDetails'
 
 // ---------------------------------------------------------------------------
@@ -58,6 +58,8 @@ export type LayerState = {
   satellite:  boolean
   // VFR landmarks
   landmarks:  boolean
+  // Summits and mountain passes with their height -- web's 'summits' group. On by default.
+  summits:    boolean
   // OSM landuse fills (farmland/residential/wetland/etc.), self-hosted
   // PMTiles -- matches web's 'terrain' (landuse) LAYER_GROUP. On by default,
   // same as web.
@@ -102,6 +104,7 @@ export const LAYER_DEFAULTS: LayerState = {
   notamCircles: true,
   satellite:  false,
   landmarks:  true,
+  summits:    true,
   landuse: true,
   power: true,
   aerialways: true,
@@ -146,6 +149,7 @@ const POINTS_GROUPS: Group[] = [
   { key: 'holdings',   label: 'Holding points', color: WAYPOINT_COLORS.mrp  },
   { key: 'obstacles',  label: 'Obstacles',  color: OBSTACLE_COLORS.tower    },
   { key: 'landmarks',  label: 'Landmarks',  color: '#455a64'                },
+  { key: 'summits',    label: 'Summits & passes', color: SUMMIT_COLORS.mark },
 ]
 
 const TRAFFIC_GROUPS: Group[] = [

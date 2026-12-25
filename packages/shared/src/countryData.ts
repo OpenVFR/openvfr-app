@@ -81,12 +81,12 @@ export function countryTerrainFile(country: string): string {
 export type CountryPointTiles = 'obstacles' | 'landmarks' | 'aeroways'
 
 /**
- * Every per-country display archive of a dataset (source layer = kind): the heavy point/line datasets above and the
- * airspace (z4-10). Each country's airspace archive holds ALL of its own airspace; one several countries publish is in
+ * Every per-country display archive of a dataset (source layer = kind): the heavy point/line datasets above, summits and
+ * passes (no GeoJSON twin, ./summitLayers) and the airspace (z4-10). Each country's airspace archive holds ALL of its own airspace; one several countries publish is in
  * each of their archives, flagged `also_<cc>` for the others, and the apps draw it from one shown archive only
  * (./airspaceTileDedupe). The GeoJSON files stay for alerts, profile and taps.
  */
-export type CountryDisplayTiles = CountryPointTiles | 'airspace'
+export type CountryDisplayTiles = CountryPointTiles | 'airspace' | 'summits'
 
 /** File name of one country's display tiles of a dataset, e.g. ('de', 'obstacles') -> 'de-obstacles.pmtiles'. */
 export function countryDisplayTilesFile(country: string, kind: CountryDisplayTiles): string {
