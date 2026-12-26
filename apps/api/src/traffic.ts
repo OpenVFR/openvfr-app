@@ -323,12 +323,12 @@ function broadcast(batch: TrafficBatch): void {
 //   - web: an open SSE connection (tracked via _clients.size)
 //   - native: a `/api/traffic/latest` request within the last IDLE_TIMEOUT_MS
 //     (native has no persistent connection — it's a plain polling GET every
-//     ~70 s — so a recent request is treated as a live consumer heartbeat)
+//     20 s, 70 s in older versions — so a recent request is treated as a live consumer heartbeat)
 //
 // touchActivity() must be called from both registerClient() and the
 // `/api/traffic/latest` route handler.
 
-const IDLE_TIMEOUT_MS = 90_000  // slightly above native's 70 s poll interval
+const IDLE_TIMEOUT_MS = 90_000  // above native's poll interval (20 s; 70 s in older app versions and while retrying)
 
 let _lastActivityAt = 0
 

@@ -15,7 +15,8 @@ aircraft that broadcast their position, not a complete list: aircraft
 without a transponder or ADS-B out, and aircraft out of reception range, do
 not appear.
 
-The server updates about once a minute. Your device moves each aircraft
+Transponder positions update about once a minute, glider network positions
+more often. Your device moves each aircraft
 forward from its last speed, track and vertical rate in between, so the
 symbols move smoothly. An aircraft not seen for a while is removed.
 
@@ -33,7 +34,8 @@ traffic far above or below you, from ±1,000 to ±10,000 ft in 500 ft steps
 (default ±5,000 ft), or All.
 
 The filter works in flying mode, relative to your altitude. When you are not
-flying, all traffic is shown, so you can use the map like a flight radar. On
+flying, traffic at every altitude is shown, so you can use the map like a
+flight radar: zoom in on an area to load the traffic there. On
 the web, each target is then labelled with its own altitude (for example
 4,500 ft) instead of the difference to you, and proximity colours and beeps
 are off.
