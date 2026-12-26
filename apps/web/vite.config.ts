@@ -159,10 +159,11 @@ export default defineConfig({
             // full URL, so the same waypoints hit the same entry.
             // -v2: answers cached before 2026-12-23 may hold made-up heights
             // near borders (the API read the wrong country's archive).
+            // -v3: before 2026-12-26 islands in lakes could be at lake level.
             urlPattern: /\/api\/elevation\/.*/,
             handler: 'CacheFirst' as const,
             options: {
-              cacheName: 'elevation-cache-v2',
+              cacheName: 'elevation-cache-v3',
               expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 90 },
               cacheableResponse: { statuses: [200] },
             },
