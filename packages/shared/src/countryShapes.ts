@@ -104,6 +104,11 @@ export function nearestCountry(lat: number, lng: number, maxKm: number, only?: r
   return best
 }
 
+/** All rings of a country's coarse outline (holes too: even-odd). Empty for an unknown code. */
+export function countryRings(cc: string): Ring[] {
+  return parts().filter(p => p.cc === cc).flatMap(p => p.rings)
+}
+
 /** The boxes of a country's outline parts (mainland, islands), for view tests. Empty for an unknown code. */
 export function countryPartBounds(cc: string): LonLatBounds[] {
   return parts().filter(p => p.cc === cc).map(p => [p.w, p.s, p.e, p.n] as const)

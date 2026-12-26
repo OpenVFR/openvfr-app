@@ -95,6 +95,7 @@
     "./appEnvironment": "./src/appEnvironment.ts",
     "./systemMessages": "./src/systemMessages.ts",
     "./terrainDem": "./src/terrainDem.ts",
+    "./webpLossless": "./src/webpLossless.ts",
     "./scene3d/limits3d": "./src/scene3d/limits3d.ts",
     "./scene3d/airspaceMesh": "./src/scene3d/airspaceMesh.ts",
     "./scene3d/pathMesh": "./src/scene3d/pathMesh.ts",

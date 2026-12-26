@@ -369,36 +369,6 @@ export function* demsForPoint<T extends { readonly country?: string; readonly re
   for (const d of dems) if (!d.country) yield d
 }
 
-/**
- * Heights (m) of many points (lng, lat pairs), each from the archive that is real there (demsForPoint, in its order until
- * one has a value); NaN where none is. An archive that cannot be read counts as having no value.
- */
-export async function elevationsByCountryM(
-  dems: readonly PmtilesDem[], lngLat: ArrayLike<number>,
-  opts: ManyOptions = {},
-): Promise<Float32Array> {
-  const n = Math.floor(lngLat.length / 2)
-  const out = new Float32Array(n).fill(NaN)
-  const order = Array.from({ length: n }, (_, i) => demsForPoint(dems, lngLat[2 * i + 1]!, lngLat[2 * i]!))
-  let open = Array.from({ length: n }, (_, i) => i)
-  while (open.length > 0 && !opts.signal?.aborted) {
-    const asked = new Map<PmtilesDem, number[]>()
-    for (const i of open) {
-      const dem = order[i]!.next()
-      if (dem.done) continue
-      const list = asked.get(dem.value)
-      if (list) list.push(i); else asked.set(dem.value, [i])
-    }
-    open = []
-    await Promise.all([...asked].map(async ([dem, idx]) => {
-      const v = await dem.elevationsM(idx.flatMap((i) => [lngLat[2 * i]!, lngLat[2 * i + 1]!]), opts)
-        .catch((err) => { console.warn(`[terrainDem] ${dem.country ?? 'terrain'} archive not readable:`, err); opts.onError?.(err); return null })
-      idx.forEach((i, k) => { const e = v ? v[k]! : NaN; if (Number.isFinite(e)) out[i] = e; else open.push(i) })
-    }))
-  }
-  return out
-}
-
 /** A DEM that also says whether it covers a point (PmtilesDem does), and whose it is. */
 export type CoveringDem = ElevationLookup & { readonly country?: string; readonly realAbroad?: boolean; covers(lat: number, lng: number): Promise<boolean> }
 

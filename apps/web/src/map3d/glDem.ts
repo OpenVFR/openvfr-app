@@ -4,10 +4,8 @@
  * MapLibre takes ONE raster-dem source for 3D terrain, but the DEM is
  * published per country (`<cc>-terrain.pmtiles` or `<cc>-hillshade.pmtiles`,
  * a bounding rectangle each, overlapping at borders). A custom protocol
- * answers each terrain tile from the first archive that has it: the archive of
- * the country under the tile's centre, then the others that hold the centre (their
- * made-up fill past the border: smooth, which is all a drawn landscape needs),
- * then those that only reach into the tile (a coarse tile is wider than a country).
+ * answers each terrain tile: inside one country with that country's tile as it is, at
+ * a border with one put together pixel by pixel (./demBorders).
  * A tile no archive has is answered with a flat sea-level tile (an error would
  * leave a hole in the terrain mesh); a tile that could not be READ is an error,
  * so that MapLibre draws the coarser parent and asks again, never sea level.
@@ -21,8 +19,8 @@
  * demsForPoint, where unknown ground stays unknown.
  */
 import { FetchSource, type Source } from 'pmtiles'
-import { PmtilesDem, elevationsByCountryM } from '@open-vfr/shared/terrainDem'
-import { countryAt } from '@open-vfr/shared/countryShapes'
+import { PmtilesDem, TILE_PX } from '@open-vfr/shared/terrainDem'
+import { demOwners, encodeTerrariumPng, mixTiles, tileShares } from './demBorders'
 
 /** Finest zoom every DEM archive has (some have z11; z10 is ~100 m/px, plenty for a draped 3D view). */
 export const DEM_MAX_ZOOM = 10
@@ -55,31 +53,16 @@ function tileLngLat(z: number, x: number, y: number): [number, number] {
   return [(x / n) * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI]
 }
 
-/** How well an archive fits a tile: 2 = its bounds hold the tile's centre, 1 = they only overlap the tile, 0 = not at all. */
-async function tileFit(dem: PmtilesDem, z: number, x: number, y: number): Promise<0 | 1 | 2> {
+/** Does the archive reach into the tile? */
+async function reaches(dem: PmtilesDem, z: number, x: number, y: number): Promise<boolean> {
   const b = await dem.bounds()
-  const [w, n] = tileLngLat(z, x, y), [e, s] = tileLngLat(z, x + 1, y + 1), [lng, lat] = tileLngLat(z, x + 0.5, y + 0.5)
-  if (lng >= b.minLon && lng <= b.maxLon && lat >= b.minLat && lat <= b.maxLat) return 2
-  return w < b.maxLon && e > b.minLon && s < b.maxLat && n > b.minLat ? 1 : 0
+  const [w, n] = tileLngLat(z, x, y), [e, s] = tileLngLat(z, x + 1, y + 1)
+  return w < b.maxLon && e > b.minLon && s < b.maxLat && n > b.minLat
 }
 
-let flatTile: Promise<ArrayBuffer> | null = null
-
-/** A 256×256 Terrarium PNG at 0 m (RGB 128,0,0). */
-function flatPng(): Promise<ArrayBuffer> {
-  if (!flatTile) {
-    const mine = (async () => {
-      const c = new OffscreenCanvas(256, 256)
-      const ctx = c.getContext('2d')!
-      ctx.fillStyle = 'rgb(128,0,0)'
-      ctx.fillRect(0, 0, 256, 256)
-      return (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()
-    })()
-    flatTile = mine
-    mine.catch(() => { if (flatTile === mine) flatTile = null }) // not remembered: the next tile tries again
-  }
-  return flatTile
-}
+let flat: ArrayBuffer | null = null
+/** A tile at 0 m (a copy: MapLibre hands it to a worker). */
+const flatPng = (): ArrayBuffer => (flat ??= encodeTerrariumPng(new Float32Array(TILE_PX * TILE_PX))).slice(0)
 
 /**
  * The terrain service for one map. `archives()` lists the DEM archives to use
@@ -113,35 +96,34 @@ export function createSceneDem(
         const m = params.url.match(/(\d+)\/(\d+)\/(\d+)$/)
         if (!m) throw new Error(`bad dem url ${params.url}`)
         const z = Number(m[1]), x = Number(m[2]), y = Number(m[3])
-        const [lng, lat] = tileLngLat(z, x + 0.5, y + 0.5)
-        const here = countryAt(lat, lng)
-        const dems = archives().map(demOf).sort((a, b) => Number(b.country === here) - Number(a.country === here))
+        const dems = archives().map(demOf)
         let failure: unknown = null
-        const partly: PmtilesDem[] = []
-        const read = async (dem: PmtilesDem, always: boolean): Promise<ArrayBuffer | null> => {
+        const read = async (dem: PmtilesDem): Promise<ArrayBuffer | null> => {
           if (abort.signal.aborted) throw new DOMException('aborted', 'AbortError')
+          return (await reaches(dem, z, x, y)) ? dem.rawTile(z, x, y, abort.signal) : null
+        }
+        // A country's own terrain that could not be read is an error: a neighbour only has made-up heights for it.
+        const shares = tileShares(dems.map((d) => d.country!), z, x, y)
+        const parts = (await Promise.all(dems.map(async (dem) => {
+          const share = shares.get(dem.country!)
+          const bytes = share === undefined ? null : await read(dem)
+          return bytes && share !== undefined ? { bytes, share } : null
+        }))).filter((p) => p !== null)
+        if (parts.length === 1) return { data: parts[0]!.bytes }
+        if (parts.length > 1) return { data: mixTiles(parts.map((p) => ({ bytes: p.bytes, share: p.share! }))) }
+        // None of them has it: any other archive that does.
+        for (const dem of dems) {
+          if (shares.has(dem.country!)) continue
           try {
-            const fit = always ? 2 : await tileFit(dem, z, x, y)
-            if (fit === 1) partly.push(dem)
-            return fit === 2 ? await dem.rawTile(z, x, y, abort.signal) : null
+            const data = await read(dem)
+            if (data) return { data }
           } catch (err) {
             if (abort.signal.aborted) throw err
             failure ??= err
-            return null
           }
         }
-        for (const dem of dems) {
-          const data = await read(dem, false)
-          if (data) return { data }
-          // The country's own terrain could not be read: a neighbour only has made-up heights for it.
-          if (failure && dem.country === here) throw failure
-        }
-        for (const dem of partly) {
-          const data = await read(dem, true)
-          if (data) return { data }
-        }
         if (failure) throw failure
-        return { data: await flatPng() }
+        return { data: flatPng() }
       })
     },
 
@@ -168,14 +150,25 @@ export function createSceneDem(
       const dems = archives().map(demOf)
       let failure: unknown = null
       const opts = { maxZoom: DEM_SAMPLE_ZOOM, concurrency: 6, signal, onError: (err: unknown) => { failure ??= err ?? new Error('terrain not readable') } }
-      const out = await elevationsByCountryM(dems, lngLat, opts)
+      const out = new Float32Array(Math.floor(lngLat.length / 2)).fill(NaN)
+      const ask = async (dem: PmtilesDem, idx: number[]) => {
+        if (idx.length === 0) return
+        // an archive that cannot be read (its header: the call rejects) leaves its points unknown
+        const v = await dem.elevationsM(idx.flatMap((i) => [lngLat[2 * i]!, lngLat[2 * i + 1]!]), opts).catch((err) => { opts.onError(err); return null })
+        if (v) idx.forEach((i, k) => { out[i] = v[k]! })
+      }
+      const owner = demOwners(dems.map((d) => d.country!))
+      const byOwner = new Map<string | undefined, number[]>()
+      for (let i = 0; i < out.length; i++) {
+        const cc = owner(lngLat[2 * i]!, lngLat[2 * i + 1]!), list = byOwner.get(cc)
+        if (list) list.push(i); else byOwner.set(cc, [i])
+      }
+      await Promise.all(dems.map((dem) => ask(dem, byOwner.get(dem.country) ?? [])))
       for (const dem of dems) {
         const open: number[] = []
         for (let i = 0; i < out.length; i++) if (!Number.isFinite(out[i]!)) open.push(i)
         if (open.length === 0 || failure || signal?.aborted) break
-        // an archive that cannot be read (its header: the call rejects) leaves its points unknown
-        const v = await dem.elevationsM(open.flatMap((i) => [lngLat[2 * i]!, lngLat[2 * i + 1]!]), opts).catch((err) => { opts.onError(err); return null })
-        if (v) open.forEach((i, k) => { out[i] = v[k]! })
+        await ask(dem, open)
       }
       if (failure && !signal?.aborted) onError?.(failure)
       return out
