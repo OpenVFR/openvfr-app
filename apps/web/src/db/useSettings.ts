@@ -441,6 +441,10 @@ export function useTerrainColoring(): [TerrainColoringSettings, (v: TerrainColor
       if (doc) {
         try {
           const parsed = JSON.parse(doc.value) as Partial<TerrainColoringSettings>
+          if (parsed.enabled && crashedWith().has('terrainColor')) {
+            parsed.enabled = false
+            await db.settings.upsert({ id: TERRAIN_COLOR_KEY, value: JSON.stringify(parsed) })
+          }
           setValState({
             enabled:  Boolean(parsed.enabled),
             refAltFt: typeof parsed.refAltFt === 'number' && parsed.refAltFt > 0 ? Math.round(parsed.refAltFt) : 2000,
@@ -504,6 +508,7 @@ export function useTrafficVertFilter(): [TrafficVertFilter, (v: TrafficVertFilte
 // Persisted to RxDB; initialises from LAYER_GROUPS defaultOn values.
 // ---------------------------------------------------------------------------
 import { LAYER_GROUPS } from '../styles/map-style'
+import { crashedWith } from '../utils/memoryGuard'
 
 const LAYER_VISIBILITY_KEY = 'ovfr:layerVisibility'
 
@@ -554,6 +559,10 @@ export function useLayerVisibility(): [Record<string, boolean>, (groupId: string
             stored.model ??= stored.activity
             delete stored.activity
           }
+          // The page before this one died with these on: off, also for the next start.
+          const off = (['hillshade', 'contours'] as const).filter((id) => stored[id] && crashedWith().has(id))
+          for (const id of off) stored[id] = false
+          if (off.length > 0) await db.settings.upsert({ id: LAYER_VISIBILITY_KEY, value: JSON.stringify(stored) })
           setVisibilityState({ ...defaultLayerVisibility(), ...stored })
         } catch { /* ignore */ }
       }

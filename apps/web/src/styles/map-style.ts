@@ -24,7 +24,7 @@ import { DEFAULT_REGION_CODE } from '@open-vfr/shared/regions'
 import { CONTOUR_LABEL_FILTER, CONTOUR_LABEL_TEXT, CONTOUR_LINE_OPACITY, CONTOUR_LINE_WIDTH } from '@open-vfr/shared/contourStyle'
 import { SUMMIT_LAYER_IDS } from '@open-vfr/shared/summitLayers'
 import { countryDatasetFile, countryArchiveFile, countryTerrainFile, type CountryDataset } from '@open-vfr/shared/countryData'
-import { BASEMAP_TOGGLE_LAYERS, basemapStack, basemapSourceId, hillshadeWaterCover, interleaveStacks, landuseSourceId } from './basemapStack'
+import { BASEMAP_TOGGLE_LAYERS, basemapStack, basemapSourceId, HILLSHADE_MAXZOOM, hillshadeWaterCover, interleaveStacks, landuseSourceId, RELIEF_BELOW, stackBaseId } from './basemapStack'
 
 // Airspace on-map label text — class/type short code + altitude range, placed
 // along the boundary line (symbol-placement: 'line') so it repeats around the
@@ -1050,7 +1050,76 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         // Every map country's basemap stack (theme + towns + landuse fill +
         // railway/power/village chart layers), interleaved layer by layer so
         // the theme's paint order holds across countries (basemapStack.ts).
-        const withLanduse = interleaveStacks(basemapCountries.map((cc) => basemapStack(cc))) as StyleSpecification['layers']
+        // ── Relief shading (hillshade), off by default (LAYER_GROUPS 'hillshade') ──
+        // Above every fill (landcover and landuse are 85 % opaque: below them nothing of it is seen) and below buildings, roads,
+        // bridges and names: the water cover on top of it hid every bridge while it was drawn above them.
+        // Up to HILLSHADE_MAXZOOM, fading from zoom 11. (It used to end at 11 because of a blocky dark band along borders and
+        // coasts; the archives have had no such edge since the heights go on smoothly past both, checked at zoom 11-13.)
+        const relief = [
+          ...basemapCountries.map((cc) => ({
+            id: `hillshade@${cc}`,
+            type: 'hillshade',
+            source: `osm-hillshade@${cc}`,
+            maxzoom: HILLSHADE_MAXZOOM,
+            layout: { visibility: 'none' },
+            // BUG FIX (confirmed live + against the raw Copernicus source, not
+            // assumed): Sweden's granite skerries genuinely rise near-vertically
+            // out of the sea, and Copernicus GLO-30 flattens all water to a near-
+            // constant plane -- real elevation drops from land height to that
+            // plane within 1-2 raw pixels along most of the coast, rendering as a
+            // strong, near-uniform dark ring around every skerry/coastline (real
+            // terrain, but right at the resolution limit of a 90m/px product).
+            // hillshade_to_pmtiles.sh now also softens the small-scale elevation
+            // transition itself (see smooth_elevation_for_shading.py).
+            // BUG FIX (regression, caught live by user review after the coastal-
+            // rim fix above shipped): the first attempt at taming the coastal
+            // ring ALSO dropped exaggeration/shadow-accent opacity uniformly
+            // (0.5->0.3, 0.75/0.5->0.45/0.3) -- this crushed ordinary, non-
+            // mountainous Swedish relief to near-invisibility (confirmed live:
+            // toggling the layer on/off over rolling Sveg/Harjedalen terrain
+            // showed almost no visible difference, only steep real elevation
+            // near the Norway border still read as shaded) while the sharp
+            // country-border data-edge gradient -- already disproportionately
+            // large before any scaling -- survived the uniform scale-down
+            // relatively better, so the border edge became MORE dominant
+            // relative to everything else, not less. A flat opacity/exaggeration
+            // cut doesn't fix relative contrast, it just crushes the weak signal
+            // (gentle real relief) along with the strong one (the border cliff)
+            // this was never meant to touch. Checked against a mature reference
+            // hillshade dataset at the exact same Skane coordinates used to
+            // report this regression: real, clearly-visible textured relief
+            // exists there (Linderodsasen ridge terrain) and its coastline/water
+            // edge fades smoothly with no dark rim -- proof that visible general
+            // relief and a clean coastal edge are not actually in tension, so
+            // the uniform-scale-down approach was solving the coastal-rim
+            // problem with the wrong lever. Exaggeration raised back up and
+            // shadow/accent opacity increased to restore real terrain
+            // visibility; the actual coastal/border cliff fix stays in the data
+            // pipeline (masked elevation smoothing + border-buffer width, not a
+            // style-side opacity knob) -- see hillshade_to_pmtiles.sh.
+            paint: {
+              'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 11, 0.7, HILLSHADE_MAXZOOM, 0.35],
+              'hillshade-shadow-color': 'rgba(60,45,30,0.6)',
+              'hillshade-highlight-color': 'rgba(255,255,255,0.85)',
+              'hillshade-accent-color': 'rgba(60,45,30,0.4)',
+            },
+          } as StyleSpecification['layers'][number])),
+          // Water cover for hillshade. The DEM shipped to the client has NO
+          // alpha and NO NoData: both maplibre-gl and maplibre-native discard
+          // DEM alpha in the hillshade shader (`data.a = -1.0`) and decode any
+          // transparent pixel as -32768 m, so every alpha/NoData edge became a
+          // cliff traced along the coast/border. The pipeline now continues
+          // real terrain smoothly out across the sea instead (see infra's
+          // extend_elevation_for_shading.py) -- so a coastal hill shades right
+          // up to and across the shoreline with no rim. This fill simply paints
+          // basemap water back on top so that continuation is never visible on
+          // the water itself. Same source-layer/filter/colour as the Protomaps
+          // 'water' layer; toggled together with 'hillshade' (LAYER_GROUPS).
+          ...basemapCountries.map((cc) => hillshadeWaterCover(cc) as StyleSpecification['layers'][number]),
+        ] as StyleSpecification['layers']
+        const stack = interleaveStacks(basemapCountries.map((cc) => basemapStack(cc))) as StyleSpecification['layers']
+        const reliefAt = stack.findIndex((l) => stackBaseId(l.id) === RELIEF_BELOW)
+        const withLanduse = [...stack.slice(0, reliefAt), ...relief, ...stack.slice(reliefAt)]
 
         // ── Runway/taxiway lines: interleave BEFORE basemap symbol layers ──────
         // so basemap text stays on top of them.
@@ -1127,110 +1196,6 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         ] as StyleSpecification['layers']
       })(),
 
-      // ── Relief shading (hillshade) ───────────────────────────────
-      // BUG FIX (verified live): originally sat BELOW Protomaps/OSM fills
-      // (the 'sits below basemap so translucent fills blend over it' design
-      // borrowed from MapTiler Outdoor / OSM hillshade conventions), but
-      // landcover/landuse-fill's 0.85 fill-opacity left at most ~15% of
-      // this layer's own color reaching the screen — a live A/B test
-      // (toggle on vs off, identical screenshots) over genuinely steep,
-      // snow-capped Kiruna-area fjell terrain confirmed ZERO visible
-      // difference despite tiles loading correctly (real ~126KB Terrarium
-      // PNG payloads). Since 'hillshade-exaggeration' is capped at 1.0 by
-      // the MapLibre style spec (a first attempt at 2.5 failed the ENTIRE
-      // style validation and blanked the whole map — caught immediately
-      // via console error during local testing), paint-property tuning
-      // alone could not compensate for an 85%-opaque layer on top. Moved
-      // here instead — same position as 'contour-line' below, i.e. above
-      // ALL basemap fills/roads/labels — which a live test confirmed
-      // renders cleanly (contour lines stay fully legible over roads/
-      // labels/water at this position, so hillshade does too).
-      // Off by default (see LAYER_GROUPS 'hillshade'); toggled via setLayoutProperty.
-      // BUG FIX (data pipeline, not style-side anymore): the DEM mosaic used
-      // to extend past a country's real border into neighbouring countries/
-      // the sea, rendering a stark artificial straight-line rectangle cutoff
-      // in hillshade instead of fading out at the actual border. Originally
-      // patched here with a hand-generated GeoJSON overlay mask layer for
-      // Sweden specifically -- didn't scale to the ~38 countries in REGIONS,
-      // each of which would have needed its own manually-generated mask.
-      // Fixed properly at the source instead: scripts/dem_mosaic.sh now
-      // auto-clips the DEM itself to each country's real border (via
-      // scripts/country_mask.sh, Natural Earth boundaries, keyed off the
-      // same COUNTRY_CODE the pipeline already has) before hillshade/contours
-      // are ever generated -- no style-side masking layer needed at all.
-      // BUG FIX (overzoom blockiness at the border, reported live): source
-      // real maxzoom is 10 (~90m/px, see getHillshadeSource()'s comment) --
-      // MapLibre correctly overzooms (upscales) the z10 tile above that, but
-      // each real data pixel then covers more and more screen pixels the
-      // further in you zoom, most visible as a hard, blocky/stairstepped
-      // dark band tracing the country-border alpha cutoff (fine, smooth
-      // real coastline in the source data -- see country_mask.sh's 10m
-      // admin-0 dataset -- rendered as a chunky staircase once magnified
-      // several zoom levels past the archive's real resolution, not a data
-      // bug). A layer-level `maxzoom` stops MapLibre from *rendering* this
-      // layer at all beyond that zoom (distinct from the source `maxzoom`
-      // above, which only bounds which tile is fetched/overzoomed) -- low-
-      // res 90m/px relief isn't meaningfully useful this close in anyway.
-      ...basemapCountries.map((cc) => ({
-        id: `hillshade@${cc}`,
-        type: 'hillshade',
-        source: `osm-hillshade@${cc}`,
-        maxzoom: 11,
-        layout: { visibility: 'none' },
-        // BUG FIX (confirmed live + against the raw Copernicus source, not
-        // assumed): Sweden's granite skerries genuinely rise near-vertically
-        // out of the sea, and Copernicus GLO-30 flattens all water to a near-
-        // constant plane -- real elevation drops from land height to that
-        // plane within 1-2 raw pixels along most of the coast, rendering as a
-        // strong, near-uniform dark ring around every skerry/coastline (real
-        // terrain, but right at the resolution limit of a 90m/px product).
-        // hillshade_to_pmtiles.sh now also softens the small-scale elevation
-        // transition itself (see smooth_elevation_for_shading.py).
-        // BUG FIX (regression, caught live by user review after the coastal-
-        // rim fix above shipped): the first attempt at taming the coastal
-        // ring ALSO dropped exaggeration/shadow-accent opacity uniformly
-        // (0.5->0.3, 0.75/0.5->0.45/0.3) -- this crushed ordinary, non-
-        // mountainous Swedish relief to near-invisibility (confirmed live:
-        // toggling the layer on/off over rolling Sveg/Harjedalen terrain
-        // showed almost no visible difference, only steep real elevation
-        // near the Norway border still read as shaded) while the sharp
-        // country-border data-edge gradient -- already disproportionately
-        // large before any scaling -- survived the uniform scale-down
-        // relatively better, so the border edge became MORE dominant
-        // relative to everything else, not less. A flat opacity/exaggeration
-        // cut doesn't fix relative contrast, it just crushes the weak signal
-        // (gentle real relief) along with the strong one (the border cliff)
-        // this was never meant to touch. Checked against a mature reference
-        // hillshade dataset at the exact same Skane coordinates used to
-        // report this regression: real, clearly-visible textured relief
-        // exists there (Linderodsasen ridge terrain) and its coastline/water
-        // edge fades smoothly with no dark rim -- proof that visible general
-        // relief and a clean coastal edge are not actually in tension, so
-        // the uniform-scale-down approach was solving the coastal-rim
-        // problem with the wrong lever. Exaggeration raised back up and
-        // shadow/accent opacity increased to restore real terrain
-        // visibility; the actual coastal/border cliff fix stays in the data
-        // pipeline (masked elevation smoothing + border-buffer width, not a
-        // style-side opacity knob) -- see hillshade_to_pmtiles.sh.
-        paint: {
-          'hillshade-exaggeration': 0.7,
-          'hillshade-shadow-color': 'rgba(60,45,30,0.6)',
-          'hillshade-highlight-color': 'rgba(255,255,255,0.85)',
-          'hillshade-accent-color': 'rgba(60,45,30,0.4)',
-        },
-      } as StyleSpecification['layers'][number])),
-      // Water cover for hillshade. The DEM shipped to the client has NO
-      // alpha and NO NoData: both maplibre-gl and maplibre-native discard
-      // DEM alpha in the hillshade shader (`data.a = -1.0`) and decode any
-      // transparent pixel as -32768 m, so every alpha/NoData edge became a
-      // cliff traced along the coast/border. The pipeline now continues
-      // real terrain smoothly out across the sea instead (see infra's
-      // extend_elevation_for_shading.py) -- so a coastal hill shades right
-      // up to and across the shoreline with no rim. This fill simply paints
-      // basemap water back on top so that continuation is never visible on
-      // the water itself. Same source-layer/filter/colour as the Protomaps
-      // 'water' layer; toggled together with 'hillshade' (LAYER_GROUPS).
-      ...basemapCountries.map((cc) => hillshadeWaterCover(cc) as StyleSpecification['layers'][number]),
 
       // ── Elevation contour lines (Copernicus GLO-30 DEM, vector) ────────
       // Rendered above basemap fills/labels (so isolines aren't buried under

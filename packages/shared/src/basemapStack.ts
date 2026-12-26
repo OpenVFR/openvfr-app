@@ -279,11 +279,15 @@ export function basemapStack(cc: string, opts: StackOptions = {}): AnyLayer[] {
   return out
 }
 
+/** Hillshade and its water cover are drawn up to this zoom. The heights are ~100 m apart (z10): magnified more than eight times
+ *  they are only a blur. Web fades the shading on the way there. */
+export const HILLSHADE_MAXZOOM = 13
+
 /** The hillshade water cover for one country (see map-style.ts 'hillshade-water-cover'). */
 export function hillshadeWaterCover(cc: string): AnyLayer {
   return {
     id: `hillshade-water-cover@${cc}`, type: 'fill', source: basemapSourceId(cc), 'source-layer': 'water',
-    filter: ['==', '$type', 'Polygon'], maxzoom: 11, layout: { visibility: 'none' }, paint: { 'fill-color': LIGHT.water },
+    filter: ['==', '$type', 'Polygon'], maxzoom: HILLSHADE_MAXZOOM, layout: { visibility: 'none' }, paint: { 'fill-color': LIGHT.water },
   } as AnyLayer
 }
 
@@ -341,20 +345,24 @@ export function stackSlotId(layerId: string): string {
   return `slot:${stackBaseId(layerId)}`
 }
 
-/** The placeholder layers, one per stack position (hidden backgrounds: they draw nothing). */
+/** Relief is drawn just below this layer of the stack: above every fill, below buildings, roads, bridges and names. */
+export const RELIEF_BELOW = 'buildings'
+/** The relief layers mounted at runtime, bottom to top. */
+export const RELIEF_LAYERS = ['hillshade', 'terrain-color', 'hillshade-water-cover'] as const
+
+const slot = (layerId: string): AnyLayer => ({ id: stackSlotId(layerId), type: 'background', layout: { visibility: 'none' } })
+
+/** The placeholder layers, one per stack position (hidden backgrounds: they draw nothing), with those of the relief among them. */
 export function basemapSlotLayers(): AnyLayer[] {
-  return basemapStack('xx', { landuse: true, pylons: true }).map((l) => ({
-    id: stackSlotId(l.id), type: 'background', layout: { visibility: 'none' },
-  }))
+  return basemapStack('xx', { landuse: true, pylons: true }).flatMap((l) =>
+    (stackBaseId(l.id) === RELIEF_BELOW ? [...RELIEF_LAYERS.map(slot), slot(l.id)] : [slot(l.id)]))
 }
 
-/** The terrain layers mounted at runtime, bottom to top: above the whole basemap, below everything else. */
-export const TERRAIN_LAYERS = ['hillshade', 'terrain-color', 'hillshade-water-cover', 'contour'] as const
-
-/** Their placeholders, the last layers of the style: a layer mounted later without a place lands on top of the map, and
- *  relief would then fade the airspace, the route and the aircraft. */
-export function terrainSlotLayers(): AnyLayer[] {
-  return TERRAIN_LAYERS.map((id) => ({ id: stackSlotId(id), type: 'background', layout: { visibility: 'none' } }))
+/** The placeholders above the whole basemap and below everything else: contour lines, and the relief where the style has no
+ *  basemapSlotLayers (`relief`). The last layers of the style: a layer mounted later without a place lands on top of the
+ *  map, and would then fade the airspace, the route and the aircraft. */
+export function terrainSlotLayers({ relief }: { relief: boolean }): AnyLayer[] {
+  return [...(relief ? RELIEF_LAYERS : []), 'contour'].map(slot)
 }
 
 /** Per-country source ids of one country, in the style (basemap, landuse, relief, contours). */

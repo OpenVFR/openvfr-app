@@ -162,6 +162,16 @@ each 1,000 ft line is thicker. Zoomed out only the coarse lines are there
 whose contour file has not been renewed yet still has lines every 50 m,
 labelled in metres.
 
+## Hillshade
+
+**Hillshade** shades mountains and valleys. It fades as you zoom in and ends
+at about 1:27,000, where the elevation model has no more detail.
+
+Hillshade, contour lines, terrain colour and the 3D view need much memory. The
+mobile app does not offer them on devices with too little of it. In the web
+app a phone's browser may end the page and load it again; what was on is then
+switched off, and a note says so. You can switch it on again.
+
 ## Terrain colour
 
 An experimental overlay that colours the terrain by how far it is below a

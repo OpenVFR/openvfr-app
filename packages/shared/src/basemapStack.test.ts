@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { BASEMAP_TOGGLE_LAYERS, aboveLevelStack, basemapStack, basemapAboveSourceId, basemapSourceId, basemapSlotLayers, terrainSlotLayers, interleaveStacks, layersWithBaseId, stackBaseId, stackSlotId } from './basemapStack'
+import { BASEMAP_TOGGLE_LAYERS, aboveLevelStack, basemapStack, basemapAboveSourceId, basemapSourceId, basemapSlotLayers, terrainSlotLayers, RELIEF_LAYERS, interleaveStacks, layersWithBaseId, stackBaseId, stackSlotId } from './basemapStack'
 
 describe('aboveLevelStack', () => {
   const stack = basemapStack('dk', { landuse: false, pylons: true })
@@ -34,7 +34,7 @@ describe('aboveLevelStack', () => {
 describe('slots (stacks mounted at runtime)', () => {
   it('one hidden placeholder per stack position, landuse included, ids unique', () => {
     const slots = basemapSlotLayers()
-    expect(slots).toHaveLength(basemapStack('xx', { landuse: true, pylons: true }).length)
+    expect(slots).toHaveLength(basemapStack('xx', { landuse: true, pylons: true }).length + RELIEF_LAYERS.length)
     expect(new Set(slots.map((s) => s.id)).size).toBe(slots.length)
     expect(slots.every((s) => s.type === 'background' && s.layout?.visibility === 'none')).toBe(true)
     expect(slots.some((s) => s.id === 'slot:landuse-fill')).toBe(true)
@@ -51,10 +51,13 @@ describe('slots (stacks mounted at runtime)', () => {
 })
 
 describe('terrainSlotLayers', () => {
-  it('hidden placeholders in drawing order, none of them a basemap slot', () => {
-    const ids = terrainSlotLayers().map((l) => l.id)
-    expect(ids).toEqual(['slot:hillshade', 'slot:terrain-color', 'slot:hillshade-water-cover', 'slot:contour'])
-    expect(basemapSlotLayers().some((l) => ids.includes(l.id))).toBe(false)
+  it('relief lies above the fills and below buildings, roads and bridges; contours above the basemap', () => {
+    const ids = basemapSlotLayers().map((l) => l.id), at = (id: string) => ids.indexOf(`slot:${id}`)
+    expect(ids.slice(at('hillshade'), at('buildings') + 1)).toEqual(['slot:hillshade', 'slot:terrain-color', 'slot:hillshade-water-cover', 'slot:buildings'])
+    expect(at('hillshade')).toBeGreaterThan(Math.max(at('landuse-fill'), at('water'), at('landcover')))
+    expect(at('hillshade-water-cover')).toBeLessThan(Math.min(at('roads_highway'), at('roads_bridges_highway'), at('rail-dash')))
+    expect(terrainSlotLayers({ relief: false }).map((l) => l.id)).toEqual(['slot:contour'])
+    expect(terrainSlotLayers({ relief: true }).map((l) => l.id)).toEqual(['slot:hillshade', 'slot:terrain-color', 'slot:hillshade-water-cover', 'slot:contour'])
   })
 })
 

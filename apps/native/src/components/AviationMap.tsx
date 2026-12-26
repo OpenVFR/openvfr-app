@@ -6,7 +6,7 @@
 import type { NotamListStatus } from '@open-vfr/shared/notamView'
 import { demRealAbroad } from '@open-vfr/shared/terrainDem'
 import {
-  BASEMAP_TOGGLE_LAYERS, PYLON_IMAGE, aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, stackBaseId, stackSlotId, type AnyLayer,
+  BASEMAP_TOGGLE_LAYERS, HILLSHADE_MAXZOOM, PYLON_IMAGE, aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, stackBaseId, stackSlotId, type AnyLayer,
 } from '@open-vfr/shared/basemapStack'
 import { showTrajectoryLine, DEFAULT_AUTO_FLY_THRESHOLDS, type AutoFlyThresholds } from '@open-vfr/shared/autoFlyDetect'
 import { reportMapMounting, reportMapStyleLoaded } from '../utils/bootGuard'
@@ -2006,16 +2006,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             beforeId="slot:hillshade"
             type="hillshade"
             source={`osm-hillshade@${cc}`}
-            // BUG FIX (overzoom blockiness at the border, mirrors web's
-            // map-style.ts fix): the source above is already capped at its
-            // real maxzoom=10 (~90m/px), but MapLibre Native still overzooms
-            // (upscales) that tile above z10 for rendering -- each real data
-            // pixel then covers more screen pixels the further in you zoom,
-            // most visible as a blocky/stairstepped dark band tracing the
-            // country-border alpha cutoff. This layer-level maxzoom stops
-            // the LAYER from rendering at all beyond z11 (distinct from the
-            // source maxzoom above, which only bounds tile fetch/overzoom).
-            maxzoom={11}
+            // Magnified further the heights (~100 m apart) are only a blur, see HILLSHADE_MAXZOOM.
+            maxzoom={HILLSHADE_MAXZOOM}
             layout={{ visibility: showHillshade ? 'visible' : 'none' }}
             paint={{
               'hillshade-exaggeration': reliefStrength(hillshade),
@@ -2085,7 +2077,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
             source={`protomaps@${cc}`}
             {...{'source-layer': 'water'} as any}
             filter={['==', '$type', 'Polygon'] as any}
-            maxzoom={11}
+            maxzoom={HILLSHADE_MAXZOOM}
             layout={{ visibility: showHillshade ? 'visible' : 'none' }}
             paint={{ 'fill-color': LIGHT.water }}
           />

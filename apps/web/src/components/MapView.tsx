@@ -183,6 +183,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import type { AuthState } from '../hooks/useAuth'
 import type { FlyingMode, MapOrientation, GpsPosition } from '../utils/gpsTypes'
 import { TILES_BASE_URL } from '../utils/env'
+import { crashedWith, crashNotice, tileCacheZoomLevels, watchHeavy, type HeavyFeature } from '../utils/memoryGuard'
 import { waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import { groupCount, groupSplitZoom, groupTop, hazardFilter, hazardLevel, hazardPaint, obstacleMapLabel, type HazardLevel } from '@open-vfr/shared/pointSymbolStyle'
 import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/deepLink'
@@ -2066,6 +2067,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
       // update in flight (aircraft, trajectory, traffic) changes placement.
       // Same setting as native (getProtomapsStyle's transition: 0).
       fadeDuration: 0,
+      maxTileCacheZoomLevels: tileCacheZoomLevels(),
     })
     mapRef.current = map
 
@@ -5277,7 +5279,13 @@ export default function MapView({ auth }: { auth: AuthState }) {
 
   // A new leg gets a terrain/obstacle-safe altitude; the notice shows in
   // the notification stack (auto-dismissed).
-  const [planningNotice, setPlanningNotice] = useState<{ title: string; text: string } | null>(null)
+  const [planningNotice, setPlanningNotice] = useState<{ title: string; text: string } | null>(() => crashNotice(crashedWith()))
+  // What takes much memory is noted while it is on, to notice a page that died of it (utils/memoryGuard).
+  const heavyKey = [
+    !satelliteShown && visibility.hillshade && 'hillshade', !satelliteShown && visibility.contours && 'contours',
+    !satelliteShown && terrainColoring.enabled && 'terrainColor', view3d && '3d',
+  ].filter(Boolean).join(',')
+  useEffect(() => watchHeavy(heavyKey ? heavyKey.split(',') as HeavyFeature[] : []), [heavyKey])
   const dismissPlanningNotice = useCallback(() => setPlanningNotice(null), [])
   const autoLevelNotice = useCallback((text: string) => setPlanningNotice({ title: 'Leg altitude raised', text }), [])
   useAutoCruiseLevel({

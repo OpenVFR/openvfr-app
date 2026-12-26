@@ -238,7 +238,7 @@ export const SATELLITE_STYLE = {
   },
   layers: [
     { id: 'satellite', type: 'raster' as const, source: 'satellite' },
-    ...(terrainSlotLayers() as unknown as StyleSpecification['layers']),
+    ...(terrainSlotLayers({ relief: true }) as unknown as StyleSpecification['layers']),
   ],
   // No fade/transition: see getProtomapsStyle in AviationMap.tsx.
   transition: { duration: 0, delay: 0 },
@@ -276,7 +276,7 @@ export function createProtomapsStyle(
         (l) => (['background', 'earth', 'water'].includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
       ),
       ...(basemapSlotLayers() as unknown as StyleSpecification['layers']),
-      ...(terrainSlotLayers() as unknown as StyleSpecification['layers']),
+      ...(terrainSlotLayers({ relief: false }) as unknown as StyleSpecification['layers']),
     ],
   }
 }

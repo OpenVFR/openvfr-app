@@ -11,6 +11,7 @@ import type { Scene3dLayer } from './glLayer'
 import type { View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
 import { registerDemProtocol, demSourceSpec, releaseDemArchives, DEM_SOURCE_ID } from './terrainDem3d'
 import { layerIdsStarting, overridePaint, type MLMap } from './sceneMap'
+import { max3dPixelRatio } from '../utils/memoryGuard'
 
 const RELIEF_ID = 'scene3d-relief'
 export const MAX_PITCH = 85
@@ -150,9 +151,10 @@ export function useSceneLifecycle(
   }, [map, layer, active])
 
   useEffect(() => {
-    if (!map || !active || !flying) return
-    if ((window.devicePixelRatio || 1) <= FLIGHT_PIXEL_RATIO) return
-    map.setPixelRatio(FLIGHT_PIXEL_RATIO)
+    if (!map || !active) return
+    const most = Math.min(flying ? FLIGHT_PIXEL_RATIO : Infinity, max3dPixelRatio())
+    if ((window.devicePixelRatio || 1) <= most) return
+    map.setPixelRatio(most)
     // back to following the screen (undefined = MapLibre's default), also when the window moves to another one
     return () => { map.setPixelRatio(undefined as unknown as number) }
   }, [map, active, flying])
