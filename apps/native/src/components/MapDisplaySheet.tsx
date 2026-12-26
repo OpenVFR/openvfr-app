@@ -21,7 +21,7 @@ import { type TrafficVertFilter } from '../hooks/useSettings'
 import { useUnavailableAirspaceLayers } from '../hooks/useUnavailableAirspaceLayers'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { AIRSPACE_COLORS as AC } from '@open-vfr/shared/airspaceColors'
-import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, SUMMIT_COLORS } from '@open-vfr/shared/featureColors'
+import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, SUMMIT_COLORS, LANDMARK_DEFAULT_COLOR } from '@open-vfr/shared/featureColors'
 import { DETAIL_KIND_COLOR } from '@open-vfr/shared/aerodromeDetails'
 
 // ---------------------------------------------------------------------------
@@ -148,7 +148,7 @@ const POINTS_GROUPS: Group[] = [
   { key: 'vfrWaypoints', label: 'VFR reporting points', color: WAYPOINT_COLORS.rp },
   { key: 'holdings',   label: 'Holding points', color: WAYPOINT_COLORS.mrp  },
   { key: 'obstacles',  label: 'Obstacles',  color: OBSTACLE_COLORS.tower    },
-  { key: 'landmarks',  label: 'Landmarks',  color: '#455a64'                },
+  { key: 'landmarks',  label: 'Landmarks',  color: LANDMARK_DEFAULT_COLOR   },
   { key: 'summits',    label: 'Summits & passes', color: SUMMIT_COLORS.mark },
 ]
 

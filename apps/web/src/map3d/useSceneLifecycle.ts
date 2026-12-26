@@ -10,6 +10,7 @@ import { ensureBasemap3d, removeBasemap3d } from './glBasemap'
 import type { Scene3dLayer } from './glLayer'
 import type { View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
 import { registerDemProtocol, demSourceSpec, releaseDemArchives, DEM_SOURCE_ID } from './terrainDem3d'
+import { baseLayerId } from '../utils/pointTiles'
 import { layerIdsStarting, type MLMap } from './sceneMap'
 
 const RELIEF_ID = 'scene3d-relief'
@@ -168,6 +169,9 @@ export function useSceneLifecycle(
   useEffect(() => {
     if (!map || !active || !settings.clean) return
     const undo: (() => void)[] = []
+    /** The style's own values by base layer and property. A country's layers added while 3D is on are copies of already hidden
+     *  ones (syncPointTiles): their own value is 0, and putting that back left that country's obstacles invisible after 3D. */
+    const originals = new Map<string, unknown>()
     const done = new Set<string>()
     const hide = () => { for (const id of map.getLayersOrder()) {
       if (done.has(id) || !CLEAN_HIDDEN.some((p) => id.startsWith(p))) continue
@@ -175,7 +179,9 @@ export function useSceneLifecycle(
       const type = map.getLayer(id)?.type
       const props = type === 'symbol' ? ['text-opacity', 'icon-opacity'] : type === 'line' ? ['line-opacity'] : type === 'circle' ? ['circle-opacity', 'circle-stroke-opacity'] : []
       for (const prop of props) {
-        const before = map.getPaintProperty(id, prop as never)
+        const key = `${baseLayerId(id)}|${prop}`
+        if (!originals.has(key)) originals.set(key, map.getPaintProperty(id, prop as never))
+        const before = originals.get(key)
         map.setPaintProperty(id, prop as never, 0 as never)
         undo.push(() => { if (map.getLayer(id)) map.setPaintProperty(id, prop as never, before as never) })
       }

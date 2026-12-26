@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type * as maplibregl from 'maplibre-gl'
 import { DETAIL_LAYERS, isDrawnClubPoint, landmarkLabelFilter, landmarkNamesTakenByPoints, layerFilter, focusWithCircuits, replacedRunwayKeys, withoutRunways, type CircuitFocus } from '@open-vfr/shared/aerodromeDetailsStyle'
+import { LANDMARK_NAME_FILTER } from '@open-vfr/shared/pointSymbolStyle'
 import { useAerodromeDetailsLayer, useCircuitFocus, useRelevantAerodromes } from '../utils/aerodromeDetails'
 import { OVERLAY_BELOW_LAYERS } from '../styles/map-style'
 import { idsWithClones } from '../utils/pointTiles'
@@ -94,7 +95,7 @@ export default function AerodromeDetailsLayer({ map, circuitsVisible, holdingsVi
     if (!map || !map.getLayer('landmarks-label')) return
     const taken = landmarkNamesTakenByPoints(fc as { features: never[] } | null, relevant, reportingPointsVisible)
     // the tile clones of other countries too (utils/pointTiles)
-    for (const id of idsWithClones(map, 'landmarks-label')) map.setFilter(id, landmarkLabelFilter(['!=', ['get', 'name'], ''], taken) as maplibregl.FilterSpecification)
+    for (const id of idsWithClones(map, 'landmarks-label')) map.setFilter(id, landmarkLabelFilter(LANDMARK_NAME_FILTER, taken) as maplibregl.FilterSpecification)
   }, [map, fc, relevant, reportingPointsVisible])
 
   // A runway a person moved or resized in the review replaces the official one: the base runway lines and end numbers of the replaced one are left out
@@ -109,7 +110,7 @@ export default function AerodromeDetailsLayer({ map, circuitsVisible, holdingsVi
     }
   }, [map, fc])
 
-  useEffect(() => () => { if (map) { remove(map); for (const id of idsWithClones(map, 'landmarks-label')) map.setFilter(id, ['!=', ['get', 'name'], '']) } }, [map])
+  useEffect(() => () => { if (map) { remove(map); for (const id of idsWithClones(map, 'landmarks-label')) map.setFilter(id, LANDMARK_NAME_FILTER as maplibregl.FilterSpecification) } }, [map])
 
   return null
 }

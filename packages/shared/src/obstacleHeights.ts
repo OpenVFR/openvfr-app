@@ -33,6 +33,14 @@ export const DEFAULT_ESTIMATED_HEIGHT_M = 60
 
 export const FT_PER_M = 3.28084
 
+/** MapLibre expression for effectiveHeight() (metres): the known height, else the data's estimate, else the per-kind one. */
+export function obstacleHeightExpression(): unknown[] {
+  const known   = ['to-number', ['get', 'height_m'], 0]
+  const dataEst = ['to-number', ['get', 'height_est_m'], 0]
+  const kindEst = ['match', ['get', 'kind'], ...Object.entries(ESTIMATED_HEIGHT_M).flat(), DEFAULT_ESTIMATED_HEIGHT_M]
+  return ['case', ['>', known, 0], known, ['>', dataEst, 0], dataEst, kindEst]
+}
+
 /**
  * Map label expression (MapLibre) for an obstacle: the TIP altitude first, then the height above ground, "436' (413' AGL)".
  * The data's `elevation_ft` is the ground under the obstacle, so showing it alone ("23'" for a 126 m turbine) read as the obstacle's
@@ -42,9 +50,7 @@ export const FT_PER_M = 3.28084
  */
 export function obstacleLabelExpression(unit: 'ft' | 'm' = 'ft'): unknown[] {
   const known   = ['to-number', ['get', 'height_m'], 0]
-  const dataEst = ['to-number', ['get', 'height_est_m'], 0]
-  const kindEst = ['match', ['get', 'kind'], ...Object.entries(ESTIMATED_HEIGHT_M).flat(), DEFAULT_ESTIMATED_HEIGHT_M]
-  const heightM = ['case', ['>', known, 0], known, ['>', dataEst, 0], dataEst, kindEst]
+  const heightM = obstacleHeightExpression()
   const agl     = ['round', ['*', heightM, FT_PER_M]]
   const elev    = ['to-number', ['get', 'elevation_ft'], 0]
   const mark    = ['case', ['<=', known, 0], '~', '']

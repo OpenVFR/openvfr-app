@@ -46,7 +46,9 @@ altitude above mean sea level, in feet.
 - **Obstacles.** Masts, towers and similar, drawn at their position along
   the route and at their height. Those that limit your level are shown
   more strongly. A toggle shows height labels for the obstacles near your
-  level.
+  level. Where many stand close together, the highest is drawn with a number:
+  how many there are, landmarks included. One that limits your level always
+  goes first.
 - **Aerodromes and landmarks** along the route.
 - **Weather.** Cloud layers from METAR stations along the route, drawn as
   cloud glyphs at their reported altitude. The label says which station

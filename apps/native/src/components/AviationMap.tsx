@@ -9,7 +9,6 @@ import {
   BASEMAP_TOGGLE_LAYERS, PYLON_IMAGE, aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, stackBaseId, stackSlotId, type AnyLayer,
 } from '@open-vfr/shared/basemapStack'
 import { showTrajectoryLine, DEFAULT_AUTO_FLY_THRESHOLDS, type AutoFlyThresholds } from '@open-vfr/shared/autoFlyDetect'
-import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import { reportMapMounting, reportMapStyleLoaded } from '../utils/bootGuard'
 import { Layer } from './SafeLayer'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
@@ -36,7 +35,7 @@ import type { ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec'
 import type { Feature, FeatureCollection, Point } from 'geojson'
 import { rankTapCandidates, tapSlopPx } from '@open-vfr/shared/tapPick'
 import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native'
-import { WAYPOINT_COLORS, RUNWAY_COLORS, AERODROME_COLORS } from '@open-vfr/shared/featureColors'
+import { WAYPOINT_COLORS, RUNWAY_COLORS, AERODROME_COLORS, LANDMARK_COLORS, LANDMARK_DEFAULT_COLOR } from '@open-vfr/shared/featureColors'
 import { computeAtcStatus, isNotamAtcRelated, isNotamHoursChangeRelated, type HoursEntry as AtcHoursEntry } from '@open-vfr/shared/atcStatus'
 import { sunriseSunset } from '@open-vfr/shared/sunCalc'
 import { ATTRIBUTION_SOURCES, COPERNICUS_GLO30_NOTICE, FULL_CREDITS_LINK } from '@open-vfr/shared/attributionSources'
@@ -100,6 +99,7 @@ import { cornersBounds } from '@open-vfr/shared/chartDocument'
 import { getChartUiState, useChartFitToken } from '../utils/charts'
 import { pointInRing } from '../utils/pointInPolygon'
 import { OBSTACLE_ICON_IMAGE } from '../utils/obstacleIconImage'
+import { badgeLayers, GROUP_BADGE_FILTER, groupCount, groupSplitZoom, groupTop, hazardAltitude, hazardFilter, hazardPaint, LANDMARK_NAME_FILTER, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_MINZOOM, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
 import { DETAILS_MIN_ZOOM, DETAIL_TAP_EDGE_LAYERS, DETAIL_TAP_FILL_LAYERS, NSA_HATCH_IMAGE, buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { getCircuitFocus, setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { useRelevantAerodromes } from '../utils/relevantAerodrome'
@@ -677,13 +677,15 @@ const RUNWAY_SURFACES = [
   { k: 'grass', f: ['!', ['in', ['get', 'surface'], ['literal', ['ASPH', 'CONC']]]], col: RUNWAY_COLORS.grass },
 ]
 
+const BADGE = badgeLayers(8)
+
 const LANDMARK_LABEL_COLORS = [
-  { k: 'mast',        f: ['==', ['get', 'kind'], 'mast'],        col: '#e65100' },
-  { k: 'windmill',    f: ['==', ['get', 'kind'], 'windmill'],    col: '#5d4037' },
-  { k: 'water-tower', f: ['==', ['get', 'kind'], 'water_tower'], col: '#00695c' },
-  { k: 'chimney',     f: ['==', ['get', 'kind'], 'chimney'],     col: '#bf360c' },
-  { k: 'lighthouse',  f: ['==', ['get', 'kind'], 'lighthouse'],  col: '#283593' },
-  { k: 'other',       f: ['!', ['in', ['get', 'kind'], ['literal', ['mast', 'windmill', 'water_tower', 'chimney', 'lighthouse']]]], col: '#455a64' },
+  { k: 'mast',        f: ['==', ['get', 'kind'], 'mast'],        col: LANDMARK_COLORS.mast },
+  { k: 'windmill',    f: ['==', ['get', 'kind'], 'windmill'],    col: LANDMARK_COLORS.windmill },
+  { k: 'water-tower', f: ['==', ['get', 'kind'], 'water_tower'], col: LANDMARK_COLORS.water_tower },
+  { k: 'chimney',     f: ['==', ['get', 'kind'], 'chimney'],     col: LANDMARK_COLORS.chimney },
+  { k: 'lighthouse',  f: ['==', ['get', 'kind'], 'lighthouse'],  col: LANDMARK_COLORS.lighthouse },
+  { k: 'other',       f: ['!', ['in', ['get', 'kind'], ['literal', ['mast', 'windmill', 'water_tower', 'chimney', 'lighthouse']]]], col: LANDMARK_DEFAULT_COLOR },
 ]
 
 // Class (CTRs prefixed "CTR", "unknown class" without one) + limits, the same text as on the web map.
@@ -1597,6 +1599,7 @@ const AerodromeDetailsLayers = React.memo(function AerodromeDetailsLayers({ data
 
 const StaticMapLayers = React.memo(function StaticMapLayers({
   distanceUnit,
+  hazardAltFt = null,
   mountedCountries,
   groundZoomOn = true,
   pointTileCountries,
@@ -1721,58 +1724,93 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     { ...OSM_MODEL_FIELD_LAYER, layout: { ...OSM_MODEL_FIELD_LAYER.layout, visibility: showModel ? 'visible' : 'none' } },
   ] as unknown as LayerProps[], [showRunways, showAerodromes, showModel])
   const landmarkLayers = React.useMemo((): LayerProps[] => [
-    {
-      id: 'landmarks-circle', type: 'symbol', minzoom: 10,
-      layout: {
-        visibility: showLandmarks ? 'visible' : 'none',
-        'icon-image': ['match', ['get', 'kind'],
-          'church', 'lmk-church', 'mast', 'lmk-mast', 'windmill', 'lmk-windmill', 'water_tower', 'lmk-water-tower', 'chimney', 'lmk-chimney',
-          'lighthouse', 'lmk-lighthouse', 'lmk-church'],
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.3, 14, 0.5],
-        'icon-allow-overlap': true,
-        'icon-ignore-placement': true,
-      },
-    },
     ...LANDMARK_LABEL_COLORS.map(lk => ({
       id: `landmarks-label-${lk.k}`, type: 'symbol', minzoom: 13,
-      filter: landmarkLabelFilter(['all', ['!=', ['get', 'name'], ''], lk.f] as any, landmarkNamesTaken),
+      filter: landmarkLabelFilter(['all', LANDMARK_NAME_FILTER, lk.f] as any, landmarkNamesTaken),
       layout: {
         visibility: showLandmarks ? 'visible' : 'none',
         'text-field': ['get', 'name'],
         'text-font': ['Noto Sans Regular'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 13, 9, 16, 11],
         'text-variable-anchor': LABEL_ANCHORS,
-        'text-radial-offset': 0.7,
+        'text-radial-offset': 1.3, // clear of the landmark's own picture, which gets its place first
         'text-justify': 'auto',
         'text-optional': true,
       },
       paint: { 'text-color': lk.col, 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.5 },
     })),
-  ] as unknown as LayerProps[], [showLandmarks, landmarkNamesTaken])
-  const summitMapLayers = React.useMemo(() => summitLayers({ distance: metricHeights ? 'km' : 'nm' }, !!showSummits) as unknown as LayerProps[], [showSummits, metricHeights])
-  const obstacleLayers = React.useMemo((): LayerProps[] => [
     {
-      id: 'obstacles-circle', type: 'symbol', minzoom: 9,
+      id: 'landmarks-circle', type: 'symbol', minzoom: 8,
+      filter: LANDMARK_SYMBOL_FILTER,
       layout: {
-        visibility: showObstacles ? 'visible' : 'none',
-        'icon-image': OBSTACLE_ICON_IMAGE,
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.22, 11, 0.35, 14, 0.5],
+        visibility: showLandmarks ? 'visible' : 'none',
+        'icon-image': ['match', ['get', 'kind'],
+          'church', 'lmk-church', 'mast', 'lmk-mast', 'windmill', 'lmk-windmill', 'water_tower', 'lmk-water-tower', 'chimney', 'lmk-chimney',
+          'lighthouse', 'lmk-lighthouse', 'lmk-church'],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.25, 10, 0.3, 14, 0.4, 16, 0.5],   // half of web's: these images are at pixelRatio 1
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
       },
     },
+    // How many a symbol stands for (see pointSymbolStyle).
     {
-      id: 'obstacles-label', type: 'symbol', minzoom: 12,
+      id: 'landmarks-badge', type: 'circle', minzoom: 8, filter: GROUP_BADGE_FILTER,
+      layout: { visibility: showLandmarks ? 'visible' : 'none' }, paint: BADGE.circle,
+    },
+    {
+      id: 'landmarks-badge-count', type: 'symbol', minzoom: 8, filter: GROUP_BADGE_FILTER,
+      layout: { visibility: showLandmarks ? 'visible' : 'none', ...BADGE.text.layout }, paint: BADGE.text.paint,
+    },
+  ] as unknown as LayerProps[], [showLandmarks, landmarkNamesTaken])
+  const summitMapLayers = React.useMemo(() => summitLayers({ distance: metricHeights ? 'km' : 'nm' }, !!showSummits) as unknown as LayerProps[], [showSummits, metricHeights])
+  const obstacleLayers = React.useMemo((): LayerProps[] => [
+    // Where the obstacles are that a group's symbol stands for (see pointSymbolStyle).
+    {
+      id: 'obstacles-area', type: 'circle', minzoom: 8, filter: OBSTACLE_AREA_FILTER,
+      layout: { visibility: showObstacles ? 'visible' : 'none' }, paint: OBSTACLE_AREA_PAINT,
+    },
+    {
+      id: 'obstacles-label', type: 'symbol', minzoom: OBSTACLE_LABEL_MINZOOM, filter: OBSTACLE_SYMBOL_FILTER,
       layout: {
         visibility: showObstacles ? 'visible' : 'none',
-        'text-field': obstacleLabelExpression(distanceUnit === 'km' ? 'm' : 'ft'),
+        'text-field': obstacleMapLabel(distanceUnit === 'km' ? 'm' : 'ft'),
+        'symbol-sort-key': OBSTACLE_LABEL_SORT_KEY,
         'text-size': 10,
-        'text-offset': [0, 1.1],
+        // beside the picture (which gets its place first), on the first side with room
+        'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
+        'text-radial-offset': 1.3,
+        'text-justify': 'auto',
         'text-font': ['Noto Sans Regular'],
       },
       paint: { 'text-color': theme.textMuted, 'text-halo-color': theme.surfaceBase, 'text-halo-width': 1 },
     },
-  ] as unknown as LayerProps[], [showObstacles, distanceUnit, theme])
+    // In flight: red / amber behind the obstacles near the own altitude.
+    {
+      id: 'obstacles-hazard', type: 'circle', minzoom: 8, filter: hazardFilter(hazardAltFt),
+      layout: { visibility: showObstacles ? 'visible' : 'none' }, paint: hazardPaint(hazardAltFt),
+    },
+    {
+      id: 'obstacles-circle', type: 'symbol', minzoom: 8,
+      filter: OBSTACLE_SYMBOL_FILTER,
+      layout: {
+        visibility: showObstacles ? 'visible' : 'none',
+        'icon-image': OBSTACLE_ICON_IMAGE,
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.28, 10.5, 0.34, 13, 0.4, 15, 0.5],   // half of web's: these images are at pixelRatio 1
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': false,   // labels keep clear of obstacles; landmarks give way to place names
+        'icon-padding': 0,
+      },
+    },
+    // How many a symbol stands for (see pointSymbolStyle).
+    {
+      id: 'obstacles-badge', type: 'circle', minzoom: 8, filter: GROUP_BADGE_FILTER,
+      layout: { visibility: showObstacles ? 'visible' : 'none' }, paint: BADGE.circle,
+    },
+    {
+      id: 'obstacles-badge-count', type: 'symbol', minzoom: 8, filter: GROUP_BADGE_FILTER,
+      layout: { visibility: showObstacles ? 'visible' : 'none', ...BADGE.text.layout }, paint: BADGE.text.paint,
+    },
+  ] as unknown as LayerProps[], [showObstacles, distanceUnit, theme, hazardAltFt])
   const AS_PARAMS: Record<'ctr' | 'tma' | 'g' | 'r' | 'dng' | 'act', AsParams> = {
     ctr: { inset: { w: 6, off: 3,   op: 0.22 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
     tma: { inset: { w: 10, off: 5,  op: 0.28 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
@@ -2885,6 +2923,9 @@ export const AviationMap = React.memo(function AviationMap({
       ])
     return () => { tileSymbolLayers.current = [] }
   }, [countryArchives, pointTileCountries])
+  // Steps of 100 ft: the layers are only drawn again when the step changes.
+  const hazardAltRef = useRef<number | null>(null)
+  hazardAltRef.current = !flyingActive || !gpsPosition || gpsPosition.noAlt ? null : hazardAltitude(hazardAltRef.current, gpsPosition.altFt, gpsPosition.speedKts)
   const onViewportChangeRef = useRef(onViewportChange)
   onViewportChangeRef.current = onViewportChange
 
@@ -4106,12 +4147,22 @@ export const AviationMap = React.memo(function AviationMap({
           return
         }
         // Keep a NOTAM cluster tap (dispatchFeatures) when it is what the press hit first.
+        // A crowd's symbol: zoom to where it splits. In flight the map stays with the aircraft and the card of the highest one opens.
+        const top = points[0]!
+        const zoomNow = camStateRef.current.zoom
+        if (!flyingActive && isSmallSymbolFeature(top.properties) && groupCount(top.properties, zoomNow) > 1) {
+          cameraRef.current?.easeTo({ center: (top.geometry as Point).coordinates as [number, number], zoom: groupSplitZoom(top.properties, zoomNow), duration: 500 })
+          return
+        }
         const cluster = pressed[0]?.properties?.cluster_id !== undefined ? [pressed[0]!] : []
         const rest = pressed.filter(f => f.geometry?.type !== 'Point' || f.properties?.notamId)
-        dispatchFeatures([...cluster, ...points, ...rest])
+        // In flight the card of a group's symbol says how many it stands for (`group`, see MapScreen).
+        const count = isSmallSymbolFeature(top.properties) ? groupCount(top.properties, zoomNow) : 1
+        const shown = count > 1 ? [{ ...top, properties: { ...top.properties, group: count, groupTop: groupTop(top.properties, zoomNow) } }, ...points.slice(1)] : points
+        dispatchFeatures([...cluster, ...shown, ...rest])
       }).catch(() => dispatchFeatures(fromPress))
     },
-    [detailsData, onFeatureTap, onLegTap, planningMode, onPlanTap, onPlanCandidates, onPlanEmptyTap, onWaypointMove, onWaypointRemove, onRouteEndTap, onWaypointPress, onLegPress, onRouteMiss, waypoints, rulerMode, rulerPoints, onRulerTap, abandonStaleDrag],
+    [detailsData, flyingActive, onFeatureTap, onLegTap, planningMode, onPlanTap, onPlanCandidates, onPlanEmptyTap, onWaypointMove, onWaypointRemove, onRouteEndTap, onWaypointPress, onLegPress, onRouteMiss, waypoints, rulerMode, rulerPoints, onRulerTap, abandonStaleDrag],
   )
 
   const handleMapLongPress = useCallback(
@@ -4350,6 +4401,7 @@ export const AviationMap = React.memo(function AviationMap({
         />
 
         <StaticMapLayers
+          hazardAltFt={hazardAltRef.current}
           aerodromesData={aerodromesData}
           aerodromesSource={aerodromesSource}
           obstaclesFc={obstaclesFc}

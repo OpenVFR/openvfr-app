@@ -7,7 +7,7 @@ import {
   type BoxRect, type LabelRequest, type PlacedLabel,
 } from '@open-vfr/shared/profileLabels'
 import {
-  symbolGroundY, LIMITING_LABEL_MERGE_PX, POI_SCALE, POI_HALO_COLOR, POI_HALO_WIDTH, POI_EDGE_COLOR, POI_EDGE_WIDTH, POI_FILL_OPACITY, poiCenterY, SKY_TOP, SKY_BOTTOM, PLAN_COLOR, MSA_COLOR, GROUND_COLOR, GROUND_OUTLINE, CORRIDOR_FILL, CORRIDOR_OUTLINE, CORRIDOR_OUTLINE_WIDTH,
+  symbolGroundY, LIMITING_LABEL_MERGE_PX, GROUP_BADGE_FILL, GROUP_BADGE_STROKE, GROUP_BADGE_TEXT, GROUP_BADGE_FONT_PX, POI_SCALE, POI_HALO_COLOR, POI_HALO_WIDTH, POI_EDGE_COLOR, POI_EDGE_WIDTH, POI_FILL_OPACITY, poiCenterY, SKY_TOP, SKY_BOTTOM, PLAN_COLOR, MSA_COLOR, GROUND_COLOR, GROUND_OUTLINE, CORRIDOR_FILL, CORRIDOR_OUTLINE, CORRIDOR_OUTLINE_WIDTH,
   DANGER_COLOR, DANGER_TEXT, PHASE_SHORT_COLOR, WIND_LABEL_COLOR, windAloftFit, terrainGradientStops, phaseLabelText,
   FLOWN_COLOR, FLOWN_GAP_COLOR, FLOWN_SPEED_COLOR, FLOWN_NEAR_FIELD_COLOR, FLOWN_NEAR_FIELD_NM,
 } from '@open-vfr/shared/radarStyle'
@@ -25,7 +25,7 @@ import { CLOUD_COLORS } from '@open-vfr/shared/featureColors'
 import type { ParsedCloudLayer } from '@open-vfr/shared/fetchWx'
 import {
   profileChartLayout, clampProfileZoom, scrollAfterZoom, profileYMax, profileYMin, liveAltitudeWindow, altitudeTicksFrom, formatAltitudeTick, formatAltitudeFt, distanceTicks,
-  polylinePath, groundAreaPath, belowMsaRuns, nearestSampleIndex, declutterSymbols, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, isLimitingObstacle, type ProfileChartLayout,
+  polylinePath, groundAreaPath, belowMsaRuns, nearestSampleIndex, groupGroundSymbols, groupBadge, limitingRank, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, isLimitingObstacle, type ProfileChartLayout,
 } from '@open-vfr/shared/profileChart'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import { useMsaMargins } from '../db/useSettings'
@@ -784,9 +784,11 @@ const FlownScrubOverlay = memo(function FlownScrubOverlay({ layout: L, series, f
 /** Half width of an aerodrome / navaid / reporting-point symbol on the chart (obstacles keep clear of it). */
 const POI_HALF_W_PX = 6
 
-type ObstacleMark = { key: string; kind: string; cx: number; cy: number; groundY: number; opacity: number; limiting: boolean; priority: number; full: boolean; estimated: boolean; label: string; labelPos?: PlacedLabel; leader?: boolean }
+/** Count of the crowd a symbol stands for, null when it is just itself. */
+type GroupBadge = ReturnType<typeof groupBadge>
+type ObstacleMark = { key: string; kind: string; cx: number; cy: number; groundY: number; opacity: number; limiting: boolean; priority: number; estimated: boolean; badge: GroupBadge; label: string; labelPos?: PlacedLabel; leader?: boolean }
 type PoiMark = { key: string; kind: string; subtype: string; towered: boolean; label: string; cx: number; cy: number; priority: number; labelPos?: PlacedLabel }
-type LandmarkMark = { key: string; kind: string; cx: number; cy: number; tipY: number; groundY: number; full: boolean; estimated: boolean }
+type LandmarkMark = { key: string; kind: string; cx: number; cy: number; tipY: number; groundY: number; estimated: boolean; badge: GroupBadge }
 
 /** Half-height of a leg's drag target around its level line (px). */
 const LEG_HIT_HALF_PX = 12
@@ -1629,7 +1631,7 @@ function VirtualRadar({
     // Symbols at the very start/end of the route are kept fully inside the plot
     // instead of being half cut off at its edge.
     const clampX = (x: number, half: number) => Math.max(L.xOf(0) + half, Math.min(L.xOf(L.totalNm) - half, x))
-    const obs = profile.obstacles.flatMap((o, i) => {
+    const allObs = profile.obstacles.flatMap((o, i) => {
       const baseFt = Math.max(o.elevationFt, terrainAt(terrainPts, o.distNm))
       // Unknown height: the per-kind estimate (dashed on the chart, and the same
       // figure the MSA uses, see obstacleHeights.ts).
@@ -1641,12 +1643,12 @@ function VirtualRadar({
       return [{
         key: `obs-${i}`, kind: o.kind, cx: clampX(L.xOf(o.distNm), 8), cy: L.yOf(tipFt), groundY: L.yOf(Math.max(0, baseFt)), tipFt, lateralNm: o.lateralNm,
         opacity: obstacleOpacity(o.lateralNm, margins.abeamNm) * (eh.estimated ? 0.85 : 1), limiting,
-        priority: limiting ? 1e9 + tipFt : tipFt, full: false, estimated: eh.estimated,
+        priority: limiting ? 1e9 + tipFt : tipFt, estimated: eh.estimated,
         label: limiting && showObstLabels ? limitingObstacleLabel(o.kind, o.name, tipFt, eh.estimated) : '', labelPos: undefined as PlacedLabel | undefined, leader: false,
       }]
     })
-    mergeNearbyLabels(obs, LIMITING_LABEL_MERGE_PX)
-    const lmk = profile.landmarks.map((l, i) => {
+    mergeNearbyLabels(allObs, LIMITING_LABEL_MERGE_PX)
+    const allLmk = profile.landmarks.map((l, i) => {
       // Floored at 0: landmarks have no elevation of their own and
       // terrainAt() can go slightly negative from DEM noise near water.
       const baseFt = Math.max(0, terrainAt(terrainPts, l.distNm))
@@ -1655,7 +1657,7 @@ function VirtualRadar({
       return {
         key: `lmk-${i}`, kind: l.kind, cx: clampX(L.xOf(l.distNm), 7), cy: L.yOf(baseFt),
         // Where the structure ends (its tip), for the full-height shape.
-        tipY: L.yOf(tipFt), tipFt, lateralNm: l.lateralNm ?? 0, groundY: L.yOf(baseFt), full: false, estimated: eh.estimated,
+        tipY: L.yOf(tipFt), tipFt, lateralNm: l.lateralNm ?? 0, groundY: L.yOf(baseFt), estimated: eh.estimated,
       }
     })
     // Aerodromes / reporting points / navaids: symbols always drawn, labels
@@ -1670,24 +1672,22 @@ function VirtualRadar({
         priority: p.kind === 'aerodrome' ? (p.towered ? 4 : 3) : p.kind === 'navaid' ? 2 : 1, labelPos: undefined as PlacedLabel | undefined,
       }
     })
-    // Obstacles and landmarks are thinned together by their real width (the shape they would be drawn with),
-    // leaving room for the aerodrome / navaid / reporting-point symbols. For safety, high and near the route line wins
-    // (tip altitude, less per NM off the line), whichever dataset (a demoted landmark is a dot on the ground, so a tall one must not lose
-    // to a short obstacle); the obstacle setting the MSA always keeps its picture. See profileSymbolPriority; same as native.
-    const full = declutterSymbols([
-      ...obs.map((m) => ({ id: m.key, x: m.cx, priority: profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), always: m.limiting,
-        halfW: symbolHalfWidth(obstacleSymbol(m.kind, m.cx, m.cy, symbolGroundY(m.cy, m.groundY, L.plotBottom), m.estimated), m.cx) })),
-      ...lmk.map((m) => ({ id: m.key, x: m.cx, priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated),
+    // Obstacles and landmarks are grouped by their real width: a crowd is its highest member with a count badge
+    // (groupGroundSymbols), the obstacles setting the MSA first. The labelled one of those is always drawn.
+    const groups = groupGroundSymbols([
+      ...allObs.map((m) => ({ id: m.key, x: m.cx, priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting,
+        halfW: obstacleXScale(m.kind) * symbolHalfWidth(obstacleSymbol(m.kind, m.cx, m.cy, symbolGroundY(m.cy, m.groundY, L.plotBottom), m.estimated), m.cx) })),
+      ...allLmk.map((m) => ({ id: m.key, x: m.cx, priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true,
         halfW: symbolHalfWidth(obstacleSymbol(LANDMARK_SHAPE_KIND[m.kind] ?? 'tower', m.cx, m.tipY, m.groundY, m.estimated), m.cx) })),
     ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })))
-    obs.forEach((m) => { m.full = full.has(m.key) })
-    lmk.forEach((m) => { m.full = full.has(m.key) })
     // Names (the obstacle that sets the MSA, aerodromes, navaids, reporting
     // points) are placed by rectangle: each tries above / below / beside its
     // symbol and takes the first spot clear of every symbol and other label.
     const sym = (cx: number, top: number, bottom: number, half: number): BoxRect => ({ left: cx - half, right: cx + half, top, bottom })
-    const obsBox = (m: (typeof obs)[number]) => !m.full ? sym(m.cx, m.cy - 3, m.cy + 3, 3)
-      : symbolGroundY(m.cy, m.groundY, L.plotBottom) - m.cy >= MIN_FULL_HEIGHT_PX ? sym(m.cx, m.cy, symbolGroundY(m.cy, m.groundY, L.plotBottom), 11) : sym(m.cx, m.cy - 16, Math.max(m.cy, m.groundY), 8)
+    const obsBox = (m: (typeof allObs)[number]) => symbolGroundY(m.cy, m.groundY, L.plotBottom) - m.cy >= MIN_FULL_HEIGHT_PX ? sym(m.cx, m.cy, symbolGroundY(m.cy, m.groundY, L.plotBottom), 11) : sym(m.cx, m.cy - 16, Math.max(m.cy, m.groundY), 8)
+    const lmkBox = (m: (typeof allLmk)[number]) => m.groundY - m.tipY >= MIN_FULL_HEIGHT_PX ? sym(m.cx, m.tipY, m.groundY, 11) : sym(m.cx, m.cy - 14, m.cy, 7)
+    const obs = allObs.filter((m) => groups.has(m.key)).map((m) => ({ ...m, badge: groupBadge(m.cx, obsBox(m).top, groups.get(m.key)!) }))
+    const lmk = allLmk.filter((m) => groups.has(m.key)).map((m) => ({ ...m, badge: groupBadge(m.cx, lmkBox(m).top, groups.get(m.key)!) }))
     const chipBoxes: BoxRect[] = [
       ...layoutAirspaceChips(airspaceChips(profile.airspaceBands, yMax), L.xOf, L.yOf)
         .map((c): BoxRect => ({ left: c.px, right: c.px + c.w, top: c.py, bottom: c.py + c.h })),
@@ -1704,8 +1704,8 @@ function VirtualRadar({
     ]
     const avoid: BoxRect[] = [
       ...obs.map(obsBox),
-      ...lmk.map((m) => !m.full ? sym(m.cx, m.tipY - 2, m.tipY + 2, 2)
-        : m.groundY - m.tipY >= MIN_FULL_HEIGHT_PX ? sym(m.cx, m.tipY, m.groundY, 11) : sym(m.cx, m.cy - 14, m.cy, 7)),
+      ...lmk.map(lmkBox),
+      ...[...obs, ...lmk].flatMap((m) => (m.badge ? [m.badge] : [])),
       ...pois.map((m) => sym(m.cx, m.cy - 6, m.cy + 6, 6)),
     ]
     const requests: LabelRequest[] = [
@@ -1824,11 +1824,6 @@ function VirtualRadar({
 
         {/* ── Obstacles at tip elevation, real map pictograms ───── */}
         {obstacleMarks.map((m) => {
-          if (!m.full) {
-            // Crowded: a dot at the tip, so nothing vanishes but a field of masts
-            // does not turn into overlapping pictograms.
-            return <circle key={m.key} cx={m.cx} cy={m.cy} r={2} fill="rgba(220,80,60,0.9)" opacity={m.opacity} />
-          }
           // Tall enough: the real shape from the ground up to the tip altitude.
           const shape = obstacleSymbol(m.kind, m.cx, m.cy, symbolGroundY(m.cy, m.groundY, L.plotBottom), m.estimated)
           if (shape) {
@@ -1893,8 +1888,6 @@ function VirtualRadar({
 
         {/* ── Landmarks on the ground, real map pictograms ──────── */}
         {landmarkMarks.map((m) => {
-          // Crowded (declutterSymbols): a dot at the tip, like the obstacles, so its height stays on the chart.
-          if (!m.full) return <circle key={m.key} cx={m.cx} cy={m.tipY} r={1.5} fill="rgba(150,150,150,0.9)" />
           const shape = obstacleSymbol(LANDMARK_SHAPE_KIND[m.kind] ?? 'tower', m.cx, m.tipY, m.groundY, m.estimated)
           if (shape) return <g key={m.key} opacity={m.estimated ? 0.85 : 1}>{renderShape(shape)}</g>
           return renderIconAt(m.key, m.cx, m.cy, 14, iconMarkup[`lmk:${m.kind}`],
@@ -2036,6 +2029,14 @@ function VirtualRadar({
             </g>
           )
         })}
+
+        {/* ── How many obstacles / landmarks a symbol stands for ── */}
+        {[...landmarkMarks, ...obstacleMarks].map(({ key, badge: b }) => b && (
+          <g key={`n-${key}`} aria-hidden="true">
+            <rect x={b.left} y={b.top} width={b.right - b.left} height={b.bottom - b.top} rx={(b.bottom - b.top) / 2} fill={GROUP_BADGE_FILL} stroke={GROUP_BADGE_STROKE} strokeWidth={0.75} />
+            <text x={(b.left + b.right) / 2} y={b.bottom - 3} textAnchor="middle" fontSize={GROUP_BADGE_FONT_PX} fontWeight={700} fill={GROUP_BADGE_TEXT}>{b.text}</text>
+          </g>
+        ))}
 
         {/* ── Labels on top of every line (plan, MSA, below-MSA): chips, then obstacle names ── */}
         {renderAirspaceChips(placedChips)}

@@ -59,16 +59,36 @@ export const OBSTACLE_COLORS = {
   circleStroke: 'rgba(0,0,0,0.5)',
 } as const
 
+/** Obstacle colour per data `kind`; any other kind is OBSTACLE_COLORS.default. */
+export const OBSTACLE_KIND_COLORS: Readonly<Record<string, string>> = {
+  wind_turbine: OBSTACLE_COLORS.windTurbine,
+  tower:        OBSTACLE_COLORS.tower,
+  chimney:      OBSTACLE_COLORS.chimney,
+  building:     OBSTACLE_COLORS.building,
+  water_tower:  OBSTACLE_COLORS.waterTower,
+}
+
 /** Colour of an obstacle by its data `kind`. */
 export function obstacleColor(kind: string): string {
-  switch (kind) {
-    case 'wind_turbine': return OBSTACLE_COLORS.windTurbine
-    case 'tower': return OBSTACLE_COLORS.tower
-    case 'chimney': return OBSTACLE_COLORS.chimney
-    case 'building': return OBSTACLE_COLORS.building
-    case 'water_tower': return OBSTACLE_COLORS.waterTower
-    default: return OBSTACLE_COLORS.default
-  }
+  return OBSTACLE_KIND_COLORS[kind] ?? OBSTACLE_COLORS.default
+}
+
+// ── Landmarks ────────────────────────────────────────────────────────────────
+/** Landmark colour per data `kind` (pictures, dots, names). Native's PNGs are tinted by apps/native/scripts/gen-poi-icons.mjs: regenerate on change. */
+export const LANDMARK_COLORS = {
+  church:      '#455a64',   // slate
+  mast:        '#e65100',   // orange
+  windmill:    '#5d4037',   // brown
+  water_tower: '#00695c',   // teal
+  chimney:     '#bf360c',   // rust
+  lighthouse:  '#283593',   // indigo
+} as const
+/** Any other landmark kind. */
+export const LANDMARK_DEFAULT_COLOR = LANDMARK_COLORS.church
+
+/** MapLibre expression: the colour of a feature by its `kind`, from one of the tables above. */
+export function kindColorExpression(colors: Readonly<Record<string, string>>, fallback: string): unknown[] {
+  return ['match', ['get', 'kind'], ...Object.entries(colors).flat(), fallback]
 }
 
 // ── Runways ───────────────────────────────────────────────────────────────────

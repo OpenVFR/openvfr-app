@@ -16,6 +16,7 @@
  */
 
 import type * as maplibregl from 'maplibre-gl'
+import { LANDMARK_COLORS } from '@open-vfr/shared/featureColors'
 import { registerColoredSvgIcon } from './svgIconLoader'
 
 type MapLike = Pick<maplibregl.Map, 'addImage' | 'hasImage' | 'removeImage'>
@@ -23,12 +24,12 @@ type MapLike = Pick<maplibregl.Map, 'addImage' | 'hasImage' | 'removeImage'>
 const SZ2 = 56 // 28 logical px × 2 for HiDPI
 
 const ICONS: [string, string, string][] = [
-  ['lmk-church',      '/poi_icons/lmk-church.svg',      '#455a64'],
-  ['lmk-mast',        '/poi_icons/lmk-mast.svg',        '#e65100'],
-  ['lmk-windmill',    '/poi_icons/lmk-windmill.svg',    '#5d4037'],
-  ['lmk-water-tower', '/poi_icons/lmk-water-tower.svg', '#00695c'],
-  ['lmk-chimney',     '/poi_icons/lmk-chimney.svg',     '#bf360c'],
-  ['lmk-lighthouse',  '/poi_icons/lmk-lighthouse.svg',  '#283593'],
+  ['lmk-church',      '/poi_icons/lmk-church.svg',      LANDMARK_COLORS.church],
+  ['lmk-mast',        '/poi_icons/lmk-mast.svg',        LANDMARK_COLORS.mast],
+  ['lmk-windmill',    '/poi_icons/lmk-windmill.svg',    LANDMARK_COLORS.windmill],
+  ['lmk-water-tower', '/poi_icons/lmk-water-tower.svg', LANDMARK_COLORS.water_tower],
+  ['lmk-chimney',     '/poi_icons/lmk-chimney.svg',     LANDMARK_COLORS.chimney],
+  ['lmk-lighthouse',  '/poi_icons/lmk-lighthouse.svg',  LANDMARK_COLORS.lighthouse],
 ]
 
 /**

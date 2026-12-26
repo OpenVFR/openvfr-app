@@ -132,18 +132,15 @@ export const OBSTACLE_LABEL_H = 15
 export const POI_LABEL_H = 13
 
 /**
- * Limiting obstacles close together (a wind farm) share one label: the one with the
- * highest priority keeps it, the others are counted ("+1") instead of stacking names.
- * Mutates `label` of the given marks.
+ * Limiting obstacles close together (a wind farm) share one label: the one with the highest priority keeps it. How many
+ * there are is on the symbols' count badges (groupGroundSymbols). Mutates `label` of the given marks.
  */
 export function mergeNearbyLabels(marks: { key: string; cx: number; priority: number; label: string }[], mergePx: number): void {
-  const merged = new Map<string, number>()
   const kept: typeof marks = []
   for (const m of marks.filter((x) => x.label).sort((a, b) => b.priority - a.priority)) {
-    const host = kept.find((k) => Math.abs(k.cx - m.cx) < mergePx)
-    if (host) { merged.set(host.key, (merged.get(host.key) ?? 0) + 1); m.label = '' } else kept.push(m)
+    if (kept.some((k) => Math.abs(k.cx - m.cx) < mergePx)) m.label = ''
+    else kept.push(m)
   }
-  kept.forEach((k) => { const n = merged.get(k.key); if (n) k.label += ` +${n}` })
 }
 
 /**

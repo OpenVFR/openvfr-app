@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest'
+import { badgeLayers, GROUP_BADGE_FILTER, GROUP_COUNT_TEXT, GROUP_SYMBOL_FILTER, groupCount, groupRows, groupSplitZoom, groupTop, HAZARD_AMBER, HAZARD_RED, hazardAltitude, hazardFilter, hazardPaint, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel, opacityWithoutKinds } from './pointSymbolStyle'
+import { iosUnsafeCaseConditions } from './iosSafeExpression'
+
+/** Evaluates the few operators used here. */
+function run(e: unknown, p: Record<string, unknown>, zoom: number): any {
+  if (!Array.isArray(e)) return e
+  const [op, ...a] = e
+  const v = (x: unknown) => run(x, p, zoom)
+  switch (op) {
+    case 'zoom': return zoom
+    case 'literal': return a[0]
+    case 'get': return p[a[0] as string] ?? null
+    case 'has': return p[a[0] as string] !== undefined
+    case 'to-number': return Number(v(a[0]) ?? a[1])
+    case 'to-string': return String(v(a[0]))
+    case '!': return !v(a[0])
+    case '>': return v(a[0]) > v(a[1])
+    case '>=': return v(a[0]) >= v(a[1])
+    case '<': return v(a[0]) < v(a[1])
+    case '<=': return v(a[0]) <= v(a[1])
+    case '==': return v(a[0]) === v(a[1])
+    case '+': return v(a[0]) + v(a[1])
+    case '*': return a.reduce((x: number, y) => x * v(y), 1)
+    case '/': return v(a[0]) / v(a[1])
+    case 'ceil': return Math.ceil(v(a[0]))
+    case 'round': return Math.round(v(a[0]))
+    case 'concat': return a.map(v).join('')
+    case 'match': { const k = v(a[0]); for (let i = 1; i < a.length - 1; i += 2) if (a[i] === k) return v(a[i + 1]); return v(a[a.length - 1]) }
+    case 'case': { for (let i = 0; i < a.length - 1; i += 2) if (v(a[i])) return v(a[i + 1]); return v(a[a.length - 1]) }
+    case 'all': return a.every(v)
+    case 'any': return a.some(v)
+    case 'step': { let out = a[1]; for (let i = 2; i < a.length; i += 2) if (v(a[0]) >= (a[i] as number)) out = a[i + 1]; return v(out) }
+  }
+  throw new Error(`operator ${String(op)}`)
+}
+const drawn = (p: Record<string, unknown>, z: number) => run(GROUP_SYMBOL_FILTER, p, z)
+const badge = (p: Record<string, unknown>, z: number) => run(GROUP_BADGE_FILTER, p, z)
+
+describe('grouped symbols', () => {
+  const tallest = { n8: 40, n9: 22, n10: 9, n11: 1, n12: 1, n13: 1, n14: 1, n15: 1 }
+  const member = { n11: 2, n12: 1, n13: 1, n14: 1, n15: 0 }
+
+  it('the one that stands for a crowd is drawn with its number', () => {
+    expect([8, 9.9, 10, 10.9].map((z) => [drawn(tallest, z), badge(tallest, z), run(GROUP_COUNT_TEXT, tallest, z)])).toEqual(
+      [[true, true, '40'], [true, true, '22'], [true, true, '9'], [true, true, '9']])
+    expect([drawn(tallest, 11), badge(tallest, 11)]).toEqual([true, false])
+  })
+  it('a member appears when it has room, and every one is drawn from zoom 16', () => {
+    expect([8, 10.9, 11, 14, 15, 15.9, 16, 18].map((z) => drawn(member, z))).toEqual([false, false, true, true, false, false, true, true])
+    expect(badge(member, 16)).toBe(false)
+  })
+  it('a file without counts draws every symbol, without badges', () => {
+    for (const z of [7, 8, 12, 15.5, 17]) expect([drawn({ kind: 'mast' }, z), badge({ kind: 'mast' }, z)]).toEqual([true, false])
+  })
+  it('groupCount agrees with the layers', () => {
+    for (const z of [8, 9.4, 10, 11, 15, 16]) expect(groupCount(tallest, z) > 1).toBe(badge(tallest, z))
+    expect(groupCount({ kind: 'mast' }, 10)).toBe(1)
+  })
+  it('the card of a group says it is one of many', () => {
+    expect(groupRows(1, 'obstacle')).toEqual([])
+    expect(groupRows(7, 'obstacle')[0]!.value).toContain('tallest of 7')
+    expect(groupRows(3, 'landmark')[0]!.value).not.toContain('tallest')
+  })
+  it('a tap goes to where the group has split', () => {
+    expect(groupSplitZoom(tallest, 8.3)).toBe(10)
+    expect(groupSplitZoom(tallest, 10)).toBe(11)
+    expect(groupSplitZoom({ n14: 3, n15: 3 }, 14)).toBe(16)
+  })
+  it('expressions survive the iOS conversion', () => {
+    expect(iosUnsafeCaseConditions([GROUP_COUNT_TEXT, badgeLayers(8), obstacleMapLabel(), obstacleMapLabel('m'), OBSTACLE_AREA_PAINT])).toEqual([])
+  })
+})
+
+describe('obstacles', () => {
+  const shown = (p: Record<string, unknown>, z: number) => run(OBSTACLE_SYMBOL_FILTER, p, z)
+  const shade = (p: Record<string, unknown>, z: number) => run(OBSTACLE_AREA_FILTER, p, z)
+
+  it('every obstacle that belongs on the map has its symbol or a shade at its place, never both', () => {
+    for (const p of [{ n15: 1 }, { n10: 3, n11: 1, n12: 1, n13: 1, n14: 1, n15: 1 }, { n15: 0 }])
+      for (let z = 8; z <= 15; z++) for (const height_m of [0, 95, 200]) expect([z, height_m, shown({ ...p, height_m }, z) !== shade({ ...p, height_m }, z)]).toEqual([z, height_m, true])
+    expect([shown({ n15: 0, height_m: 95 }, 16), shade({ n15: 0, height_m: 95 }, 16)]).toEqual([true, false])
+  })
+  it('in a file without groups: known low ones come with the zoom, an unknown height is always there', () => {
+    expect([[80, 8], [80, 9], [50, 10.9], [50, 11], [0, 8], [95, 8]].map(([height_m, z]) => shown({ kind: 'tower', height_m }, z!))).toEqual([false, true, false, true, true, true])
+    expect(shade({ kind: 'tower', height_m: 200 }, 9)).toBe(false)
+  })
+  it('a group is labelled with its highest top, rounded up, not with the drawn one\'s', () => {
+    const p = { kind: 'wind_turbine', height_m: 200, elevation_ft: 100, n10: 4, t10: 1801, n12: 2, n13: 1 }
+    expect(run(obstacleMapLabel(), p, 10)).toBe("1900'")
+    expect(run(obstacleMapLabel('m'), p, 10)).toBe('550 m')
+    expect(run(obstacleMapLabel(), { ...p, e10: 1 }, 10)).toBe("~1900'")
+    expect(run(obstacleMapLabel(), p, 12)).toBe("800'")              // its own 756 ft is the highest of that group
+    expect(run(obstacleMapLabel(), { ...p, height_m: 90, n12: 1 }, 12)).toBe("400'")
+    expect(run(obstacleMapLabel(), p, 13)).toBe("756' (656' AGL)")   // alone: exact
+  })
+  it('where not all labels fit, the highest top goes first', () => {
+    const key = (height_m: number, elevation_ft: number) => run(OBSTACLE_LABEL_SORT_KEY, { kind: 'tower', height_m, elevation_ft }, 12)
+    expect(key(100, 2000)).toBeLessThan(key(200, 100))
+  })
+  it('unknown figures are marked, never invented', () => {
+    expect(run(obstacleMapLabel(), { kind: 'tower', height_m: 0, elevation_ft: 500, n10: 2 }, 10)).toBe("~800'")
+    expect(run(obstacleMapLabel(), { kind: 'tower', height_m: 100, elevation_ft: 0, n10: 2 }, 10)).toBe("400' AGL")
+    expect(run(obstacleMapLabel(), { kind: 'tower', height_m: 100, elevation_ft: 500, n10: 1 }, 10)).toBe('')
+  })
+  it('groupTop: only when another member is higher', () => {
+    expect(groupTop({ n10: 4, t10: 1801, e10: 1 }, 10.5)).toEqual({ ft: 1801, estimated: true })
+    expect(groupTop({ n10: 4 }, 10.5)).toBeUndefined()
+    expect(groupTop({ t15: 1801 }, 16)).toBeUndefined()
+  })
+})
+
+describe('obstacles at the own altitude', () => {
+  const at = (p: Record<string, unknown>, z: number, alt: number | null) => run(hazardFilter(alt), p, z) ? run(hazardPaint(alt)['circle-color'], p, z) : null
+  const mast = { kind: 'tower', height_m: 200, elevation_ft: 344, n8: 1, n10: 1, n15: 1 }   // top 1000 ft
+
+  it('red up to 500 ft above the top (as the alert), amber up to 1000 ft, else none', () => {
+    expect([900, 1499, 1501, 1999, 2001].map((alt) => at(mast, 10, alt))).toEqual([HAZARD_RED, HAZARD_RED, HAZARD_AMBER, HAZARD_AMBER, null])
+    expect(at(mast, 16, 1499)).toBe(HAZARD_RED)
+  })
+  it('a group is judged by its highest top, not by the drawn one', () => {
+    expect(at({ ...mast, n10: 5, t10: 1800 }, 10, 2100)).toBe(HAZARD_RED)
+    expect(at({ ...mast, n10: 5, t10: 1800 }, 12, 2100)).toBeNull()
+  })
+  it('an unknown height counts with its estimate; nothing without an altitude', () => {
+    expect(at({ ...mast, height_m: 0 }, 10, 1100)).toBe(HAZARD_RED)
+    expect(at(mast, 10, null)).toBeNull()
+  })
+  it('altitude in steps, rounded down, steady at an edge, off when slow', () => {
+    expect(hazardAltitude(null, 1290, 90)).toBe(1200)
+    expect([1195, 1310].map((a) => hazardAltitude(1200, a, 90))).toEqual([1200, 1200])
+    expect([1170, 1330].map((a) => hazardAltitude(1200, a, 90))).toEqual([1100, 1300])
+    expect([hazardAltitude(1200, 1200, 20), hazardAltitude(1200, null, 90)]).toEqual([null, null])
+  })
+  it('survives the iOS conversion', () => { expect(iosUnsafeCaseConditions([hazardPaint(1200)])).toEqual([]) })
+})
+
+describe('landmarks', () => {
+  const shown = (p: Record<string, unknown>, z: number) => run(LANDMARK_SYMBOL_FILTER, p, z)
+  it('below zoom 10 only the marked ones; a file without groups has none there', () => {
+    expect([shown({ kind: 'lighthouse', n8: 1, n15: 1 }, 8), shown({ kind: 'church', n10: 1, n15: 1 }, 9.9), shown({ kind: 'church', n10: 1, n15: 1 }, 10)]).toEqual([true, false, true])
+    expect([shown({ kind: 'church' }, 9), shown({ kind: 'church' }, 10)]).toEqual([false, true])
+  })
+})
+
+describe('opacityWithoutKinds', () => {
+  const hidden = (v: number) => ['case', ['in', ['get', 'kind'], ['literal', ['church']]], 0, v]
+  it('keeps a zoom ramp outermost and hides the kinds in its outputs', () => {
+    expect(opacityWithoutKinds(['interpolate', ['linear'], ['zoom'], 10, 0.7, 13, 1], ['church'])).toEqual(['interpolate', ['linear'], ['zoom'], 10, hidden(0.7), 13, hidden(1)])
+  })
+  it('an unset opacity is 1', () => { expect(opacityWithoutKinds(undefined, ['church'])).toEqual(hidden(1)) })
+})

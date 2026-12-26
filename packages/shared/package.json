@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./bootGuard": "./src/bootGuard.ts",
+    "./pointSymbolStyle": "./src/pointSymbolStyle.ts",
     "./nativeFilter": "./src/nativeFilter.ts",
     "./fplMessage": "./src/fplMessage.ts",
     "./jwtSubject": "./src/jwtSubject.ts",

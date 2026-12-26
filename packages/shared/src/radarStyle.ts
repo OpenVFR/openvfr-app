@@ -13,6 +13,9 @@ export const OBSTACLE_X_SCALE = 1.6
  *  a full shape (obstacleSymbol returns null) is drawn as the map pictogram instead. */
 export const symbolGroundY = (_tipY: number, groundY: number, plotBottom: number) => Math.min(groundY, plotBottom)
 
+/** Count badge of a group of obstacles / landmarks (groupBadge in profileChart). */
+export const GROUP_BADGE_FILL = '#1f2937', GROUP_BADGE_STROKE = '#ffffff', GROUP_BADGE_TEXT = '#ffffff', GROUP_BADGE_FONT_PX = 9
+
 /** Limiting obstacles closer than this (px) share a single label. */
 export const LIMITING_LABEL_MERGE_PX = 160
 

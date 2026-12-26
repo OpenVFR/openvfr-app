@@ -47,7 +47,7 @@ describe('placeLabels', () => {
 })
 
 describe('mergeNearbyLabels', () => {
-  it('keeps the highest label of a crowd and counts the others', () => {
+  it('keeps the highest label of a crowd', () => {
     const m = [
       { key: 'a', cx: 100, priority: 5, label: 'Turbine 300 ft' },
       { key: 'b', cx: 140, priority: 9, label: 'Turbine 400 ft' },
@@ -55,7 +55,7 @@ describe('mergeNearbyLabels', () => {
       { key: 'far', cx: 600, priority: 2, label: 'Mast 500 ft' },
     ]
     mergeNearbyLabels(m, 160)
-    expect(m.map((x) => x.label)).toEqual(['', 'Turbine 400 ft +2', '', 'Mast 500 ft'])
+    expect(m.map((x) => x.label)).toEqual(['', 'Turbine 400 ft', '', 'Mast 500 ft'])
   })
 })
 

@@ -12,6 +12,8 @@ export interface ObstacleFigures {
   /** The height is an estimate (shown with "~"). */
   heightEstimated?: boolean
   elevationFt?: number | null
+  /** The tapped symbol stands for a group in which another one reaches higher (groupTop in pointSymbolStyle). */
+  groupTop?: { ft: number; estimated: boolean }
 }
 
 /** An obstacle's figures: the ground elevation (0 / missing = unknown), the height (an unknown one is the marked estimate the MSA and the
@@ -33,6 +35,7 @@ export function landmarkFigures(heightM: number | null | undefined): ObstacleFig
 /** Rows: the top first (what the airspace layers are compared with), then the height, then the ground elevation; each in the pilot's units. */
 export function obstacleFigureRows(fg: ObstacleFigures, units: Pick<Units, 'distance'>): { label: string; value: string }[] {
   const rows: { label: string; value: string }[] = []
+  if (fg.groupTop) rows.push({ label: 'Highest top in group', value: `${fg.groupTop.estimated ? '~' : ''}${heightLabel(fg.groupTop.ft, units)} AMSL` })
   if (fg.topFt != null) rows.push({ label: 'Top AMSL', value: heightLabel(fg.topFt, units) })
   if (fg.heightFt != null) rows.push({ label: fg.heightEstimated ? 'Height AGL (est.)' : 'Height AGL', value: `${fg.heightEstimated ? '~' : ''}${heightLabel(fg.heightFt, units)}` })
   if (fg.elevationFt != null) rows.push({ label: 'Elevation AMSL', value: heightLabel(fg.elevationFt, units) })

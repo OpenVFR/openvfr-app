@@ -142,15 +142,15 @@ Altitude filter: `AltitudeSlider` → `buildAltitudeFilter()` → `map.setFilter
 
 ### Obstacle Layers
 
-- `obstacles-circle` — MapLibre `symbol` layer. Canvas-drawn icons via `registerObstacleImages()` in `apps/web/src/utils/obstacleIcons.ts`. minzoom=9.
+- `obstacles-circle` — `symbol` layer: one real symbol per crowd, the tallest one, with the number it stands for in `obstacles-badge` + `obstacles-badge-count`; `obstacles-area` (blurred circles) shades the places of the ones not drawn, `obstacles-hazard` marks in flight those near the own altitude (`hazardFilter`). The groups come with the data (`n8`..`n15`, highest top `t<z>` per feature, `@open-vfr/shared/pointSymbolStyle`), nothing is grouped on the device; a file without them draws every symbol. A tap on a group zooms in until it splits (in flight it opens the card). Icons via `registerObstacleImages()` in `apps/web/src/utils/obstacleIcons.ts`. minzoom=8 (known low ones from z9 / z11).
+- `obstacles-label` — `obstacleMapLabel`: top AMSL rounded up (of the group), minzoom=10; highest first where not all fit; exact figures of a single one from z13.
   - Icon shapes: wind turbine (3-blade rotor + mast, amber), tower (lattice triangle + antenna, red), chimney (tapering stack, dark red), building (rect outline, grey), other (warning triangle, orange).
   - Icons drawn at 2× resolution onto `HTMLCanvasElement`, registered with `map.addImage(id, imageData, { pixelRatio: 2 })` inside `styledata` handler.
-- `obstacles-label` — elevation in feet with `'` suffix. minzoom=12.
 - License: CC BY-NC 4.0, © openAIP. Attribution required in UI.
 
 ### Landmark Layer
 
-- `landmarks-circle` + `landmarks-label` — OSM visual landmarks (churches, masts, windmills, water towers, chimneys, lighthouses). Canvas-drawn icons via `apps/web/src/utils/landmarkIcons.ts`. minzoom=12.
+- `landmarks-icon` (web) / `landmarks-circle` (native) + `landmarks-badge(-count)` — grouped like the obstacles; `landmarks-label` — names from z13. OSM visual landmarks (churches, masts, windmills, water towers, chimneys, lighthouses). Icons via `apps/web/src/utils/landmarkIcons.ts`. minzoom=8 (below 10 only lighthouses, water towers and 60 m+). Colours: `LANDMARK_COLORS` in `@open-vfr/shared/featureColors`.
 - Deduplicated against OpenAIP at data-prep time (masts/chimneys within 200 m of an OpenAIP tower/chimney suppressed; windmills within 300 m of a wind_turbine suppressed).
 
 ### UI Controls
@@ -380,7 +380,7 @@ Pilot guide: `docs/guide/3d-view.md`. Code: `apps/web/src/map3d/` (MapLibre and 
 - **Other 3D content:** the route from `routePath3d` (the vertical profile's `plannedAltitudeLine`), with ribbon,
   curtain and drop lines; the obstacles the 2D obstacle layer shows in view (`queryRenderedFeatures`) as masts, using
   `effectiveHeight` for unknown heights; the landmarks the landmark layer shows as small models (`landmarkModels`; their
-  `landmarks-icon` symbols get `icon-opacity` 0 while 3D is on, so they stay tappable); line-like geometry is sized
+  `landmarks-icon` symbols and their badges get opacity 0 while 3D is on, so they stay tappable); line-like geometry is sized
   in screen pixels at the current zoom and rebuilt per half zoom level; live traffic at its altitude; the own aircraft (GPS, simulator or the route
   preview `useRoutePreview`, or a flight-log replay `useLogReplay`). A flight log shown on the map is drawn at its
   recorded altitudes (`flownPath3d`: pieces split at recording gaps, thinned to 2,500 points; ribbon + curtain in

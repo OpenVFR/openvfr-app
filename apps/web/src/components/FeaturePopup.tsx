@@ -7,11 +7,12 @@ import { IconX } from '@tabler/icons-react'
 import { orbitLabel, type LocalAreaInfo } from '@open-vfr/shared/aerodromeDetails'
 import { useLocalInfo } from '../utils/aerodromeDetails'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
+import { groupRows } from '@open-vfr/shared/pointSymbolStyle'
 import { obstacleFigures, landmarkFigures, obstacleFigureRows } from '@open-vfr/shared/obstaclePopup'
 import { navaidSubtitle, isNdbType, waypointTypeLabel, navaidBaseRows } from '@open-vfr/shared/waypointLabels'
 import { useUnits } from '../db/useSettings'
 import { airspaceLimitLabel } from '@open-vfr/shared/units'
-import { OBSTACLE_COLORS, NAVAID_COLORS, WAYPOINT_COLORS } from '@open-vfr/shared/featureColors'
+import { LANDMARK_COLORS, OBSTACLE_COLORS, NAVAID_COLORS, WAYPOINT_COLORS } from '@open-vfr/shared/featureColors'
 
 // ── Feature type definitions ──────────────────────────────────────────────────
 // Each variant carries only the properties available in its GeoJSON source.
@@ -41,6 +42,8 @@ export interface ObstacleFeature {
   elevation_ft: number
   height_m: number      // AGL height in metres; 0 if unknown
   height_est_m?: number // the data's own estimate when height_m is unknown (e.g. 45 m for a Danish household turbine)
+  group?: number        // how many the tapped symbol stands for (pointSymbolStyle)
+  groupTop?: { ft: number; estimated: boolean }  // highest top of that group when above its own
 }
 
 export interface LandmarkFeature {
@@ -48,6 +51,7 @@ export interface LandmarkFeature {
   landmarkKind: string  // church | mast | windmill | water_tower | chimney | lighthouse
   name: string
   height_m: number      // 0 if not tagged in OSM
+  group?: number        // how many the tapped symbol stands for
 }
 
 
@@ -339,12 +343,12 @@ const OBSTACLE_SYMBOL: Record<string, { url: string; color: string }> = {
   other:        { url: '/poi_icons/obs-other.svg',        color: OBSTACLE_COLORS.default },
 }
 const LANDMARK_SYMBOL: Record<string, { url: string; color: string }> = {
-  church:      { url: '/poi_icons/lmk-church.svg',      color: '#455a64' },
-  mast:        { url: '/poi_icons/lmk-mast.svg',        color: '#e65100' },
-  windmill:    { url: '/poi_icons/lmk-windmill.svg',    color: '#5d4037' },
-  water_tower: { url: '/poi_icons/lmk-water-tower.svg', color: '#00695c' },
-  chimney:     { url: '/poi_icons/lmk-chimney.svg',     color: '#bf360c' },
-  lighthouse:  { url: '/poi_icons/lmk-lighthouse.svg',  color: '#283593' },
+  church:      { url: '/poi_icons/lmk-church.svg',      color: LANDMARK_COLORS.church },
+  mast:        { url: '/poi_icons/lmk-mast.svg',        color: LANDMARK_COLORS.mast },
+  windmill:    { url: '/poi_icons/lmk-windmill.svg',    color: LANDMARK_COLORS.windmill },
+  water_tower: { url: '/poi_icons/lmk-water-tower.svg', color: LANDMARK_COLORS.water_tower },
+  chimney:     { url: '/poi_icons/lmk-chimney.svg',     color: LANDMARK_COLORS.chimney },
+  lighthouse:  { url: '/poi_icons/lmk-lighthouse.svg',  color: LANDMARK_COLORS.lighthouse },
 }
 
 /** The tapped obstacle / landmark as the card above the airspace layers around and above it (AirspacePopup's `subject`). */
@@ -381,7 +385,8 @@ export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature | Nava
       symbol: OBSTACLE_SYMBOL[f.obstacleKind] ?? OBSTACLE_SYMBOL.other,
       kindLabel: OBSTACLE_KIND_LABEL[f.obstacleKind] ?? 'Obstacle',
       name: f.name || undefined,
-      figures: obstacleFigures(f.obstacleKind, f.height_m, f.height_est_m, f.elevation_ft),
+      rows: groupRows(f.group, 'obstacle'),
+      figures: { ...obstacleFigures(f.obstacleKind, f.height_m, f.height_est_m, f.elevation_ft), groupTop: f.groupTop },
       source: '© openAIP (CC BY-NC 4.0)',
     }
   }
@@ -389,6 +394,7 @@ export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature | Nava
     symbol: LANDMARK_SYMBOL[f.landmarkKind] ?? LANDMARK_SYMBOL.church,
     kindLabel: LANDMARK_KIND_LABEL[f.landmarkKind] ?? 'Landmark',
     name: f.name || undefined,
+    rows: groupRows(f.group, 'landmark'),
     figures: landmarkFigures(f.height_m),
     source: '© OpenStreetMap contributors (ODbL)',
   }

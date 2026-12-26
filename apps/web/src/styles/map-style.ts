@@ -1,5 +1,5 @@
-import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
-import type { StyleSpecification, FilterSpecification, ExpressionSpecification } from 'maplibre-gl'
+import { badgeLayers, GROUP_BADGE_FILTER, hazardFilter, hazardPaint, LANDMARK_NAME_FILTER, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_MINZOOM, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
+import type { StyleSpecification, FilterSpecification, ExpressionSpecification, CircleLayerSpecification } from 'maplibre-gl'
 import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
 import { AIRSPACE_COLORS as AC, CONTROLLED_LAYER_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
@@ -8,7 +8,7 @@ import {
   DANGER_FILTER as SHARED_DANGER_FILTER, RESTRICTED_FILTER as SHARED_RESTRICTED_FILTER, RESTRICTED_ONLY_FILTER as SHARED_RESTRICTED_ONLY_FILTER,
   TEMPORARY_RESERVED_FILTER, controlledFilter as sharedControlledFilter, type ControlledKind,
 } from '@open-vfr/shared/airspaceMapExpressions'
-import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, RUNWAY_COLORS } from '@open-vfr/shared/featureColors'
+import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, LANDMARK_COLORS, LANDMARK_DEFAULT_COLOR, RUNWAY_COLORS, kindColorExpression } from '@open-vfr/shared/featureColors'
 import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate, aerodromeIconSize } from '@open-vfr/shared/aerodromeSymbol'
 import {
   RUNWAY_LABEL_DEFAULT_SIZE,
@@ -55,31 +55,7 @@ const AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD = SHARED_RESTRICTED_LABEL_TEXT_FIELD 
 // addSource swap -- PMTiles url-based vector sources have no setTiles()).
 // Per-country Protomaps detail basemap (z7-12), <cc>-basemap.pmtiles.
 // Swapped with the active country like landuse/hillshade/contours.
-/**
- * Obstacle visibility by height: at each zoom stop, obstacles lower than the height (metres AGL) are hidden: 200 ft / 300 ft /
- * 500 ft at 1:100k / 1:250k / 1:500k, converted to metres and to our zoom levels. Unknown height = shown.
- */
-export const OBSTACLE_MIN_HEIGHT_BY_ZOOM: ReadonlyArray<{ zoom: number; minHeightM: number; size: number }> = [
-  { zoom: 8,    minHeightM: 150, size: 0.35 },
-  { zoom: 9,    minHeightM: 90,  size: 0.40 },
-  { zoom: 10.5, minHeightM: 60,  size: 0.55 },
-  { zoom: 11.5, minHeightM: 0,   size: 0.65 },
-  { zoom: 13,   minHeightM: 0,   size: 0.80 },
-  { zoom: 15,   minHeightM: 0,   size: 1.00 },
-]
-
-/** `icon-size` expression for the obstacle layer: a zoom interpolation whose stops are 0 for obstacles under the stop's threshold. */
-export function obstacleIconSize(): unknown[] {
-  const height = ['to-number', ['get', 'height_m'], 0]
-  const stops = OBSTACLE_MIN_HEIGHT_BY_ZOOM.flatMap(({ zoom, minHeightM, size }) => [
-    zoom,
-    minHeightM <= 0
-      ? size
-      : ['case', ['<=', height, 0], size, ['>=', height, minHeightM], size, 0],
-  ])
-  return ['interpolate', ['linear'], ['zoom'], ...stops]
-}
-
+const BADGE = badgeLayers(9)
 
 export function getBasemapSource(country: string) {
   return {
@@ -626,7 +602,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
     // Wind turbines dominate (2 500+). Shown from zoom 9 to avoid clutter.
     label: 'Obstacles',
     cssClass: 'groupObstacles',
-    layerIds: ['obstacles-circle', 'obstacles-label'],
+    layerIds: ['obstacles-area', 'obstacles-hazard', 'obstacles-circle', 'obstacles-label', 'obstacles-badge', 'obstacles-badge-count'],
     defaultOn: true,
     section: 'Navigation',
   },
@@ -638,7 +614,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
     // On by default: visual reporting aids a VFR pilot navigates by.
     label: 'Landmarks',
     cssClass: 'groupLandmarks',
-    layerIds: ['landmarks-icon', 'landmarks-label'],
+    layerIds: ['landmarks-icon', 'landmarks-label', 'landmarks-badge', 'landmarks-badge-count'],
     defaultOn: true,
     section: 'Navigation',
   },
@@ -1406,11 +1382,56 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
       //
       // Image IDs (defined in src/utils/landmarkIcons.ts):
       //   lmk-church  lmk-mast  lmk-windmill  lmk-water-tower  lmk-chimney  lmk-lighthouse
+      // Where the obstacles are that a group's symbol stands for (see pointSymbolStyle).
+      // Down here so that it never tints an aerodrome, a reporting point or a landmark.
+      {
+        id: 'obstacles-area',
+        type: 'circle',
+        source: 'openaip-obstacles',
+        minzoom: 8,
+        filter: OBSTACLE_AREA_FILTER as FilterSpecification,
+        paint: OBSTACLE_AREA_PAINT as CircleLayerSpecification['paint'],
+      },
+
+      // ── Layer 14b: OSM landmark name labels (zoom 13+) ─────────────────────
+      // Only shown for features that have a non-empty OSM name tag.
+      {
+        id: 'landmarks-label',
+        type: 'symbol',
+        source: 'osm-landmarks',
+        minzoom: 13,
+        filter: LANDMARK_NAME_FILTER as FilterSpecification,
+        layout: {
+          visibility: 'none',
+          'text-field': ['get', 'name'],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': [
+            'interpolate', ['linear'], ['zoom'],
+            13, 9,
+            16, 11,
+          ],
+          // looks for room round the symbol (below, above, beside) instead of giving up when the first spot is taken
+          'text-variable-anchor': LABEL_ANCHORS,
+          // clear of the landmark's own picture and both collision paddings, else the picture pushes its own name away
+          'text-radial-offset': ['interpolate', ['linear'], ['zoom'], 13, 1.9, 16, 1.8],
+          'text-justify': 'auto',
+          'text-allow-overlap': false,
+          'text-optional': true,
+        },
+        paint: {
+          'text-color': kindColorExpression(LANDMARK_COLORS, LANDMARK_DEFAULT_COLOR) as ExpressionSpecification,
+          'text-halo-color': '#ffffff',
+          'text-halo-width': 1.5,
+        },
+      },
+
+      // The symbols: one per crowd (see pointSymbolStyle).
       {
         id: 'landmarks-icon',
         type: 'symbol',
         source: 'osm-landmarks',
-        minzoom: 10,
+        minzoom: 8,
+        filter: LANDMARK_SYMBOL_FILTER as FilterSpecification,
         layout: {
           visibility: 'none',
           'icon-image': [
@@ -1423,59 +1444,32 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
             'lighthouse',  'lmk-lighthouse',
                            'lmk-church',  // fallback (should not occur)
           ],
-          // Scale icons from small dots at z10 to full-size at z16.
-          'icon-size': [
-            'interpolate', ['linear'], ['zoom'],
-            10, 0.35,
-            12, 0.55,
-            14, 0.80,
-            16, 1.00,
-          ],
-          // Overlap allowed: a church is also a basemap place (its own label and symbol sit at the same spot), and
-          // collision with those hid the landmark icon as soon as the labels appeared when zooming in.
+          // Big enough to be read as a church or mast at once: the groups leave room for it.
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.5, 10, 0.6, 14, 0.8, 16, 1],
           'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
           'icon-anchor': 'center',
         },
       },
 
-      // ── Layer 14b: OSM landmark name labels (zoom 13+) ─────────────────────
-      // Only shown for features that have a non-empty OSM name tag.
+      // How many a symbol stands for.
       {
-        id: 'landmarks-label',
+        id: 'landmarks-badge',
+        type: 'circle',
+        source: 'osm-landmarks',
+        minzoom: 8,
+        filter: GROUP_BADGE_FILTER as FilterSpecification,
+        layout: { visibility: 'none' },
+        paint: BADGE.circle as CircleLayerSpecification['paint'],
+      },
+      {
+        id: 'landmarks-badge-count',
         type: 'symbol',
         source: 'osm-landmarks',
-        minzoom: 13,
-        filter: ['!=', ['get', 'name'], ''],
-        layout: {
-          visibility: 'none',
-          'text-field': ['get', 'name'],
-          'text-font': ['Noto Sans Regular'],
-          'text-size': [
-            'interpolate', ['linear'], ['zoom'],
-            13, 9,
-            16, 11,
-          ],
-          // looks for room round the symbol (below, above, beside) instead of giving up when the first spot is taken
-          'text-variable-anchor': LABEL_ANCHORS,
-          'text-radial-offset': 0.7,
-          'text-justify': 'auto',
-          'text-allow-overlap': false,
-          'text-optional': true,
-        },
-        paint: {
-          'text-color': [
-            'match', ['get', 'kind'],
-            'church',      '#455a64',
-            'mast',        '#e65100',
-            'windmill',    '#5d4037',
-            'water_tower', '#00695c',
-            'chimney',     '#bf360c',
-            'lighthouse',  '#283593',
-                           '#455a64',
-          ],
-          'text-halo-color': '#ffffff',
-          'text-halo-width': 1.5,
-        },
+        minzoom: 8,
+        filter: GROUP_BADGE_FILTER as FilterSpecification,
+        layout: { visibility: 'none', ...BADGE.text.layout },
+        paint: BADGE.text.paint,
       },
 
       // ── Layer 8: VOR navaids ─────────────────────────────────────────────
@@ -1872,18 +1866,56 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
       // ── Layer 13: Obstacles (wind turbines, towers, chimneys) ─────────────
       // Symbol layer using canvas-drawn icons registered by registerObstacleImages()
       // in MapView's styledata handler. Icons are rendered at 2× for HiDPI.
-      // Visibility by height and zoom (obstacles under 200 ft are hidden at scales below 1:100k, under
-      // 300 ft below 1:250k, under 500 ft below 1:500k): the file has 6 000+ features, most of them turbines, which would form an
-      // indistinct mass over Sweden at overview zooms. See OBSTACLE_MIN_HEIGHT_BY_ZOOM. An obstacle with an UNKNOWN height
-      // (height_m 0) is never hidden: a pilot must not read "not shown" as "small".
+      // Which ones show at which zoom, grouped: OBSTACLE_SYMBOL_FILTER. An obstacle with an UNKNOWN height (height_m 0) is never
+      // left out: a pilot must not read "not shown" as "small".
       //
       // Image IDs (defined in src/utils/obstacleIcons.ts):
       //   obs-wind-turbine  obs-tower  obs-chimney  obs-building  obs-water-tower  obs-other
+      // ── Layer 13b: Obstacle altitude labels (zoom 10+) ────────────────────
+      // Zoomed out the top AMSL rounded up to 100 ft, for a group the highest of all its members; from zoom 13 a single obstacle's
+      // exact top and height above ground, each only when known (see obstacleMapLabel).
+      {
+        id: 'obstacles-label',
+        type: 'symbol',
+        source: 'openaip-obstacles',
+        minzoom: OBSTACLE_LABEL_MINZOOM,
+        filter: OBSTACLE_SYMBOL_FILTER as FilterSpecification,
+        layout: {
+          'text-field': obstacleMapLabel() as ExpressionSpecification,
+          'symbol-sort-key': OBSTACLE_LABEL_SORT_KEY as ExpressionSpecification,
+          'text-font': ['Noto Sans Regular'],
+          'text-size': 11,
+          // Beside the picture, on the first side with room. The picture is 28 px * icon-size and gets its place first: the gap must
+          // clear it and both collision paddings (measured: about 5 px more than half the picture), else it pushes its own label away.
+          'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
+          'text-radial-offset': ['interpolate', ['linear'], ['zoom'], 12, 1.4, 13, 1.55, 15, 1.8],
+          'text-justify': 'auto',
+          'text-allow-overlap': false,
+        },
+        paint: {
+          'text-color': '#4a2800',   // one dark colour: the kinds' own (orange, grey) were too pale to read in sunlight
+          'text-halo-color': '#ffffff',
+          'text-halo-width': 1.5,
+        },
+      },
+
+      // In flight: red / amber behind the obstacles near the own altitude (MapView sets the altitude).
+      {
+        id: 'obstacles-hazard',
+        type: 'circle',
+        source: 'openaip-obstacles',
+        minzoom: 8,
+        filter: hazardFilter(null) as FilterSpecification,
+        paint: hazardPaint(null) as CircleLayerSpecification['paint'],
+      },
+
+      // The symbols: one per crowd (see pointSymbolStyle).
       {
         id: 'obstacles-circle',
         type: 'symbol',
         source: 'openaip-obstacles',
         minzoom: 8,
+        filter: OBSTACLE_SYMBOL_FILTER as FilterSpecification,
         layout: {
           'icon-image': [
             'match', ['get', 'kind'],
@@ -1894,52 +1926,31 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
             'water_tower',  'obs-water-tower',
                             'obs-other',
           ],
-          // Icon size grows with zoom (small dots at z8-9, full size at z15); at each zoom stop an obstacle shorter than that
-          // stop's threshold gets size 0 (between stops the size ramps up, so it fades in rather than popping).
-          'icon-size': obstacleIconSize(),
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.55, 10.5, 0.68, 13, 0.8, 15, 1],
           'icon-allow-overlap': true,
+          'icon-ignore-placement': false,   // labels keep clear of obstacles; landmarks give way to place names
           'icon-padding': 0,
           'icon-anchor': 'center',
         },
       },
 
-      // ── Layer 13b: Obstacle elevation labels (zoom 12+) ───────────────────
-      // Elevation in feet (AMSL, for altitude planning) and height above ground (AGL, to judge size), each only when known (an
-      // added obstacle may lack AMSL, and height_m 0 means unknown). Only rendered at high zoom to keep the map clean.
+      // How many a symbol stands for.
       {
-        id: 'obstacles-label',
+        id: 'obstacles-badge',
+        type: 'circle',
+        source: 'openaip-obstacles',
+        minzoom: 8,
+        filter: GROUP_BADGE_FILTER as FilterSpecification,
+        paint: BADGE.circle as CircleLayerSpecification['paint'],
+      },
+      {
+        id: 'obstacles-badge-count',
         type: 'symbol',
         source: 'openaip-obstacles',
-        minzoom: 12,
-        layout: {
-          'text-field': obstacleLabelExpression(),
-          'text-font': ['Noto Sans Regular'],
-          'text-size': 9,
-          'text-anchor': 'top',
-          // Below the icon, not over it: the icon is centred on the point and 28 px * icon-size tall, so the
-          // label starts half that (in ems of the 9 px text) plus a small gap under the point. A fixed
-          // offset used to put the text on the lower half of the icon (the base of a turbine tower).
-          'text-offset': [
-            'interpolate', ['linear'], ['zoom'],
-            12, ['literal', [0, 1.35]],
-            13, ['literal', [0, 1.5]],
-            15, ['literal', [0, 1.8]],
-          ],
-          'text-allow-overlap': false,
-        },
-        paint: {
-          'text-color': [
-            'match', ['get', 'kind'],
-            'wind_turbine', OBSTACLE_COLORS.windTurbine,
-            'tower',        OBSTACLE_COLORS.tower,
-            'chimney',      OBSTACLE_COLORS.chimney,
-            'building',     OBSTACLE_COLORS.building,
-            'water_tower',  OBSTACLE_COLORS.waterTower,
-                            OBSTACLE_COLORS.default,
-          ],
-          'text-halo-color': '#ffffff',
-          'text-halo-width': 1.5,
-        },
+        minzoom: 8,
+        filter: GROUP_BADGE_FILTER as FilterSpecification,
+        layout: { ...BADGE.text.layout },
+        paint: BADGE.text.paint,
       },
 
       // ── Traffic urgency ring (coloured backdrop per proximity level) ────

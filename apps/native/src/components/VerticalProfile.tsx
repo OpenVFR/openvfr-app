@@ -79,7 +79,7 @@ import {
   type BoxRect, type LabelRequest, type PlacedLabel,
 } from '@open-vfr/shared/profileLabels'
 import {
-  symbolGroundY, LIMITING_LABEL_MERGE_PX, POI_SCALE, POI_HALO_COLOR, POI_HALO_WIDTH, POI_EDGE_COLOR, POI_EDGE_WIDTH, POI_FILL_OPACITY, poiCenterY, SKY_TOP, SKY_BOTTOM, PLAN_COLOR, MSA_COLOR, GROUND_OUTLINE, CORRIDOR_FILL, CORRIDOR_OUTLINE, CORRIDOR_OUTLINE_WIDTH,
+  symbolGroundY, LIMITING_LABEL_MERGE_PX, GROUP_BADGE_FILL, GROUP_BADGE_STROKE, GROUP_BADGE_TEXT, GROUP_BADGE_FONT_PX, POI_SCALE, POI_HALO_COLOR, POI_HALO_WIDTH, POI_EDGE_COLOR, POI_EDGE_WIDTH, POI_FILL_OPACITY, poiCenterY, SKY_TOP, SKY_BOTTOM, PLAN_COLOR, MSA_COLOR, GROUND_OUTLINE, CORRIDOR_FILL, CORRIDOR_OUTLINE, CORRIDOR_OUTLINE_WIDTH,
   DANGER_COLOR, DANGER_TEXT, PHASE_SHORT_COLOR, WIND_LABEL_COLOR, windAloftFit, terrainGradientStops, phaseLabelText,
   FLOWN_COLOR, FLOWN_GAP_COLOR, GROUND_COLOR, FLOWN_SPEED_COLOR, FLOWN_NEAR_FIELD_COLOR, FLOWN_NEAR_FIELD_NM,
 } from '@open-vfr/shared/radarStyle'
@@ -90,7 +90,7 @@ import {
 import { plannedAltitudesAlongTrack, type FlightLogRoute } from '@open-vfr/shared/flightLogRoute'
 import { createValueStore, useStoreValue, type ValueStore } from '../utils/valueStore'
 import {
-  profileChartLayout, clampProfileZoom, scrollAfterZoom, profileYMax, profileYMin, liveAltitudeWindow, declutterSymbols, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, isLimitingObstacle, altitudeTicksFrom, formatAltitudeTick, distanceTicks, belowMsaRuns, polylinePath,
+  profileChartLayout, clampProfileZoom, scrollAfterZoom, profileYMax, profileYMin, liveAltitudeWindow, groupGroundSymbols, groupBadge, limitingRank, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, isLimitingObstacle, altitudeTicksFrom, formatAltitudeTick, distanceTicks, belowMsaRuns, polylinePath,
 } from '@open-vfr/shared/profileChart'
 import { getAircraftSilhouette } from '@open-vfr/shared/aircraftSilhouette'
 import { airspaceOutlines, airspaceChips, layoutAirspaceChips } from '@open-vfr/shared/airspaceOutline'
@@ -1001,24 +1001,25 @@ const ProfileCStatic = React.memo(function ProfileCStatic({
 }: any) {
   // One path per layer and paint instead of an element per primitive of every obstacle (see batchSymbolPaths).
   const shapePaths = useMemo(
-    // Only the symbols that won a slot (declutterSymbols); the rest are dots, drawn below. Drawing every shape here
-    // used to ignore the declutter entirely: a city filled the start of the chart with overlapping pictures.
     () => batchSymbolPaths([
-      ...landmarkMarks.filter((m: any) => m.full).map((m: any) => ({ cx: m.cx, shape: m.shape, opacity: m.estimated ? 0.85 : 1, scaleX: 1 })),
-      ...obstacleMarks.filter((m: any) => m.full).map((m: any) => ({ cx: m.cx, shape: m.shape, opacity: m.opacity, scaleX: obstacleXScale(m.kind) })),
+      ...landmarkMarks.map((m: any) => ({ cx: m.cx, shape: m.shape, opacity: m.estimated ? 0.85 : 1, scaleX: 1 })),
+      ...obstacleMarks.map((m: any) => ({ cx: m.cx, shape: m.shape, opacity: m.opacity, scaleX: obstacleXScale(m.kind) })),
     ]),
     [landmarkMarks, obstacleMarks],
   )
+  const badges = useMemo(
+    () => [...landmarkMarks, ...obstacleMarks].flatMap((m: any) => (m.badge ? [m.badge as NonNullable<ReturnType<typeof groupBadge>>] : [])),
+    [landmarkMarks, obstacleMarks],
+  )
+  const badgePath = useMemo(() => badges.map((b) => {
+    const r = (b.bottom - b.top) / 2
+    return `M${b.left + r},${b.top} H${b.right - r} A${r},${r} 0 0 1 ${b.right - r},${b.bottom} H${b.left + r} A${r},${r} 0 0 1 ${b.left + r},${b.top} Z`
+  }).join(' '), [badges])
   return (
     <>
                 {obstacleMarks.map((m: any) => {
                   const icon = OBSTACLE_ICONS[m.kind] ?? OBSTACLE_ICON_FALLBACK
                   const size = 22
-                  if (!m.full) {
-                    // Crowded: a dot at the tip, so a field of masts does not
-                    // turn into overlapping pictograms.
-                    return <View key={m.key} style={{ position: 'absolute', width: 4, height: 4, borderRadius: 2, backgroundColor: 'rgba(220,80,60,0.9)', opacity: m.opacity, left: m.cx - 2, top: m.cy - 2 }} />
-                  }
                   // Tall enough: drawn in the single shape layer below.
                   if (m.shape) return null
                   return (
@@ -1049,10 +1050,6 @@ const ProfileCStatic = React.memo(function ProfileCStatic({
                 {landmarkMarks.map((m: any) => {
                   const icon = LANDMARK_ICONS[m.kind] ?? LANDMARK_ICON_FALLBACK
                   const size = 14
-                  if (!m.full) {
-                    // Crowded: a dot at the tip (like the obstacles), so its height stays on the chart.
-                    return <View key={m.key} style={{ position: 'absolute', width: 3, height: 3, borderRadius: 1.5, backgroundColor: 'rgba(150,150,150,0.8)', left: m.cx - 1.5, top: m.tipY - 1.5 }} />
-                  }
                   if (m.shape) return null   // drawn in the shape layer below
                   return (
                     // Anchor by BOTTOM edge, not center -- m.cy is ground.
@@ -1100,6 +1097,11 @@ const ProfileCStatic = React.memo(function ProfileCStatic({
                         )
                       })}
                     </G>
+                  ))}
+                  {/* How many obstacles / landmarks a symbol stands for: all pills in one path (few SVG elements). */}
+                  <Path d={badgePath} fill={GROUP_BADGE_FILL} stroke={GROUP_BADGE_STROKE} strokeWidth={0.75} />
+                  {badges.map((b) => (
+                    <SvgText key={`${b.left},${b.top}`} x={(b.left + b.right) / 2} y={b.bottom - 3} textAnchor="middle" fontSize={GROUP_BADGE_FONT_PX} fontWeight="700" fill={GROUP_BADGE_TEXT}>{b.text}</SvgText>
                   ))}
                 </Svg>
 
@@ -1658,7 +1660,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     // aerodrome on the last waypoint) are kept fully inside the plot instead of
     // being half cut off at its edge.
     const clampX = (x: number, half: number) => Math.max(xOf(0) + half, Math.min(xOf(totalNm) - half, x))
-    const obs = (profile?.obstacles ?? []).flatMap((o, i) => {
+    const allObs = (profile?.obstacles ?? []).flatMap((o, i) => {
       const baseFt = Math.max(o.elevationFt, terrainAt(terrainPts, o.distNm))
       // Unknown height: the per-kind estimate (dashed, and the same figure the
       // MSA uses, see obstacleHeights.ts).
@@ -1673,14 +1675,14 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       return [{
         key: `obs-${i}`, kind: o.kind, cx, cy, groundY, tipFt, lateralNm: o.lateralNm,
         opacity: obstacleOpacity(o.lateralNm, margins.abeamNm) * (eh.estimated ? 0.85 : 1), limiting,
-        priority: limiting ? 1e9 + tipFt : tipFt, full: false, estimated: eh.estimated,
+        priority: limiting ? 1e9 + tipFt : tipFt, estimated: eh.estimated,
         label: limiting && showObstLabels ? limitingObstacleLabel(o.kind, o.name, tipFt, eh.estimated) : '', labelPos: undefined as PlacedLabel | undefined, leader: false,
         symY, shape: obstacleSymbol(o.kind, cx, cy, symY, eh.estimated),
       }]
     })
-    // Limiting obstacles close together (a wind farm) share one label ("+1").
-    mergeNearbyLabels(obs, LIMITING_LABEL_MERGE_PX)
-    const lmk = (profile?.landmarks ?? []).map((l, i) => {
+    // Limiting obstacles close together (a wind farm) share one label.
+    mergeNearbyLabels(allObs, LIMITING_LABEL_MERGE_PX)
+    const allLmk = (profile?.landmarks ?? []).map((l, i) => {
       // Floor at 0: landmarks rely purely on terrainAt(), which can go
       // negative from DEM noise over/near water.
       const baseFt = Math.max(0, terrainAt(terrainPts, l.distNm))
@@ -1689,7 +1691,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       const tipFt = Math.round(baseFt + eh.heightM * FT_PER_M)
       const tipY = yOf(tipFt)
       return {
-        key: `lmk-${i}`, kind: l.kind, cx, cy: groundY, tipY, tipFt, lateralNm: l.lateralNm ?? 0, full: false, estimated: eh.estimated,
+        key: `lmk-${i}`, kind: l.kind, cx, cy: groundY, tipY, tipFt, lateralNm: l.lateralNm ?? 0, estimated: eh.estimated,
         shape: obstacleSymbol(LANDMARK_SHAPE_KIND[l.kind] ?? 'tower', cx, tipY, groundY, eh.estimated),
       }
     })
@@ -1705,27 +1707,25 @@ export const VerticalProfile = React.memo(function VerticalProfile({
         priority: p.kind === 'aerodrome' ? (p.towered ? 4 : 3) : p.kind === 'navaid' ? 2 : 1, labelPos: undefined as PlacedLabel | undefined,
       }
     })
-    // Obstacles and landmarks are thinned together by their real width, leaving room for the aerodrome / navaid /
-    // reporting-point symbols. For safety, high and near the route line wins (tip altitude, less per NM off the line), whichever dataset
-    // (a demoted landmark is a dot on the ground, so a tall one must not lose to a short obstacle); the obstacle setting
-    // the MSA always keeps its picture. See profileSymbolPriority.
-    const full = declutterSymbols([
-      ...obs.map((m) => ({ id: m.key, x: m.cx, halfW: symbolHalfWidth(m.shape, m.cx), priority: profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), always: m.limiting })),
-      ...lmk.map((m) => ({ id: m.key, x: m.cx, halfW: symbolHalfWidth(m.shape, m.cx), priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated) })),
+    // Obstacles and landmarks are grouped by their real width: a crowd is its highest member with a count badge
+    // (groupGroundSymbols), the obstacles setting the MSA first. The labelled one of those is always drawn.
+    const groups = groupGroundSymbols([
+      ...allObs.map((m) => ({ id: m.key, x: m.cx, halfW: obstacleXScale(m.kind) * symbolHalfWidth(m.shape, m.cx), priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting })),
+      ...allLmk.map((m) => ({ id: m.key, x: m.cx, halfW: symbolHalfWidth(m.shape, m.cx), priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true })),
     ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })))
-    obs.forEach((m) => { m.full = full.has(m.key) })
-    lmk.forEach((m) => { m.full = full.has(m.key) })
     // Names (the obstacle that sets the MSA, aerodromes, navaids, reporting
     // points) are placed by rectangle: each tries above / below / beside its
     // symbol and takes the first spot clear of every symbol and other label.
     // Same logic as web (@open-vfr/shared/profileLabels).
     const sym = (cx: number, top: number, bottom: number, half: number): BoxRect => ({ left: cx - half, right: cx + half, top, bottom })
-    const obsBox = (m: (typeof obs)[number]) => !m.full ? sym(m.cx, m.cy - 3, m.cy + 3, 3)
-      : m.shape ? sym(m.cx, m.cy, m.symY, 11) : sym(m.cx, m.cy - 16, Math.max(m.cy, m.groundY), 8)
+    const obsBox = (m: (typeof allObs)[number]) => m.shape ? sym(m.cx, m.cy, m.symY, 11) : sym(m.cx, m.cy - 16, Math.max(m.cy, m.groundY), 8)
+    const lmkBox = (m: (typeof allLmk)[number]) => m.shape ? sym(m.cx, m.tipY, m.cy, 11) : sym(m.cx, m.cy - 14, m.cy, 7)
+    const obs = allObs.filter((m) => groups.has(m.key)).map((m) => ({ ...m, badge: groupBadge(m.cx, obsBox(m).top, groups.get(m.key)!) }))
+    const lmk = allLmk.filter((m) => groups.has(m.key)).map((m) => ({ ...m, badge: groupBadge(m.cx, lmkBox(m).top, groups.get(m.key)!) }))
     const avoid: BoxRect[] = [
       ...obs.map(obsBox),
-      ...lmk.map((m) => !m.full ? sym(m.cx, m.tipY - 2, m.tipY + 2, 2)
-        : m.shape ? sym(m.cx, m.tipY, m.cy, 11) : sym(m.cx, m.cy - 14, m.cy, 7)),
+      ...lmk.map(lmkBox),
+      ...[...obs, ...lmk].flatMap((m) => (m.badge ? [m.badge] : [])),
       ...pois.map((m) => sym(m.cx, m.cy - 6, m.cy + 6, 6)),
     ]
     const requests: LabelRequest[] = [

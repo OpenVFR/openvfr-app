@@ -248,30 +248,59 @@ export function nearestSampleIndex(distNms: readonly number[], distNm: number): 
 
 // ── Obstacle / landmark symbols ────────────────────────────────────────────
 
+/** Room (px) between two symbols: enough for the count badge at the first one's shoulder. */
+export const GROUND_SYMBOL_GAP_PX = 9
+/** A landmark that only gives way to a `reserved` symbol joins a group at most this far away (px), else it is drawn after all. */
+const JOIN_MAX_PX = 40
+
 /**
- * Greedy declutter of the profile's ground symbols (obstacles and landmarks together, by their real drawn width):
- * returns the ids drawn as full symbols; the rest are drawn as small dots, so nothing disappears but a dense field (a
- * city, a wind farm) does not become a thicket of overlapping pictures. `always` symbols (the obstacle that sets the
- * MSA) are kept whatever they overlap; then higher priority wins a slot first, ties go left to right. A symbol is kept
- * when its extent plus `gapPx` touches no kept symbol and no `reserved` extent (the aerodrome / navaid / reporting
- * point symbols, which are always drawn).
+ * Groups the profile's ground symbols (obstacles and landmarks together, by their real drawn width) so that none overlap:
+ * returns the symbols to draw with the number each one stands for (1 = just itself). A crowd (a city, a wind farm) becomes
+ * one real symbol with a count badge. Obstacles that set the MSA (`setsMsa`) go first, then the highest priority; ties go
+ * left to right. Every other symbol is counted in the drawn one it overlaps, so with profileSymbolPriority a group is
+ * always shown by its highest member. Landmarks (`yields`) also keep clear of `reserved` (the aerodrome / navaid /
+ * reporting point symbols, which are always drawn); an obstacle does not: it must not vanish behind an aerodrome.
  */
-export function declutterSymbols(
-  symbols: readonly { id: string; x: number; halfW: number; priority: number; always?: boolean }[],
+export function groupGroundSymbols(
+  symbols: readonly { id: string; x: number; halfW: number; priority: number; setsMsa?: boolean; yields?: boolean }[],
   reserved: readonly { x: number; halfW: number }[] = [],
-  gapPx = 2,
-): Set<string> {
-  const kept: [number, number][] = reserved.map(r => [r.x - r.halfW, r.x + r.halfW])
-  const order = [...symbols].sort((a, b) => Number(!!b.always) - Number(!!a.always) || b.priority - a.priority || a.x - b.x)
-  const out = new Set<string>()
+  gapPx = GROUND_SYMBOL_GAP_PX,
+): Map<string, number> {
+  type Extent = { x: number; halfW: number }
+  const placed: (Extent & { id: string })[] = []
+  const counts = new Map<string, number>()
+  const waiting: typeof symbols[number][] = []
+  const place = (s: typeof symbols[number]) => { placed.push(s); counts.set(s.id, 1) }
+  const join = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1)
+  const nearest = (s: Extent, among: typeof placed) => among.reduce<(typeof placed)[number] | undefined>((best, o) => (!best || Math.abs(o.x - s.x) < Math.abs(best.x - s.x) ? o : best), undefined)
+  const order = [...symbols].sort((a, b) => Number(!!b.setsMsa) - Number(!!a.setsMsa) || b.priority - a.priority || a.x - b.x)
   for (const s of order) {
-    const left = s.x - s.halfW - gapPx, right = s.x + s.halfW + gapPx
-    if (!s.always && kept.some(([l, r]) => left < r && right > l)) continue
-    kept.push([s.x - s.halfW, s.x + s.halfW])
-    out.add(s.id)
+    const touches = (o: Extent) => Math.abs(o.x - s.x) < o.halfW + s.halfW + gapPx
+    const host = nearest(s, placed.filter(touches))
+    if (host) join(host.id)
+    else if (s.yields && reserved.some((o) => Math.abs(o.x - s.x) < o.halfW + s.halfW)) waiting.push(s)
+    else place(s)
   }
-  return out
+  for (const s of waiting) {
+    const host = nearest(s, placed)
+    if (host && Math.abs(host.x - s.x) <= JOIN_MAX_PX) join(host.id)
+    else place(s)
+  }
+  return counts
 }
+
+/** The count badge of a group: a pill at the symbol's upper right shoulder (`top` = the symbol's top edge); null for a single symbol. */
+export function groupBadge(cx: number, top: number, count: number): { left: number; right: number; top: number; bottom: number; text: string } | null {
+  if (count < 2) return null
+  const text = String(count)
+  const w = Math.max(12, text.length * 6 + 6)
+  return { left: cx + 3, right: cx + 3 + w, top: top - 8, bottom: top + 4, text }
+}
+
+/** Puts a labelled obstacle before every unlabelled one: more than any tip altitude (ft). */
+const LABELLED_RANK_FT = 1_000_000
+/** Priority among the obstacles that set the MSA (groupGroundSymbols `setsMsa`): the one carrying the label first, then the highest tip. */
+export const limitingRank = (tipFt: number, labelled: boolean): number => tipFt + (labelled ? LABELLED_RANK_FT : 0)
 
 /** Obstacles near the route line are drawn at full strength, those out to the
  *  display limit fade towards 65 % so the ones that matter stand out (but stay readable). */
@@ -287,21 +316,14 @@ export const OBSTACLE_DISPLAY_NM = 2
 export function obstacleDisplayNm(abeamNm: number): number {
   return Math.min(abeamNm, OBSTACLE_DISPLAY_NM)
 }
-/** How much a symbol's rank drops per NM off the route line, in ft of tip altitude (profileSymbolPriority). */
-export const SYMBOL_RANK_FT_PER_NM = 300
-/** Rank handicap of a symbol whose height is an estimate, in ft: a measured height wins a near tie. */
-export const SYMBOL_RANK_ESTIMATE_FT = 50
-
 /**
- * Rank of an obstacle or landmark symbol when a crowd is thinned (declutterSymbols), for safety: what the aircraft can
- * hit is high and near the route line. Tip altitude, minus SYMBOL_RANK_FT_PER_NM for each NM off the line (smooth: a
- * much taller obstacle slightly farther out still wins, of two similar heights the nearer one), minus
- * SYMBOL_RANK_ESTIMATE_FT when the height is an estimate (a measured height wins a near tie, a clearly taller estimate
- * still wins). Obstacles and landmarks rank alike; at an exact tie the obstacle wins. The obstacle setting the MSA is
- * kept anyway (`always`), however far out.
+ * Rank of an obstacle or landmark symbol when a crowd is grouped (groupGroundSymbols): the highest tip stands for the
+ * group, whichever dataset and however far off the line, because the others are only a number on it and the chart must
+ * never show a crowd lower than it is. At the same tip altitude (whole feet) the obstacle goes first, then a measured
+ * height before an estimate, then the nearer one. Obstacles setting the MSA go before all of these (`setsMsa`).
  */
 export function profileSymbolPriority(tipFt: number, lateralNm: number, isObstacle: boolean, estimated = false): number {
-  return tipFt - SYMBOL_RANK_FT_PER_NM * Math.max(0, lateralNm) - (estimated ? SYMBOL_RANK_ESTIMATE_FT : 0) + (isObstacle ? 0.5 : 0)
+  return Math.round(tipFt) + (isObstacle ? 0.5 : 0) - (estimated ? 0.25 : 0) - Math.min(0.2, Math.max(0, lateralNm) * 0.02)
 }
 
 /** Whether to draw an obstacle: it is near the route, or it is what sets the MSA. */

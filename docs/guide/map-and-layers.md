@@ -72,6 +72,21 @@ when zoomed in) as landmarks. **Landmarks** include lighthouses (an indigo tower
 windmills, water towers and chimneys. Where a circuit shares a straight with an airfield,
 the runway and the aerodrome symbol are drawn on top.
 
+**Crowded obstacles and landmarks** share one symbol, with a number: how many there are, including the one drawn. Tap it to
+zoom in until they separate; in flight the map stays with you and the card opens instead. Zoomed in, every one has its own
+symbol: obstacles from about 1:45,000, landmarks from about 1:11,000.
+
+- **Obstacles:** the symbol is the tallest one, never more than 2 NM from the others. The soft brown shade shows where the
+  others stand, so a wind farm keeps its outline. From about 1:170,000 the label is the highest top of the whole group above
+  sea level, rounded up to the next 100 ft (`~` = estimated). Obstacles known to be lower than about 300 ft appear from
+  regional zoom, those under 200 ft closer in; one of unknown height is always shown.
+- **In flight** (from 30 kt) an obstacle is marked **red** when its top is above you or less than 500 ft below, **amber** when
+  less than 1,000 ft below. A group is judged by its highest top. An unknown height counts with its estimate; where the label
+  says `AGL` the ground elevation is not known and the colour can be too mild. No colour is not a clearance: not every
+  obstacle is in the data, and low ones only show when you zoom in.
+- **Landmarks:** the symbol is a structure known to be 60 m (200 ft) or higher, else the one easiest to recognise from the
+  air (lighthouse, water tower, windmill, church). Zoomed out only lighthouses, water towers and those tall structures show.
+
 **Power lines** and **Cableways & lifts** are part of the basemap and are wire hazards. Power lines are a thin dark-grey
 line with small pylons. Cableways are a near-black line with round dots: cable cars, gondolas, chair lifts, goods
 ropeways and zip lines from regional zoom, drag lifts only close in, with their name when zoomed in. Their cables can

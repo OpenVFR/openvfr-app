@@ -60,7 +60,6 @@ import { AERODROME_ACTIVITY_SOURCE, aerodromeActivityPoints } from '@open-vfr/sh
 import { K_COUNTRIES_AVAILABLE } from '../utils/countryData'
 
 import { buildRunwayWindHighlight, effectiveMagBrg, type RunwayWindEnd } from '@open-vfr/shared/runwayWind'
-import { obstacleLabelExpression } from '@open-vfr/shared/obstacleHeights'
 import { withTimeout } from '@open-vfr/shared/promiseTimeout'
 import { computeAtcStatus, isNotamAtcRelated, isNotamHoursChangeRelated, type HoursEntry as AtcHoursEntry } from '@open-vfr/shared/atcStatus'
 import { sunriseSunset } from '@open-vfr/shared/sunCalc'
@@ -185,6 +184,7 @@ import type { AuthState } from '../hooks/useAuth'
 import type { FlyingMode, MapOrientation, GpsPosition } from '../utils/gpsTypes'
 import { TILES_BASE_URL } from '../utils/env'
 import { waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
+import { groupCount, groupSplitZoom, groupTop, hazardAltitude, hazardFilter, hazardPaint, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
 import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/deepLink'
 import css from './MapView.module.css'
 import MapInfoBar from './MapInfoBar'
@@ -816,7 +816,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     const map = mapRef.current
     if (!map || !mapReady || !map.getLayer('obstacles-label')) return
     for (const id of idsWithClones(map, 'obstacles-label')) {
-      map.setLayoutProperty(id, 'text-field', obstacleLabelExpression(units.distance === 'km' ? 'm' : 'ft') as ExpressionSpecification)
+      map.setLayoutProperty(id, 'text-field', obstacleMapLabel(units.distance === 'km' ? 'm' : 'ft') as ExpressionSpecification)
     }
   }, [units.distance, mapReady])
   // Map opened with a route already restored from storage: fit it into view once.
@@ -1479,6 +1479,21 @@ export default function MapView({ auth }: { auth: AuthState }) {
       map.setLayoutProperty(id, 'visibility', 'visible')
     }
   }, [terrainColoring, mapReady, flyingMode, gpsPosition?.altFt, satelliteShown])
+
+  // Obstacles near the own altitude: red / amber behind the symbol (steps of 100 ft, see hazardAltitude).
+  const hazardAltRef = useRef<number | null>(null)
+  hazardAltRef.current = flyingMode === 'off' || !gpsPosition || gpsPosition.noAlt ? null
+    : hazardAltitude(hazardAltRef.current, gpsPosition.altFt, gpsPosition.noSpeed ? null : gpsPosition.speedKts)
+  const hazardAlt = hazardAltRef.current
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady) return
+    // A country's layers added later are copies of these, with the filter and colours of that moment.
+    for (const id of idsWithClones(map, 'obstacles-hazard')) {
+      map.setFilter(id, hazardFilter(hazardAlt) as maplibregl.FilterSpecification)
+      map.setPaintProperty(id, 'circle-color', hazardPaint(hazardAlt)['circle-color'] as ExpressionSpecification)
+    }
+  }, [hazardAlt, mapReady])
 
   // The route being flown, kept with a new flight log (a closed route is gone, so any route counts).
   const plannedRouteRef = useRef<FlightLogRoute | null>(null)
@@ -3883,6 +3898,11 @@ export default function MapView({ auth }: { auth: AuthState }) {
           }
           await openPointWithAirspace(wpFeature, feat, pointRouteWp(feat, String(p.id ?? '')), e.point)
         } else if (layerId === 'obstacles-circle' || layerId === 'landmarks-icon') {
+          // A crowd's symbol: zoom to where it splits. In flight the map stays with the aircraft and the card of the highest one opens.
+          if (flyingModeRef.current === 'off' && groupCount(p, map.getZoom()) > 1) {
+            map.easeTo({ center: (feat.geometry as GeoJSON.Point).coordinates as [number, number], zoom: groupSplitZoom(p, map.getZoom()), duration: 500 })
+            return
+          }
           // The airspace around and above the object, listed in its popup (the object's own position, not the click).
           const objFeature: PointFeature = layerId === 'obstacles-circle'
             ? {
@@ -3892,12 +3912,15 @@ export default function MapView({ auth }: { auth: AuthState }) {
               elevation_ft: Number(p.elevation_ft ?? 0),
               height_m:     Number(p.height_m     ?? 0),
               height_est_m: Number(p.height_est_m ?? 0) || 0,
+              group:        groupCount(p, map.getZoom()),
+              groupTop:     groupTop(p, map.getZoom()),
             }
             : {
               kind:         'landmark',
               landmarkKind: String(p.kind     ?? ''),
               name:         String(p.name     ?? ''),
               height_m:     Number(p.height_m ?? 0),
+              group:        groupCount(p, map.getZoom()),
             }
           await openPointWithAirspace(objFeature, feat, pointRouteWp(feat, extractSnapName(feat)), e.point)
         }
