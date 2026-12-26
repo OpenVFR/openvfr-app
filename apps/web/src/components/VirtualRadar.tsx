@@ -32,6 +32,7 @@ import { useMsaMargins } from '../db/useSettings'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
 import { collectRoutePois, poiBaseFt } from '@open-vfr/shared/routePois'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
+import { useTerrainRetryTick } from '../hooks/useTerrainRetryTick'
 import { carryLookaheadTerrain, carryRouteTerrain } from '@open-vfr/shared/lookaheadTerrain'
 import { plannedLineEnds } from '@open-vfr/shared/pathAhead'
 import { obstacleSymbol, polyPath, primStyle, obstacleXScale, symbolHalfWidth, MIN_FULL_HEIGHT_PX, type SymbolPrim } from '@open-vfr/shared/obstacleSymbol'
@@ -1078,6 +1079,7 @@ function VirtualRadar({
 
   // Fetch terrain profile whenever the route changes
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
+  const retryTick = useTerrainRetryTick(terrainFailed)
   // Last route whose terrain arrived (look-ahead: carried forward while the next loads).
   const lastTerrainRef = useRef<{ wps: RouteWaypoint[]; pts: TerrainPoint[] } | null>(null)
   useEffect(() => {
@@ -1117,7 +1119,7 @@ function VirtualRadar({
       })
     return () => controller.abort()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKey])
+  }, [routeKey, retryTick])
 
   // Obstacles are collected out to the same abeam distance the MSA uses, so an
   // obstacle that raises the MSA is always on the chart.

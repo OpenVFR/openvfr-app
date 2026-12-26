@@ -23,6 +23,7 @@ import { useMinuteTick } from '../hooks/useMinuteTick'
 import { usePlannedAhead } from '../hooks/usePlannedAhead'
 import { obstacleTipsForMsa } from '@open-vfr/shared/obstacleHeights'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
+import { useTerrainRetryTick } from '../hooks/useTerrainRetryTick'
 import { useMefGrids } from '../hooks/useMefGrids'
 import { useState, useEffect, useMemo } from 'react'
 import {
@@ -119,6 +120,7 @@ export default function PreflightWarnings(props: Props) {
   const routeKey = waypoints
     .map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`)
     .join('|')
+  const retryTick = useTerrainRetryTick(terrainFailed)
 
   useEffect(() => {
     if (waypoints.length < 2) {
@@ -144,7 +146,7 @@ export default function PreflightWarnings(props: Props) {
       })
     return () => ctrl.abort()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKey])
+  }, [routeKey, retryTick])
 
   const [msaMargins] = useMsaMargins()
   const [alertBanners] = useAlertBanners()

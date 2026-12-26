@@ -24,6 +24,7 @@ import { useMsaMargins } from '../db/useSettings'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
 import { obstacleTipsForMsa } from '@open-vfr/shared/obstacleHeights'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
+import { useTerrainRetryTick } from './useTerrainRetryTick'
 import { useMefGrids } from './useMefGrids'
 import type { RouteWaypoint } from '../utils/routeCalc'
 
@@ -48,6 +49,7 @@ export function useLegMsa(waypoints: RouteWaypoint[]): LegMsa {
   }, [countriesKey])
 
   const routeKey = waypoints.map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`).join('|')
+  const retryTick = useTerrainRetryTick(failed)
   useEffect(() => {
     setFailed(false)
     if (waypoints.length < 2) { setTerrain([]); return }
@@ -57,7 +59,7 @@ export function useLegMsa(waypoints: RouteWaypoint[]): LegMsa {
       .catch(() => { if (!ctrl.signal.aborted) { setTerrain([]); setFailed(true) } })
     return () => ctrl.abort()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKey])
+  }, [routeKey, retryTick])
 
   // Geometry and obstacles only: the airspace set and level overrides do not
   // change spans or obstacle positions.
