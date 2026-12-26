@@ -56,16 +56,17 @@ export function useSceneObstacles(map: MLMap | null, layer: Scene3dLayer, active
       const obstacles = nearestSpots(obstaclesOn ? inView(OBSTACLE_ICONS) : [], c, MAX_MASTS, wanted)
       const taken = new Set(obstacles.map((s) => s.key))
       const landmarks = nearestSpots(landmarksOn ? inView(LANDMARK_ICONS) : [], c, MAX_LANDMARKS, (s, d) => modelled.has(s.kind) && !taken.has(s.key) && wanted(s, d))
-      const mastItems = obstacles.map((s): Mast3d => { const b = base(s); return { lng: s.lng, lat: s.lat, baseM: b, topM: b + heightOf(s), color: obstacleColor(s.kind) } })
+      const mastItems = obstacles.map((s): Mast3d => { const b = base(s); return { lng: s.lng, lat: s.lat, baseM: b, topM: b + heightOf(s), color: obstacleColor(s.kind), rotor: s.kind === 'wind_turbine' } })
       const landmarkItems = landmarks.map((s): Landmark3d => ({ kind: s.kind, lng: s.lng, lat: s.lat, baseM: base(s), heightM: heightOf(s) }))
 
-      const key = [...mastItems, ...landmarkItems].map((m) => `${m.lng},${m.lat},${Math.round(m.baseM)}`).join('|')
+      const facing = Math.round(map.getBearing() / 30) * 30 // turbine rotors turn with the view, in steps
+      const key = [...mastItems, ...landmarkItems].map((m) => `${m.lng},${m.lat},${Math.round(m.baseM)}`).join('|') + (mastItems.some((m) => m.rotor) ? facing : '')
       if (key === lastKey) return
       lastKey = key
       const px = metresPerPx(map, follow)
       const origin = originAt(c.lng, c.lat)
       layer.setGeometry({
-        masts: masts(mastItems, origin, Math.max(10, px * 2.5)),
+        masts: masts(mastItems, origin, Math.max(10, px * 2.5), facing),
         landmarks: landmarkModels(landmarkItems, origin, Math.min(4, Math.max(1, px / 3))),
       }, origin)
     }

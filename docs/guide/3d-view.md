@@ -52,7 +52,9 @@ bar at the bottom, or the 3D button again, to go back to the flat map.
 - **Obstacles** near your route (5 NM) and around the middle of the view
   (about 4 NM, 11 NM in flight), standing at their height
   above the ground, with a marker at the tip. An unknown height is
-  estimated, the same way the vertical profile does it.
+  estimated, the same way the vertical profile does it. Wind turbines
+  have a rotor that always faces you; the tip of the upper blade is
+  their height.
 - **Landmarks** in the same area (churches, chimneys,
   water towers, lighthouses, windmills, masts), as small 3D models at
   their height instead of flat map symbols. Tap one for its details as

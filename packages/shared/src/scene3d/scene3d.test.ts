@@ -296,6 +296,18 @@ describe('masts', () => {
     const m = masts([{ lng: 11, lat: 47, baseM: 500, topM: 700, color: '#a80000' }, { lng: 11, lat: 47, baseM: 500, topM: 400, color: '#a80000' }], o)
     expect(m.length / VOLUME_STRIDE).toBe(12 + 12)
   })
+  it('a wind turbine has a post and three blades, the highest at its height, facing the viewer', () => {
+    const o: [number, number] = [mercX(11), mercY(47)]
+    const spans = [0, 90].map((bearing) => {
+      const m = masts([{ lng: 11, lat: 47, baseM: 500, topM: 700, color: '#d97706', rotor: true }], o, 10, bearing)
+      expect(m.length / VOLUME_STRIDE).toBe(12 + 9)
+      const of = (k: number) => Array.from({ length: 21 }, (_, i) => m[i * VOLUME_STRIDE + k]!)
+      expect([Math.min(...of(2)), Math.max(...of(2))]).toEqual([500, 700])
+      return [0, 1].map((k) => Math.max(...of(k)) - Math.min(...of(k)))
+    })
+    expect(spans[0]![0]).toBeGreaterThan(5 * spans[0]![1]!) // looking north: spread east-west
+    expect(spans[1]![1]).toBeGreaterThan(5 * spans[1]![0]!)
+  })
 })
 
 import { landmarkModels, MODELLED_LANDMARKS } from './pathMesh'

@@ -271,23 +271,42 @@ export function pointAlongPath(pts: readonly Path3dPoint[], d: number): { lng: n
 }
 
 
-export interface Mast3d { lng: number; lat: number; baseM: number; topM: number; color: string }
+export interface Mast3d {
+  lng: number; lat: number; baseM: number; topM: number; color: string
+  /** A wind turbine: drawn with a rotor, one blade straight up to `topM` (the published height is the blade tip's). */
+  rotor?: boolean
+}
+
+/** Hub height of a turbine as a share of its tip height (typical for the large ones). */
+const HUB_SHARE = 0.63
 
 /**
  * Vertical structures (obstacles: masts, wind turbines, chimneys) as crossed
  * quads from their base to their tip, `widthM` wide, with a small marker at
- * the tip so the top reads at a distance.
+ * the tip so the top reads at a distance. Wind turbines get three blades instead of the marker. Which way a real one
+ * points is not known, so the rotors face a viewer who looks towards `bearingDeg`: from the side they would be posts.
  */
-export function masts(items: readonly Mast3d[], origin: readonly [number, number], widthM = 10): Float32Array {
+export function masts(items: readonly Mast3d[], origin: readonly [number, number], widthM = 10, bearingDeg = 0): Float32Array {
   const o = new Out()
+  const across = [Math.cos((bearingDeg * Math.PI) / 180), Math.sin((bearingDeg * Math.PI) / 180)] as const // to the viewer's right; mercator y grows southwards
   for (const it of items) {
     if (!(it.topM > it.baseM)) continue
     const c = rgbaUnit(it.color)
     const k = metresPerMercUnit(it.lat)
     const x = mercX(it.lng) - origin[0], y = mercY(it.lat) - origin[1]
     const d = widthM / 2 / k
-    o.quad([x - d, y, it.baseM], [x + d, y, it.baseM], [x + d, y, it.topM], [x - d, y, it.topM], c)
-    o.quad([x, y - d, it.baseM], [x, y + d, it.baseM], [x, y + d, it.topM], [x, y - d, it.topM], c)
+    const postTop = it.rotor ? it.baseM + (it.topM - it.baseM) * HUB_SHARE : it.topM
+    o.quad([x - d, y, it.baseM], [x + d, y, it.baseM], [x + d, y, postTop], [x - d, y, postTop], c)
+    o.quad([x, y - d, it.baseM], [x, y + d, it.baseM], [x, y + d, postTop], [x, y - d, postTop], c)
+    if (it.rotor) {
+      const r = it.topM - postTop, root = Math.min(widthM * 0.6, r * 0.2)
+      const P = (side: number, up: number): number[] => [x + (across[0] * side) / k, y + (across[1] * side) / k, postTop + up]
+      for (const deg of [0, 120, 240]) {
+        const s = Math.sin((deg * Math.PI) / 180), u = Math.cos((deg * Math.PI) / 180)
+        o.tri(P(-u * root, s * root), P(u * root, -s * root), P(s * r, u * r), c)
+      }
+      continue
+    }
     // tip marker: a diamond 3× the width, in both planes
     const m = d * 3, h = widthM * 1.5
     const t = it.topM
