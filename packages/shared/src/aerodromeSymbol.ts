@@ -100,9 +100,15 @@ export const aerodromeIconImage: unknown[] = [
 export function aerodromeIconSize(stops: [number, number][]): unknown[] {
   const hp = ['==', ['get', 'type'], 'HP']
   const base = (z: number): number => {
-    const [lo, hi] = [stops.filter((s) => s[0] <= z).pop() ?? stops[0], stops.find((s) => s[0] > z) ?? stops[stops.length - 1]]
-    if (hi[0] === lo[0]) return lo[1]
-    return lo[1] + ((hi[1] - lo[1]) * (z - lo[0])) / (hi[0] - lo[0])
+    let prev = stops[0]
+    for (const cur of stops) {
+      if (cur[0] > z) {
+        if (!prev || prev[0] === cur[0]) return cur[1]
+        return prev[1] + ((cur[1] - prev[1]) * (z - prev[0])) / (cur[0] - prev[0])
+      }
+      prev = cur
+    }
+    return prev ? prev[1] : 1
   }
   const zooms = [...new Set([...stops.map((s) => s[0]), 8, 10.5, 12])].sort((a, b) => a - b)
   const out: unknown[] = ['interpolate', ['linear'], ['zoom']]
