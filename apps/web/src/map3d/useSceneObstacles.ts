@@ -1,5 +1,6 @@
 /** Obstacles, landmarks and other aircraft as 3D shapes at their real height. */
 import { useEffect } from 'react'
+import type { DataDrivenPropertyValueSpecification } from 'maplibre-gl'
 import { obstacleColor } from '@open-vfr/shared/featureColors'
 import { effectiveHeight } from '@open-vfr/shared/obstacleHeights'
 import { opacityWithoutKinds } from '@open-vfr/shared/pointSymbolStyle'
@@ -32,6 +33,7 @@ const LANDMARK_OPACITY = {
   'landmarks-badge-count': ['text-opacity'],
 } as const
 type OpacityProp = (typeof LANDMARK_OPACITY)[keyof typeof LANDMARK_OPACITY][number]
+type OpacityValue = DataDrivenPropertyValueSpecification<number> | undefined
 const modelled: ReadonlySet<string> = new Set(MODELLED_LANDMARKS)
 
 const heightOf = (s: Spot) => effectiveHeight(s.kind, s.props.height_m as number | null, s.props.height_est_m as number | null).heightM
@@ -95,7 +97,7 @@ export function useSceneObstacles(map: MLMap | null, layer: Scene3dLayer, active
     const done = new Set<string>()
     /** The style's own values, by base layer and property. A country's layers added while 3D is on are copies of the
      *  already hidden ones (syncPointTiles), so their own value is not the original: the base layer's is. */
-    const originals = new Map<string, unknown>()
+    const originals = new Map<string, OpacityValue>()
     const forEachOpacity = (id: string, fn: (prop: OpacityProp, key: string) => void) => {
       for (const prop of LANDMARK_OPACITY[baseLayerId(id) as keyof typeof LANDMARK_OPACITY] ?? []) fn(prop, `${baseLayerId(id)}|${prop}`)
     }
@@ -104,8 +106,8 @@ export function useSceneObstacles(map: MLMap | null, layer: Scene3dLayer, active
         if (done.has(id)) continue
         done.add(id)
         forEachOpacity(id, (prop, key) => {
-          if (!originals.has(key)) originals.set(key, map.getPaintProperty(id, prop))
-          map.setPaintProperty(id, prop, clean ? 0 : opacityWithoutKinds(originals.get(key), MODELLED_LANDMARKS))
+          if (!originals.has(key)) originals.set(key, map.getPaintProperty(id, prop) as OpacityValue)
+          map.setPaintProperty(id, prop, clean ? 0 : opacityWithoutKinds(originals.get(key), MODELLED_LANDMARKS) as OpacityValue)
         })
       }
     }
