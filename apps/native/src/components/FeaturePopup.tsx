@@ -125,11 +125,10 @@ function makeStyles(theme: ScaledTheme) {
     paddingVertical: theme.scale(6), borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
   },
   // In flight the numbers (height, elevation, frequency) are what matters:
-  // bold, full-contrast values; labels one step down. A long value wraps
-  // beside its label instead of running over it and off the screen.
+  // big, bold, full-contrast values; labels one step down.
   rowLabel: { color: theme.textSecondary, fontSize: theme.textMd },
   rowValuePlain: { color: theme.textPrimary, fontSize: theme.textMd, flex: 1, textAlign: 'right' as const, marginLeft: theme.space3 },
-  rowValue: { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' as const, fontVariant: ['tabular-nums' as const], flex: 1, textAlign: 'right' as const, marginLeft: theme.space3 },
+  rowValue: { color: theme.textPrimary, fontSize: theme.textXl - 2, fontWeight: '700' as const, fontVariant: ['tabular-nums' as const] },
   addBtn: {
     marginTop: theme.space3, backgroundColor: theme.accentBlue, minHeight: theme.scale(48), justifyContent: 'center' as const,
     borderRadius: theme.radiusSm, padding: theme.space3, alignItems: 'center' as const,
