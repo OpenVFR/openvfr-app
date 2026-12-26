@@ -1797,7 +1797,6 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.28, 10.5, 0.34, 13, 0.4, 15, 0.5],   // half of web's: these images are at pixelRatio 1
         'icon-allow-overlap': true,
         'icon-ignore-placement': false,   // labels keep clear of obstacles; landmarks give way to place names
-        'icon-padding': 0,
       },
     },
     // How many a symbol stands for (see pointSymbolStyle).
