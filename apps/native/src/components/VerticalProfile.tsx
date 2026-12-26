@@ -1675,7 +1675,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       return [{
         key: `obs-${i}`, kind: o.kind, cx, cy, groundY, tipFt, lateralNm: o.lateralNm,
         opacity: obstacleOpacity(o.lateralNm, margins.abeamNm) * (eh.estimated ? 0.85 : 1), limiting,
-        priority: limiting ? 1e9 + tipFt : tipFt, estimated: eh.estimated,
+        priority: tipFt, estimated: eh.estimated,
         label: limiting && showObstLabels ? limitingObstacleLabel(o.kind, o.name, tipFt, eh.estimated) : '', labelPos: undefined as PlacedLabel | undefined, leader: false,
         symY, shape: obstacleSymbol(o.kind, cx, cy, symY, eh.estimated),
       }]
@@ -1710,8 +1710,8 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     // Obstacles and landmarks are grouped by their real width: a crowd is its highest member with a count badge
     // (groupGroundSymbols), the obstacles setting the MSA first. The labelled one of those is always drawn.
     const groups = groupGroundSymbols([
-      ...allObs.map((m) => ({ id: m.key, x: m.cx, halfW: obstacleXScale(m.kind) * symbolHalfWidth(m.shape, m.cx), priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting })),
-      ...allLmk.map((m) => ({ id: m.key, x: m.cx, halfW: symbolHalfWidth(m.shape, m.cx), priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true })),
+      ...allObs.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, halfW: obstacleXScale(m.kind) * symbolHalfWidth(m.shape, m.cx), priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting })),
+      ...allLmk.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, halfW: symbolHalfWidth(m.shape, m.cx), priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true })),
     ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })))
     // Names (the obstacle that sets the MSA, aerodromes, navaids, reporting
     // points) are placed by rectangle: each tries above / below / beside its

@@ -1645,7 +1645,7 @@ function VirtualRadar({
       return [{
         key: `obs-${i}`, kind: o.kind, cx: clampX(L.xOf(o.distNm), 8), cy: L.yOf(tipFt), groundY: L.yOf(Math.max(0, baseFt)), tipFt, lateralNm: o.lateralNm,
         opacity: obstacleOpacity(o.lateralNm, margins.abeamNm) * (eh.estimated ? 0.85 : 1), limiting,
-        priority: limiting ? 1e9 + tipFt : tipFt, estimated: eh.estimated,
+        priority: tipFt, estimated: eh.estimated,
         label: limiting && showObstLabels ? limitingObstacleLabel(o.kind, o.name, tipFt, eh.estimated) : '', labelPos: undefined as PlacedLabel | undefined, leader: false,
       }]
     })
@@ -1677,9 +1677,9 @@ function VirtualRadar({
     // Obstacles and landmarks are grouped by their real width: a crowd is its highest member with a count badge
     // (groupGroundSymbols), the obstacles setting the MSA first. The labelled one of those is always drawn.
     const groups = groupGroundSymbols([
-      ...allObs.map((m) => ({ id: m.key, x: m.cx, priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting,
+      ...allObs.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting,
         halfW: obstacleXScale(m.kind) * symbolHalfWidth(obstacleSymbol(m.kind, m.cx, m.cy, symbolGroundY(m.cy, m.groundY, L.plotBottom), m.estimated), m.cx) })),
-      ...allLmk.map((m) => ({ id: m.key, x: m.cx, priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true,
+      ...allLmk.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true,
         halfW: symbolHalfWidth(obstacleSymbol(LANDMARK_SHAPE_KIND[m.kind] ?? 'tower', m.cx, m.tipY, m.groundY, m.estimated), m.cx) })),
     ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })))
     // Names (the obstacle that sets the MSA, aerodromes, navaids, reporting

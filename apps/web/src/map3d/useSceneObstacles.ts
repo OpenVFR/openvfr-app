@@ -2,7 +2,7 @@
 import { useEffect } from 'react'
 import { obstacleColor, TRAFFIC_3D_COLOR } from '@open-vfr/shared/featureColors'
 import { effectiveHeight } from '@open-vfr/shared/obstacleHeights'
-import { opacityWithoutKinds } from '@open-vfr/shared/pointSymbolStyle'
+import { LANDMARK_FULL_ZOOM, opacityWithoutKinds, POINT_SYMBOL_MINZOOM } from '@open-vfr/shared/pointSymbolStyle'
 import { baseLayerId } from '../utils/pointTiles'
 import type { Scene3dLayer } from './glLayer'
 import { FT_TO_M } from '@open-vfr/shared/scene3d/limits3d'
@@ -24,6 +24,8 @@ const CLEAN_CENTRE_FLYING_M = 20_000
 const TRAFFIC_SPAN_M = 72
 
 const LANDMARK_SYMBOLS = 'landmarks-icon', OBSTACLE_SYMBOLS = 'obstacles-circle'
+/** Below this zoom the tiles hold only some of the landmarks: models of those few would look like all there are. */
+const LANDMARK_MODELS_MINZOOM = LANDMARK_FULL_ZOOM
 /** The flat layers of the landmarks and what makes each of them invisible. */
 const LANDMARK_OPACITY = {
   'landmarks-icon': ['icon-opacity'],
@@ -63,9 +65,9 @@ export function useSceneObstacles(map: MLMap | null, layer: Scene3dLayer, active
       const wanted = (s: Spot, d: number) => !clean || d <= centreM || distanceToPathM(s.lng, s.lat, route.waypoints) <= CLEAN_ROUTE_M
       const base = (s: Spot) => terrainHeightM(map, s.lng, s.lat, exaggeration, settled) ?? (Number(s.props.elevation_m) || 0)
 
-      const obstacles = nearestSpots(obstaclesOn ? inView(OBSTACLE_SYMBOLS, 8) : [], c, MAX_MASTS, wanted)
+      const obstacles = nearestSpots(obstaclesOn ? inView(OBSTACLE_SYMBOLS, POINT_SYMBOL_MINZOOM) : [], c, MAX_MASTS, wanted)
       const taken = new Set(obstacles.map((s) => s.key))
-      const landmarks = nearestSpots(landmarksOn ? inView(LANDMARK_SYMBOLS, 10) : [], c, MAX_LANDMARKS, (s, d) => modelled.has(s.kind) && !taken.has(s.key) && wanted(s, d))
+      const landmarks = nearestSpots(landmarksOn ? inView(LANDMARK_SYMBOLS, LANDMARK_MODELS_MINZOOM) : [], c, MAX_LANDMARKS, (s, d) => modelled.has(s.kind) && !taken.has(s.key) && wanted(s, d))
       const mastItems = obstacles.map((s): Mast3d => { const b = base(s); return { lng: s.lng, lat: s.lat, baseM: b, topM: b + heightOf(s), color: obstacleColor(s.kind), rotor: s.kind === 'wind_turbine' } })
       const landmarkItems = landmarks.map((s): Landmark3d => ({ kind: s.kind, lng: s.lng, lat: s.lat, baseM: base(s), heightM: heightOf(s) }))
 

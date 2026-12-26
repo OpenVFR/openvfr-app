@@ -104,12 +104,19 @@ export function createSceneDem(
           return (await reaches(dem, z, x, y)) ? dem.rawTile(z, x, y, abort.signal) : null
         }
         // A country's own terrain that could not be read is an error: a neighbour only has made-up heights for it.
-        const shares = tileShares(dems.map((d) => d.country!), z, x, y)
+        // Where it only goes on past its border, a country that cannot be read is left out: its share is made up anyway.
+        const { shares, owners } = tileShares(dems.map((d) => d.country!), z, x, y)
         const parts = (await Promise.all(dems.map(async (dem) => {
           const share = shares.get(dem.country!)
-          const bytes = share === undefined ? null : await read(dem)
+          const bytes = share === undefined ? null : await read(dem).catch((err: unknown) => {
+            if (abort.signal.aborted || owners.has(dem.country!)) throw err
+            failure ??= err
+            return null
+          })
           return bytes && share !== undefined ? { bytes, share } : null
         }))).filter((p) => p !== null)
+        // An archive that answers but has no tile here has no heights here, and no other archive knows better: the neighbour's
+        // continuation is what there is (never flat, see the test). One that could not be read has thrown above.
         if (parts.length === 1) return { data: parts[0]!.bytes }
         if (parts.length > 1) return { data: mixTiles(parts.map((p) => ({ bytes: p.bytes, share: p.share! }))) }
         // None of them has it: any other archive that does.

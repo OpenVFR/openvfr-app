@@ -8,7 +8,7 @@ import {
   DANGER_FILTER as SHARED_DANGER_FILTER, RESTRICTED_FILTER as SHARED_RESTRICTED_FILTER, RESTRICTED_ONLY_FILTER as SHARED_RESTRICTED_ONLY_FILTER,
   TEMPORARY_RESERVED_FILTER, controlledFilter as sharedControlledFilter, type ControlledKind,
 } from '@open-vfr/shared/airspaceMapExpressions'
-import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, LANDMARK_COLORS, LANDMARK_DEFAULT_COLOR, RUNWAY_COLORS, kindColorExpression } from '@open-vfr/shared/featureColors'
+import { AERODROME_COLORS, NAVAID_COLORS, WAYPOINT_COLORS, OBSTACLE_COLORS, LANDMARK_COLORS, LANDMARK_DEFAULT_COLOR, RUNWAY_COLORS, kindColorExpression } from '@open-vfr/shared/featureColors'
 import { AERODROME_LETTER_LAYER, PARA_ZONE_SYMBOL_LAYER, AERODROME_ACTIVITY_LAYERS, AERODROME_ACTIVITY_SOURCE, OSM_HELIPAD_LAYER, OSM_MODEL_FIELD_LAYER, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate, aerodromeIconSize } from '@open-vfr/shared/aerodromeSymbol'
 import {
   RUNWAY_LABEL_DEFAULT_SIZE,
@@ -55,8 +55,6 @@ const AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD = SHARED_RESTRICTED_LABEL_TEXT_FIELD 
 // addSource swap -- PMTiles url-based vector sources have no setTiles()).
 // Per-country Protomaps detail basemap (z7-12), <cc>-basemap.pmtiles.
 // Swapped with the active country like landuse/hillshade/contours.
-const BADGE = badgeLayers(9)
-
 export function getBasemapSource(country: string) {
   return {
     type: 'vector' as const,
@@ -302,6 +300,9 @@ export const AIRSPACE_BORDER_WIDTHS: { id: string; vector: number | ExpressionSp
 const IS_HOLDING: ExpressionSpecification =
   ['==', ['slice', ['upcase', ['coalesce', ['get', 'name'], '']], 0, 8], 'HOLDING ']
 
+
+/** The count badge 9 px right of and above the symbol's centre: the shoulder of the 28 px pictures at the sizes they have while grouped. */
+const BADGE = badgeLayers(9)
 
 export const AVIATION_LABEL_LAYERS = [
   'aerodromes-label',
@@ -599,7 +600,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
     id: 'obstacles',
     // Aviation obstacles: wind turbines, towers, chimneys, tall buildings.
     // Source: OpenAIP (CC BY-NC 4.0). 3 667 features across Sweden.
-    // Wind turbines dominate (2 500+). Shown from zoom 9 to avoid clutter.
+    // Wind turbines dominate (2 500+). From zoom 8, a crowd as one symbol; every one by itself from zoom 12.
     label: 'Obstacles',
     cssClass: 'groupObstacles',
     layerIds: ['obstacles-area', 'obstacles-hazard', 'obstacles-circle', 'obstacles-label', 'obstacles-badge', 'obstacles-badge-count'],
@@ -1376,12 +1377,6 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
 
       // Landmarks (14, 14b) are defined here, below the navaids, reporting points, aerodromes and obstacles: a church that is also a reporting
       // point must not cover its triangle.
-      // ── Layer 14: OSM landmark icons (churches, masts, windmills…) ─────────
-      // Symbol layer using canvas-drawn icons registered by registerLandmarkImages()
-      // in MapView's styledata handler. Off by default — toggled via LayerPanel.
-      //
-      // Image IDs (defined in src/utils/landmarkIcons.ts):
-      //   lmk-church  lmk-mast  lmk-windmill  lmk-water-tower  lmk-chimney  lmk-lighthouse
       // Where the obstacles are that a group's symbol stands for (see pointSymbolStyle).
       // Down here so that it never tints an aerodrome, a reporting point or a landmark.
       {
@@ -1425,7 +1420,13 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         },
       },
 
-      // The symbols: one per crowd (see pointSymbolStyle).
+      // ── Layer 14: OSM landmark icons (churches, masts, windmills…) ─────────
+      // Symbol layer using canvas-drawn icons registered by registerLandmarkImages()
+      // in MapView's styledata handler. Off by default — toggled via LayerPanel.
+      //
+      // Image IDs (defined in src/utils/landmarkIcons.ts):
+      //   lmk-church  lmk-mast  lmk-windmill  lmk-water-tower  lmk-chimney  lmk-lighthouse
+      // One symbol per crowd (see pointSymbolStyle).
       {
         id: 'landmarks-icon',
         type: 'symbol',
@@ -1863,14 +1864,6 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         },
       },
 
-      // ── Layer 13: Obstacles (wind turbines, towers, chimneys) ─────────────
-      // Symbol layer using canvas-drawn icons registered by registerObstacleImages()
-      // in MapView's styledata handler. Icons are rendered at 2× for HiDPI.
-      // Which ones show at which zoom, grouped: OBSTACLE_SYMBOL_FILTER. An obstacle with an UNKNOWN height (height_m 0) is never
-      // left out: a pilot must not read "not shown" as "small".
-      //
-      // Image IDs (defined in src/utils/obstacleIcons.ts):
-      //   obs-wind-turbine  obs-tower  obs-chimney  obs-building  obs-water-tower  obs-other
       // ── Layer 13b: Obstacle altitude labels (zoom 10+) ────────────────────
       // Zoomed out the top AMSL rounded up to 100 ft, for a group the highest of all its members; from zoom 13 a single obstacle's
       // exact top and height above ground, each only when known (see obstacleMapLabel).
@@ -1893,7 +1886,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           'text-allow-overlap': false,
         },
         paint: {
-          'text-color': '#4a2800',   // one dark colour: the kinds' own (orange, grey) were too pale to read in sunlight
+          'text-color': OBSTACLE_COLORS.label,
           'text-halo-color': '#ffffff',
           'text-halo-width': 1.5,
         },
@@ -1909,7 +1902,15 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         paint: hazardPaint(null) as CircleLayerSpecification['paint'],
       },
 
-      // The symbols: one per crowd (see pointSymbolStyle).
+      // ── Layer 13: Obstacles (wind turbines, towers, chimneys) ─────────────
+      // Symbol layer using canvas-drawn icons registered by registerObstacleImages()
+      // in MapView's styledata handler. Icons are rendered at 2× for HiDPI.
+      // Which ones show at which zoom, grouped: OBSTACLE_SYMBOL_FILTER. An obstacle with an UNKNOWN height (height_m 0) is never
+      // left out: a pilot must not read "not shown" as "small".
+      //
+      // Image IDs (defined in src/utils/obstacleIcons.ts):
+      //   obs-wind-turbine  obs-tower  obs-chimney  obs-building  obs-water-tower  obs-other
+      // One symbol per crowd (see pointSymbolStyle).
       {
         id: 'obstacles-circle',
         type: 'symbol',

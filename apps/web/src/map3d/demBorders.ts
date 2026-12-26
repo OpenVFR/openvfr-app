@@ -134,9 +134,10 @@ const MIN_WEIGHT = 0.05
 
 /**
  * The share of every country in each pixel of a tile (row-major, TILE_PX²; they add up to 1), without the countries that have
- * none. A single entry with `null`: that country's tile as it is.
+ * none. A single entry with `null`: that country's tile as it is. `owners`: the countries with pixels of their own in the tile;
+ * the others only go on past their border there.
  */
-export function tileShares(ccs: readonly string[], z: number, x: number, y: number): Map<string, Float32Array | null> {
+export function tileShares(ccs: readonly string[], z: number, x: number, y: number): { shares: Map<string, Float32Array | null>; owners: ReadonlySet<string> } {
   const size = 2 ** z
   const lngAt = (px: number) => ((x + px / TILE_PX) / size) * 360 - 180
   const latAt = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / TILE_PX)) / size))) * 180) / Math.PI
@@ -144,13 +145,14 @@ export function tileShares(ccs: readonly string[], z: number, x: number, y: numb
   const list = ccs.map((cc) => ({ cc, o: outlineOf(cc) }))
   if (!list.some(({ o }) => crosses(o, w, s, e, n))) {
     const home = list.find(({ o }) => inside(o, lngAt(TILE_PX / 2), latAt(TILE_PX / 2)))
-    if (home) return new Map([[home.cc, null]])
+    if (home) return { shares: new Map([[home.cc, null]]), owners: new Set([home.cc]) }
   }
 
   const px = TILE_PX * TILE_PX
   // 1. inside: even-odd fill along the pixel centres of every row
   const owned = new Uint8Array(px)
-  const shares = list.map(({ o }) => {
+  const owners = new Set<string>()
+  const shares = list.map(({ cc, o }) => {
     const share = new Float32Array(px)
     if (o.w > e || o.e < w || o.s > n || o.n < s) return share
     for (let row = 0; row < TILE_PX; row++) {
@@ -163,7 +165,7 @@ export function tileShares(ccs: readonly string[], z: number, x: number, y: numb
       }
       cuts.sort((a, b) => a - b)
       for (let k = 0; k + 1 < cuts.length; k += 2) {
-        for (let c = Math.max(0, Math.ceil(cuts[k]! - 0.5)); c < Math.min(TILE_PX, cuts[k + 1]! - 0.5); c++) { share[row * TILE_PX + c] = 1; owned[row * TILE_PX + c]!++ }
+        for (let c = Math.max(0, Math.ceil(cuts[k]! - 0.5)); c < Math.min(TILE_PX, cuts[k + 1]! - 0.5); c++) { share[row * TILE_PX + c] = 1; owned[row * TILE_PX + c]!++; owners.add(cc) }
       }
     }
     return share
@@ -191,8 +193,8 @@ export function tileShares(ccs: readonly string[], z: number, x: number, y: numb
 
   const out = new Map<string, Float32Array | null>()
   list.forEach(({ cc }, k) => { if (shares[k]!.some((q) => q >= MIN_WEIGHT)) out.set(cc, shares[k]!) })
-  if (out.size === 1) return new Map([[[...out.keys()][0]!, null]])
-  return out
+  if (out.size === 1) return { shares: new Map([[[...out.keys()][0]!, null]]), owners }
+  return { shares: out, owners }
 }
 
 // ── pixels ──

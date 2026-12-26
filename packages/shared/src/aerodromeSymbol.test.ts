@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { AERODROME_ACTIVITY_LAYERS, aerodromeActivityPoints, AERODROME_SYMBOL_IDS, MODEL_FLYING_IMAGE, PARACHUTING_IMAGE, aerodromeActivityBadges, OSM_HELIPAD_IMAGE, OSM_MODEL_FIELD_IMAGE, OSM_HELIPAD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate } from './aerodromeSymbol'
+import { AERODROME_ACTIVITY_LAYERS, aerodromeActivityPoints, AERODROME_SYMBOL_IDS, MODEL_FLYING_IMAGE, PARACHUTING_IMAGE, aerodromeActivityBadges, OSM_HELIPAD_IMAGE, OSM_MODEL_FIELD_IMAGE, OSM_HELIPAD_LAYER, OSM_STRIP_IMAGE, WINDSOCK_IMAGE, WINDSOCK_LAYER, aerodromeIconImage, aerodromeIconRotate, aerodromeIconSize } from './aerodromeSymbol'
 import { iosUnsafeCaseConditions } from './iosSafeExpression'
 
 const ROOT = join(__dirname, '..', '..', '..', 'apps')
@@ -75,5 +75,25 @@ describe('aerodrome activity symbols', () => {
     expect(aerodromeActivityBadges({ parachuting: true, model_flying: true }).map((b) => b.label)).toEqual(['Parachuting', 'Model flying'])
     expect(aerodromeActivityBadges({ parachuting: 'yes' })).toEqual([])
     expect(aerodromeActivityBadges(null)).toEqual([])
+  })
+})
+
+describe('aerodromeIconSize', () => {
+  const e = aerodromeIconSize([[6, 0.5], [10, 0.8], [13, 1]]) as any[]
+  const out = (v: any, p: { type: string; icao?: string }): number => Array.isArray(v) ? (v[1][0] === '==' ? p.type === 'HP' : p.icao !== undefined) ? out(v[2], p) : out(v[3], p) : v
+  const size = (z: number, p: { type: string; icao?: string }) => {
+    const stops: [number, number][] = []
+    for (let i = 3; i < e.length; i += 2) stops.push([e[i], out(e[i + 1], p)])
+    const k = stops.findIndex((s) => s[0] > z)
+    if (k < 0) return stops.at(-1)![1]
+    const [a, b] = [stops[k - 1]!, stops[k]!]
+    return a[1] + ((b[1] - a[1]) * (z - a[0])) / (b[0] - a[0])
+  }
+  it('heliports are not there before their zoom, airfields always', () => {
+    expect([6, 7, 7.9].map((z) => size(z, { type: 'HP', icao: 'EDXY' }))).toEqual([0, 0, 0])
+    expect([8, 10, 10.4].map((z) => size(z, { type: 'HP' }))).toEqual([0, 0, 0])
+    expect(size(8, { type: 'HP', icao: 'EDXY' })).toBeGreaterThan(0.3)
+    expect(size(10.5, { type: 'HP' })).toBeGreaterThan(0.4)
+    expect(size(7, { type: 'AD' })).toBeCloseTo(0.575)
   })
 })

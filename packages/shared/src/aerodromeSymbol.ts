@@ -110,7 +110,8 @@ export function aerodromeIconSize(stops: [number, number][]): unknown[] {
     }
     return prev ? prev[1] : 1
   }
-  const zooms = [...new Set([...stops.map((s) => s[0]), 8, 10.5, 12])].sort((a, b) => a - b)
+  // a stop just before each threshold: without it the size would grow from 0 over the whole stretch before
+  const zooms = [...new Set([...stops.map((s) => s[0]), 7.99, 8, 10.49, 10.5, 12])].sort((a, b) => a - b)
   const out: unknown[] = ['interpolate', ['linear'], ['zoom']]
   for (const z of zooms) {
     const full = base(z)

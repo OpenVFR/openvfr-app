@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { badgeLayers, GROUP_BADGE_FILTER, GROUP_COUNT_TEXT, GROUP_SYMBOL_FILTER, groupCount, groupRows, groupSplitZoom, groupTop, HAZARD_AMBER, HAZARD_RED, hazardAltitude, hazardFilter, hazardPaint, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel, opacityWithoutKinds } from './pointSymbolStyle'
+import { badgeLayers, GROUP_BADGE_FILTER, GROUP_COUNT_TEXT, GROUP_SYMBOL_FILTER, groupCount, groupRows, groupSplitZoom, groupTop, hazardFilter, hazardLevel, hazardPaint, type HazardLevel, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel, opacityWithoutKinds } from './pointSymbolStyle'
+import { OBSTACLE_COLORS } from './featureColors'
 import { iosUnsafeCaseConditions } from './iosSafeExpression'
 
 /** Evaluates the few operators used here. */
@@ -98,6 +99,12 @@ describe('obstacles', () => {
     const key = (height_m: number, elevation_ft: number) => run(OBSTACLE_LABEL_SORT_KEY, { kind: 'tower', height_m, elevation_ft }, 12)
     expect(key(100, 2000)).toBeLessThan(key(200, 100))
   })
+  it('a group is ordered by the top its label shows', () => {
+    const low = { kind: 'tower', height_m: 100, elevation_ft: 100 }, single = { kind: 'tower', height_m: 200, elevation_ft: 1000 }
+    const key = (p: Record<string, unknown>, z: number) => run(OBSTACLE_LABEL_SORT_KEY, p, z)
+    expect(key({ ...low, t10: 2500 }, 10)).toBeLessThan(key(single, 10))
+    expect(key({ ...low, t10: 2500 }, 12)).toBeGreaterThan(key(single, 12))
+  })
   it('unknown figures are marked, never invented', () => {
     expect(run(obstacleMapLabel(), { kind: 'tower', height_m: 0, elevation_ft: 500, n10: 2 }, 10)).toBe("~800'")
     expect(run(obstacleMapLabel(), { kind: 'tower', height_m: 100, elevation_ft: 0, n10: 2 }, 10)).toBe("400' AGL")
@@ -111,28 +118,47 @@ describe('obstacles', () => {
 })
 
 describe('obstacles at the own altitude', () => {
-  const at = (p: Record<string, unknown>, z: number, alt: number | null) => run(hazardFilter(alt), p, z) ? run(hazardPaint(alt)['circle-color'], p, z) : null
+  const { hazardRed: RED, hazardAmber: AMBER } = OBSTACLE_COLORS
+  const at = (p: Record<string, unknown>, z: number, level: HazardLevel | null) => run(hazardFilter(level), p, z) ? run(hazardPaint(level)['circle-color'], p, z) : null
+  const alt = (altFt: number, groundFt: number | null = 300): HazardLevel => ({ altFt, groundFt })
   const mast = { kind: 'tower', height_m: 200, elevation_ft: 344, n8: 1, n10: 1, n15: 1 }   // top 1000 ft
 
   it('red up to 500 ft above the top (as the alert), amber up to 1000 ft, else none', () => {
-    expect([900, 1499, 1501, 1999, 2001].map((alt) => at(mast, 10, alt))).toEqual([HAZARD_RED, HAZARD_RED, HAZARD_AMBER, HAZARD_AMBER, null])
-    expect(at(mast, 16, 1499)).toBe(HAZARD_RED)
+    expect([900, 1499, 1501, 1999, 2001].map((a) => at(mast, 10, alt(a)))).toEqual([RED, RED, AMBER, AMBER, null])
+    expect(at(mast, 16, alt(1499))).toBe(RED)
   })
   it('a group is judged by its highest top, not by the drawn one', () => {
-    expect(at({ ...mast, n10: 5, t10: 1800 }, 10, 2100)).toBe(HAZARD_RED)
-    expect(at({ ...mast, n10: 5, t10: 1800 }, 12, 2100)).toBeNull()
+    expect(at({ ...mast, n10: 5, t10: 1800 }, 10, alt(2100))).toBe(RED)
+    expect(at({ ...mast, n10: 5, t10: 1800, n12: 1 }, 12, alt(2100))).toBeNull()
   })
-  it('an unknown height counts with its estimate; nothing without an altitude', () => {
-    expect(at({ ...mast, height_m: 0 }, 10, 1100)).toBe(HAZARD_RED)
+  it('an unknown height counts with its estimate; nothing without a level', () => {
+    expect(at({ ...mast, height_m: 0 }, 10, alt(1100))).toBe(RED)
     expect(at(mast, 10, null)).toBeNull()
   })
-  it('altitude in steps, rounded down, steady at an edge, off when slow', () => {
-    expect(hazardAltitude(null, 1290, 90)).toBe(1200)
-    expect([1195, 1310].map((a) => hazardAltitude(1200, a, 90))).toEqual([1200, 1200])
-    expect([1170, 1330].map((a) => hazardAltitude(1200, a, 90))).toEqual([1100, 1300])
-    expect([hazardAltitude(1200, 1200, 20), hazardAltitude(1200, null, 90)]).toEqual([null, null])
+  it('an unknown ground elevation is the ground under the aircraft, never sea level', () => {
+    const hill = { ...mast, elevation_ft: 0 }                       // 656 ft high
+    expect([at(hill, 10, alt(3000, 2200)), at(hill, 10, alt(3700, 2200)), at(hill, 10, alt(5000, 2200))]).toEqual([RED, AMBER, null])
+    expect(at(hill, 10, alt(5000, 0))).toBeNull()                  // offshore
+    expect([at(hill, 10, alt(5000, null)), at(hill, 16, alt(5000, null))]).toEqual([AMBER, AMBER])   // nothing known: marked
+    const { elevation_ft: _, ...missing } = mast
+    expect(at(missing, 10, alt(5000, null))).toBe(AMBER)
   })
-  it('survives the iOS conversion', () => { expect(iosUnsafeCaseConditions([hazardPaint(1200)])).toEqual([]) })
+  it('survives the iOS conversion', () => { expect(iosUnsafeCaseConditions([hazardPaint(alt(1200)), hazardPaint(alt(1200, null))])).toEqual([]) })
+})
+
+describe('hazardLevel', () => {
+  const fix = (altFt: number, speedKts = 90, extra = {}) => ({ altFt, speedKts, ...extra })
+  const prev = { altFt: 1200, groundFt: 400 }
+  it('never above the aircraft, ground never below it, steady above the step', () => {
+    expect(hazardLevel(null, fix(1290), 250)).toEqual(prev)
+    expect(hazardLevel(prev, fix(1310), 399)).toBe(prev)
+    expect([1199, 1320].map((a) => hazardLevel(prev, fix(a), 250)!.altFt)).toEqual([1100, 1300])
+    expect(hazardLevel(prev, fix(1210), 401)).toEqual({ altFt: 1200, groundFt: 600 })
+    expect(hazardLevel(prev, fix(1210), null)).toEqual({ altFt: 1200, groundFt: null })
+  })
+  it('off when slow, without altitude and without speed', () => {
+    expect([fix(1200, 29), fix(0, 90, { noAlt: true }), fix(1200, 90, { noSpeed: true }), null].map((f) => hazardLevel(prev, f, 0))).toEqual([null, null, null, null])
+  })
 })
 
 describe('landmarks', () => {

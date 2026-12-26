@@ -133,7 +133,7 @@ describe('profileSymbolPriority', () => {
 })
 
 describe('groupGroundSymbols', () => {
-  const sym = (id: string, x: number, priority: number, extra = {}) => ({ id, x, halfW: 8, priority, ...extra })
+  const sym = (id: string, x: number, priority: number, extra = {}) => ({ id, x, halfW: 8, tipFt: priority, priority, ...extra })
   const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0)
 
   it('symbols with room stand alone', () => {
@@ -142,22 +142,31 @@ describe('groupGroundSymbols', () => {
   it('a crowd is its highest member with the count', () => {
     expect([...groupGroundSymbols([sym('low', 50, 200), sym('high', 55, 600), sym('mid', 60, 400)])]).toEqual([['high', 3]])
   })
-  it('an obstacle setting the MSA goes before a higher one that does not', () => {
-    expect([...groupGroundSymbols([sym('other', 50, 5000), sym('sets', 52, limitingRank(600, false), { setsMsa: true })])]).toEqual([['sets', 2]])
+  const sets = (id: string, x: number, tipFt: number, labelled = false) => sym(id, x, limitingRank(tipFt, labelled), { tipFt, setsMsa: true })
+  it('an obstacle setting the MSA goes first and stands for lower ones, but a higher one beside it is drawn too', () => {
+    expect([...groupGroundSymbols([sym('lower', 50, 500), sets('sets', 52, 600)])]).toEqual([['sets', 2]])
+    expect([...groupGroundSymbols([sym('higher', 50, 5000), sym('lower', 54, 500), sets('sets', 52, 600)])]).toEqual([['sets', 2], ['higher', 1]])
   })
-  it('a wind farm where all set the MSA: none overlap, none is lost, the labelled one is drawn', () => {
-    const farm = Array.from({ length: 70 }, (_, i) => sym(`t${i}`, 100 + i, limitingRank(600 + (i % 7), i === 30), { setsMsa: true }))
+  it('a wind farm where all set the MSA: none overlap, none is lost, the labelled (highest) one is drawn', () => {
+    const farm = Array.from({ length: 70 }, (_, i) => sets(`t${i}`, 100 + i, i === 30 ? 620 : 600 + (i % 7), i === 30))
     const g = groupGroundSymbols(farm)
     const xs = farm.filter((f) => g.has(f.id)).map((f) => f.x).sort((a, b) => a - b)
     for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeGreaterThanOrEqual(16)
     expect(g.has('t30')).toBe(true)
     expect(total(g)).toBe(70)
   })
+  it('never counts one in a lower symbol', () => {
+    const all = Array.from({ length: 200 }, (_, i) => { const tip = 200 + ((i * 37) % 101) * 10; return i % 5 ? sym(`s${i}`, (i * 53) % 400, tip, { yields: i % 2 === 0 }) : sets(`s${i}`, (i * 53) % 400, tip) })
+    const g = groupGroundSymbols(all, [{ x: 100, halfW: 6 }, { x: 300, halfW: 6 }])
+    for (const s of all) if (!g.has(s.id)) expect(all.some((o) => g.has(o.id) && o.tipFt >= s.tipFt && Math.abs(o.x - s.x) <= 40)).toBe(true)
+    expect(total(g)).toBe(200)
+  })
   it('a landmark gives way to an aerodrome symbol but stays counted, or drawn when no group is near; an obstacle never does', () => {
     const at = [{ x: 20, halfW: 6 }]
     expect([...groupGroundSymbols([sym('church', 20, 100, { yields: true }), sym('mast', 50, 300)], at)]).toEqual([['mast', 2]])
     expect([...groupGroundSymbols([sym('church', 20, 100, { yields: true }), sym('mast', 200, 300)], at)]).toEqual([['mast', 1], ['church', 1]])
     expect([...groupGroundSymbols([sym('mast', 20, 300)], at)]).toEqual([['mast', 1]])
+    expect([...groupGroundSymbols([sym('tall church', 20, 400, { yields: true }), sym('mast', 50, 300)], at)]).toEqual([['mast', 1], ['tall church', 1]])
   })
 })
 

@@ -254,36 +254,41 @@ export const GROUND_SYMBOL_GAP_PX = 9
 const JOIN_MAX_PX = 40
 
 /**
- * Groups the profile's ground symbols (obstacles and landmarks together, by their real drawn width) so that none overlap:
- * returns the symbols to draw with the number each one stands for (1 = just itself). A crowd (a city, a wind farm) becomes
- * one real symbol with a count badge. Obstacles that set the MSA (`setsMsa`) go first, then the highest priority; ties go
- * left to right. Every other symbol is counted in the drawn one it overlaps, so with profileSymbolPriority a group is
- * always shown by its highest member. Landmarks (`yields`) also keep clear of `reserved` (the aerodrome / navaid /
- * reporting point symbols, which are always drawn); an obstacle does not: it must not vanish behind an aerodrome.
+ * Groups the profile's ground symbols (obstacles and landmarks together, by their real drawn width): returns the symbols to
+ * draw with the number each one stands for (1 = just itself). A crowd (a city, a wind farm) becomes one real symbol with a
+ * count badge. Obstacles that set the MSA (`setsMsa`) go first, then the highest priority; ties go left to right. Every other
+ * symbol is counted in a drawn one it overlaps, but only in one whose tip (`tipFt`) is at least as high: the chart must never
+ * show a crowd lower than it is, so a higher one that only overlaps lower ones (a mast beside the lower obstacle that sets the
+ * MSA) is drawn too, over them. Landmarks (`yields`) also keep clear of `reserved` (the aerodrome / navaid / reporting point
+ * symbols, which are always drawn); an obstacle does not: it must not vanish behind an aerodrome.
  */
 export function groupGroundSymbols(
-  symbols: readonly { id: string; x: number; halfW: number; priority: number; setsMsa?: boolean; yields?: boolean }[],
+  symbols: readonly { id: string; x: number; halfW: number; tipFt: number; priority: number; setsMsa?: boolean; yields?: boolean }[],
   reserved: readonly { x: number; halfW: number }[] = [],
   gapPx = GROUND_SYMBOL_GAP_PX,
 ): Map<string, number> {
   type Extent = { x: number; halfW: number }
-  const placed: (Extent & { id: string })[] = []
+  type Item = (typeof symbols)[number]
+  const placed: Item[] = []
   const counts = new Map<string, number>()
-  const waiting: typeof symbols[number][] = []
-  const place = (s: typeof symbols[number]) => { placed.push(s); counts.set(s.id, 1) }
+  const waiting: Item[] = []
+  const place = (s: Item) => { placed.push(s); counts.set(s.id, 1) }
   const join = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1)
-  const nearest = (s: Extent, among: typeof placed) => among.reduce<(typeof placed)[number] | undefined>((best, o) => (!best || Math.abs(o.x - s.x) < Math.abs(best.x - s.x) ? o : best), undefined)
+  /** The nearest drawn symbol that may stand for `s`. */
+  const hostOf = (s: Item, reach: (o: Item) => boolean) => placed
+    .filter((o) => o.tipFt >= s.tipFt && reach(o))
+    .reduce<Item | undefined>((best, o) => (!best || Math.abs(o.x - s.x) < Math.abs(best.x - s.x) ? o : best), undefined)
   const order = [...symbols].sort((a, b) => Number(!!b.setsMsa) - Number(!!a.setsMsa) || b.priority - a.priority || a.x - b.x)
   for (const s of order) {
     const touches = (o: Extent) => Math.abs(o.x - s.x) < o.halfW + s.halfW + gapPx
-    const host = nearest(s, placed.filter(touches))
+    const host = hostOf(s, touches)
     if (host) join(host.id)
     else if (s.yields && reserved.some((o) => Math.abs(o.x - s.x) < o.halfW + s.halfW)) waiting.push(s)
     else place(s)
   }
   for (const s of waiting) {
-    const host = nearest(s, placed)
-    if (host && Math.abs(host.x - s.x) <= JOIN_MAX_PX) join(host.id)
+    const host = hostOf(s, (o) => Math.abs(o.x - s.x) <= JOIN_MAX_PX)
+    if (host) join(host.id)
     else place(s)
   }
   return counts
@@ -316,6 +321,9 @@ export const OBSTACLE_DISPLAY_NM = 2
 export function obstacleDisplayNm(abeamNm: number): number {
   return Math.min(abeamNm, OBSTACLE_DISPLAY_NM)
 }
+/** Tie-breaks of profileSymbolPriority, in ft. Each outweighs all the ones after it, and together they stay below 1 ft: a higher tip always wins. */
+const TIE_OBSTACLE = 0.5, TIE_ESTIMATED = 0.25, TIE_LATERAL_MAX = 0.2, TIE_PER_NM = 0.02
+
 /**
  * Rank of an obstacle or landmark symbol when a crowd is grouped (groupGroundSymbols): the highest tip stands for the
  * group, whichever dataset and however far off the line, because the others are only a number on it and the chart must
@@ -323,7 +331,7 @@ export function obstacleDisplayNm(abeamNm: number): number {
  * height before an estimate, then the nearer one. Obstacles setting the MSA go before all of these (`setsMsa`).
  */
 export function profileSymbolPriority(tipFt: number, lateralNm: number, isObstacle: boolean, estimated = false): number {
-  return Math.round(tipFt) + (isObstacle ? 0.5 : 0) - (estimated ? 0.25 : 0) - Math.min(0.2, Math.max(0, lateralNm) * 0.02)
+  return Math.round(tipFt) + (isObstacle ? TIE_OBSTACLE : 0) - (estimated ? TIE_ESTIMATED : 0) - Math.min(TIE_LATERAL_MAX, Math.max(0, lateralNm) * TIE_PER_NM)
 }
 
 /** Whether to draw an obstacle: it is near the route, or it is what sets the MSA. */

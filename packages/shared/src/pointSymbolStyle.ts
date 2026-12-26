@@ -1,24 +1,31 @@
 /**
  * Obstacles and landmarks on the 2D map: one real symbol per crowd, with a count badge, as aeronautical charts do (in
  * dense areas only the highest obstacle is drawn, with a group symbol). A lone church or mast is always its own symbol.
- * Obstacles are represented by the tallest one, with the highest top of the group as its label and a shade where the others
- * stand (never farther than 2 NM); landmarks by the one a pilot recognises best (symbol_groups.py).
  *
- * Who stands for a crowd comes with the data (openvfr-infra scripts/symbol_groups.py): `n<z>` on a feature means it is
- * drawn at zoom z and stands for that many; without it another one nearby does. So nothing is grouped on the device, a
- * group stays put while the map moves, and it works offline. `n15` is on every feature of a grouped file; a file without
- * it (not refreshed yet) draws every symbol. Zoomed in all are drawn: the data has n = 1 for every obstacle from zoom 12 and
- * every landmark from 14, and from zoom 16 no count is asked for.
+ * Who stands for a crowd comes with the data, so nothing is grouped on the device, a group stays put while the map moves,
+ * and it works offline. The properties of a grouped file, per whole zoom level z from 8 to 15 (also in docs/architecture.md):
+ *   n<z>  the feature is drawn at zoom z and stands for this many, itself included. Missing: it is not drawn there, another
+ *         one stands for it or it does not show at that zoom yet. `n15` is on every feature: a file without it is not grouped,
+ *         and every symbol is drawn.
+ *   t<z>  obstacles only: the highest top of the group (ft AMSL), when another member reaches higher than the drawn one.
+ *   e<z>  1 when that top rests on an estimated height.
+ * Obstacles are represented by the tallest one, never farther than 2 NM from it; ones known to be lower than
+ * OBSTACLE_MIN_HEIGHT_M join no group at the zooms where they do not show. Landmarks are represented by what is known to be 60 m
+ * or higher, else by the kind a pilot recognises best. Zoomed in all are drawn (n = 1): obstacles from zoom 12, landmarks from 14.
  *
  * The features themselves are all still there: alerts, the profile and the MSA never look at these counts, and what needs
  * every feature in view (the 3D view) must read the source, not the rendered layer.
  */
-import { OBSTACLE_COLORS } from './featureColors'
+import { GROUP_BADGE_COLORS, OBSTACLE_COLORS } from './featureColors'
 import { FT_PER_M, obstacleHeightExpression, obstacleLabelExpression } from './obstacleHeights'
-import { OBSTRUCTION_VERTICAL_BUFFER_FT } from './obstructionPoints'
+import { OBSTRUCTION_MIN_SPEED_KTS, OBSTRUCTION_VERTICAL_BUFFER_FT } from './obstructionPoints'
 
 const FIRST_ZOOM = 8
 const LAST_ZOOM = 15
+/** Obstacles and landmarks are on the map from this zoom ... */
+export const POINT_SYMBOL_MINZOOM = FIRST_ZOOM
+/** ... landmarks below this one only the distinctive ones, and the display tiles hold only those there. */
+export const LANDMARK_FULL_ZOOM = 10
 const ZOOMS = Array.from({ length: LAST_ZOOM - FIRST_ZOOM + 1 }, (_, i) => FIRST_ZOOM + i)
 
 const countAt = (z: number): unknown[] => ['to-number', ['get', `n${z}`], 0]
@@ -28,8 +35,8 @@ const perZoom = (cond: (z: number) => unknown[]): unknown[][] =>
 
 /**
  * Obstacles KNOWN to be lower than this (m) are not on the map yet below the given zoom: about 300 ft at zoom 8, 200 ft at 9
- * and 10. An unknown height always shows: "not on the map" must not be read as "low". Same figures as
- * OBSTACLE_MIN_HEIGHT_M in symbol_groups.py, which leaves the hidden ones out of the groups.
+ * and 10. An unknown height always shows: "not on the map" must not be read as "low". The data uses the same figures: what
+ * is hidden here is in no group there.
  */
 export const OBSTACLE_MIN_HEIGHT_M: readonly { belowZoom: number; heightM: number }[] = [{ belowZoom: 9, heightM: 90 }, { belowZoom: 11, heightM: 60 }]
 const HEIGHT = ['to-number', ['get', 'height_m'], 0]
@@ -42,8 +49,8 @@ export const GROUP_SYMBOL_FILTER: unknown[] = [
 ]
 /** Obstacle symbols: by group, and in a file without groups by height. */
 export const OBSTACLE_SYMBOL_FILTER: unknown[] = ['all', OBSTACLE_SHOWN, GROUP_SYMBOL_FILTER]
-/** Landmark symbols. Below zoom 10 only the distinctive ones, which the groups say: a file without groups has none there. */
-export const LANDMARK_SYMBOL_FILTER: unknown[] = ['all', ['any', ['>=', ['zoom'], 10], ['has', `n${LAST_ZOOM}`]], GROUP_SYMBOL_FILTER]
+/** Landmark symbols. Below LANDMARK_FULL_ZOOM only the distinctive ones, which the groups say: a file without groups has none there. */
+export const LANDMARK_SYMBOL_FILTER: unknown[] = ['all', ['any', ['>=', ['zoom'], LANDMARK_FULL_ZOOM], ['has', `n${LAST_ZOOM}`]], GROUP_SYMBOL_FILTER]
 
 /**
  * Soft shading under the obstacles that are NOT drawn themselves, at their true places: a symbol stands on the highest one,
@@ -51,7 +58,7 @@ export const LANDMARK_SYMBOL_FILTER: unknown[] = ['all', ['any', ['>=', ['zoom']
  */
 export const OBSTACLE_AREA_FILTER: unknown[] = ['all', OBSTACLE_SHOWN, ['has', `n${LAST_ZOOM}`], ['any', ...perZoom((z) => ['==', countAt(z), 0])]]
 export const OBSTACLE_AREA_PAINT: Record<string, unknown> = {
-  'circle-color': OBSTACLE_COLORS.windTurbine,
+  'circle-color': OBSTACLE_COLORS.area,
   'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 7, 12, 11, 15, 14],
   'circle-blur': 0.8,
   // many overlap zoomed out: lighter there, so the map under a wind farm stays readable
@@ -68,6 +75,15 @@ export const GROUP_COUNT_TEXT: unknown[] = [
 /** The names of landmarks: only of the drawn ones. */
 export const LANDMARK_NAME_FILTER: unknown[] = ['all', ['!=', ['get', 'name'], ''], GROUP_SYMBOL_FILTER]
 
+const GROUND = ['to-number', ['get', 'elevation_ft'], 0]
+/** The obstacle's own height above the ground in ft (an unknown one by its estimate). */
+const OWN_HEIGHT_FT = ['*', obstacleHeightExpression(), FT_PER_M]
+/** Its own top AMSL, for the label, the label order and the hazard colours. The ground elevation is 0 at sea level and also
+ *  where it is not known: each use says what it does then. */
+const OWN_TOP_FT = ['+', GROUND, OWN_HEIGHT_FT]
+/** Highest top of the group at a zoom, 0 when no member is higher than the drawn one. */
+const groupTopFt = (z: number): unknown[] => ['to-number', ['get', `t${z}`], 0]
+
 const TALL_LABEL_M = 150
 const LABEL_ZOOM = 10, DETAIL_ZOOM = 13
 /** From this zoom obstacles have altitude labels. */
@@ -77,17 +93,18 @@ export const OBSTACLE_LABEL_MINZOOM = LABEL_ZOOM
 function roundedTop(z: number, unit: 'ft' | 'm'): unknown[] {
   const step = unit === 'm' ? 50 : 100, perFt = unit === 'm' ? 1 / FT_PER_M : 1, suffix = unit === 'm' ? ' m' : "'"
   const up = (ft: unknown) => ['to-string', ['*', step, ['ceil', ['/', ['*', ft, perFt], step]]]]
-  const groupTop = ['to-number', ['get', `t${z}`], 0], elev = ['to-number', ['get', 'elevation_ft'], 0]
-  const height = ['*', obstacleHeightExpression(), FT_PER_M]
   const mark = ['case', ['>', HEIGHT, 0], '', '~']
   return ['case',
-    ['>', groupTop, 0], ['concat', ['case', ['==', ['get', `e${z}`], 1], '~', ''], up(groupTop), suffix],
-    ['>', elev, 0], ['concat', mark, up(['+', elev, height]), suffix],
-    ['concat', mark, up(height), `${suffix} AGL`]]
+    ['>', groupTopFt(z), 0], ['concat', ['case', ['==', ['get', `e${z}`], 1], '~', ''], up(groupTopFt(z)), suffix],
+    ['>', GROUND, 0], ['concat', mark, up(OWN_TOP_FT), suffix],
+    ['concat', mark, up(OWN_HEIGHT_FT), `${suffix} AGL`]]
 }
 
-/** `symbol-sort-key` of the labels (lowest gets its room first): the highest top, so that where not all fit the highest is the one labelled. */
-export const OBSTACLE_LABEL_SORT_KEY: unknown[] = ['*', -1, ['+', ['to-number', ['get', 'elevation_ft'], 0], ['*', obstacleHeightExpression(), FT_PER_M]]]
+/** `symbol-sort-key` of the labels (lowest gets its room first): by the top the label shows, so that where not all fit the highest is the one labelled. */
+export const OBSTACLE_LABEL_SORT_KEY: unknown[] = (() => {
+  const at = (z: number) => ['*', -1, ['case', ['>', groupTopFt(z), 0], groupTopFt(z), OWN_TOP_FT]]
+  return ['step', ['zoom'], at(FIRST_ZOOM), ...ZOOMS.slice(1).flatMap((z) => [z, at(z)]), LAST_ZOOM + 1, ['*', -1, OWN_TOP_FT]]
+})()
 
 /** Map label of an obstacle: a group's highest top (rounded up); a single one the same while zoomed out (below zoom 12 only from 150 m), then its exact figures. */
 export function obstacleMapLabel(unit: 'ft' | 'm' = 'ft'): unknown[] {
@@ -108,40 +125,64 @@ export function groupCount(props: Record<string, unknown> | null | undefined, zo
 export const HAZARD_RED_FT = OBSTRUCTION_VERTICAL_BUFFER_FT
 /** Amber: less than this below the aircraft. */
 export const HAZARD_AMBER_FT = 1000
-const HAZARD_MIN_KTS = 30
-export const HAZARD_RED = '#dc2626', HAZARD_AMBER = '#f59e0b'
 
-const ownTop = ['+', ['to-number', ['get', 'elevation_ft'], 0], ['*', obstacleHeightExpression(), FT_PER_M]]
-const topAt = (z: number): unknown[] => ['case', ['>', ['to-number', ['get', `t${z}`], 0], 0], ['to-number', ['get', `t${z}`], 0], ownTop]
+/** What the colours are worked out for: own altitude and the ground under the aircraft (null = not known), ft AMSL. */
+export interface HazardLevel { altFt: number; groundFt: number | null }
 
-/** The drawn obstacles whose top (a group's highest) is less than HAZARD_AMBER_FT below `altFt`; none without an altitude. */
-export function hazardFilter(altFt: number | null): unknown[] {
-  if (altFt == null) return ['==', ['literal', 0], 1]
-  const near = altFt - HAZARD_AMBER_FT
-  return ['all', OBSTACLE_SYMBOL_FILTER, ['any', ...perZoom((z) => ['>', topAt(z), near]), ['all', ['>=', ['zoom'], LAST_ZOOM + 1], ['>', ownTop, near]]]]
+/**
+ * "The obstacle's top (or its group's highest) is above `limitFt`", at a zoom (null: past the groups). An obstacle without a known
+ * ground elevation stands on the ground under the aircraft, like in the obstacle alert (obstructionTipFt); without that either,
+ * `unknown` is the answer.
+ */
+function topAbove(z: number | null, limitFt: number, groundFt: number | null, unknown: boolean): unknown[] {
+  const own = ['any',
+    ['all', ['>', GROUND, 0], ['>', OWN_TOP_FT, limitFt]],
+    ['all', ['<=', GROUND, 0], groundFt == null ? ['==', ['literal', unknown], true] : ['>', ['+', groundFt, OWN_HEIGHT_FT], limitFt]]]
+  return z == null ? own : ['any', ['>', groupTopFt(z), limitFt], own]
+}
+
+/** The drawn obstacles whose top is less than HAZARD_AMBER_FT below the aircraft or not known at all; none without a level. */
+export function hazardFilter(level: HazardLevel | null): unknown[] {
+  if (!level) return ['==', ['literal', 0], 1]
+  const near = level.altFt - HAZARD_AMBER_FT
+  return ['all', OBSTACLE_SYMBOL_FILTER, ['any',
+    ...perZoom((z) => topAbove(z, near, level.groundFt, true)),
+    ['all', ['>=', ['zoom'], LAST_ZOOM + 1], topAbove(null, near, level.groundFt, true)]]]
 }
 /** A disc behind the symbol: red or amber. */
-export function hazardPaint(altFt: number | null): Record<string, unknown> {
-  const colour = (top: unknown) => ['case', ['>', top, (altFt ?? 0) - HAZARD_RED_FT], HAZARD_RED, HAZARD_AMBER]
+export function hazardPaint(level: HazardLevel | null): Record<string, unknown> {
+  // one condition per `case`: see iosSafeExpression
+  const colour = (z: number | null) => ['case', topAbove(z, (level?.altFt ?? 0) - HAZARD_RED_FT, level?.groundFt ?? null, false), OBSTACLE_COLORS.hazardRed, OBSTACLE_COLORS.hazardAmber]
   return {
-    'circle-color': ['step', ['zoom'], colour(topAt(FIRST_ZOOM)), ...ZOOMS.slice(1).flatMap((z) => [z, colour(topAt(z))]), LAST_ZOOM + 1, colour(ownTop)],
+    'circle-color': ['step', ['zoom'], colour(FIRST_ZOOM), ...ZOOMS.slice(1).flatMap((z) => [z, colour(z)]), LAST_ZOOM + 1, colour(null)],
     'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 10, 13, 13, 15, 16],
     'circle-opacity': 0.75,
-    'circle-stroke-color': '#ffffff',
+    'circle-stroke-color': OBSTACLE_COLORS.halo,
     'circle-stroke-width': 1,
   }
 }
 
+const GROUND_STEP_FT = 200
 /**
- * The altitude the colours are worked out for: in steps of 100 ft (rounded down, so the margin is never overstated), changed
- * only when the aircraft has clearly left the step, so that a level flight on a step's edge does not repaint the map with every
- * fix. Null (no colours) without an altitude and below 30 kt, like the obstacle alert.
+ * The level the colours are worked out for: the altitude in steps of 100 ft and never above the aircraft, the ground in steps of
+ * 200 ft and never below it, so that the clearance is never overstated. The step only changes when the aircraft is below it or
+ * clearly above it, so that a level flight on a step's edge does not repaint the map with every fix. Null (no colours) for a fix
+ * without altitude or speed and below the obstacle alert's own speed limit. Returns `prev` itself while nothing changes.
  */
-export function hazardAltitude(prev: number | null, altFt: number | null | undefined, speedKts: number | null | undefined): number | null {
-  if (altFt == null || !Number.isFinite(altFt) || !((speedKts ?? 0) >= HAZARD_MIN_KTS)) return null
-  if (prev != null && altFt >= prev - 20 && altFt < prev + 120) return prev
-  return Math.floor(altFt / 100) * 100
+export function hazardLevel(
+  prev: HazardLevel | null,
+  fix: { altFt: number; speedKts: number; noAlt?: boolean; noSpeed?: boolean } | null | undefined,
+  terrainFt: number | null | undefined,
+): HazardLevel | null {
+  if (!fix || fix.noAlt || fix.noSpeed || !Number.isFinite(fix.altFt) || !(fix.speedKts >= OBSTRUCTION_MIN_SPEED_KTS)) return null
+  const altFt = prev && fix.altFt >= prev.altFt && fix.altFt < prev.altFt + 120 ? prev.altFt : Math.floor(fix.altFt / 100) * 100
+  const groundFt = terrainFt == null || !Number.isFinite(terrainFt) ? null : Math.ceil(Math.max(0, terrainFt) / GROUND_STEP_FT) * GROUND_STEP_FT
+  return prev && prev.altFt === altFt && prev.groundFt === groundFt ? prev : { altFt, groundFt }
 }
+
+/** What a tapped symbol stands for, put on the feature handed to the card (key GROUP_INFO_KEY: no name the data uses). */
+export interface GroupInfo { count: number; top?: { ft: number; estimated: boolean } }
+export const GROUP_INFO_KEY = '_openvfrGroup'
 
 /** Card row of a symbol that stands for more than itself: the card is about one of them, and must say so. */
 export function groupRows(count: number | undefined, kind: 'obstacle' | 'landmark'): { label: string; value: string }[] {
@@ -162,15 +203,14 @@ export function groupSplitZoom(props: Record<string, unknown> | null | undefined
   return LAST_ZOOM + 1
 }
 
-export const BADGE_FILL = '#1f2937'
 /** The badge sits on the symbol's upper right shoulder. `offsetPx` follows the icon size of the platform. */
 export function badgeLayers(offsetPx: number): { circle: Record<string, unknown>; text: { layout: Record<string, unknown>; paint: Record<string, unknown> } } {
   const translate = [offsetPx, -offsetPx]
   return {
     circle: {
       'circle-radius': ['step', ['zoom'], 6.5, 12, 7],
-      'circle-color': BADGE_FILL,
-      'circle-stroke-color': '#ffffff',
+      'circle-color': GROUP_BADGE_COLORS.fill,
+      'circle-stroke-color': GROUP_BADGE_COLORS.stroke,
       'circle-stroke-width': 1,
       'circle-translate': translate,
     },
@@ -182,7 +222,7 @@ export function badgeLayers(offsetPx: number): { circle: Record<string, unknown>
         'text-allow-overlap': true,
         'text-ignore-placement': true,
       },
-      paint: { 'text-color': '#ffffff', 'text-translate': translate },
+      paint: { 'text-color': GROUP_BADGE_COLORS.text, 'text-translate': translate },
     },
   }
 }

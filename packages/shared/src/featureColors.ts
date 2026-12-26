@@ -54,10 +54,20 @@ export const OBSTACLE_COLORS = {
   waterTower:  '#00695c',
   default:     '#555555',
   halo:        '#ffffff',
+  /** Shade where the obstacles of a group stand (pointSymbolStyle). */
+  area:        '#b36500',
+  /** Text of the altitude labels: one dark colour, the kinds' own (orange, grey) are too pale to read in sunlight. */
+  label:       '#4a2800',
+  /** In flight, behind an obstacle near the own altitude: its top above or just below, and a little farther below. */
+  hazardRed:   '#dc2626',
+  hazardAmber: '#f59e0b',
   /** Circle fill used on native (no icon support) */
   circleFill:  '#aaaaaa',
   circleStroke: 'rgba(0,0,0,0.5)',
 } as const
+
+/** Count badge of a group of obstacles or landmarks, on the map and on the Virtual Radar. */
+export const GROUP_BADGE_COLORS = { fill: '#1f2937', stroke: '#ffffff', text: '#ffffff' } as const
 
 /** Obstacle colour per data `kind`; any other kind is OBSTACLE_COLORS.default. */
 export const OBSTACLE_KIND_COLORS: Readonly<Record<string, string>> = {

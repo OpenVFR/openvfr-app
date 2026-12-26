@@ -8,7 +8,7 @@
  * Go Flying       → GPS tracking + screen keep-awake
  */
 
-import { groupRows } from '@open-vfr/shared/pointSymbolStyle'
+import { GROUP_INFO_KEY, groupRows, type GroupInfo } from '@open-vfr/shared/pointSymbolStyle'
 import { obstacleFigures, landmarkFigures } from '@open-vfr/shared/obstaclePopup'
 import { withTimeout } from '@open-vfr/shared/promiseTimeout'
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
@@ -1445,7 +1445,7 @@ function MapScreenForCountry() {
           await showPointWithAirspace(seq, {
             kind: 'obstacle', icon: landmarkIcon(p.kind), name: String(p.name || LANDMARK_LABELS[p.kind]), lngLat: [lng, lat],
             subtitle: LANDMARK_LABELS[p.kind],
-            rows: groupRows(Number(p.group ?? 1), 'landmark'),
+            rows: groupRows((p[GROUP_INFO_KEY] as GroupInfo | undefined)?.count, 'landmark'),
             figures: landmarkFigures(Number(p.height_m)),
             canAddToRoute: true,
           }, notamHits)
@@ -1463,9 +1463,9 @@ function MapScreenForCountry() {
               const cap = kindLabel.charAt(0).toUpperCase() + kindLabel.slice(1)
               return p.name ? { name: String(p.name), subtitle: cap } : { name: cap, subtitle: 'Obstacle' }
             })(),
-            rows: groupRows(Number(p.group ?? 1), 'obstacle'),
+            rows: groupRows((p[GROUP_INFO_KEY] as GroupInfo | undefined)?.count, 'obstacle'),
             // Top = ground elevation + height; an unknown height is the estimate the MSA and the alerts use, marked "~" (never "0 ft AGL").
-            figures: { ...obstacleFigures(String(p.kind ?? ''), Number(p.height_m ?? 0), Number(p.height_est_m ?? 0), p.elevation_ft != null ? Number(p.elevation_ft) : null), groupTop: p.groupTop as { ft: number; estimated: boolean } | undefined },
+            figures: { ...obstacleFigures(String(p.kind ?? ''), Number(p.height_m ?? 0), Number(p.height_est_m ?? 0), p.elevation_ft != null ? Number(p.elevation_ft) : null), groupTop: (p[GROUP_INFO_KEY] as GroupInfo | undefined)?.top },
             canAddToRoute: true,
           }, notamHits)
           return

@@ -83,7 +83,7 @@ describe('scene DEM', () => {
   })
   it('in a country without an archive the neighbours fade into each other', () => {
     // Lake Constance / Switzerland, south-west of both borders
-    const shares = tileShares(['de', 'at'], 7, 68, 44)
+    const { shares } = tileShares(['de', 'at'], 7, 68, 44)
     const de = shares.get('de')!, at = shares.get('at')!
     let step = 0
     for (let i = 0; i < 65536; i++) {
@@ -103,6 +103,15 @@ describe('scene DEM', () => {
     const onError = vi.fn()
     expect([...await createSceneDem('dem', () => REFS, source).groundElevationsM([...IBK, ...BOZ], undefined, onError)]).toEqual([580, NaN])
     expect(onError).toHaveBeenCalledOnce()
+  })
+  it('in a country without an archive, one neighbour that cannot be read does not blank the tile', async () => {
+    // Zurich: neither Germany nor Austria has a pixel of it, both go on into it
+    const zrh: [number, number] = [9.0, 47.2], { shares, owners } = tileShares(['de', 'at'], 9, Math.floor(((zrh[0] + 180) / 360) * 512), 179)
+    expect([[...shares.keys()].sort(), owners.size]).toEqual([['at', 'de'], 0])
+    tiles((cc) => (cc === 'at' ? new Error('network') : bytes(500)))
+    expect(await heightAt(9, zrh)).toBe(500)
+    tiles(() => new Error('network'))
+    await expect(loader()(tileOf(zrh), new AbortController())).rejects.toThrow('network')
   })
   it('a tile that could not be read is an error, never sea level or a neighbour\'s', async () => {
     tiles((cc) => (cc === 'at' ? new Error('network') : bytes(2)))

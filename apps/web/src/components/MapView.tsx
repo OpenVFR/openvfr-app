@@ -184,7 +184,7 @@ import type { AuthState } from '../hooks/useAuth'
 import type { FlyingMode, MapOrientation, GpsPosition } from '../utils/gpsTypes'
 import { TILES_BASE_URL } from '../utils/env'
 import { waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
-import { groupCount, groupSplitZoom, groupTop, hazardAltitude, hazardFilter, hazardPaint, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
+import { groupCount, groupSplitZoom, groupTop, hazardFilter, hazardLevel, hazardPaint, obstacleMapLabel, type HazardLevel } from '@open-vfr/shared/pointSymbolStyle'
 import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/deepLink'
 import css from './MapView.module.css'
 import MapInfoBar from './MapInfoBar'
@@ -1480,20 +1480,19 @@ export default function MapView({ auth }: { auth: AuthState }) {
     }
   }, [terrainColoring, mapReady, flyingMode, gpsPosition?.altFt, satelliteShown])
 
-  // Obstacles near the own altitude: red / amber behind the symbol (steps of 100 ft, see hazardAltitude).
-  const hazardAltRef = useRef<number | null>(null)
-  hazardAltRef.current = flyingMode === 'off' || !gpsPosition || gpsPosition.noAlt ? null
-    : hazardAltitude(hazardAltRef.current, gpsPosition.altFt, gpsPosition.noSpeed ? null : gpsPosition.speedKts)
-  const hazardAlt = hazardAltRef.current
+  // Obstacles near the own altitude: red / amber behind the symbol (in steps, see hazardLevel).
+  const hazardRef = useRef<HazardLevel | null>(null)
+  hazardRef.current = hazardLevel(hazardRef.current, alertPosition, alertPosition?.terrainFt)
+  const hazard = hazardRef.current
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
     // A country's layers added later are copies of these, with the filter and colours of that moment.
     for (const id of idsWithClones(map, 'obstacles-hazard')) {
-      map.setFilter(id, hazardFilter(hazardAlt) as maplibregl.FilterSpecification)
-      map.setPaintProperty(id, 'circle-color', hazardPaint(hazardAlt)['circle-color'] as ExpressionSpecification)
+      map.setFilter(id, hazardFilter(hazard) as maplibregl.FilterSpecification)
+      map.setPaintProperty(id, 'circle-color', hazardPaint(hazard)['circle-color'] as ExpressionSpecification)
     }
-  }, [hazardAlt, mapReady])
+  }, [hazard, mapReady])
 
   // The route being flown, kept with a new flight log (a closed route is gone, so any route counts).
   const plannedRouteRef = useRef<FlightLogRoute | null>(null)

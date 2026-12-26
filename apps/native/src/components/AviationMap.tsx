@@ -99,7 +99,7 @@ import { cornersBounds } from '@open-vfr/shared/chartDocument'
 import { getChartUiState, useChartFitToken } from '../utils/charts'
 import { pointInRing } from '../utils/pointInPolygon'
 import { OBSTACLE_ICON_IMAGE } from '../utils/obstacleIconImage'
-import { badgeLayers, GROUP_BADGE_FILTER, groupCount, groupSplitZoom, groupTop, hazardAltitude, hazardFilter, hazardPaint, LANDMARK_NAME_FILTER, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_MINZOOM, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
+import { badgeLayers, GROUP_BADGE_FILTER, groupCount, groupSplitZoom, groupTop, hazardFilter, hazardLevel, hazardPaint, type HazardLevel, GROUP_INFO_KEY, type GroupInfo, LANDMARK_NAME_FILTER, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_MINZOOM, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
 import { DETAILS_MIN_ZOOM, DETAIL_TAP_EDGE_LAYERS, DETAIL_TAP_FILL_LAYERS, NSA_HATCH_IMAGE, buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { getCircuitFocus, setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { useRelevantAerodromes } from '../utils/relevantAerodrome'
@@ -1599,7 +1599,7 @@ const AerodromeDetailsLayers = React.memo(function AerodromeDetailsLayers({ data
 
 const StaticMapLayers = React.memo(function StaticMapLayers({
   distanceUnit,
-  hazardAltFt = null,
+  hazard = null,
   mountedCountries,
   groundZoomOn = true,
   pointTileCountries,
@@ -1786,8 +1786,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     },
     // In flight: red / amber behind the obstacles near the own altitude.
     {
-      id: 'obstacles-hazard', type: 'circle', minzoom: 8, filter: hazardFilter(hazardAltFt),
-      layout: { visibility: showObstacles ? 'visible' : 'none' }, paint: hazardPaint(hazardAltFt),
+      id: 'obstacles-hazard', type: 'circle', minzoom: 8, filter: hazardFilter(hazard),
+      layout: { visibility: showObstacles ? 'visible' : 'none' }, paint: hazardPaint(hazard),
     },
     {
       id: 'obstacles-circle', type: 'symbol', minzoom: 8,
@@ -1810,7 +1810,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       id: 'obstacles-badge-count', type: 'symbol', minzoom: 8, filter: GROUP_BADGE_FILTER,
       layout: { visibility: showObstacles ? 'visible' : 'none', ...BADGE.text.layout }, paint: BADGE.text.paint,
     },
-  ] as unknown as LayerProps[], [showObstacles, distanceUnit, theme, hazardAltFt])
+  ] as unknown as LayerProps[], [showObstacles, distanceUnit, theme, hazard])
   const AS_PARAMS: Record<'ctr' | 'tma' | 'g' | 'r' | 'dng' | 'act', AsParams> = {
     ctr: { inset: { w: 6, off: 3,   op: 0.22 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
     tma: { inset: { w: 10, off: 5,  op: 0.28 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
@@ -2923,9 +2923,9 @@ export const AviationMap = React.memo(function AviationMap({
       ])
     return () => { tileSymbolLayers.current = [] }
   }, [countryArchives, pointTileCountries])
-  // Steps of 100 ft: the layers are only drawn again when the step changes.
-  const hazardAltRef = useRef<number | null>(null)
-  hazardAltRef.current = !flyingActive || !gpsPosition || gpsPosition.noAlt ? null : hazardAltitude(hazardAltRef.current, gpsPosition.altFt, gpsPosition.speedKts)
+  // In steps: the layers are only drawn again when the step changes.
+  const hazardRef = useRef<HazardLevel | null>(null)
+  hazardRef.current = flyingActive ? hazardLevel(hazardRef.current, gpsPosition, terrainFt) : null
   const onViewportChangeRef = useRef(onViewportChange)
   onViewportChangeRef.current = onViewportChange
 
@@ -4146,19 +4146,21 @@ export const AviationMap = React.memo(function AviationMap({
           dispatchFeatures(local ? [local, ...pressed] : pressed)
           return
         }
-        // Keep a NOTAM cluster tap (dispatchFeatures) when it is what the press hit first.
-        // A crowd's symbol: zoom to where it splits. In flight the map stays with the aircraft and the card of the highest one opens.
+        // A crowd's symbol: zoom to where it splits. In flight the map stays with the aircraft and its card opens. Not when the press
+        // hit a NOTAM (cluster) first: that opens.
+        const notamFirst = pressed[0]?.properties?.cluster_id !== undefined || !!pressed[0]?.properties?.notamId
         const top = points[0]!
         const zoomNow = camStateRef.current.zoom
-        if (!flyingActive && isSmallSymbolFeature(top.properties) && groupCount(top.properties, zoomNow) > 1) {
+        if (!flyingActive && !notamFirst && isSmallSymbolFeature(top.properties) && groupCount(top.properties, zoomNow) > 1) {
           cameraRef.current?.easeTo({ center: (top.geometry as Point).coordinates as [number, number], zoom: groupSplitZoom(top.properties, zoomNow), duration: 500 })
           return
         }
+        // Keep a NOTAM cluster tap (dispatchFeatures) when it is what the press hit first.
         const cluster = pressed[0]?.properties?.cluster_id !== undefined ? [pressed[0]!] : []
         const rest = pressed.filter(f => f.geometry?.type !== 'Point' || f.properties?.notamId)
-        // In flight the card of a group's symbol says how many it stands for (`group`, see MapScreen).
+        // In flight the card of a group's symbol says how many it stands for (GROUP_INFO_KEY, see MapScreen).
         const count = isSmallSymbolFeature(top.properties) ? groupCount(top.properties, zoomNow) : 1
-        const shown = count > 1 ? [{ ...top, properties: { ...top.properties, group: count, groupTop: groupTop(top.properties, zoomNow) } }, ...points.slice(1)] : points
+        const shown = count > 1 ? [{ ...top, properties: { ...top.properties, [GROUP_INFO_KEY]: { count, top: groupTop(top.properties, zoomNow) } satisfies GroupInfo } }, ...points.slice(1)] : points
         dispatchFeatures([...cluster, ...shown, ...rest])
       }).catch(() => dispatchFeatures(fromPress))
     },
@@ -4401,7 +4403,7 @@ export const AviationMap = React.memo(function AviationMap({
         />
 
         <StaticMapLayers
-          hazardAltFt={hazardAltRef.current}
+          hazard={hazardRef.current}
           aerodromesData={aerodromesData}
           aerodromesSource={aerodromesSource}
           obstaclesFc={obstaclesFc}

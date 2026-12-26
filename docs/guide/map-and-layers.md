@@ -81,8 +81,9 @@ symbol: obstacles from about 1:45,000, landmarks from about 1:11,000.
   sea level, rounded up to the next 100 ft (`~` = estimated). Obstacles known to be lower than about 300 ft appear from
   regional zoom, those under 200 ft closer in; one of unknown height is always shown.
 - **In flight** (from 30 kt) an obstacle is marked **red** when its top is above you or less than 500 ft below, **amber** when
-  less than 1,000 ft below. A group is judged by its highest top. An unknown height counts with its estimate; where the label
-  says `AGL` the ground elevation is not known and the colour can be too mild. No colour is not a clearance: not every
+  less than 1,000 ft below. A group is judged by its highest top. An unknown height counts with its estimate. Where the label
+  says `AGL` the ground elevation is not known: the ground under the aircraft is taken instead, and without that the obstacle
+  is always amber. No colour is not a clearance: not every
   obstacle is in the data, and low ones only show when you zoom in.
 - **Landmarks:** the symbol is a structure known to be 60 m (200 ft) or higher, else the one easiest to recognise from the
   air (lighthouse, water tower, windmill, church). Zoomed out only lighthouses, water towers and those tall structures show.
