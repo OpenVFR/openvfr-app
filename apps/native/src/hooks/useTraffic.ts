@@ -1,9 +1,9 @@
 /**
- * useTraffic (native) — polls /api/traffic/latest every 70 s and dead-reckons
+ * useTraffic (native) — polls /api/traffic/latest every 20 s and dead-reckons
  * aircraft positions at 2 s intervals between polls. Right after the layer is
  * turned on the server's feeds may still be waking up: while it answers
- * `fresh: false` the hook asks again sooner (10 s, doubling up to the normal
- * 70 s), see the poll effect.
+ * `fresh: false` the hook asks again after 10 s, doubling up to 70 s, see the
+ * poll effect.
  *
  * Mirrors the web useTraffic hook but uses polling instead of SSE.
  *
@@ -11,9 +11,10 @@
  *   React Native (New Architecture / Bridgeless) has no built-in EventSource.
  *   Polyfills exist (react-native-sse, react-native-event-source) but add native
  *   module complexity and have had reliability issues with the New Architecture.
- *   Polling at 70 s is functionally equivalent here because the server only
- *   updates the traffic batch every 65 s (one OpenSky API call). There is no
- *   benefit to a persistent connection when data changes at most once per minute.
+ *   Each poll reads the server's cached batch, so polling more often costs no
+ *   OpenSky credits. OpenSky positions change about once a minute, OGN ones
+ *   every few seconds: at 20 s a new target shows up soon enough, and
+ *   dead-reckoning moves the known ones in between.
  *
  * Future improvement — if real-time updates become needed (e.g. < 10 s refresh):
  *   1. Replace with SSE via react-native-sse:
@@ -24,9 +25,8 @@
  *      WebSocket API (available in RN without polyfills).
  *   Both keep the same TrafficBatch JSON shape from the server.
  *
- * Battery note: polling is BETTER than SSE for battery on mobile — no persistent
- * TCP connection means the radio can enter low-power idle between polls.
- * SSE requires keepalive packets every 30 s regardless of data frequency.
+ * Battery note: the SSE stream sends a full snapshot every 5 s while OGN is
+ * connected, which would keep the radio awake; polling lets it rest in between.
  *
  * Returns a GeoJSON FeatureCollection ready to drop into a MapLibre source.
  */
@@ -65,17 +65,17 @@ interface TrafficBatch {
   polledAt: number
   states:   RawState[]
   /** Server's own verdict (its clock): built from live feeds. Absent from
-   *  older servers -- treated as fresh (plain 70 s polling, as before). */
+   *  older servers -- treated as fresh (plain polling). */
   fresh?:   boolean
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const POLL_INTERVAL_MS  = 70_000   // slightly above server's 65 s OpenSky poll
-/** Next try while the server has no fresh data (feeds just woke up, or offline). */
+const POLL_INTERVAL_MS  = 20_000
 /** First retry while the server has no fresh data (feeds waking up, or
- *  offline); doubles each time up to POLL_INTERVAL_MS. */
+ *  offline); doubles each time up to RETRY_MAX_MS. */
 const RETRY_INTERVAL_MS = 10_000
+const RETRY_MAX_MS      = 70_000
 const STALE_S           = 180
 // 2 s, not 1 s: every traffic source update makes MapLibre redraw at display
 // rate for ~0.65 s, and a target at 120 kt moves only ~120 m in 2 s.
@@ -129,7 +129,7 @@ interface Options {
   ownLon?:   number | null
   /** Region codes to fetch traffic for (selected + route + position, as for NOTAMs): fallback when `cells` is empty. */
   regions?:  string[]
-  /** 1-degree cells around own position + route (@open-vfr/shared/trafficCells); preferred over `regions`. */
+  /** 1-degree cells around own position + route + view (@open-vfr/shared/trafficCells); preferred over `regions`. */
   cells?:    string[]
 }
 
@@ -190,9 +190,9 @@ export function useTraffic({ enabled, ownAltFt, vertFilterFt = 0, own = null, ow
     const run = async () => {
       const fresh = await poll(gen)
       if (cancelled) return
-      // Stale or failed: 10 s, 20 s, 40 s, then the normal interval -- a
+      // Stale or failed: 10 s, 20 s, 40 s, then RETRY_MAX_MS -- a
       // server that can't produce (feeds down) is not hammered.
-      const next = fresh ? POLL_INTERVAL_MS : Math.min(retryMs, POLL_INTERVAL_MS)
+      const next = fresh ? POLL_INTERVAL_MS : Math.min(retryMs, RETRY_MAX_MS)
       retryMs = fresh ? RETRY_INTERVAL_MS : retryMs * 2
       timer = setTimeout(run, next)
     }
