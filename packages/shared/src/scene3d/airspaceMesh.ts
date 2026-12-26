@@ -143,7 +143,7 @@ export function planAirspaceMesh(features: readonly VolumeFeature[], opts: Airsp
     const lower = limit3d(str(p.lower), num(p.lower_ft), opts.qnhHpa)
     let upper = limit3d(str(p.upper), num(p.upper_ft), opts.qnhHpa)
     // A ceiling without a number is unknown: drawn to the top, never at the ground (where the airspace would be invisible).
-    if (upper.kind === 'ground' && upper.approx) upper = { kind: 'amsl', m: UNLIMITED_M, approx: true }
+    if (upper.unknown) upper = { kind: 'amsl', m: UNLIMITED_M, approx: true }
     const needsGround = limitNeedsGround(lower) || limitNeedsGround(upper)
     const polygons: PlannedPolygon[] = []
     let minLng = Infinity, minLat = Infinity, maxLng = -Infinity, maxLat = -Infinity

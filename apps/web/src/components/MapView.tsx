@@ -5059,6 +5059,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
   const FLAT_OWN_SHIP_3D_MS = 900
   const flatOwnShipAtRef = useRef(0)
   const flatOwnShipRef = useRef<{ lat: number; lng: number } | null>(null)
+  const flatIn3dRef = useRef(false)
   const glideEmptyRef = useRef(false)
   const trajEmptyRef = useRef(false)
   const slowOverlayAtRef = useRef(0)
@@ -5178,7 +5179,10 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // position tick: only after the aircraft has moved a meaningful distance
     // across the screen or the map heading is off by 15 deg (recenterNeeded).
     // In 3D the 3D camera follows (useScene3d); the 2D follow would fight it. Without an altitude it cannot: this one does.
-    if (followAircraft && !(view3d && !gpsPosition.noAlt)) {
+    const flatIn3d = view3d && !!gpsPosition.noAlt
+    if (flatIn3d && !flatIn3dRef.current) lastFollowRef.current = null // the 3D camera had the map elsewhere: place it at once
+    flatIn3dRef.current = flatIn3d
+    if (followAircraft && (!view3d || flatIn3d)) {
       const legBearing =
         routeWaypoints.length >= 2 && activeWpIdx > 0 && activeWpIdx < routeWaypoints.length
           ? bearingDeg(routeWaypoints[activeWpIdx - 1], routeWaypoints[activeWpIdx])

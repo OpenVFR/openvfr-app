@@ -48,6 +48,12 @@ describe('scene DEM', () => {
     const h = await createSceneDem('dem', () => REFS, source).groundElevationsM([...IBK, ...ROS, ...BOZ])
     expect([...h]).toEqual([580, 1580, 580])
   })
+  it('an unreadable archive of a far country is no reason to try again; other gaps are still filled', async () => {
+    heights((cc) => (cc === 'se' ? new Error('header') : cc === 'at' ? NaN : 1580))
+    const onError = vi.fn(), refs = [{ cc: 'se', url: 'https://t/se-terrain.pmtiles' }, ...REFS]
+    expect([...await createSceneDem('dem', () => refs, source).groundElevationsM([...IBK, ...BOZ], undefined, onError)]).toEqual([1580, 1580])
+    expect(onError).not.toHaveBeenCalled()
+  })
   it('an unreadable archive leaves its country unknown, not at the neighbour\'s made-up height', async () => {
     heights((cc) => (cc === 'at' ? new Error('network') : 1580))
     const onError = vi.fn()

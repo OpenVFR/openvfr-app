@@ -1,7 +1,6 @@
 /** Obstacles, landmarks and other aircraft as 3D shapes at their real height. */
 import { useEffect } from 'react'
-import type { DataDrivenPropertyValueSpecification } from 'maplibre-gl'
-import { obstacleColor } from '@open-vfr/shared/featureColors'
+import { obstacleColor, TRAFFIC_3D_COLOR } from '@open-vfr/shared/featureColors'
 import { effectiveHeight } from '@open-vfr/shared/obstacleHeights'
 import { opacityWithoutKinds } from '@open-vfr/shared/pointSymbolStyle'
 import { baseLayerId } from '../utils/pointTiles'
@@ -9,11 +8,10 @@ import type { Scene3dLayer } from './glLayer'
 import { FT_TO_M } from '@open-vfr/shared/scene3d/limits3d'
 import { aircraftSymbol, dropLines, landmarkModels, masts, MODELLED_LANDMARKS, type Landmark3d, type Mast3d } from '@open-vfr/shared/scene3d/pathMesh'
 import { distanceToPathM } from '@open-vfr/shared/scene3d/pathAirspace'
-import { TRAFFIC_3D_COLOR } from '@open-vfr/shared/featureColors'
-import { type TrafficLike } from '@open-vfr/shared/scene3d/sceneTags'
+import type { TrafficLike } from '@open-vfr/shared/scene3d/sceneTags'
 import { nearestSpots, type Spot } from '@open-vfr/shared/scene3d/spots'
 import type { PlannedRoute } from './plannedRoute'
-import { concat, layerIdsStarting, metresPerPx, originAt, terrainHeightM, type FollowView, type MLMap } from './sceneMap'
+import { concat, layerIdsStarting, metresPerPx, originAt, overridePaint, terrainHeightM, type FollowView, type MLMap } from './sceneMap'
 
 /** Drawn at most (nearest the view centre first). */
 const MAX_MASTS = 600
@@ -32,8 +30,6 @@ const LANDMARK_OPACITY = {
   'landmarks-badge': ['circle-opacity', 'circle-stroke-opacity'],
   'landmarks-badge-count': ['text-opacity'],
 } as const
-type OpacityProp = (typeof LANDMARK_OPACITY)[keyof typeof LANDMARK_OPACITY][number]
-type OpacityValue = DataDrivenPropertyValueSpecification<number> | undefined
 const modelled: ReadonlySet<string> = new Set(MODELLED_LANDMARKS)
 
 const heightOf = (s: Spot) => effectiveHeight(s.kind, s.props.height_m as number | null, s.props.height_est_m as number | null).heightM
@@ -94,31 +90,9 @@ export function useSceneObstacles(map: MLMap | null, layer: Scene3dLayer, active
   // The flat symbols of modelled landmarks are hidden meanwhile (all of them in the clean view); a tap still finds them.
   useEffect(() => {
     if (!map || !active) return
-    const done = new Set<string>()
-    /** The style's own values, by base layer and property. A country's layers added while 3D is on are copies of the
-     *  already hidden ones (syncPointTiles), so their own value is not the original: the base layer's is. */
-    const originals = new Map<string, OpacityValue>()
-    const forEachOpacity = (id: string, fn: (prop: OpacityProp, key: string) => void) => {
-      for (const prop of LANDMARK_OPACITY[baseLayerId(id) as keyof typeof LANDMARK_OPACITY] ?? []) fn(prop, `${baseLayerId(id)}|${prop}`)
-    }
-    const apply = () => {
-      for (const id of layerIdsStarting(map, 'landmarks-')) {
-        if (done.has(id)) continue
-        done.add(id)
-        forEachOpacity(id, (prop, key) => {
-          if (!originals.has(key)) originals.set(key, map.getPaintProperty(id, prop) as OpacityValue)
-          map.setPaintProperty(id, prop, clean ? 0 : opacityWithoutKinds(originals.get(key), MODELLED_LANDMARKS) as OpacityValue)
-        })
-      }
-    }
-    apply()
-    map.on('styledata', apply) // another country's layers, added later
-    return () => {
-      map.off('styledata', apply)
-      for (const id of done) {
-        if (map.getLayer(id)) forEachOpacity(id, (prop, key) => map.setPaintProperty(id, prop, originals.get(key)))
-      }
-    }
+    const hidden = (own: unknown) => (clean ? 0 : opacityWithoutKinds(own, MODELLED_LANDMARKS))
+    return overridePaint(map, (id) => baseLayerId(id) in LANDMARK_OPACITY, (id) =>
+      Object.fromEntries(LANDMARK_OPACITY[baseLayerId(id) as keyof typeof LANDMARK_OPACITY].map((prop) => [prop, hidden])))
   }, [map, active, clean])
 }
 

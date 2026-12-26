@@ -63,6 +63,7 @@ describe('limits3d', () => {
   })
   it('UNL is capped', () => {
     expect(limit3d('UNL', null, null)).toMatchObject({ kind: 'amsl', m: UNLIMITED_M, unlimited: true })
+    expect([limit3d('', null, null).unknown, limit3d('GND', 0, null).unknown, limit3d('4500ft MSL', 4500, null).unknown]).toEqual([true, undefined, undefined])
   })
 })
 

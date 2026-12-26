@@ -1,19 +1,34 @@
 /** The airspace around the focus point as volumes: loads the data, builds the mesh, hands it to the layer. */
-import { useEffect, useState } from 'react'
-import { loadCountryGeojson, missingCountriesOf, RETRY_MISSING_MS } from '@open-vfr/shared/countryData'
+import { useEffect, useRef, useState } from 'react'
+import { loadCountryGeojson, missingCountriesOf } from '@open-vfr/shared/countryData'
 import { buildAirspaceMesh, featureNear, planAirspaceMesh, type VolumeFeature } from '@open-vfr/shared/scene3d/airspaceMesh'
 import type { Scene3dLayer } from './glLayer'
 import { airspaceVolumes, type AirspaceVolume } from '@open-vfr/shared/scene3d/pathAirspace'
 import { airspaceInclude3d } from './airspaceFilter3d'
-import { groundElevationsM } from './terrainDem3d'
+import { DEM_SAMPLE_ZOOM } from './glDem'
 import { NOTHING, originAt } from './sceneMap'
 import type { QnhNear } from './useQnhNear'
+import { retryLater, watchGround } from './watchGround'
 
-/** Built this far (m) around the focus point: past where it has faded plus the focus step (30 km). Zoomed out more is in
- *  view; what lies past it fades out (fadeDistancesM). */
-export function volumeRadiusM(zoom: number): number {
-  return zoom >= 10 ? 120_000 : zoom >= 9 ? 220_000 : 400_000
+/** How far (m) around the focus point airspace is built. More is in view zoomed out; what lies past it fades out. */
+interface Reach { radiusM: number; /** Zoom of the ground read under it: about 30 terrain tiles at every radius. */ groundZoom: number }
+/** While an aircraft is followed, and zoomed in. */
+export const NEAR_REACH: Reach = { radiusM: 120_000, groundZoom: DEM_SAMPLE_ZOOM }
+const MIDDLE_REACH: Reach = { radiusM: 220_000, groundZoom: DEM_SAMPLE_ZOOM - 1 }
+const FAR_REACH: Reach = { radiusM: 400_000, groundZoom: DEM_SAMPLE_ZOOM - 2 }
+
+const reachAt = (zoom: number): Reach => (zoom >= 10 ? NEAR_REACH : zoom >= 9 ? MIDDLE_REACH : FAR_REACH)
+
+/** The reach for a map zoom. A smaller one than the `last` only from half a zoom level further in, so that zooming to and fro
+ *  at a threshold does not build everything again each time. */
+export function airspaceReach(zoom: number, last: Reach | null = null): Reach {
+  const now = reachAt(zoom)
+  return last && last.radiusM > now.radiusM ? reachAt(zoom - 0.5) : now
 }
+
+/** The focus point moves in steps of this (m): a quarter of what is built, so a small pan never builds it again. */
+export const refocusM = (radiusM: number): number => radiusM / 4
+
 /** The first build waits this long for the QNH, so that it is not built twice on entering. */
 const QNH_WAIT_MS = 2_500
 
@@ -26,8 +41,7 @@ export function useAirspaceVolumes(layer: Scene3dLayer, input: {
   /** 3D is on and volumes are wanted. */
   on: boolean
   focus: { lng: number; lat: number } | null
-  /** volumeRadiusM() of the view. */
-  radiusM: number
+  reach: Reach
   visibility: Readonly<Record<string, boolean>>
   ceilingFt: number
   qnh: QnhNear | null
@@ -37,7 +51,7 @@ export function useAirspaceVolumes(layer: Scene3dLayer, input: {
   dataTick: number
   reload: () => void
 }): { volumes: readonly AirspaceVolume[]; building: boolean; missing: MissingAirspace } {
-  const { on, focus, radiusM, visibility, ceilingFt, qnhSettled, dataTick, reload } = input
+  const { on, focus, reach: { radiusM, groundZoom }, visibility, ceilingFt, qnhSettled, dataTick, reload } = input
   const qnhHpa = input.qnh?.qnhHpa ?? null
   const [volumes, setVolumes] = useState<AirspaceVolume[]>(NONE)
   const [building, setBuilding] = useState(false)
@@ -51,41 +65,45 @@ export function useAirspaceVolumes(layer: Scene3dLayer, input: {
   }, [on])
   const ready = on && (qnhSettled || waited)
 
+  /** Builds that failed in a row. */
+  const failures = useRef(0)
   useEffect(() => {
     if (!ready || !focus) return
-    const ac = new AbortController()
-    let retry = 0
+    let alive = true
+    let stopGround = () => {}, stopRetry = () => {}
+    const fail = (err: unknown) => {
+      console.warn('[3d] airspace volumes failed', err)
+      setMissing('all')
+      setBuilding(false)
+      stopGround()
+      stopRetry()
+      stopRetry = retryLater(failures.current++, reload)
+    }
     setBuilding(true)
     void (async () => {
-      try {
-        const fc = await loadCountryGeojson('airspace')
-        if (ac.signal.aborted) return
-        const include = airspaceInclude3d(visibility, ceilingFt)
-        const feats = (fc.features as VolumeFeature[]).filter((f) => f.geometry && featureNear(f, focus.lng, focus.lat, radiusM))
-        const plan = planAirspaceMesh(feats, { qnhHpa, include })
-        const ground = plan.groundPoints.length ? await groundElevationsM(plan.groundPoints, ac.signal, (err) => {
-          // Limits above ground stand at sea level there: drawn (marked approximate), and built again soon.
-          console.warn('[3d] terrain under airspace not read, trying again', err)
-          retry = window.setTimeout(reload, RETRY_MISSING_MS)
-        }) : null
-        if (ac.signal.aborted) return
-        const origin = originAt(focus.lng, focus.lat)
-        const mesh = buildAirspaceMesh(plan, ground, origin)
-        layer.setGeometry({ airspaceTriangles: mesh.triangles, wallVertexCount: mesh.wallVertexCount, airspaceLines: mesh.lines }, origin)
-        layer.setStyle({ airspaceRadiusM: radiusM })
-        setVolumes(airspaceVolumes(mesh.volumes, feats))
-        setMissing(missingCountriesOf(fc)) // these are retried through onCountryDataRetry
-        setBuilding(false)
-      } catch (err) {
-        if (ac.signal.aborted) return
-        console.warn('[3d] airspace volumes failed', err)
-        setMissing('all')
-        setBuilding(false)
-        retry = window.setTimeout(reload, RETRY_MISSING_MS)
+      const fc = await loadCountryGeojson('airspace')
+      if (!alive) return
+      const include = airspaceInclude3d(visibility, ceilingFt)
+      const feats = (fc.features as VolumeFeature[]).filter((f) => f.geometry && featureNear(f, focus.lng, focus.lat, radiusM))
+      const plan = planAirspaceMesh(feats, { qnhHpa, include })
+      // Again when more of the ground could be read: until then limits above ground stand at sea level there (marked approximate).
+      const build = (ground: Float32Array | null) => {
+        try {
+          const origin = originAt(focus.lng, focus.lat)
+          const mesh = buildAirspaceMesh(plan, ground, origin)
+          layer.setGeometry({ airspaceTriangles: mesh.triangles, wallVertexCount: mesh.wallVertexCount, airspaceLines: mesh.lines }, origin)
+          layer.setStyle({ airspaceRadiusM: radiusM - refocusM(radiusM) }) // the view centre can be a step away from the focus
+          setVolumes(airspaceVolumes(mesh.volumes, feats))
+          setMissing(missingCountriesOf(fc)) // these are retried through onCountryDataRetry
+          setBuilding(false)
+          failures.current = 0
+        } catch (err) { fail(err) }
       }
-    })()
-    return () => { ac.abort(); clearTimeout(retry); setBuilding(false) }
-  }, [layer, ready, focus, radiusM, qnhHpa, visibility, ceilingFt, dataTick, reload])
+      if (plan.groundPoints.length) stopGround = watchGround(plan.groundPoints, 'airspace', build, groundZoom)
+      else build(null)
+    })().catch((err) => { if (alive) fail(err) })
+    return () => { alive = false; stopGround(); stopRetry(); setBuilding(false) }
+  }, [layer, ready, focus, radiusM, groundZoom, qnhHpa, visibility, ceilingFt, dataTick, reload])
 
   useEffect(() => {
     if (on) return

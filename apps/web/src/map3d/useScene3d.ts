@@ -17,7 +17,7 @@
  *   it has settled);
  * - in flight the map renders at a lower pixel ratio.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { onActiveCountriesChange, onCountryDataRetry } from '@open-vfr/shared/countryData'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
 import { Scene3dLayer } from './glLayer'
@@ -29,7 +29,7 @@ import { levelBandM, type View3dSettings } from '@open-vfr/shared/scene3d/view3d
 import { onTileManifestChanged } from '@open-vfr/shared/tileManifest'
 import type { PlannedRoute } from './plannedRoute'
 import type { FollowView, MLMap } from './sceneMap'
-import { useAirspaceVolumes, volumeRadiusM, type MissingAirspace } from './useAirspaceVolumes'
+import { airspaceReach, NEAR_REACH, refocusM, useAirspaceVolumes, type MissingAirspace } from './useAirspaceVolumes'
 import { useFollowCamera, type FollowCamera } from './useFollowCamera'
 import { useFlownGeometry, useRouteGeometry } from './usePathGeometry'
 import { useQnhNear, type QnhNear } from './useQnhNear'
@@ -37,8 +37,8 @@ import { useSceneLifecycle } from './useSceneLifecycle'
 import { useSceneObstacles, useTrafficGeometry } from './useSceneObstacles'
 import { useSceneTags } from './useSceneTags'
 
-/** The focus moves in steps: rebuild the airspace only after it has moved this far. */
-const REFOCUS_M = 30_000
+/** Zoom step before the map is there. */
+const START_ZOOM_STEP = 12
 
 export interface Scene3dInput {
   map: MLMap | null
@@ -68,28 +68,28 @@ export interface Scene3dState extends FollowCamera {
   qnh: QnhNear | null
 }
 
-/** The point airspace and QNH are for: the aircraft, else the map centre, in steps of REFOCUS_M. */
-function useFocus(map: MLMap | null, active: boolean, position: GpsPosition | null): { lng: number; lat: number } | null {
+/** The point airspace and QNH are for: the aircraft, else the map centre, in steps of `stepM`. */
+function useFocus(map: MLMap | null, active: boolean, position: GpsPosition | null, stepM: number): { lng: number; lat: number } | null {
   const [focus, setFocus] = useState<{ lng: number; lat: number } | null>(null)
   const tracking = !!position
   useEffect(() => {
     if (!map || !active) return
     const update = () => {
       const p = position ?? map.getCenter()
-      setFocus((f) => (f && localDistanceM(f.lng, f.lat, p.lng, p.lat) < REFOCUS_M ? f : { lng: p.lng, lat: p.lat }))
+      setFocus((f) => (f && localDistanceM(f.lng, f.lat, p.lng, p.lat) < stepM ? f : { lng: p.lng, lat: p.lat }))
     }
     update()
     if (tracking) return
     map.on('moveend', update)
     return () => { map.off('moveend', update) }
-  }, [map, active, tracking, position])
+  }, [map, active, tracking, position, stepM])
   return focus
 }
 
 /** The map zoom in half levels: line-like shapes are sized in screen pixels and rebuilt when it changes. Holds still while
  *  an aircraft is followed: sizes then go by the camera's distance, and the zoom drifts with every camera move. */
 function useZoomStep(map: MLMap | null, active: boolean, tracking: boolean): number {
-  const [step, setStep] = useState(() => (map ? Math.round(map.getZoom() * 2) / 2 : 12))
+  const [step, setStep] = useState(() => (map ? Math.round(map.getZoom() * 2) / 2 : START_ZOOM_STEP))
   useEffect(() => {
     if (!map || !active || tracking) return
     const update = () => setStep(Math.round(map.getZoom() * 2) / 2)
@@ -119,18 +119,24 @@ function useDataTick(active: boolean): [tick: number, reload: () => void] {
 export function useScene3d(input: Scene3dInput): Scene3dState {
   const { map, settings, visibility, ceilingFt, route, flying, tracked: position, alerts, satellite, traffic } = input
   const [layer] = useState(() => new Scene3dLayer())
-  const follow: FollowView = position ? settings.view : null
+  // Without an altitude no camera follows it: in flight the 2D follow moves the map, and sizes go by the map's zoom.
+  const followed = !!position && !position.noAlt
+  const follow: FollowView = followed ? settings.view : null
+  const zoomByCamera = useRef(false)
 
   const { active, failed } = useSceneLifecycle(map, layer, settings, {
     // With the satellite picture the 2D map hides its hillshade (MapView, section Terrain).
-    satellite, hillshade2dOn: !!visibility.hillshade && !satellite, flying, tracked: !!position,
+    satellite, hillshade2dOn: !!visibility.hillshade && !satellite, flying, zoomByCamera,
   })
-  const focus = useFocus(map, active, position)
-  const zoomStep = useZoomStep(map, active, !!position)
+  const zoomStep = useZoomStep(map, active, followed)
+  const lastReach = useRef<ReturnType<typeof airspaceReach> | null>(null)
+  const reach = followed ? NEAR_REACH : airspaceReach(zoomStep, lastReach.current)
+  lastReach.current = reach
+  const focus = useFocus(map, active, position, refocusM(reach.radiusM))
   const [dataTick, reload] = useDataTick(active)
   const { qnh, settled: qnhSettled } = useQnhNear(focus, active)
 
-  const airspace = useAirspaceVolumes(layer, { on: active && settings.volumes, focus, radiusM: volumeRadiusM(position ? 12 : zoomStep), visibility, ceilingFt, qnh, qnhSettled, dataTick, reload })
+  const airspace = useAirspaceVolumes(layer, { on: active && settings.volumes, focus, reach, visibility, ceilingFt, qnh, qnhSettled, dataTick, reload })
   useRouteGeometry(map, layer, active, route, { follow, zoomStep })
   useFlownGeometry(map, layer, active, input.flown, { follow, zoomStep })
   useSceneObstacles(map, layer, active, {
@@ -138,8 +144,8 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
     obstaclesOn: visibility.obstacles ?? true, landmarksOn: visibility.landmarks ?? true,
   })
   useTrafficGeometry(map, layer, active, traffic, settings.exaggeration, follow, zoomStep)
-  useSceneTags(map, layer, active, { volumes: airspace.volumes, alerts, traffic, aerodromesOn: visibility.aerodromes ?? true, position, dataTick, reload })
-  const camera = useFollowCamera(map, layer, active, position, settings)
+  useSceneTags(map, layer, active, { volumes: airspace.volumes, alerts, traffic, aerodromesOn: visibility.aerodromes ?? true, position, dataTick })
+  const camera = useFollowCamera(map, layer, active, position, settings, { flying, zoomByCamera })
 
   // Alerts light volumes up; the level band fades the others.
   const { levelBand, levelBandFt } = settings

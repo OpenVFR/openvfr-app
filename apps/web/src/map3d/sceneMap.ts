@@ -2,6 +2,7 @@
 import type * as maplibregl from 'maplibre-gl'
 import { metresPerPxAtAircraft, type CameraView3d } from '@open-vfr/shared/scene3d/camera3d'
 import { mercX, mercY, metresPerMercUnit } from '@open-vfr/shared/scene3d/mercator'
+import { baseLayerId } from '../utils/pointTiles'
 import { DEM_SOURCE_ID } from './terrainDem3d'
 
 export type MLMap = maplibregl.Map
@@ -44,3 +45,40 @@ export function concat(parts: readonly Float32Array[]): Float32Array {
 }
 
 export const NOTHING = new Float32Array(0)
+
+/**
+ * Overrides paint values of the layers `matches` picks, also of ones added later (another country's), and puts the style's
+ * own values back when the returned function is called. `change`: per paint property of a layer, its value now from its own.
+ */
+export function overridePaint(
+  map: MLMap, matches: (id: string) => boolean, change: (id: string, type: string) => Readonly<Record<string, (own: unknown) => unknown>>,
+): () => void {
+  // By the layer object, not the id alone: a country's layers can be taken away and come back under the same ids.
+  const done = new Map<string, unknown>()
+  /** The style's own values, by base layer and property. A country's layers added meanwhile are copies of already changed
+   *  ones (syncPointTiles): what they come with is not the original, the base layer's is. */
+  const originals = new Map<string, unknown>()
+  const originalOf = (id: string, prop: string): unknown => {
+    const key = `${baseLayerId(id)}|${prop}`
+    if (!originals.has(key)) originals.set(key, map.getPaintProperty(id, prop as never))
+    return originals.get(key)
+  }
+  const apply = () => {
+    for (const id of map.getLayersOrder()) {
+      if (!matches(id)) continue
+      const layer = map.getLayer(id)
+      if (!layer || done.get(id) === layer) continue
+      done.set(id, layer) // before the changes: each of them fires styledata
+      for (const [prop, to] of Object.entries(change(id, layer.type))) map.setPaintProperty(id, prop as never, to(originalOf(id, prop)) as never)
+    }
+  }
+  apply()
+  map.on('styledata', apply)
+  return () => {
+    map.off('styledata', apply)
+    for (const [id, layer] of done) {
+      if (map.getLayer(id) !== layer) continue
+      for (const prop of Object.keys(change(id, (layer as { type: string }).type))) map.setPaintProperty(id, prop as never, originalOf(id, prop) as never)
+    }
+  }
+}

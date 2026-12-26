@@ -2,7 +2,7 @@
  * Turning the map's 3D mode on and off, and the options that apply to the map as a whole. Everything goes through
  * MapLibre's runtime API: the style is never reloaded (AGENTS.md).
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type * as maplibregl from 'maplibre-gl'
 import { onServedCountriesChange } from '@open-vfr/shared/countryData'
 import { SKY_TOP, SKY_BOTTOM } from '@open-vfr/shared/radarStyle'
@@ -10,8 +10,7 @@ import { ensureBasemap3d, removeBasemap3d } from './glBasemap'
 import type { Scene3dLayer } from './glLayer'
 import type { View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
 import { registerDemProtocol, demSourceSpec, releaseDemArchives, DEM_SOURCE_ID } from './terrainDem3d'
-import { baseLayerId } from '../utils/pointTiles'
-import { layerIdsStarting, type MLMap } from './sceneMap'
+import { layerIdsStarting, overridePaint, type MLMap } from './sceneMap'
 
 const RELIEF_ID = 'scene3d-relief'
 export const MAX_PITCH = 85
@@ -23,6 +22,12 @@ const FLIGHT_PIXEL_RATIO = 1.5
  *  Made transparent, not hidden: a tap still finds them. Mandatory reporting points and NOTAM marks stay. */
 const CLEAN_HIDDEN = ['airspace-label-', 'landmarks-label', 'obstacles-', 'navaids-', 'waypoints-rp-', 'waypoints-hold-', 'ad-holding-',
   'ad-reporting-point-', 'aerodromes-label', 'taxiway-label', 'windsock', 'model-field-osm', 'power-', 'aerialway']
+const zero = () => 0
+const HIDDEN_PAINT: Readonly<Record<string, Readonly<Record<string, () => number>>>> = {
+  symbol: { 'text-opacity': zero, 'icon-opacity': zero },
+  line: { 'line-opacity': zero },
+  circle: { 'circle-opacity': zero, 'circle-stroke-opacity': zero },
+}
 
 type MousePitchHandler = { enable(): void; disable(): void }
 const mousePitch = (map: MLMap): MousePitchHandler | undefined =>
@@ -87,16 +92,14 @@ function exit3d(map: MLMap, layerId: string, bearing: number | null, zoom: numbe
 
 export function useSceneLifecycle(
   map: MLMap | null, layer: Scene3dLayer, settings: View3dSettings,
-  opts: { satellite: boolean; hillshade2dOn: boolean; flying: boolean; /** The camera follows an aircraft (own, preview, replay). */ tracked: boolean },
+  opts: { satellite: boolean; hillshade2dOn: boolean; flying: boolean; /** The zoom the map has now was set by the camera that follows an aircraft (useFollowCamera). */ zoomByCamera: RefObject<boolean> },
 ): { active: boolean; failed: boolean } {
-  const { satellite, flying } = opts
+  const { satellite, flying, zoomByCamera } = opts
   const reliefOn = settings.relief && !opts.hillshade2dOn
   const [active, setActive] = useState(false)
   const [failed, setFailed] = useState(false)
   const latest = useRef({ settings, satellite, reliefOn, flying })
   latest.current = { settings, satellite, reliefOn, flying }
-  const everTracked = useRef(false)
-  if (opts.tracked) everTracked.current = true
 
   // ── enter / leave: only with the map; option changes are applied by the effects below ──
   useEffect(() => {
@@ -105,9 +108,10 @@ export function useSceneLifecycle(
     // North up again after a preview or a follow camera has turned the map. Entered in flight the bearing was the track.
     const bearing = at.flying ? 0 : map.getBearing()
     const zoom = map.getZoom()
-    // Still flying: the 2D follow sets the bearing for its own orientation. A camera that followed an aircraft had its own
-    // zoom, far closer than the pilot's: that one comes back.
-    const leave = () => exit3d(map, layer.id, latest.current.flying ? null : bearing, everTracked.current ? zoom : null)
+    zoomByCamera.current = false
+    // Still flying: the 2D follow sets the bearing for its own orientation. A camera that followed an aircraft has its own
+    // zoom, far closer than the pilot's: that one comes back, unless the pilot has zoomed since.
+    const leave = () => exit3d(map, layer.id, latest.current.flying ? null : bearing, zoomByCamera.current ? zoom : null)
     try {
       enter3d(map, layer, at.settings, at.satellite, at.reliefOn)
     } catch (err) {
@@ -119,7 +123,7 @@ export function useSceneLifecycle(
     setActive(true)
     if (!at.flying) map.easeTo({ pitch: START_PITCH, duration: 700 })
     return () => { setActive(false); leave() }
-  }, [map, layer])
+  }, [map, layer, zoomByCamera])
 
   useEffect(() => {
     if (!map || !active) return
@@ -168,28 +172,7 @@ export function useSceneLifecycle(
   // ── clean view: flat map symbols made transparent, their own values put back ──
   useEffect(() => {
     if (!map || !active || !settings.clean) return
-    const undo: (() => void)[] = []
-    /** The style's own values by base layer and property. A country's layers added while 3D is on are copies of already hidden
-     *  ones (syncPointTiles): their own value is 0, and putting that back left that country's obstacles invisible after 3D. */
-    const originals = new Map<string, unknown>()
-    const done = new Set<string>()
-    const hide = () => { for (const id of map.getLayersOrder()) {
-      if (done.has(id) || !CLEAN_HIDDEN.some((p) => id.startsWith(p))) continue
-      done.add(id)
-      const type = map.getLayer(id)?.type
-      const props = type === 'symbol' ? ['text-opacity', 'icon-opacity'] : type === 'line' ? ['line-opacity'] : type === 'circle' ? ['circle-opacity', 'circle-stroke-opacity'] : []
-      for (const prop of props) {
-        const key = `${baseLayerId(id)}|${prop}`
-        if (!originals.has(key)) originals.set(key, map.getPaintProperty(id, prop as never))
-        const before = originals.get(key)
-        map.setPaintProperty(id, prop as never, 0 as never)
-        undo.push(() => { if (map.getLayer(id)) map.setPaintProperty(id, prop as never, before as never) })
-      }
-    } }
-    hide()
-    // Another country's layers are added while 3D is on. (Its own paint changes fire this too: then there is nothing left to do.)
-    map.on('styledata', hide)
-    return () => { map.off('styledata', hide); for (const u of undo) u() }
+    return overridePaint(map, (id) => CLEAN_HIDDEN.some((p) => id.startsWith(p)), (_id, type) => HIDDEN_PAINT[type] ?? {})
   }, [map, active, settings.clean])
 
   return { active, failed }

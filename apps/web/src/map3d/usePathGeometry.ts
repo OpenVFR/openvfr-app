@@ -3,7 +3,6 @@
  * once per path; a change of scale or camera only rebuilds the shapes.
  */
 import { useEffect, useRef, useState } from 'react'
-import { RETRY_MISSING_MS } from '@open-vfr/shared/countryData'
 import { FLOWN_COLOR, PLAN_COLOR } from '@open-vfr/shared/radarStyle'
 import { ROUTE_SETTLE_MS } from '@open-vfr/shared/routeSettle'
 import type { CameraView3d } from '@open-vfr/shared/scene3d/camera3d'
@@ -12,7 +11,7 @@ import { densifyPath, dropLines, pathCurtain, pathRibbon, routePosts, type Path3
 import { useSettled } from '../hooks/useSettled'
 import type { PlannedRoute } from './plannedRoute'
 import { concat, metresPerPx, NOTHING, originAt, type FollowView, type MLMap } from './sceneMap'
-import { groundElevationsM } from './terrainDem3d'
+import { watchGround } from './watchGround'
 
 /** Curtain under the route: one ground sample every this many metres. */
 const CURTAIN_STEP_M = 600
@@ -32,24 +31,10 @@ const lngLats = (pts: readonly Path3dPoint[]) => pts.flatMap((p) => [p.lng, p.la
 /** What sizes the shapes: `zoomStep` only stands for the map's zoom (read when it is built). */
 interface Scale { follow: FollowView; zoomStep: number }
 
-/** Runs `build` with the ground under `pts`, again after RETRY_MISSING_MS while some of it could not be read (a path drawn
- *  meanwhile stands at sea level there). Returns the cleanup. */
-function withGround(pts: readonly Path3dPoint[], what: string, build: (ground: Float32Array) => void): () => void {
-  const ac = new AbortController()
-  let retry = 0
-  const again = (err: unknown) => {
-    console.warn(`[3d] terrain under the ${what} not read, trying again`, err)
-    clearTimeout(retry)
-    retry = window.setTimeout(run, RETRY_MISSING_MS)
-  }
-  const run = () => {
-    groundElevationsM(lngLats(pts), ac.signal, again)
-      .then((g) => { if (!ac.signal.aborted) build(g) })
-      .catch((err) => { if (!ac.signal.aborted) again(err) })
-  }
-  run()
-  return () => { ac.abort(); clearTimeout(retry) }
-}
+/** Runs `build` with the ground under `pts`, again when more of it could be read (it stands at sea level there until then).
+ *  Returns the cleanup. */
+const withGround = (pts: readonly Path3dPoint[], what: string, build: (ground: Float32Array) => void): (() => void) =>
+  watchGround(lngLats(pts), what, (ground) => { if (ground) build(ground) })
 
 export function useRouteGeometry(map: MLMap | null, layer: Scene3dLayer, active: boolean, planned: PlannedRoute, { follow, zoomStep }: Scale): void {
   const route = useSettled(planned, ROUTE_SETTLE_MS)

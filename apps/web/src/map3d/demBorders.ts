@@ -90,6 +90,14 @@ export function demOwnerAt(ccs: readonly string[], lng: number, lat: number): st
   return best
 }
 
+/** An archive is a rectangle of whole degrees around its country. */
+const ARCHIVE_MARGIN_DEG = 1.5
+/** Whether the country's archive can hold the point at all, without reading its header. */
+export function demMayReach(cc: string, lng: number, lat: number): boolean {
+  const o = outlineOf(cc), d = ARCHIVE_MARGIN_DEG
+  return lng >= o.w - d && lng <= o.e + d && lat >= o.s - d && lat <= o.n + d
+}
+
 const CELL_DEG = 0.05
 /** demOwnerAt for many points: only cells with a border in them are looked at point by point. */
 export function demOwners(ccs: readonly string[]): (lng: number, lat: number) => string | undefined {

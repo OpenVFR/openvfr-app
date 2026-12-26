@@ -2,7 +2,7 @@
  * The followed aircraft (own, preview or replay) and the camera that follows it. The camera moves once per position, or
  * with smooth motion a few in-between frames; never in a free-running loop.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import type { GpsPosition } from '@open-vfr/shared/gpsTypes'
 import { cameraAtHeldZoom, cameraPose, cameraTrack, lerpPose, type CameraPose } from '@open-vfr/shared/scene3d/camera3d'
@@ -12,7 +12,7 @@ import { localDistanceM } from '@open-vfr/shared/scene3d/mercator'
 import { aircraftSymbol } from '@open-vfr/shared/scene3d/pathMesh'
 import type { View3dSettings } from '@open-vfr/shared/scene3d/view3dSettings'
 import { metresPerPx, NOTHING, originAt, terrainHeightM, type MLMap } from './sceneMap'
-import { STANDING_KTS, STANDING_SLACK_FT, STANDING_SLACK_M } from './standing'
+import { fixSlack } from './standing'
 import { MAX_PITCH } from './useSceneLifecycle'
 
 /** A pan / tilt / zoom by hand pauses following for this long. */
@@ -36,8 +36,11 @@ export interface FollowCamera {
 export function useFollowCamera(
   map: MLMap | null, layer: Scene3dLayer, active: boolean, position: GpsPosition | null,
   { view, exaggeration, smooth }: Pick<View3dSettings, 'view' | 'exaggeration' | 'smooth'>,
+  { flying, zoomByCamera }: { flying: boolean; /** Kept here: the map's zoom was last set by this camera. */ zoomByCamera: RefObject<boolean> },
 ): FollowCamera {
   const tracking = !!position
+  /** In flight without an altitude the 2D follow (MapView) moves the map, seen from above. */
+  const flat = flying && !!position?.noAlt
   const [followPausedUntil, setFollowPausedUntil] = useState<number | null>(null)
   const following = active && tracking && followPausedUntil == null
   const programmatic = useRef(false)
@@ -52,10 +55,29 @@ export function useFollowCamera(
   // MapLibre keeps the view centre on the ground and corrects its height as terrain tiles arrive, which moves the camera
   // away from the pose set below (the aircraft slid out of the picture over mountains). Off while a camera is set by pose.
   useEffect(() => {
-    if (!map || !active || !tracking) return
+    if (!map || !active || !tracking || flat) return
     map.setCenterClampedToGround(false)
     return () => { map.setCenterClampedToGround(true) }
-  }, [map, active, tracking])
+  }, [map, active, tracking, flat])
+
+  // The altitude is lost in flight: the tilt and the height of the last pose go, the 2D follow only sets centre, bearing and zoom.
+  const posed = useRef(false)
+  useEffect(() => {
+    if (!active) posed.current = false
+    if (!map || !active || !flat || !position || !posed.current) return
+    posed.current = false
+    const center: [number, number] = [position.lng, position.lat]
+    programmatic.current = true
+    try { map.jumpTo({ center, pitch: 0, elevation: map.queryTerrainElevation(center) ?? 0 }) } finally { programmatic.current = false }
+  }, [map, active, flat, position])
+
+  // Any other zoom (the pilot's, a log brought into view, the 2D follow) is no longer this camera's.
+  useEffect(() => {
+    if (!map || !active) return
+    const onZoom = () => { if (!programmatic.current) zoomByCamera.current = false }
+    map.on('zoomstart', onZoom)
+    return () => { map.off('zoomstart', onZoom) }
+  }, [map, active, zoomByCamera])
 
   // No cleanup here on purpose: this runs on every render that brings a new position object, and one that changes nothing
   // must not cut a smooth move short. The timer is stopped where a new move starts, and by the effect below.
@@ -76,9 +98,9 @@ export function useFollowCamera(
     // metres with every fix.
     const poseKey = `${Math.round(track * 2)},${following},${view},${exaggeration}`
     const d = drawn.current
-    const [slackM, slackFt] = speedKts < STANDING_KTS ? [STANDING_SLACK_M, STANDING_SLACK_FT] : [0.2, 1]
-    if (d && poseKey === lastPoseKey.current && Math.abs(position.altFt - d.altFt) < slackFt
-      && localDistanceM(d.lng, d.lat, position.lng, position.lat) < slackM) return
+    const slack = fixSlack(position)
+    if (d && poseKey === lastPoseKey.current && Math.abs(position.altFt - d.altFt) < slack.ft
+      && localDistanceM(d.lng, d.lat, position.lng, position.lat) < slack.m) return
     lastPoseKey.current = poseKey
     drawn.current = { lng: position.lng, lat: position.lat, altFt: position.altFt }
     const groundAt = (lng: number, lat: number) => terrainHeightM(map, lng, lat, exaggeration)
@@ -108,6 +130,8 @@ export function useFollowCamera(
           map.calculateCameraOptionsFromTo(new maplibregl.LngLat(from.lng, from.lat), from.altM, new maplibregl.LngLat(to.lng, to.lat), to.altM))
         heldZoom.current = cam.zoom
         map.jumpTo(cam)
+        posed.current = true
+        zoomByCamera.current = true
       } finally {
         programmatic.current = false
       }
@@ -123,7 +147,7 @@ export function useFollowCamera(
       apply(lerpPose(prev, pose, k / SMOOTH_FPS))
       if (k >= SMOOTH_FPS) clearInterval(smoothTimer.current)
     }, 1000 / SMOOTH_FPS)
-  }, [map, layer, active, position, following, view, exaggeration, smooth])
+  }, [map, layer, active, position, following, view, exaggeration, smooth, zoomByCamera])
   // Leaving 3D, or a gesture by hand: no frame of an old move after it.
   useEffect(() => () => clearInterval(smoothTimer.current), [map, active, following])
 

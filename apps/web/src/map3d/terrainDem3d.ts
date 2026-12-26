@@ -1,5 +1,5 @@
 /**
- * The web map's 3D terrain: the shared seamless-DEM service (./glDem) over every served
+ * The web map's 3D terrain: the seamless-DEM service (./glDem) over every served
  * country that publishes a DEM, with the same versioned URLs and the same retries as the 2D map's archives.
  */
 import * as maplibregl from 'maplibre-gl'

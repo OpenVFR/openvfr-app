@@ -31,6 +31,8 @@ export interface Limit3d {
   approx: boolean
   /** A UNL / unlimited ceiling. */
   unlimited?: true
+  /** No height is published that can be read. `kind` is 'ground' then, which only holds for a floor. */
+  unknown?: true
 }
 
 const ISA_SL_HPA = 1013.25
@@ -75,7 +77,7 @@ export function limit3d(
     if (ft == null || ft <= 0) return { kind: 'ground', m: 0, approx: false }
     return { kind: 'agl', m: ft * FT_TO_M, approx: false }
   }
-  if (ft == null) return { kind: 'ground', m: 0, approx: true }
+  if (ft == null) return { kind: 'ground', m: 0, approx: true, unknown: true }
   if (limitIsFlightLevel(s)) {
     const qnh = usableQnh(qnhHpa)
     const altFt = qnh == null ? ft : flightLevelToAltitudeFt(ft, qnh)

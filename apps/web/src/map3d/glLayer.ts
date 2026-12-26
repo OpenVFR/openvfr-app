@@ -19,8 +19,9 @@ import { VOLUME_STRIDE } from '@open-vfr/shared/scene3d/airspaceMesh'
 import { mercX, mercY, metresPerMercUnit } from '@open-vfr/shared/scene3d/mercator'
 
 /** View depths (m) where airspace starts and has finished fading, then the same for the 1,000 ft wall lines, for a view
- *  centre `centreM` away from the camera. Gone before `builtM` past the centre, where no airspace has been built: it must
- *  fade there, not end as if there were none. */
+ *  centre `centreM` away from the camera. Gone before `builtM` past the centre, where airspace may not have been built (the
+ *  caller takes off how far the centre can be from the point it was built around): it must fade there, not end as if there
+ *  were none. */
 export function fadeDistancesM(centreM: number, builtM = Infinity): [number, number, number, number] {
   const end = Math.min(Math.max(75_000, 4 * centreM), centreM + 0.9 * builtM)
   return [Math.min(Math.max(20_000, 1.3 * centreM), 0.7 * end), end, Math.max(6_000, centreM), Math.max(22_000, 2 * centreM)]

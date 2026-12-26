@@ -9,6 +9,7 @@
  * `remove` takes them all away again.
  */
 import type { Map as MLMap, LayerSpecification, FilterSpecification } from 'maplibre-gl'
+import { SUMMIT_COLORS } from '@open-vfr/shared/featureColors'
 
 const SOURCE_PREFIX = 'protomaps@'
 export const BUILDINGS_PREFIX = 'scene3d-buildings@'
@@ -52,7 +53,7 @@ export function ensureBasemap3d(map: MLMap, opts: { buildings: boolean; peaks: b
       const filter = ['all', ['==', ['get', 'kind'], 'peak'], ['has', 'elevation']] as unknown as FilterSpecification
       map.addLayer({
         id: d, type: 'circle', source: src, 'source-layer': 'pois', minzoom: 8, filter,
-        paint: { 'circle-radius': 3, 'circle-color': '#5b3a1e', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.2, 'circle-pitch-alignment': 'viewport' },
+        paint: { 'circle-radius': 3, 'circle-color': SUMMIT_COLORS.mark, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.2, 'circle-pitch-alignment': 'viewport' },
       } as LayerSpecification)
       map.addLayer({
         id: l, type: 'symbol', source: src, 'source-layer': 'pois', minzoom: 8, filter,
@@ -68,13 +69,13 @@ export function ensureBasemap3d(map: MLMap, opts: { buildings: boolean; peaks: b
           'text-max-width': 10,
           'symbol-sort-key': ['-', 0, ['to-number', ['get', 'elevation']]],
         },
-        paint: { 'text-color': '#4a2f17', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4 },
+        paint: { 'text-color': SUMMIT_COLORS.text, 'text-halo-color': SUMMIT_COLORS.halo, 'text-halo-width': 1.4 },
       } as unknown as LayerSpecification)
     }
     if (map.getLayer(l)) {
       // dark brown reads on the map, not on forest and rock
-      map.setPaintProperty(l, 'text-color', opts.satellite ? '#ffffff' : '#4a2f17')
-      map.setPaintProperty(l, 'text-halo-color', opts.satellite ? 'rgba(20,20,20,0.85)' : 'rgba(255,255,255,0.9)')
+      map.setPaintProperty(l, 'text-color', opts.satellite ? '#ffffff' : SUMMIT_COLORS.text)
+      map.setPaintProperty(l, 'text-halo-color', opts.satellite ? 'rgba(20,20,20,0.85)' : SUMMIT_COLORS.halo)
     }
     if (!opts.peaks) for (const id of [l, d]) if (map.getLayer(id)) map.removeLayer(id)
   }

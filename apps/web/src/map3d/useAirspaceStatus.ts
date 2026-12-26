@@ -5,11 +5,10 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type * as maplibregl from 'maplibre-gl'
-import { RETRY_MISSING_MS } from '@open-vfr/shared/countryData'
 import { crossingsAt, pathCrossings, volumeStack, type AirspaceCrossing, type AirspaceVolume } from '@open-vfr/shared/scene3d/pathAirspace'
 import { densifyPath, type Path3dPoint } from '@open-vfr/shared/scene3d/pathMesh'
 import { terrainHeightM } from './sceneMap'
-import { groundElevationsM } from './terrainDem3d'
+import { watchGround } from './watchGround'
 
 /** Path sample spacing (m): an entry is found to within this distance. */
 const STEP_M = 300
@@ -36,32 +35,20 @@ export function useAirspaceStatus(
 ): AirspaceStatus | null {
   const onPath = at != null
   const [crossings, setCrossings] = useState<AirspaceCrossing[] | null>([])   // null: not available
-  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!enabled || !onPath || volumes.length === 0) { setCrossings([]); return }
-    const ac = new AbortController()
-    let retry = 0
-    const unavailable = (err: unknown) => {
-      console.warn('[3d] airspace along the path not available, trying again', err)
-      setCrossings(null)
-      retry = window.setTimeout(() => setAttempt((n) => n + 1), RETRY_MISSING_MS)
-    }
-    void (async () => {
-      const pts = path.map((p) => densifyPath(p, STEP_M))
-      const agl = volumes.some((v) => v.lower.kind === 'agl' || v.upper.kind === 'agl')
-      const out: AirspaceCrossing[] = []
-      let unread: unknown = null
-      for (const p of pts) {
-        const g = agl ? await groundElevationsM(p.flatMap((q) => [q.lng, q.lat]), ac.signal, (err) => { unread ??= err }) : []
-        if (ac.signal.aborted) return
-        // limits above ground would stand on sea level: the card would name the wrong airspace
-        if (unread) { unavailable(unread); return }
-        out.push(...pathCrossings(p, g, volumes))
-      }
+    const pieces = path.map((p) => densifyPath(p, STEP_M))
+    const cross = (ground: Float32Array | null) => {
+      let at = 0
+      const out = pieces.flatMap((p) => pathCrossings(p, ground ? ground.subarray(at, (at += p.length)) : [], volumes))
       setCrossings(out.sort((a, b) => a.enterAt - b.enterAt))
-    })().catch((err) => { if (!ac.signal.aborted) unavailable(err) })
-    return () => { ac.abort(); clearTimeout(retry) }
-  }, [enabled, onPath, volumes, path, attempt])
+    }
+    if (!volumes.some((v) => v.lower.kind === 'agl' || v.upper.kind === 'agl')) { cross(null); return }
+    return watchGround(pieces.flat().flatMap((q) => [q.lng, q.lat]), 'path (its airspace)', (ground, complete) => {
+      // with some of it unread, limits above ground would stand on sea level: the card would name the wrong airspace
+      if (ground && complete) cross(ground); else setCrossings(null)
+    })
+  }, [enabled, onPath, volumes, path])
 
   const [centre, setCentre] = useState<AirspaceVolume[]>([])
   useEffect(() => {
