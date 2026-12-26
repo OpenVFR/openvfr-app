@@ -92,6 +92,7 @@ export const LANDMARK_COLORS = {
   water_tower: '#00695c',   // teal
   chimney:     '#bf360c',   // rust
   lighthouse:  '#283593',   // indigo
+  floodlight:  '#64748b',   // grey: a mast with mast_type lighting, see landmarkKind
 } as const
 /** Any other landmark kind. */
 export const LANDMARK_DEFAULT_COLOR = LANDMARK_COLORS.church

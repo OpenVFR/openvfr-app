@@ -151,7 +151,7 @@ Altitude filter: `AltitudeSlider` → `buildAltitudeFilter()` → `map.setFilter
 
 ### Landmark Layer
 
-- `landmarks-icon` (web) / `landmarks-circle` (native) + `landmarks-badge(-count)` — grouped like the obstacles; `landmarks-label` — names from z13. OSM visual landmarks (churches, masts, windmills, water towers, chimneys, lighthouses). Icons via `apps/web/src/utils/landmarkIcons.ts`. minzoom=8 (below 10 only lighthouses, water towers and 60 m+). Colours: `LANDMARK_COLORS` in `@open-vfr/shared/featureColors`.
+- `landmarks-icon` (web) / `landmarks-circle` (native) + `landmarks-badge(-count)` — grouped like the obstacles; `landmarks-label` — names from z13. OSM visual landmarks (churches, masts, windmills, water towers, chimneys, lighthouses). `mast_type: lighting` marks a floodlight (own symbol and name via `landmarkKind`, `kind` stays mast); `height_est_m` is the data's estimate for a mast type known to be low. Icons via `apps/web/src/utils/landmarkIcons.ts`. minzoom=8 (below 10 only lighthouses, water towers and 60 m+). Colours: `LANDMARK_COLORS` in `@open-vfr/shared/featureColors`.
 - Deduplicated against OpenAIP at data-prep time (masts/chimneys within 200 m of an OpenAIP tower/chimney suppressed; windmills within 300 m of a wind_turbine suppressed).
 
 ### UI Controls

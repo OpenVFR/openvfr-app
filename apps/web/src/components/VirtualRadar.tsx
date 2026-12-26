@@ -1654,7 +1654,7 @@ function VirtualRadar({
       // Floored at 0: landmarks have no elevation of their own and
       // terrainAt() can go slightly negative from DEM noise near water.
       const baseFt = Math.max(0, terrainAt(terrainPts, l.distNm))
-      const eh = effectiveHeight(l.kind, l.heightM)
+      const eh = effectiveHeight(l.kind, l.heightM, l.heightEstM)
       const tipFt = Math.round(baseFt + eh.heightM * FT_PER_M)
       return {
         key: `lmk-${i}`, kind: l.kind, cx: clampX(L.xOf(l.distNm), 7), cy: L.yOf(baseFt),

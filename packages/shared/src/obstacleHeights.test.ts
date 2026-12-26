@@ -38,6 +38,10 @@ describe('obstacleTipsForMsa', () => {
     expect(tips[1].elevationFt).toBe(Math.round(200 + 91 * FT_PER_M))
     expect(tips[2].elevationFt).toBe(Math.round(200 + 40 * FT_PER_M))
   })
+  it('a landmark with an estimate of its own (a floodlight mast) uses that, a recorded height goes before it', () => {
+    const tips = obstacleTipsForMsa([], [{ distNm: 1, kind: 'mast', heightM: 0, heightEstM: 60 }, { distNm: 2, kind: 'mast', heightM: 110, heightEstM: 60 }], () => 0)
+    expect(tips.map((t) => [t.elevationFt, t.estimated])).toEqual([[Math.round(60 * FT_PER_M), true], [Math.round(110 * FT_PER_M), false]])
+  })
 })
 
 import { limitingObstacleLabel } from './obstacleHeights'

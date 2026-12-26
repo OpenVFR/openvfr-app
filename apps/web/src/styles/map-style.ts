@@ -1,3 +1,4 @@
+import { LANDMARK_ICON_IMAGE } from '@open-vfr/shared/snapLabels'
 import { badgeLayers, GROUP_BADGE_FILTER, hazardFilter, hazardPaint, LANDMARK_NAME_FILTER, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_MINZOOM, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
 import type { StyleSpecification, FilterSpecification, ExpressionSpecification, CircleLayerSpecification } from 'maplibre-gl'
 import { layers, LIGHT } from '@protomaps/basemaps'
@@ -1425,7 +1426,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
       // in MapView's styledata handler. Off by default — toggled via LayerPanel.
       //
       // Image IDs (defined in src/utils/landmarkIcons.ts):
-      //   lmk-church  lmk-mast  lmk-windmill  lmk-water-tower  lmk-chimney  lmk-lighthouse
+      //   lmk-church  lmk-mast  lmk-windmill  lmk-water-tower  lmk-chimney  lmk-lighthouse  lmk-floodlight
       // One symbol per crowd (see pointSymbolStyle).
       {
         id: 'landmarks-icon',
@@ -1435,16 +1436,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         filter: LANDMARK_SYMBOL_FILTER as FilterSpecification,
         layout: {
           visibility: 'none',
-          'icon-image': [
-            'match', ['get', 'kind'],
-            'church',      'lmk-church',
-            'mast',        'lmk-mast',
-            'windmill',    'lmk-windmill',
-            'water_tower', 'lmk-water-tower',
-            'chimney',     'lmk-chimney',
-            'lighthouse',  'lmk-lighthouse',
-                           'lmk-church',  // fallback (should not occur)
-          ],
+          'icon-image': LANDMARK_ICON_IMAGE as ExpressionSpecification,
           // Big enough to be read as a church or mast at once: the groups leave room for it.
           'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.5, 10, 0.6, 14, 0.8, 16, 1],
           'icon-allow-overlap': true,

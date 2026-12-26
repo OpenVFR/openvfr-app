@@ -1686,7 +1686,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       // Floor at 0: landmarks rely purely on terrainAt(), which can go
       // negative from DEM noise over/near water.
       const baseFt = Math.max(0, terrainAt(terrainPts, l.distNm))
-      const eh = effectiveHeight(l.kind, l.heightM)
+      const eh = effectiveHeight(l.kind, l.heightM, l.heightEstM)
       const cx = clampX(xOf(l.distNm), 7), groundY = yOf(baseFt)
       const tipFt = Math.round(baseFt + eh.heightM * FT_PER_M)
       const tipY = yOf(tipFt)

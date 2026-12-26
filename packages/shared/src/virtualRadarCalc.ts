@@ -138,6 +138,8 @@ export type LandmarkMarker = {
   lateralNm?: number
   /** OSM height in metres, 0 when unknown (an estimate is used then). */
   heightM: number
+  /** The data's own estimate when heightM is unknown (`height_est_m`, e.g. a floodlight mast), else 0. */
+  heightEstM?: number
   kind:   string   // 'church' | 'mast' | 'windmill' | 'water_tower' | 'chimney' | 'lighthouse' | …
   name:   string
 }
@@ -372,6 +374,7 @@ interface LandmarkProps {
   kind: string
   name: string
   height_m?: number
+  height_est_m?: number
 }
 
 // ---------------------------------------------------------------------------
@@ -656,6 +659,7 @@ export function buildVirtualRadarProfile(
       distNm: Math.round(distNm * 10) / 10,
       lateralNm: Math.round(lateralKm * 0.539957 * 10) / 10,
       heightM: Number(p?.height_m ?? 0) || 0,
+      heightEstM: Number(p?.height_est_m ?? 0) || 0,
       kind:   String(p?.kind ?? ''),
       name:   String(p?.name ?? ''),
     })

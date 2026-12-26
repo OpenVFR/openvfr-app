@@ -57,7 +57,7 @@ import {
   CLASSLESS_CONTROLLED_FILTER, DANGER_FILTER, RESTRICTED_FILTER, controlledKindFilter,
 } from '@open-vfr/shared/airspaceMapExpressions'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
-import { formatObstacleName, formatLandmarkName, obstacleWaypointName, isObstacleFeature, snapIconName, CURRENT_POSITION_LABEL } from '@open-vfr/shared/snapLabels'
+import { formatObstacleName, formatLandmarkName, obstacleWaypointName, isObstacleFeature, snapIconName, CURRENT_POSITION_LABEL, landmarkKind, LANDMARK_ICON_IMAGE } from '@open-vfr/shared/snapLabels'
 import { chooseSnapTarget, sortSnapCandidates, snapHintText, neighbourAtDrop } from '@open-vfr/shared/snapChoice'
 
 import {
@@ -520,6 +520,7 @@ function extractSnapName(feat: Feature): string {
     return formatLandmarkName({
       name: typeof p.name === 'string' ? p.name : undefined,
       kind: typeof p.kind === 'string' ? p.kind : undefined,
+      mast_type: typeof p.mast_type === 'string' ? p.mast_type : undefined,
     })
   }
   // User waypoints: `id` is a random UUID (primary key), never a readable
@@ -593,7 +594,7 @@ function buildSnapCandidates(hits: Feature[]): SnapCandidate[] {
     const key  = `${kind}:${name}:${lat.toFixed(5)}:${lng.toFixed(5)}`
     if (seen.has(key)) continue
     seen.add(key)
-    out.push({ kind, icon: snapIconName(kind, (feat.properties as Record<string, unknown> | null)?.kind), displayName: extractSnapDisplayName(feat), waypoint: { lng, lat, name } })
+    out.push({ kind, icon: snapIconName(kind, landmarkKind(feat.properties)), displayName: extractSnapDisplayName(feat), waypoint: { lng, lat, name } })
   }
   return out
 }
@@ -1744,9 +1745,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       filter: LANDMARK_SYMBOL_FILTER,
       layout: {
         visibility: showLandmarks ? 'visible' : 'none',
-        'icon-image': ['match', ['get', 'kind'],
-          'church', 'lmk-church', 'mast', 'lmk-mast', 'windmill', 'lmk-windmill', 'water_tower', 'lmk-water-tower', 'chimney', 'lmk-chimney',
-          'lighthouse', 'lmk-lighthouse', 'lmk-church'],
+        'icon-image': LANDMARK_ICON_IMAGE,
         'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.25, 10, 0.3, 14, 0.4, 16, 0.5],   // half of web's: these images are at pixelRatio 1
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
@@ -4766,6 +4765,7 @@ export const AviationMap = React.memo(function AviationMap({
           'lmk-water-tower':  require('../../assets/poi_icons/lmk-water-tower.png'),
           'lmk-chimney':      require('../../assets/poi_icons/lmk-chimney.png'),
           'lmk-lighthouse':   require('../../assets/poi_icons/lmk-lighthouse.png'),
+          'lmk-floodlight':   require('../../assets/poi_icons/lmk-floodlight.png'),
           'nav-vor':          require('../../assets/poi_icons/nav-vor.png'),
           'nav-ndb':          require('../../assets/poi_icons/nav-ndb.png'),
           'wp-mrp':           require('../../assets/poi_icons/wp-mrp.png'),

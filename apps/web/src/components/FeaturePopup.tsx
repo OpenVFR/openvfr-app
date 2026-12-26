@@ -48,7 +48,7 @@ export interface ObstacleFeature {
 
 export interface LandmarkFeature {
   kind: 'landmark'
-  landmarkKind: string  // church | mast | windmill | water_tower | chimney | lighthouse
+  landmarkKind: string  // landmarkKind(): church | mast | floodlight | windmill | water_tower | chimney | lighthouse
   name: string
   height_m: number      // 0 if not tagged in OSM
   group?: number        // how many the tapped symbol stands for
@@ -121,6 +121,7 @@ const LANDMARK_KIND_LABEL: Record<string, string> = {
   water_tower: 'Water Tower',
   lighthouse: 'Lighthouse',
   chimney:     'Chimney (OSM)',
+  floodlight:  'Floodlight',
 }
 
 // ── Sub-renderers ─────────────────────────────────────────────────────────────
@@ -349,6 +350,7 @@ const LANDMARK_SYMBOL: Record<string, { url: string; color: string }> = {
   water_tower: { url: '/poi_icons/lmk-water-tower.svg', color: LANDMARK_COLORS.water_tower },
   chimney:     { url: '/poi_icons/lmk-chimney.svg',     color: LANDMARK_COLORS.chimney },
   lighthouse:  { url: '/poi_icons/lmk-lighthouse.svg',  color: LANDMARK_COLORS.lighthouse },
+  floodlight:  { url: '/poi_icons/lmk-floodlight.svg',  color: LANDMARK_COLORS.floodlight },
 }
 
 /** The tapped obstacle / landmark as the card above the airspace layers around and above it (AirspacePopup's `subject`). */

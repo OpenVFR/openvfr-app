@@ -93,7 +93,7 @@ import { setSummitUnits, syncSummits } from '../utils/summitTiles'
 import { scopeSets, countriesNearView } from '@open-vfr/shared/countryScope'
 import { holdCells, trafficCells } from '@open-vfr/shared/trafficCells'
 import { useActiveCountries } from '../utils/countryData'
-import { snapIconName, formatObstacleName, formatLandmarkName, obstacleWaypointName } from '@open-vfr/shared/snapLabels'
+import { snapIconName, formatObstacleName, formatLandmarkName, obstacleWaypointName, landmarkKind } from '@open-vfr/shared/snapLabels'
 import { type PointFeature, pointAirspaceSubject } from './FeaturePopup'
 import { localAreaInfo } from '@open-vfr/shared/aerodromeDetails'
 import { aerodromeId } from '@open-vfr/shared/aerodromeId'
@@ -506,7 +506,7 @@ function extractSnapName(feat: maplibregl.MapGeoJSONFeature): string {
   if (id.startsWith('aerodromes'))        return String(p.icao ?? p.name ?? 'AD')
   if (id.startsWith('navaids'))           return String(p.id   ?? p.name ?? 'NAV')
   if (id === 'obstacles-circle')          return obstacleWaypointName(p as { name?: string; kind?: string })
-  if (id === 'landmarks-icon')            return formatLandmarkName(p as { name?: string; kind?: string })
+  if (id === 'landmarks-icon')            return formatLandmarkName(p as { name?: string; kind?: string; mast_type?: string })
   if (id === 'user-waypoints-circle')     return String(p.name ?? 'UWP')
   return String(p.id ?? p.name ?? 'WP')
 }
@@ -2650,7 +2650,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           if (seen.has(key)) continue
           seen.add(key)
           const snapKind = extractSnapKind(feat)
-          out.push({ kind: snapKind, icon: snapIconName(snapKind, (feat.properties as Record<string, unknown>)?.kind), displayName: extractSnapDisplayName(feat), waypoint: { lng: gLng, lat: gLat, name } })
+          out.push({ kind: snapKind, icon: snapIconName(snapKind, landmarkKind(feat.properties)), displayName: extractSnapDisplayName(feat), waypoint: { lng: gLng, lat: gLat, name } })
         }
         return out
       }
@@ -3713,7 +3713,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
           // The route's own end is not a new point.
           if (!seen.has(key) && !(last && samePoint(last, wp))) {
             seen.add(key)
-            real.push({ kind, icon: snapIconName(kind, (feat.properties as Record<string, unknown>)?.kind), displayName: extractSnapDisplayName(feat), waypoint: wp })
+            real.push({ kind, icon: snapIconName(kind, landmarkKind(feat.properties)), displayName: extractSnapDisplayName(feat), waypoint: wp })
           }
         }
         const raw = { lng: e.lngLat.lng, lat: e.lngLat.lat }
@@ -3916,7 +3916,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
             }
             : {
               kind:         'landmark',
-              landmarkKind: String(p.kind     ?? ''),
+              landmarkKind: landmarkKind(p),
               name:         String(p.name     ?? ''),
               height_m:     Number(p.height_m ?? 0),
               group:        groupCount(p, map.getZoom()),
@@ -4194,7 +4194,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
               kind: 'landmark',
               feature: {
                 kind: 'landmark',
-                landmarkKind: String(fp.kind     ?? ''),
+                landmarkKind: landmarkKind(fp),
                 name:         String(fp.name     ?? ''),
                 height_m:     Number(fp.height_m ?? 0),
               },

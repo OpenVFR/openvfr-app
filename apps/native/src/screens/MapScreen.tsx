@@ -9,6 +9,7 @@
  */
 
 import { GROUP_INFO_KEY, groupRows, type GroupInfo } from '@open-vfr/shared/pointSymbolStyle'
+import { landmarkKind } from '@open-vfr/shared/snapLabels'
 import { obstacleFigures, landmarkFigures } from '@open-vfr/shared/obstaclePopup'
 import { withTimeout } from '@open-vfr/shared/promiseTimeout'
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
@@ -97,6 +98,7 @@ const LANDMARK_LABELS: Record<string, string> = {
   water_tower: 'Water tower',
   chimney: 'Chimney',
   lighthouse: 'Lighthouse',
+  floodlight: 'Floodlight',
 }
 
 /** GeoJSON aerodrome feature properties -> AerodromePopup props. Nested
@@ -1443,8 +1445,8 @@ function MapScreenForCountry() {
         // no elevation, so tell apart from OpenAIP obstacles of the same kind.
         if (p.elevation_ft == null && typeof p.kind === 'string' && LANDMARK_LABELS[p.kind]) {
           await showPointWithAirspace(seq, {
-            kind: 'obstacle', icon: landmarkIcon(p.kind), name: String(p.name || LANDMARK_LABELS[p.kind]), lngLat: [lng, lat],
-            subtitle: LANDMARK_LABELS[p.kind],
+            kind: 'obstacle', icon: landmarkIcon(landmarkKind(p)), name: String(p.name || LANDMARK_LABELS[landmarkKind(p)]), lngLat: [lng, lat],
+            subtitle: LANDMARK_LABELS[landmarkKind(p)],
             rows: groupRows((p[GROUP_INFO_KEY] as GroupInfo | undefined)?.count, 'landmark'),
             figures: landmarkFigures(Number(p.height_m)),
             canAddToRoute: true,

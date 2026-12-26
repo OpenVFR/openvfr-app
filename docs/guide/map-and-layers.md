@@ -69,7 +69,8 @@ heliports and are not listed in the aviation data; none is drawn where an offici
 The basemap also draws large motor race circuits (a brown track line, from about 1:280,000), golf courses (light
 green with a darker edge, named when zoomed in) and quarries and open-pit mines (a light grey-beige patch, dashed edge
 when zoomed in) as landmarks. **Landmarks** include lighthouses (an indigo tower symbol) next to churches, masts,
-windmills, water towers and chimneys. Where a circuit shares a straight with an airfield,
+windmills, water towers, chimneys and floodlights (a grey pole with a lamp panel; a mast that OpenStreetMap does not call a
+floodlight keeps the mast symbol). Where a circuit shares a straight with an airfield,
 the runway and the aerodrome symbol are drawn on top.
 
 **Crowded obstacles and landmarks** share one symbol, with a number: how many there are, including the one drawn. Tap it to

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 15 15">
+  <!-- Floodlight: a plain pole with a lamp panel on top; no guy wires and no beacon, unlike lmk-mast. -->
+  <g fill="none" stroke="currentColor" stroke-linecap="round">
+    <path d="M7.5 6v8.2" stroke-width="1.5"/>
+    <path d="M5.4 14.3h4.2" stroke-width="1.1"/>
+  </g>
+  <rect x="2.6" y="1.2" width="9.8" height="5" rx="0.9" fill="currentColor"/>
+  <g fill="#fde68a">
+    <circle cx="4.9" cy="2.8" r="0.8"/><circle cx="7.5" cy="2.8" r="0.8"/><circle cx="10.1" cy="2.8" r="0.8"/>
+    <circle cx="4.9" cy="4.7" r="0.8"/><circle cx="7.5" cy="4.7" r="0.8"/><circle cx="10.1" cy="4.7" r="0.8"/>
+  </g>
+</svg>

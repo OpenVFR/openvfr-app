@@ -28,6 +28,7 @@ const ICONS = [
   ['lmk-water-tower', '#00695c', 56],
   ['lmk-chimney',     '#bf360c', 56],
   ['lmk-lighthouse',  '#283593', 56],
+  ['lmk-floodlight',  '#64748b', 56],
   // Navaids/waypoints (SZ2=48)
   ['nav-vor', '#5c4ae4', 48],
   ['nav-ndb', '#c05200', 48],

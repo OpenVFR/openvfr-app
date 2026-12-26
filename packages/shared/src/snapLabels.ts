@@ -25,7 +25,25 @@ export const LANDMARK_KIND_LABEL: Record<string, string> = {
   water_tower:  'Water Tower',
   chimney:      'Chimney',
   lighthouse:   'Lighthouse',
+  floodlight:   'Floodlight',
 }
+
+/** What a landmark is shown as: its `kind`, but a floodlight for a mast the data marks as one (`mast_type`; its kind stays mast, because
+ *  apps that do not know a kind draw a church). The height estimate and the 3D model go by the plain kind. */
+export function landmarkKind(props: { kind?: unknown; mast_type?: unknown } | null | undefined): string {
+  const kind = typeof props?.kind === 'string' ? props.kind : ''
+  return kind === 'mast' && props?.mast_type === 'lighting' ? 'floodlight' : kind
+}
+
+/** Map icon of a landmark (MapLibre `icon-image`), for web and native. */
+export const LANDMARK_ICON_IMAGE: unknown[] = ['match', ['get', 'kind'],
+  'church',      'lmk-church',
+  'mast',        ['case', ['==', ['get', 'mast_type'], 'lighting'], 'lmk-floodlight', 'lmk-mast'],
+  'windmill',    'lmk-windmill',
+  'water_tower', 'lmk-water-tower',
+  'chimney',     'lmk-chimney',
+  'lighthouse',  'lmk-lighthouse',
+  'lmk-church']
 
 /**
  * Build a display name for an obstacle when it has no `name` property (most
@@ -73,10 +91,10 @@ export function obstacleWaypointName(props: { name?: string | null; kind?: strin
 }
 
 /** Same idea as formatObstacleName but for landmarks (no height data available). */
-export function formatLandmarkName(props: { name?: string | null; kind?: string | null }): string {
+export function formatLandmarkName(props: { name?: string | null; kind?: string | null; mast_type?: string | null }): string {
   const name = props.name?.trim()
   if (name) return name
-  return LANDMARK_KIND_LABEL[props.kind ?? ''] ?? 'Landmark'
+  return LANDMARK_KIND_LABEL[landmarkKind(props)] ?? 'Landmark'
 }
 
 const LANDMARK_ONLY_KINDS = new Set(['church', 'mast', 'windmill'])
@@ -101,12 +119,13 @@ const OBSTACLE_ICON: Record<string, string> = {
 }
 const LANDMARK_ICON: Record<string, string> = {
   church: 'lmk-church', mast: 'lmk-mast', windmill: 'lmk-windmill', water_tower: 'lmk-water-tower', chimney: 'lmk-chimney', lighthouse: 'lmk-lighthouse',
+  floodlight: 'lmk-floodlight',
 }
 
 /**
  * Name of the map icon (`poi_icons/<name>`) a picker row shows instead of a text badge, for obstacles
  * and landmarks: the same pictogram the map draws says what it is better than "OBS" / "LMK". Null for
- * every other kind, which keeps its text badge.
+ * every other kind, which keeps its text badge. `kind` of a landmark: landmarkKind().
  */
 export function snapIconName(badge: string, kind?: unknown): string | null {
   const k = typeof kind === 'string' ? kind : ''
