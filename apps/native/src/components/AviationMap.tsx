@@ -9,6 +9,8 @@ import {
   BASEMAP_TOGGLE_LAYERS, HILLSHADE_MAXZOOM, PYLON_IMAGE, aboveLevelStack, basemapAboveSourceId, basemapSourceId, basemapStack, stackBaseId, stackSlotId, type AnyLayer,
 } from '@open-vfr/shared/basemapStack'
 import { showTrajectoryLine, DEFAULT_AUTO_FLY_THRESHOLDS, type AutoFlyThresholds } from '@open-vfr/shared/autoFlyDetect'
+import { nativeLayers, type LayerProps, type NativeLayer } from '../utils/nativeLayers'
+import { CRASH_CHECK, CRASH_CHECK_HAZARD } from '../utils/crashCheck'
 import { reportMapMounting, reportMapStyleLoaded } from '../utils/bootGuard'
 import { Layer } from './SafeLayer'
 import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react'
@@ -35,7 +37,7 @@ import type { ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec'
 import type { Feature, FeatureCollection, Point } from 'geojson'
 import { rankTapCandidates, tapSlopPx } from '@open-vfr/shared/tapPick'
 import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native'
-import { WAYPOINT_COLORS, RUNWAY_COLORS, AERODROME_COLORS, LANDMARK_COLORS, LANDMARK_DEFAULT_COLOR } from '@open-vfr/shared/featureColors'
+import { OBSTACLE_COLORS, WAYPOINT_COLORS, RUNWAY_COLORS, AERODROME_COLORS, LANDMARK_COLORS, LANDMARK_DEFAULT_COLOR } from '@open-vfr/shared/featureColors'
 import { computeAtcStatus, isNotamAtcRelated, isNotamHoursChangeRelated, type HoursEntry as AtcHoursEntry } from '@open-vfr/shared/atcStatus'
 import { sunriseSunset } from '@open-vfr/shared/sunCalc'
 import { ATTRIBUTION_SOURCES, COPERNICUS_GLO30_NOTICE, FULL_CREDITS_LINK } from '@open-vfr/shared/attributionSources'
@@ -828,9 +830,6 @@ function countryAboveStack(cc: string, from: number): AnyLayer[] {
  * outlines or point positions need.
  */
 const AVIATION_SOURCE_MAXZOOM = 12
-
-/** Props of one map layer (id required), for layer sets drawn from more than one source. */
-type LayerProps = React.ComponentProps<typeof Layer> & { id: string }
 
 /** The snap and tap queries' layer lists plus the obstacle/landmark symbol layers of the tile sources now mounted
  *  (MapLibre ignores an id that is not in the style). */
@@ -1693,7 +1692,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   // Taxiways, landmarks, obstacles: one layer set each, drawn from the display tiles of every mounted country that has
   // them (DisplayTileLayers: only what the view needs, instead of their whole files) and from the safety countries'
   // GeoJSON only for a country without tiles.
-  const aerowayLayers = React.useMemo((): LayerProps[] => [
+  const aerowayLayers = React.useMemo(() => nativeLayers([
     {
       id: 'taxiway-line', type: 'line', minzoom: 13,
       filter: ['in', ['get', 'kind'], ['literal', ['taxiway', 'apron']]],
@@ -1725,8 +1724,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     { ...OSM_HELIPAD_LAYER, layout: { ...OSM_HELIPAD_LAYER.layout, visibility: showAerodromes ? 'visible' : 'none' } },
     // OSM model flying fields (shared spec), under the Model flying areas switch
     { ...OSM_MODEL_FIELD_LAYER, layout: { ...OSM_MODEL_FIELD_LAYER.layout, visibility: showModel ? 'visible' : 'none' } },
-  ] as unknown as LayerProps[], [showRunways, showAerodromes, showModel])
-  const landmarkLayers = React.useMemo((): LayerProps[] => [
+  ]), [showRunways, showAerodromes, showModel])
+  const landmarkLayers = React.useMemo(() => nativeLayers([
     ...LANDMARK_LABEL_COLORS.map(lk => ({
       id: `landmarks-label-${lk.k}`, type: 'symbol', minzoom: 13,
       filter: landmarkLabelFilter(['all', LANDMARK_NAME_FILTER, lk.f] as any, landmarkNamesTaken),
@@ -1763,23 +1762,23 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       id: 'landmarks-badge-count', type: 'symbol', minzoom: 8, filter: GROUP_BADGE_FILTER,
       layout: { visibility: showLandmarks ? 'visible' : 'none', ...BADGE.text.layout }, paint: BADGE.text.paint,
     },
-  ] as unknown as LayerProps[], [showLandmarks, landmarkNamesTaken])
+  ]), [showLandmarks, landmarkNamesTaken])
   const summitMapLayers = React.useMemo(() => summitLayers({ distance: metricHeights ? 'km' : 'nm' }, !!showSummits) as unknown as LayerProps[], [showSummits, metricHeights])
-  const obstacleLayers = React.useMemo((): LayerProps[] => [
+  const obstacleLayers = React.useMemo(() => nativeLayers([
     {
       id: 'obstacles-label', type: 'symbol', minzoom: OBSTACLE_LABEL_MINZOOM, filter: OBSTACLE_SYMBOL_FILTER,
       layout: {
         visibility: showObstacles ? 'visible' : 'none',
         'text-field': obstacleMapLabel(distanceUnit === 'km' ? 'm' : 'ft'),
         'symbol-sort-key': OBSTACLE_LABEL_SORT_KEY,
-        'text-size': 10,
+        'text-size': 11,
         // beside the picture (which gets its place first), on the first side with room
         'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
         'text-radial-offset': 1.3,
         'text-justify': 'auto',
         'text-font': ['Noto Sans Regular'],
       },
-      paint: { 'text-color': theme.textMuted, 'text-halo-color': theme.surfaceBase, 'text-halo-width': 1 },
+      paint: { 'text-color': OBSTACLE_COLORS.label, 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 },
     },
     {
       id: 'obstacles-circle', type: 'symbol', minzoom: 8,
@@ -1812,7 +1811,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       id: 'obstacles-badge-count', type: 'symbol', minzoom: 8, filter: GROUP_BADGE_FILTER,
       layout: { visibility: showObstacles ? 'visible' : 'none', ...BADGE.text.layout }, paint: BADGE.text.paint,
     },
-  ] as unknown as LayerProps[], [showObstacles, distanceUnit, theme, hazard])
+  ]), [showObstacles, distanceUnit, theme, hazard])
   const AS_PARAMS: Record<'ctr' | 'tma' | 'g' | 'r' | 'dng' | 'act', AsParams> = {
     ctr: { inset: { w: 6, off: 3,   op: 0.22 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
     tma: { inset: { w: 10, off: 5,  op: 0.28 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
@@ -1855,7 +1854,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   ]
 
   // The airspace layers, drawn from the GeoJSON source and (when available) the display tiles: see the sources below.
-  const L = (p: Record<string, unknown>) => p as unknown as LayerProps
+  const L = (p: NativeLayer) => nativeLayers([p])[0]!
   const polygon = (f: unknown[]) => ['all', f, ['==', ['geometry-type'], 'Polygon']]
   const airspaceLayers: LayerProps[] = [
     // Static per-class fill colours: no data-driven colour expression on a GeoJSON fill layer. An expression-valued
@@ -2919,7 +2918,7 @@ export const AviationMap = React.memo(function AviationMap({
   }, [countryArchives, pointTileCountries])
   // In steps: the layers are only drawn again when the step changes.
   const hazardRef = useRef<HazardLevel | null>(null)
-  hazardRef.current = flyingActive ? hazardLevel(hazardRef.current, gpsPosition, terrainFt) : null
+  hazardRef.current = CRASH_CHECK ? CRASH_CHECK_HAZARD : flyingActive ? hazardLevel(hazardRef.current, gpsPosition, terrainFt) : null
   const onViewportChangeRef = useRef(onViewportChange)
   onViewportChangeRef.current = onViewportChange
 

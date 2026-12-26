@@ -151,13 +151,21 @@ bump the versions in `app.json` / `package.json` by hand: they are only the
 fallback for local builds. Checkouts need the tags and full history
 (`fetch-depth: 0`).
 
+## Crash check (`crash-check.yml`)
+
+Builds the Android app with `EXPO_PUBLIC_CRASH_CHECK=1` (opens the map without signing in, `apps/native/src/utils/crashCheck.ts`) and starts it
+on an emulator with `apps/native/scripts/crash-check.sh`: the map must load, survive a tour of places and zooms, and load again at a
+second start. Called by `publish-update.yml` before an update goes out; run it by hand for any branch. It takes about 15 minutes with
+warm caches. Screenshots and the crash log are in the `crash-check` artifact. It sees crashes on Android only, not a map that looks wrong
+and not iOS. On your own machine: build with the variable set (`npx expo prebuild`, `./gradlew :app:assembleRelease`) and run the script.
+
 ## App updates (`publish-update.yml`)
 
 | When | What it does |
 |---|---|
-| CI passed on `main` | publishes `main` to the `staging` channel, per platform; skipped when no store build has the current runtime (native code changed: build and submit first) or when the app's files did not change |
+| CI passed on `main` | builds the Android app and starts it on an emulator (`crash-check.yml`, below), then publishes `main` to the `staging` channel, per platform; skipped when no store build has the current runtime (native code changed: build and submit first) or when the app's files did not change |
 | `build-*.yml`, profile `production`, on `main` or `release` | the store build records its runtime in the bucket (`runtimes/`) and seeds `staging` with its own code if staging has nothing for that runtime yet; fails when the runtime resolved on the publish runner differs from the build's |
-| Run workflow, `publish` | `production` from `release` (the code on release, for the runtime of the production binary), or `staging` from `main` |
+| Run workflow, `publish` | after the same crash check (`skip_crash_check` leaves it out in an emergency): `production` from `release` (the code on release, for the runtime of the production binary), or `staging` from `main` |
 | Run workflow, `rollback-previous` | publishes the channel's previous update again (per platform) |
 | Run workflow, `rollback-to-history` | publishes a given `history/...` key again (keys are in earlier run summaries) |
 | Run workflow, `rollback-to-built-in` | sends clients of the channel back to the bundle built into their binary (always urgent) |

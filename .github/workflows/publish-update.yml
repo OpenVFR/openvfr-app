@@ -9,6 +9,7 @@ name: Publish app update
 #    changed: needs a store build first) or when nothing changed for the app.
 #    A push that touches no app code (apps/native, packages, lockfile; only docs, CI,
 #    other apps) is not published at all (Decide job).
+#    Before that the app is built and started on an Android emulator (crash-check.yml): no update when it crashes.
 #  - Run workflow (manual): `publish` (production only from release, staging only
 #    from main), `rollback-previous`, `rollback-to-history <history key>`,
 #    `rollback-to-built-in`, `cleanup`, `check-key` (publishes nothing: checks
@@ -66,6 +67,10 @@ on:
         description: "rollback-to-history only: the history key (history/<channel>/<platform>/<runtime>/<...>.json, from an earlier run summary); one platform"
         type: string
         default: ""
+      skip_crash_check:
+        description: "publish only: do not start the app on an emulator first (saves 15-60 minutes in an emergency)"
+        type: boolean
+        default: false
       rollback_runtime:
         description: "rollback-previous / rollback-to-built-in only: the runtime to roll back (an older store build's, from the run summaries); empty = the checked-out code's"
         type: string
@@ -183,8 +188,9 @@ jobs:
               for st in in_progress queued waiting pending requested; do
                 for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?status=$st&per_page=50" --jq '.workflow_runs[].id'); do
                   [ "$id" = "$GITHUB_RUN_ID" ] && continue
+                  # A run still at its crash check is not one: this run's own crash check replaces it (concurrency group there).
                   n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
-                    --jq '[.jobs[] | select((.name | test("App update")) and (.status != "completed"))] | length')
+                    --jq 'if any(.jobs[]; (.name | test("Crash check")) and .status != "completed") then 0 else [.jobs[] | select((.name | test("App update")) and (.status != "completed"))] | length end')
                   busy=$((busy + n))
                 done
               done
@@ -305,12 +311,29 @@ jobs:
             appendFileSync(process.env.GITHUB_STEP_SUMMARY, msg + "\n")
           '
 
+  # The update's code, built into an app and started on an Android emulator. Rollbacks republish what already ran.
+  # An automatic run replaces an older one that is still checking: that one ends as cancelled, so its commit stays "not published yet"
+  # for the change check in Decide.
+  crash-check:
+    name: Crash check
+    needs: decide
+    if: needs.decide.outputs.action == 'auto' || (needs.decide.outputs.action == 'publish' && !inputs.skip_crash_check)
+    concurrency:
+      group: crash-check-${{ needs.decide.outputs.action }}-${{ needs.decide.outputs.channel }}
+      cancel-in-progress: ${{ needs.decide.outputs.action == 'auto' }}
+    uses: ./.github/workflows/crash-check.yml
+    with:
+      ref: ${{ needs.decide.outputs.sha }}
+    secrets:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
   update:
     name: App update
-    needs: [decide, register]
+    needs: [decide, register, crash-check]
     if: >-
       always() && needs.decide.result == 'success' && needs.decide.outputs.action != 'none' && needs.decide.outputs.action != 'check-key' &&
-      (needs.register.result == 'success' || needs.register.result == 'skipped')
+      (needs.register.result == 'success' || needs.register.result == 'skipped') &&
+      (needs.crash-check.result == 'success' || needs.crash-check.result == 'skipped')
     runs-on: ubuntu-latest
     environment: updates
     timeout-minutes: 30

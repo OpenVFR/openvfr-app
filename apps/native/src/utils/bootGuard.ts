@@ -10,6 +10,7 @@
 import { AppState } from 'react-native'
 import * as Updates from 'expo-updates'
 import { File, Paths } from 'expo-file-system'
+import { crashCheckLog } from './crashCheck'
 import { healthyRecord, parseBootRecord, shouldRunSafeMode, startBoot, type BootRecord } from '@open-vfr/shared/bootGuard'
 
 const FILE = 'boot-guard.json'
@@ -71,7 +72,7 @@ export function reportMapMounting(): void {
 /** The map style loaded: the start is healthy once the app stays up a moment (or goes to the background). */
 export function reportMapStyleLoaded(): void {
   if (!armed || healthy || safe || timer) return
-  timer = setTimeout(markHealthy, HEALTHY_AFTER_MS)
+  timer = setTimeout(() => { markHealthy(); crashCheckLog('map healthy') }, HEALTHY_AFTER_MS)
 }
 
 /** "Start normally" from safe mode: forget the failures (mounting the map counts this start again). */

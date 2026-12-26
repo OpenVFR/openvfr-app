@@ -6,6 +6,7 @@
  * single place to change it later. Android needs no OS permission; iOS shows its own Motion & Fitness prompt.
  */
 
+import { CRASH_CHECK } from '../utils/crashCheck'
 import React from 'react'
 import { Modal, View, Text, TouchableOpacity, Platform } from 'react-native'
 import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
@@ -19,7 +20,7 @@ export function baroOfferVisible(
   loaded: boolean,
   availability: BaroAvailability,
 ): boolean {
-  return loaded && !settings.baroPromptSeen && !settings.useInternalBarometer && availability === 'available'
+  return loaded && !CRASH_CHECK && !settings.baroPromptSeen && !settings.useInternalBarometer && availability === 'available'
 }
 
 export function BaroPromptModal() {

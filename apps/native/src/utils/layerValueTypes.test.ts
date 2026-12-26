@@ -1,15 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { ARRAY_PROPS } from './nativeLayers'
 
-/**
- * MapLibre React Native reads these style properties as arrays (getFloatArray / getStringArray in its MLRNStyleFactory). A plain number,
- * which the web map accepts for paddings, throws in the native code while the map loads: the app crashes at every start. The layer lists
- * are cast, so the type check does not see it.
- */
-const ARRAY_PROPS = ['icon-padding', 'icon-offset', 'icon-translate', 'icon-text-fit-padding', 'text-offset', 'text-translate', 'text-font',
-  'text-variable-anchor', 'text-writing-mode', 'circle-translate', 'fill-translate', 'line-translate', 'line-dasharray']
-
+// The type of nativeLayers() catches this where it is used; this reads every source file, shared layers and style objects included.
 const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) ? [join(dir, e.name)] : [])
 

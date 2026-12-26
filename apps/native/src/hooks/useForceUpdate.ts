@@ -29,6 +29,7 @@
  * while the device is moving at flying speed; it waits for the next check on
  * the ground. A block already shown stays until the app is updated.
  */
+import { CRASH_CHECK } from '../utils/crashCheck'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Linking, Platform } from 'react-native'
 import * as Application from 'expo-application'
@@ -224,7 +225,7 @@ export function useForceUpdate(): { required: boolean; openUpdate: () => Promise
   const playOffered = useRef(false)
 
   const check = useCallback(async () => {
-    if (SCREENSHOT_MODE) return
+    if (SCREENSHOT_MODE || CRASH_CHECK) return
     if (Date.now() - lastCheck.current < MIN_CHECK_INTERVAL_MS) return
     lastCheck.current = Date.now()
     void installDownloadedUpdate()

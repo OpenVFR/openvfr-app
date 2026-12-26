@@ -16,7 +16,7 @@ const SCREENSHOT_MODE = process.env.EXPO_PUBLIC_SCREENSHOT_MODE === '1'
 
 class ErrorBoundary extends React.Component<{children: React.ReactNode}, {error: string|null}> {
   state = { error: null }
-  componentDidCatch(e: Error) { this.setState({ error: e.message + '\n' + (e as any).componentStack }) }
+  componentDidCatch(e: Error) { crashCheckLog('render error', e.message); this.setState({ error: e.message + '\n' + (e as any).componentStack }) }
   render() {
     if (this.state.error) return <View style={{flex:1,padding:16,backgroundColor:'#0a0e16'}}><Text style={{color:'#ff6b6b',fontSize:11}}>{this.state.error}</Text></View>
     return this.props.children
@@ -45,6 +45,7 @@ import { AppUpdateBanner } from './components/AppUpdateBanner'
 import * as Updates from 'expo-updates'
 import { inSafeMode, leaveSafeMode } from './utils/bootGuard'
 import { SafeModeScreen } from './components/SafeModeScreen'
+import { CRASH_CHECK, crashCheckLog } from './utils/crashCheck'
 
 function AppShell() {
   const styles = useThemedStyles(makeStyles)
@@ -76,8 +77,8 @@ function AppShell() {
             <ActivityIndicator color={theme.accentBlue} size="large" />
           </View>
         )}
-        {(state.status === 'unauthenticated' || (state.status === 'authenticated' && !state.user.name)) && <LoginScreen />}
-        {state.status === 'authenticated' && !!state.user.name && <AppNavigator />}
+        {!CRASH_CHECK && (state.status === 'unauthenticated' || (state.status === 'authenticated' && !state.user.name)) && <LoginScreen />}
+        {((state.status === 'authenticated' && !!state.user.name) || (CRASH_CHECK && state.status !== 'loading')) && <AppNavigator />}
         {state.status === 'authenticated' && !!state.user.name && <PasskeyPromptModal />}
         <SystemMessages />
         {Updates.isEnabled && <AppUpdateBanner />}

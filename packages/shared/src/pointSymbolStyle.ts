@@ -60,8 +60,10 @@ export const GROUP_COUNT_TEXT: unknown[] = [
   'step', ['zoom'], ['to-string', countAt(FIRST_ZOOM)], ...ZOOMS.slice(1).flatMap((z) => [z, ['to-string', countAt(z)]]),
 ]
 
-/** `symbol-sort-key` of the landmark symbols (the highest is drawn on top): where different kinds touch, the one easiest to recognise from the air. */
-export const LANDMARK_SORT_KEY: unknown[] = ['match', ['get', 'kind'], 'lighthouse', 6, 'water_tower', 5, 'windmill', 4, 'church', 3, 'chimney', 2, 1]
+/** `symbol-sort-key` of the landmark symbols (the highest is drawn on top): where different kinds touch, one known to be 60 m or higher, else the one
+ *  easiest to recognise from the air. */
+export const LANDMARK_SORT_KEY: unknown[] = ['case', ['>=', HEIGHT, 60], 7,
+  ['match', ['get', 'kind'], 'lighthouse', 6, 'water_tower', 5, 'windmill', 4, 'church', 3, 'chimney', 2, 1]]
 
 /** The names of landmarks: only of the drawn ones. */
 export const LANDMARK_NAME_FILTER: unknown[] = ['all', ['!=', ['get', 'name'], ''], GROUP_SYMBOL_FILTER]

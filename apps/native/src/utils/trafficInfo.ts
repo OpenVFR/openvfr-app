@@ -28,21 +28,21 @@ export function trafficFeatureInfo(p: Record<string, unknown>, lngLat: [number, 
 
   const vertArrow = vertFpm == null ? '' : vertFpm > 100 ? ' ↑' : vertFpm < -100 ? ' ↓' : ' →'
   const signed = (n: number) => `${n > 0 ? '+' : ''}${formatNumber(n)}`
-  const rows: ({ label: string; value: string } | null)[] = [
+  const rows: (FeatureInfo['rows'][number] | null)[] = [
     { label: 'Altitude', value: onGround ? 'On ground' : altFt != null ? `${formatNumber(altFt)} ft${vertArrow}` : 'Unknown' },
     !onGround && relAltFt != null ? { label: 'Relative alt', value: `${signed(relAltFt)} ft` } : null,
     speedKts != null ? { label: 'Speed', value: `${speedKts} kt` } : null,
     trackDeg != null ? { label: 'Track', value: `${trackDeg}°` } : null,
     !onGround && vertFpm != null ? { label: 'Vert rate', value: `${signed(vertFpm)} fpm` } : null,
-    category != null && category > 0 ? { label: 'Category', value: TRAFFIC_CATEGORY_LABEL[category] ?? `Cat ${category}` } : null,
-    { label: 'Source', value: `${trafficDeviceLabel(icao24)} (${trafficNetworkLabel(typeof p.source === 'string' ? p.source : undefined)})` },
+    category != null && category > 0 ? { label: 'Category', value: TRAFFIC_CATEGORY_LABEL[category] ?? `Cat ${category}`, plain: true } : null,
+    { label: 'Source', value: `${trafficDeviceLabel(icao24)} (${trafficNetworkLabel(typeof p.source === 'string' ? p.source : undefined)})`, plain: true },
   ]
 
   return {
     kind:     'traffic',
     name:     callsign ?? icao24.toUpperCase(),
     subtitle: callsign ? `ICAO ${icao24.toUpperCase()}` : 'Traffic',
-    rows:     rows.filter((r): r is { label: string; value: string } => r !== null),
+    rows:     rows.filter((r): r is FeatureInfo['rows'][number] => r !== null),
     canAddToRoute: false,
     lngLat,
   }
