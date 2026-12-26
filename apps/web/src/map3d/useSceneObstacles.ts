@@ -30,8 +30,10 @@ const heightOf = (s: Spot) => effectiveHeight(s.kind, s.props.height_m as number
 /** What the 2D obstacle and landmark layers show in view, as masts and models. */
 export function useSceneObstacles(map: MLMap | null, layer: Scene3dLayer, active: boolean, opts: {
   route: PlannedRoute; clean: boolean; flying: boolean; exaggeration: number; follow: FollowView; zoomStep: number
+  /** The layer switches: with one changed the shapes are worked out again, also when the view has not moved. */
+  obstaclesOn: boolean; landmarksOn: boolean
 }): void {
-  const { route, clean, flying, exaggeration, follow, zoomStep } = opts
+  const { route, clean, flying, exaggeration, follow, zoomStep, obstaclesOn, landmarksOn } = opts
   useEffect(() => {
     if (!map || !active) return
     let lastSpot = '', lastKey = ''
@@ -51,9 +53,9 @@ export function useSceneObstacles(map: MLMap | null, layer: Scene3dLayer, active
       const wanted = (s: Spot, d: number) => !clean || d <= centreM || distanceToPathM(s.lng, s.lat, route.waypoints) <= CLEAN_ROUTE_M
       const base = (s: Spot) => terrainHeightM(map, s.lng, s.lat, exaggeration, settled) ?? (Number(s.props.elevation_m) || 0)
 
-      const obstacles = nearestSpots(inView(OBSTACLE_ICONS), c, MAX_MASTS, wanted)
+      const obstacles = nearestSpots(obstaclesOn ? inView(OBSTACLE_ICONS) : [], c, MAX_MASTS, wanted)
       const taken = new Set(obstacles.map((s) => s.key))
-      const landmarks = nearestSpots(inView(LANDMARK_ICONS), c, MAX_LANDMARKS, (s, d) => modelled.has(s.kind) && !taken.has(s.key) && wanted(s, d))
+      const landmarks = nearestSpots(landmarksOn ? inView(LANDMARK_ICONS) : [], c, MAX_LANDMARKS, (s, d) => modelled.has(s.kind) && !taken.has(s.key) && wanted(s, d))
       const mastItems = obstacles.map((s): Mast3d => { const b = base(s); return { lng: s.lng, lat: s.lat, baseM: b, topM: b + heightOf(s), color: obstacleColor(s.kind) } })
       const landmarkItems = landmarks.map((s): Landmark3d => ({ kind: s.kind, lng: s.lng, lat: s.lat, baseM: base(s), heightM: heightOf(s) }))
 
@@ -72,7 +74,7 @@ export function useSceneObstacles(map: MLMap | null, layer: Scene3dLayer, active
     update(false)
     map.on('idle', onIdle)
     return () => { map.off('idle', onIdle) }
-  }, [map, layer, active, route, clean, flying, exaggeration, follow, zoomStep])
+  }, [map, layer, active, route, clean, flying, exaggeration, follow, zoomStep, obstaclesOn, landmarksOn])
 
   // The flat icons of modelled landmarks are hidden meanwhile (all of them in the clean view); a tap still finds them.
   useEffect(() => {

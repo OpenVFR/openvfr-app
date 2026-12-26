@@ -133,7 +133,10 @@ export function useScene3d(input: Scene3dInput): Scene3dState {
   const airspace = useAirspaceVolumes(layer, { on: active && settings.volumes, focus, radiusM: volumeRadiusM(position ? 12 : zoomStep), visibility, ceilingFt, qnh, qnhSettled, dataTick, reload })
   useRouteGeometry(map, layer, active, route, { follow, zoomStep })
   useFlownGeometry(map, layer, active, input.flown, { follow, zoomStep })
-  useSceneObstacles(map, layer, active, { route, clean: settings.clean, flying, exaggeration: settings.exaggeration, follow, zoomStep })
+  useSceneObstacles(map, layer, active, {
+    route, clean: settings.clean, flying, exaggeration: settings.exaggeration, follow, zoomStep,
+    obstaclesOn: visibility.obstacles ?? true, landmarksOn: visibility.landmarks ?? true,
+  })
   useTrafficGeometry(map, layer, active, traffic, settings.exaggeration, follow, zoomStep)
   useSceneTags(map, layer, active, { volumes: airspace.volumes, alerts, traffic, aerodromesOn: visibility.aerodromes ?? true, position, dataTick, reload })
   const camera = useFollowCamera(map, layer, active, position, settings)
