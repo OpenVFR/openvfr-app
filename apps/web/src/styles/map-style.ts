@@ -1,5 +1,5 @@
 import { LANDMARK_ICON_IMAGE } from '@open-vfr/shared/snapLabels'
-import { badgeLayers, GROUP_BADGE_FILTER, hazardFilter, hazardPaint, LANDMARK_NAME_FILTER, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_MINZOOM, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
+import { badgeLayers, GROUP_BADGE_FILTER, hazardFilter, hazardIconImage, LANDMARK_NAME_FILTER, LANDMARK_SORT_KEY, LANDMARK_SYMBOL_FILTER, OBSTACLE_LABEL_MINZOOM, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
 import type { StyleSpecification, FilterSpecification, ExpressionSpecification, CircleLayerSpecification } from 'maplibre-gl'
 import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
@@ -304,6 +304,8 @@ const IS_HOLDING: ExpressionSpecification =
 
 /** The count badge 9 px right of and above the symbol's centre: the shoulder of the 28 px pictures at the sizes they have while grouped. */
 const BADGE = badgeLayers(9)
+/** Obstacle symbols, normal and warning. */
+const OBSTACLE_ICON_SIZE: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 8, 0.55, 10.5, 0.68, 13, 0.8, 15, 1]
 
 export const AVIATION_LABEL_LAYERS = [
   'aerodromes-label',
@@ -604,7 +606,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
     // Wind turbines dominate (2 500+). From zoom 8, a crowd as one symbol; every one by itself from zoom 12.
     label: 'Obstacles',
     cssClass: 'groupObstacles',
-    layerIds: ['obstacles-area', 'obstacles-hazard', 'obstacles-circle', 'obstacles-label', 'obstacles-badge', 'obstacles-badge-count'],
+    layerIds: ['obstacles-hazard', 'obstacles-circle', 'obstacles-label', 'obstacles-badge', 'obstacles-badge-count'],
     defaultOn: true,
     section: 'Navigation',
   },
@@ -1343,17 +1345,6 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
 
       // Landmarks (14, 14b) are defined here, below the navaids, reporting points, aerodromes and obstacles: a church that is also a reporting
       // point must not cover its triangle.
-      // Where the obstacles are that a group's symbol stands for (see pointSymbolStyle).
-      // Down here so that it never tints an aerodrome, a reporting point or a landmark.
-      {
-        id: 'obstacles-area',
-        type: 'circle',
-        source: 'openaip-obstacles',
-        minzoom: 8,
-        filter: OBSTACLE_AREA_FILTER as FilterSpecification,
-        paint: OBSTACLE_AREA_PAINT as CircleLayerSpecification['paint'],
-      },
-
       // ── Layer 14b: OSM landmark name labels (zoom 13+) ─────────────────────
       // Only shown for features that have a non-empty OSM name tag.
       {
@@ -1402,6 +1393,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         layout: {
           visibility: 'none',
           'icon-image': LANDMARK_ICON_IMAGE as ExpressionSpecification,
+          'symbol-sort-key': LANDMARK_SORT_KEY as ExpressionSpecification,
           // Big enough to be read as a church or mast at once: the groups leave room for it.
           'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.5, 10, 0.6, 14, 0.8, 16, 1],
           'icon-allow-overlap': true,
@@ -1849,16 +1841,6 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         },
       },
 
-      // In flight: red / amber behind the obstacles near the own altitude (MapView sets the altitude).
-      {
-        id: 'obstacles-hazard',
-        type: 'circle',
-        source: 'openaip-obstacles',
-        minzoom: 8,
-        filter: hazardFilter(null) as FilterSpecification,
-        paint: hazardPaint(null) as CircleLayerSpecification['paint'],
-      },
-
       // ── Layer 13: Obstacles (wind turbines, towers, chimneys) ─────────────
       // Symbol layer using canvas-drawn icons registered by registerObstacleImages()
       // in MapView's styledata handler. Icons are rendered at 2× for HiDPI.
@@ -1884,11 +1866,27 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
             'water_tower',  'obs-water-tower',
                             'obs-other',
           ],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.55, 10.5, 0.68, 13, 0.8, 15, 1],
+          'icon-size': OBSTACLE_ICON_SIZE,
           'icon-allow-overlap': true,
           'icon-ignore-placement': false,   // labels keep clear of obstacles; landmarks give way to place names
           'icon-padding': 0,
           'icon-anchor': 'center',
+        },
+      },
+
+      // In flight: the obstacles near the own altitude in red / amber, over their normal symbols (MapView sets the altitude).
+      {
+        id: 'obstacles-hazard',
+        type: 'symbol',
+        source: 'openaip-obstacles',
+        minzoom: 8,
+        filter: hazardFilter(null) as FilterSpecification,
+        layout: {
+          'icon-image': hazardIconImage(null) as ExpressionSpecification,
+          'icon-size': OBSTACLE_ICON_SIZE,
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,   // the normal symbol below keeps the room: this larger one would push the altitude label away
+          'icon-padding': 0,
         },
       },
 

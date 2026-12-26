@@ -147,7 +147,7 @@ const POINTS_GROUPS: Group[] = [
   { key: 'waypoints',  label: 'Mandatory reporting points', color: WAYPOINT_COLORS.mrp },
   { key: 'vfrWaypoints', label: 'VFR reporting points', color: WAYPOINT_COLORS.rp },
   { key: 'holdings',   label: 'Holding points', color: WAYPOINT_COLORS.mrp  },
-  { key: 'obstacles',  label: 'Obstacles',  color: OBSTACLE_COLORS.tower    },
+  { key: 'obstacles',  label: 'Obstacles',  color: OBSTACLE_COLORS.windTurbine },
   { key: 'landmarks',  label: 'Landmarks',  color: LANDMARK_DEFAULT_COLOR   },
   { key: 'summits',    label: 'Summits & passes', color: SUMMIT_COLORS.mark },
 ]

@@ -257,13 +257,13 @@ const JOIN_MAX_PX = 40
  * Groups the profile's ground symbols (obstacles and landmarks together, by their real drawn width): returns the symbols to
  * draw with the number each one stands for (1 = just itself). A crowd (a city, a wind farm) becomes one real symbol with a
  * count badge. Obstacles that set the MSA (`setsMsa`) go first, then the highest priority; ties go left to right. Every other
- * symbol is counted in a drawn one it overlaps, but only in one whose tip (`tipFt`) is at least as high: the chart must never
+ * symbol is counted in a drawn one of the same `kind` it overlaps (a mast never disappears in a turbine), and only in one whose tip (`tipFt`) is at least as high: the chart must never
  * show a crowd lower than it is, so a higher one that only overlaps lower ones (a mast beside the lower obstacle that sets the
  * MSA) is drawn too, over them. Landmarks (`yields`) also keep clear of `reserved` (the aerodrome / navaid / reporting point
  * symbols, which are always drawn); an obstacle does not: it must not vanish behind an aerodrome.
  */
 export function groupGroundSymbols(
-  symbols: readonly { id: string; x: number; halfW: number; tipFt: number; priority: number; setsMsa?: boolean; yields?: boolean }[],
+  symbols: readonly { id: string; x: number; halfW: number; tipFt: number; priority: number; kind?: string; setsMsa?: boolean; yields?: boolean }[],
   reserved: readonly { x: number; halfW: number }[] = [],
   gapPx = GROUND_SYMBOL_GAP_PX,
 ): Map<string, number> {
@@ -276,7 +276,7 @@ export function groupGroundSymbols(
   const join = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1)
   /** The nearest drawn symbol that may stand for `s`. */
   const hostOf = (s: Item, reach: (o: Item) => boolean) => placed
-    .filter((o) => o.tipFt >= s.tipFt && reach(o))
+    .filter((o) => o.kind === s.kind && o.tipFt >= s.tipFt && reach(o))
     .reduce<Item | undefined>((best, o) => (!best || Math.abs(o.x - s.x) < Math.abs(best.x - s.x) ? o : best), undefined)
   const order = [...symbols].sort((a, b) => Number(!!b.setsMsa) - Number(!!a.setsMsa) || b.priority - a.priority || a.x - b.x)
   for (const s of order) {

@@ -2,6 +2,7 @@
  * FeaturePopup — info popup for obstacles, navaids and traffic tapped on the map.
  */
 
+import { SYMBOL_PLATE_COLOR } from '@open-vfr/shared/featureColors'
 import React from 'react'
 import { View, Text, TouchableOpacity, Image, type ImageSourcePropType } from 'react-native'
 import { NativeSheet } from './NativeSheet'
@@ -67,7 +68,7 @@ export function FeaturePopup({ feature, onClose, routeAction }: Props) {
             {feature.icon === PLACE_ICON
               ? <PlaceSymbol size={scaledTheme.scale(32)} />
               : feature.icon
-                ? <Image source={feature.icon} style={styles.iconImg} resizeMode="contain" />
+                ? <View style={styles.iconPlate}><Image source={feature.icon} style={styles.iconImg} resizeMode="contain" /></View>
                 : <Text style={styles.icon}>{icon}</Text>}
             <View style={{ flex: 1 }}>
               <Text style={styles.name} numberOfLines={2}>{feature.name || feature.subtitle}</Text>
@@ -108,7 +109,9 @@ function makeStyles(theme: ScaledTheme) {
   },
   headerLeft: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: theme.space3, flex: 1 },
   icon:     { fontSize: theme.scale(24) },
-  iconImg:  { width: theme.scale(32), height: theme.scale(32) },
+  // a light plate: most symbols are dark, the card too
+  iconPlate: { padding: theme.scale(3), borderRadius: theme.scale(6), backgroundColor: SYMBOL_PLATE_COLOR },
+  iconImg:  { width: theme.scale(28), height: theme.scale(28) },
   name:     { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' as const },
   subtitle: { color: theme.textSecondary, fontSize: theme.textMd, marginTop: theme.scale(2), textTransform: 'capitalize' as const },
   closeBtn: {

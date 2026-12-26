@@ -23,6 +23,7 @@
 import type * as maplibregl from 'maplibre-gl'
 import { registerColoredSvgIcon } from './svgIconLoader'
 import { OBSTACLE_COLORS } from '@open-vfr/shared/featureColors'
+import { HAZARD_IMAGE_PX, HAZARD_IMAGES, hazardIconSvg } from '@open-vfr/shared/hazardIcon'
 
 const SZ2 = 56 // 28 logical px × 2 for HiDPI
 
@@ -43,6 +44,10 @@ const ICONS: [string, string, string][] = [
 export function registerObstacleImages(map: maplibregl.Map): void {
   for (const [id, url, color] of ICONS) {
     registerColoredSvgIcon(map, id, url, color, SZ2).catch(() => { /* non-fatal */ })
+  }
+  // the same pictures in the warning colours, for the obstacles near the own altitude
+  for (const { id, svg, level } of HAZARD_IMAGES) {
+    registerColoredSvgIcon(map, id, `/poi_icons/${svg}.svg`, '', HAZARD_IMAGE_PX, (text) => hazardIconSvg(text, level, OBSTACLE_COLORS)).catch(() => { /* non-fatal */ })
   }
 }
 

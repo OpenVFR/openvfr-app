@@ -170,6 +170,13 @@ describe('groupGroundSymbols', () => {
   })
 })
 
+describe('groupGroundSymbols by kind', () => {
+  it('a mast never disappears in a wind turbine', () => {
+    const s = (id: string, x: number, tipFt: number, kind: string) => ({ id, x, halfW: 6, tipFt, priority: tipFt, kind })
+    expect([...groupGroundSymbols([s('t1', 50, 600, 'wind_turbine'), s('t2', 54, 500, 'wind_turbine'), s('mast', 56, 400, 'tower')])]).toEqual([['t1', 2], ['mast', 1]])
+  })
+})
+
 describe('groupBadge', () => {
   it('only for a group, wide enough for its number', () => {
     expect(groupBadge(10, 50, 1)).toBeNull()

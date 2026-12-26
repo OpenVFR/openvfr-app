@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { badgeLayers, GROUP_BADGE_FILTER, GROUP_COUNT_TEXT, GROUP_SYMBOL_FILTER, groupCount, groupRows, groupSplitZoom, groupTop, hazardFilter, hazardLevel, hazardPaint, type HazardLevel, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel, opacityWithoutKinds } from './pointSymbolStyle'
+import { badgeLayers, GROUP_BADGE_FILTER, GROUP_COUNT_TEXT, GROUP_SYMBOL_FILTER, groupCount, groupRows, groupSplitZoom, groupTop, hazardFilter, hazardIconImage, hazardLevel, type HazardLevel, LANDMARK_SYMBOL_FILTER, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel, opacityWithoutKinds } from './pointSymbolStyle'
 import { OBSTACLE_COLORS } from './featureColors'
+import { HAZARD_IMAGES, hazardIconSvg } from './hazardIcon'
 import { iosUnsafeCaseConditions } from './iosSafeExpression'
 
 /** Evaluates the few operators used here. */
@@ -69,22 +70,15 @@ describe('grouped symbols', () => {
     expect(groupSplitZoom({ n14: 3, n15: 3 }, 14)).toBe(16)
   })
   it('expressions survive the iOS conversion', () => {
-    expect(iosUnsafeCaseConditions([GROUP_COUNT_TEXT, badgeLayers(8), obstacleMapLabel(), obstacleMapLabel('m'), OBSTACLE_AREA_PAINT])).toEqual([])
+    expect(iosUnsafeCaseConditions([GROUP_COUNT_TEXT, badgeLayers(8), obstacleMapLabel(), obstacleMapLabel('m')])).toEqual([])
   })
 })
 
 describe('obstacles', () => {
   const shown = (p: Record<string, unknown>, z: number) => run(OBSTACLE_SYMBOL_FILTER, p, z)
-  const shade = (p: Record<string, unknown>, z: number) => run(OBSTACLE_AREA_FILTER, p, z)
 
-  it('every obstacle that belongs on the map has its symbol or a shade at its place, never both', () => {
-    for (const p of [{ n15: 1 }, { n10: 3, n11: 1, n12: 1, n13: 1, n14: 1, n15: 1 }, { n15: 0 }])
-      for (let z = 8; z <= 15; z++) for (const height_m of [0, 95, 200]) expect([z, height_m, shown({ ...p, height_m }, z) !== shade({ ...p, height_m }, z)]).toEqual([z, height_m, true])
-    expect([shown({ n15: 0, height_m: 95 }, 16), shade({ n15: 0, height_m: 95 }, 16)]).toEqual([true, false])
-  })
   it('in a file without groups: known low ones come with the zoom, an unknown height is always there', () => {
     expect([[80, 8], [80, 9], [50, 10.9], [50, 11], [0, 8], [95, 8]].map(([height_m, z]) => shown({ kind: 'tower', height_m }, z!))).toEqual([false, true, false, true, true, true])
-    expect(shade({ kind: 'tower', height_m: 200 }, 9)).toBe(false)
   })
   it('a group is labelled with its highest top, rounded up, not with the drawn one\'s', () => {
     const p = { kind: 'wind_turbine', height_m: 200, elevation_ft: 100, n10: 4, t10: 1801, n12: 2, n13: 1 }
@@ -118,8 +112,8 @@ describe('obstacles', () => {
 })
 
 describe('obstacles at the own altitude', () => {
-  const { hazardRed: RED, hazardAmber: AMBER } = OBSTACLE_COLORS
-  const at = (p: Record<string, unknown>, z: number, level: HazardLevel | null) => run(hazardFilter(level), p, z) ? run(hazardPaint(level)['circle-color'], p, z) : null
+  const RED = 'obs-tower-red', AMBER = 'obs-tower-amber'
+  const at = (p: Record<string, unknown>, z: number, level: HazardLevel | null) => run(hazardFilter(level), p, z) ? run(hazardIconImage(level), p, z) : null
   const alt = (altFt: number, groundFt: number | null = 300): HazardLevel => ({ altFt, groundFt })
   const mast = { kind: 'tower', height_m: 200, elevation_ft: 344, n8: 1, n10: 1, n15: 1 }   // top 1000 ft
 
@@ -143,7 +137,22 @@ describe('obstacles at the own altitude', () => {
     const { elevation_ft: _, ...missing } = mast
     expect(at(missing, 10, alt(5000, null))).toBe(AMBER)
   })
-  it('survives the iOS conversion', () => { expect(iosUnsafeCaseConditions([hazardPaint(alt(1200)), hazardPaint(alt(1200, null))])).toEqual([]) })
+  it('survives the iOS conversion', () => { expect(iosUnsafeCaseConditions([hazardIconImage(alt(1200)), hazardIconImage(alt(1200, null))])).toEqual([]) })
+  it('every kind has its picture in both colours, an unknown kind the general one', () => {
+    const ids = HAZARD_IMAGES.map((i) => i.id)
+    for (const kind of ['wind_turbine', 'tower', 'chimney', 'building', 'water_tower', 'crane'])
+      for (const a of [900, 1600]) expect(ids).toContain(at({ ...mast, kind }, 10, alt(a)))
+  })
+  it('a mast takes the warning colour itself, the turbine stays white with a coloured edge', () => {
+    const mastSvg = hazardIconSvg('<?xml version="1.0"?><svg viewBox="0 0 15 15"><path d="M0 0"/></svg>', 'red', OBSTACLE_COLORS)
+    expect(mastSvg).toContain(`fill="${OBSTACLE_COLORS.hazardRed}"`)
+    expect(mastSvg).toContain(`flood-color="${OBSTACLE_COLORS.hazardRedEdge}"`)
+    expect(mastSvg).not.toContain('<?xml')
+    expect(mastSvg.match(/<svg/g)).toHaveLength(1)
+    const turbine = hazardIconSvg('<svg><g fill="#0b1522"/><g fill="#fff"/></svg>', 'amber', OBSTACLE_COLORS)
+    expect(turbine).toContain('<g fill="#0b1522"/><g fill="#fff"/>')
+    expect(turbine).toContain(`flood-color="${OBSTACLE_COLORS.hazardAmber}"`)
+  })
 })
 
 describe('hazardLevel', () => {

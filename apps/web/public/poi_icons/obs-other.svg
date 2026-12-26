@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 15 15">
-  <!-- Generic obstruction: slender spire with a warning light. -->
+  <!-- Generic obstruction: slender spire with a light. -->
   <path d="M7.5 1.6L10.6 14.6H4.4z" opacity="0.9"/>
   <path d="M7.5 5.2L8.7 14.6H6.3z" fill="#fff" opacity="0.35"/>
-  <circle cx="7.5" cy="1.7" r="0.95" fill="#ef4444" stroke="#fff" stroke-width="0.4"/>
+  <circle cx="7.5" cy="1.7" r="0.95" fill="currentColor" stroke="#fff" stroke-width="0.4"/>
 </svg>

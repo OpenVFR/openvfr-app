@@ -5,5 +5,5 @@
     <path d="M5.6 5.2h3.8M6 8.4h3" stroke-width="0.9"/>
     <path d="M7.5 4L2 14.6M7.5 4L13 14.6M7.5 8.4L4.5 14.6M7.5 8.4L10.5 14.6" stroke-width="0.55" opacity="0.6"/>
   </g>
-  <circle cx="7.5" cy="1.5" r="0.95" fill="#ef4444" stroke="#fff" stroke-width="0.4"/>
+  <circle cx="7.5" cy="1.5" r="0.95" fill="currentColor" stroke="#fff" stroke-width="0.4"/>
 </svg>

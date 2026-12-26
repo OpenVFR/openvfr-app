@@ -46,39 +46,47 @@ export const WAYPOINT_COLORS = {
 } as const
 
 // ── Obstacles ────────────────────────────────────────────────────────────────
+/** No red or amber among the map symbols' own colours: there it means "near your altitude" (hazardRed / hazardAmber). */
 export const OBSTACLE_COLORS = {
   windTurbine: '#b36500',
-  tower:       '#a80000',
-  chimney:     '#5c1f1f',
+  tower:       '#1f2937',
+  /** The 3D view's masts: a thin dark pole is lost against a forest. */
+  tower3d:     '#a80000',
+  chimney:     '#1f2937',
   building:    '#6b7280',
   waterTower:  '#00695c',
   default:     '#555555',
   halo:        '#ffffff',
-  /** Shade where the obstacles of a group stand (pointSymbolStyle). */
-  area:        '#b36500',
   /** Text of the altitude labels: one dark colour, the kinds' own (orange, grey) are too pale to read in sunlight. */
   label:       '#4a2800',
-  /** In flight, behind an obstacle near the own altitude: its top above or just below, and a little farther below. */
-  hazardRed:   '#dc2626',
-  hazardAmber: '#f59e0b',
+  /** In flight, the symbol of an obstacle near the own altitude: its top above or just below, and a little farther below. Each with
+   *  an edge that sets it off from the map and from the normal symbols. The turbine stays white and takes the colour as its edge.
+   *  The amber is an orange: the map's towns are yellow. */
+  hazardRed:   '#e00000',
+  hazardRedEdge: '#ffffff',
+  hazardAmber: '#ff9100',
+  hazardAmberEdge: '#1c1200',
   /** Circle fill used on native (no icon support) */
   circleFill:  '#aaaaaa',
   circleStroke: 'rgba(0,0,0,0.5)',
 } as const
 
+/** Behind a map symbol on a card: most symbols are dark, and so are the cards. */
+export const SYMBOL_PLATE_COLOR = '#e8ecf1'
+
 /** Count badge of a group of obstacles or landmarks, on the map and on the Virtual Radar. */
 export const GROUP_BADGE_COLORS = { fill: '#1f2937', stroke: '#ffffff', text: '#ffffff' } as const
 
-/** Obstacle colour per data `kind`; any other kind is OBSTACLE_COLORS.default. */
+/** Obstacle colour in the 3D view per data `kind`; any other kind is OBSTACLE_COLORS.default. */
 export const OBSTACLE_KIND_COLORS: Readonly<Record<string, string>> = {
   wind_turbine: OBSTACLE_COLORS.windTurbine,
-  tower:        OBSTACLE_COLORS.tower,
+  tower:        OBSTACLE_COLORS.tower3d,
   chimney:      OBSTACLE_COLORS.chimney,
   building:     OBSTACLE_COLORS.building,
   water_tower:  OBSTACLE_COLORS.waterTower,
 }
 
-/** Colour of an obstacle by its data `kind`. */
+/** Colour of an obstacle in the 3D view by its data `kind`. */
 export function obstacleColor(kind: string): string {
   return OBSTACLE_KIND_COLORS[kind] ?? OBSTACLE_COLORS.default
 }
@@ -87,10 +95,10 @@ export function obstacleColor(kind: string): string {
 /** Landmark colour per data `kind` (pictures, dots, names). Native's PNGs are tinted by apps/native/scripts/gen-poi-icons.mjs: regenerate on change. */
 export const LANDMARK_COLORS = {
   church:      '#455a64',   // slate
-  mast:        '#e65100',   // orange
+  mast:        '#37474f',   // dark slate (not orange: see OBSTACLE_COLORS)
   windmill:    '#5d4037',   // brown
   water_tower: '#00695c',   // teal
-  chimney:     '#bf360c',   // rust
+  chimney:     '#37474f',   // dark slate
   lighthouse:  '#283593',   // indigo
   floodlight:  '#64748b',   // grey: a mast with mast_type lighting, see landmarkKind
 } as const

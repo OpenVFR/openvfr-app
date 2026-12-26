@@ -24,9 +24,11 @@ describe('symbols and badges', () => {
     expect(at(`${kind}-badge`)).toBeLessThan(at(`${kind}-badge-count`))
   })
 
-  it('the shade of the obstacles not drawn lies under everything of the obstacles, and is switched with them', () => {
-    expect(at('obstacles-area')).toBeGreaterThan(-1)
-    expect(at('obstacles-area')).toBeLessThan(at('obstacles-label'))
+  it('the warning symbol covers the normal one, below the badge, and is switched with the obstacles', () => {
+    expect(style.layers[at('obstacles-hazard')]!.type).toBe('symbol')   // never a disc or ring: that reads as a NOTAM
+    expect((style.layers[at('obstacles-hazard')] as { layout: Record<string, unknown> }).layout['icon-ignore-placement']).toBe(true)   // else it pushes its altitude label away
+    expect(at('obstacles-circle')).toBeLessThan(at('obstacles-hazard'))
+    expect(at('obstacles-hazard')).toBeLessThan(at('obstacles-badge'))
     const ids = LAYER_GROUPS.find((g) => g.id === 'obstacles')!.layerIds
     for (const l of style.layers.filter((l) => l.id.startsWith('obstacles-'))) expect(ids).toContain(l.id)
   })

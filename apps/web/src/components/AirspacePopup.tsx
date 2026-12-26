@@ -15,6 +15,8 @@ import { useNotamPrefs } from '../hooks/useNotamPrefs'
 import NotamViewControls from './NotamViewControls'
 import NotamBody from './NotamBody'
 import { IconX } from '@tabler/icons-react'
+import { SYMBOL_PLATE_COLOR } from '@open-vfr/shared/featureColors'
+import { loadColoredSvgMarkup } from '../utils/svgIconLoader'
 import RouteActionButton, { type RouteActionProps } from './RouteActionButton'
 import { obstacleFigureRows, type ObstacleFigures } from '@open-vfr/shared/obstaclePopup'
 import { useHoldingRows } from './FeaturePopup'
@@ -371,6 +373,18 @@ const VALIDITY_CLASS = {
 
 const NO_NOTAM_HITS: RegionalNotamHit[] = []
 
+/** The map's picture itself (a mask in one colour would make a blob of the white turbine), on a light plate: most symbols are dark. */
+function SubjectSymbol({ url, color }: { url: string; color: string }) {
+  const [markup, setMarkup] = useState('')
+  useEffect(() => {
+    let live = true
+    setMarkup('')
+    loadColoredSvgMarkup(url, color).then((m) => { if (live) setMarkup(m) }).catch(() => { /* offline: an empty plate */ })
+    return () => { live = false }
+  }, [url, color])
+  return <span className={css.subjectSymbol} style={{ background: SYMBOL_PLATE_COLOR }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: markup }} />
+}
+
 export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS, subject = null, at, focusKey, routeAction, onClose }: Props) {
   const [units] = useUnits()
   const holdRows = useHoldingRows(subject?.holding)
@@ -470,11 +484,7 @@ export default function AirspacePopup({ features, regionalNotams = NO_NOTAM_HITS
       <div className={css.header}>
         {/* A tapped obstacle / landmark is the header: its symbol and name, the airspace around it below. */}
         {subject?.symbol && (
-          <span
-            className={css.subjectSymbol}
-            style={{ backgroundColor: subject.symbol.color, WebkitMaskImage: `url(${subject.symbol.url})`, maskImage: `url(${subject.symbol.url})` }}
-            aria-hidden="true"
-          />
+          <SubjectSymbol {...subject.symbol} />
         )}
         {subject ? (
           <div className={css.titleBlock}>

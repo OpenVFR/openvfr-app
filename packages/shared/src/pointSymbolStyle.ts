@@ -1,6 +1,7 @@
 /**
- * Obstacles and landmarks on the 2D map: one real symbol per crowd, with a count badge, as aeronautical charts do (in
- * dense areas only the highest obstacle is drawn, with a group symbol). A lone church or mast is always its own symbol.
+ * Obstacles and landmarks on the 2D map: one real symbol per crowd OF THE SAME KIND, with a count badge, as aeronautical
+ * charts do (in dense areas only the highest obstacle is drawn, with a group symbol). A mast never disappears in a wind
+ * turbine, a church never in a mast, and a lone one is always its own symbol.
  *
  * Who stands for a crowd comes with the data, so nothing is grouped on the device, a group stays put while the map moves,
  * and it works offline. The properties of a grouped file, per whole zoom level z from 8 to 15 (also in docs/architecture.md):
@@ -9,14 +10,14 @@
  *         and every symbol is drawn.
  *   t<z>  obstacles only: the highest top of the group (ft AMSL), when another member reaches higher than the drawn one.
  *   e<z>  1 when that top rests on an estimated height.
- * Obstacles are represented by the tallest one, never farther than 2 NM from it; ones known to be lower than
- * OBSTACLE_MIN_HEIGHT_M join no group at the zooms where they do not show. Landmarks are represented by what is known to be 60 m
- * or higher, else by the kind a pilot recognises best. Zoomed in all are drawn (n = 1): obstacles from zoom 12, landmarks from 14.
+ * Obstacles are represented by the tallest one of the kind, never farther than 2 NM from it; ones known to be lower than
+ * OBSTACLE_MIN_HEIGHT_M join no group at the zooms where they do not show. Landmarks are represented by the highest one known to
+ * be 60 m or higher, else by a named one. Zoomed in all are drawn (n = 1): obstacles from zoom 12, landmarks from 14.
  *
  * The features themselves are all still there: alerts, the profile and the MSA never look at these counts, and what needs
  * every feature in view (the 3D view) must read the source, not the rendered layer.
  */
-import { GROUP_BADGE_COLORS, OBSTACLE_COLORS } from './featureColors'
+import { GROUP_BADGE_COLORS } from './featureColors'
 import { FT_PER_M, obstacleHeightExpression, obstacleLabelExpression } from './obstacleHeights'
 import { OBSTRUCTION_MIN_SPEED_KTS, OBSTRUCTION_VERTICAL_BUFFER_FT } from './obstructionPoints'
 
@@ -52,25 +53,15 @@ export const OBSTACLE_SYMBOL_FILTER: unknown[] = ['all', OBSTACLE_SHOWN, GROUP_S
 /** Landmark symbols. Below LANDMARK_FULL_ZOOM only the distinctive ones, which the groups say: a file without groups has none there. */
 export const LANDMARK_SYMBOL_FILTER: unknown[] = ['all', ['any', ['>=', ['zoom'], LANDMARK_FULL_ZOOM], ['has', `n${LAST_ZOOM}`]], GROUP_SYMBOL_FILTER]
 
-/**
- * Soft shading under the obstacles that are NOT drawn themselves, at their true places: a symbol stands on the highest one,
- * and the ground where the others are must not look clear. Overlapping, they become the outline of the wind farm.
- */
-export const OBSTACLE_AREA_FILTER: unknown[] = ['all', OBSTACLE_SHOWN, ['has', `n${LAST_ZOOM}`], ['any', ...perZoom((z) => ['==', countAt(z), 0])]]
-export const OBSTACLE_AREA_PAINT: Record<string, unknown> = {
-  'circle-color': OBSTACLE_COLORS.area,
-  'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 7, 12, 11, 15, 14],
-  'circle-blur': 0.8,
-  // many overlap zoomed out: lighter there, so the map under a wind farm stays readable
-  'circle-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.12, 10, 0.2, 12, 0.3],
-}
-
 /** Those that stand for more than themselves. */
 export const GROUP_BADGE_FILTER: unknown[] = ['any', ...perZoom((z) => ['>', countAt(z), 1])]
 /** The number on the badge. */
 export const GROUP_COUNT_TEXT: unknown[] = [
   'step', ['zoom'], ['to-string', countAt(FIRST_ZOOM)], ...ZOOMS.slice(1).flatMap((z) => [z, ['to-string', countAt(z)]]),
 ]
+
+/** `symbol-sort-key` of the landmark symbols (the highest is drawn on top): where different kinds touch, the one easiest to recognise from the air. */
+export const LANDMARK_SORT_KEY: unknown[] = ['match', ['get', 'kind'], 'lighthouse', 6, 'water_tower', 5, 'windmill', 4, 'church', 3, 'chimney', 2, 1]
 
 /** The names of landmarks: only of the drawn ones. */
 export const LANDMARK_NAME_FILTER: unknown[] = ['all', ['!=', ['get', 'name'], ''], GROUP_SYMBOL_FILTER]
@@ -149,17 +140,15 @@ export function hazardFilter(level: HazardLevel | null): unknown[] {
     ...perZoom((z) => topAbove(z, near, level.groundFt, true)),
     ['all', ['>=', ['zoom'], LAST_ZOOM + 1], topAbove(null, near, level.groundFt, true)]]]
 }
-/** A disc behind the symbol: red or amber. */
-export function hazardPaint(level: HazardLevel | null): Record<string, unknown> {
+/** The warning pictures (HAZARD_IMAGES in hazardIcon.ts): `<this>-red` / `<this>-amber`. */
+const HAZARD_KIND_IMAGE: unknown[] = ['match', ['get', 'kind'],
+  'wind_turbine', 'obs-wind-turbine', 'tower', 'obs-tower', 'chimney', 'obs-chimney', 'building', 'obs-building', 'water_tower', 'obs-water-tower', 'obs-other']
+/** `icon-image` of the warning symbol, which lies over the normal one: the obstacle itself in red or amber. No disc or ring: that reads as a NOTAM. */
+export function hazardIconImage(level: HazardLevel | null): unknown[] {
   // one condition per `case`: see iosSafeExpression
-  const colour = (z: number | null) => ['case', topAbove(z, (level?.altFt ?? 0) - HAZARD_RED_FT, level?.groundFt ?? null, false), OBSTACLE_COLORS.hazardRed, OBSTACLE_COLORS.hazardAmber]
-  return {
-    'circle-color': ['step', ['zoom'], colour(FIRST_ZOOM), ...ZOOMS.slice(1).flatMap((z) => [z, colour(z)]), LAST_ZOOM + 1, colour(null)],
-    'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 10, 13, 13, 15, 16],
-    'circle-opacity': 0.75,
-    'circle-stroke-color': OBSTACLE_COLORS.halo,
-    'circle-stroke-width': 1,
-  }
+  const image = (z: number | null) => ['concat', HAZARD_KIND_IMAGE,
+    ['case', topAbove(z, (level?.altFt ?? 0) - HAZARD_RED_FT, level?.groundFt ?? null, false), '-red', '-amber']]
+  return ['step', ['zoom'], image(FIRST_ZOOM), ...ZOOMS.slice(1).flatMap((z) => [z, image(z)]), LAST_ZOOM + 1, image(null)]
 }
 
 const GROUND_STEP_FT = 200
@@ -187,7 +176,7 @@ export const GROUP_INFO_KEY = '_openvfrGroup'
 /** Card row of a symbol that stands for more than itself: the card is about one of them, and must say so. */
 export function groupRows(count: number | undefined, kind: 'obstacle' | 'landmark'): { label: string; value: string }[] {
   if (!count || count < 2) return []
-  return [{ label: 'Group', value: kind === 'obstacle' ? `tallest of ${count} obstacles here` : `${count} landmarks here, zoom in for all` }]
+  return [{ label: 'Group', value: kind === 'obstacle' ? `tallest of ${count} of this type here` : `${count} of this type here, zoom in for all` }]
 }
 
 /** The highest top (ft AMSL) in the drawn obstacle's group when another member reaches higher than it, else undefined. */

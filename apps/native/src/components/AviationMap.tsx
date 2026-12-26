@@ -99,7 +99,7 @@ import { cornersBounds } from '@open-vfr/shared/chartDocument'
 import { getChartUiState, useChartFitToken } from '../utils/charts'
 import { pointInRing } from '../utils/pointInPolygon'
 import { OBSTACLE_ICON_IMAGE } from '../utils/obstacleIconImage'
-import { badgeLayers, GROUP_BADGE_FILTER, groupCount, groupSplitZoom, groupTop, hazardFilter, hazardLevel, hazardPaint, type HazardLevel, GROUP_INFO_KEY, type GroupInfo, LANDMARK_NAME_FILTER, LANDMARK_SYMBOL_FILTER, OBSTACLE_AREA_FILTER, OBSTACLE_AREA_PAINT, OBSTACLE_LABEL_MINZOOM, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
+import { badgeLayers, GROUP_BADGE_FILTER, groupCount, groupSplitZoom, groupTop, hazardFilter, hazardIconImage, hazardLevel, type HazardLevel, GROUP_INFO_KEY, type GroupInfo, LANDMARK_NAME_FILTER, LANDMARK_SORT_KEY, LANDMARK_SYMBOL_FILTER, OBSTACLE_LABEL_MINZOOM, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel } from '@open-vfr/shared/pointSymbolStyle'
 import { DETAILS_MIN_ZOOM, DETAIL_TAP_EDGE_LAYERS, DETAIL_TAP_FILL_LAYERS, NSA_HATCH_IMAGE, buildDetailsMapData, staticColorLayers, layerFilter, focusWithCircuits, isDrawnClubPoint, LABEL_ANCHORS, landmarkLabelFilter, landmarkNamesTakenByPoints, replacedRunwayKeys, withoutRunways } from '@open-vfr/shared/aerodromeDetailsStyle'
 import { getCircuitFocus, setCircuitFocus, useCircuitFocus } from '../utils/circuitFocus'
 import { useRelevantAerodromes } from '../utils/relevantAerodrome'
@@ -679,6 +679,8 @@ const RUNWAY_SURFACES = [
 ]
 
 const BADGE = badgeLayers(8)
+/** Obstacle symbols, normal and warning: half of web's, these images are at pixelRatio 1. */
+const OBSTACLE_ICON_SIZE = ['interpolate', ['linear'], ['zoom'], 8, 0.28, 10.5, 0.34, 13, 0.4, 15, 0.5]
 
 const LANDMARK_LABEL_COLORS = [
   { k: 'mast',        f: ['==', ['get', 'kind'], 'mast'],        col: LANDMARK_COLORS.mast },
@@ -1746,6 +1748,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       layout: {
         visibility: showLandmarks ? 'visible' : 'none',
         'icon-image': LANDMARK_ICON_IMAGE,
+        'symbol-sort-key': LANDMARK_SORT_KEY,
         'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.25, 10, 0.3, 14, 0.4, 16, 0.5],   // half of web's: these images are at pixelRatio 1
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
@@ -1763,11 +1766,6 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   ] as unknown as LayerProps[], [showLandmarks, landmarkNamesTaken])
   const summitMapLayers = React.useMemo(() => summitLayers({ distance: metricHeights ? 'km' : 'nm' }, !!showSummits) as unknown as LayerProps[], [showSummits, metricHeights])
   const obstacleLayers = React.useMemo((): LayerProps[] => [
-    // Where the obstacles are that a group's symbol stands for (see pointSymbolStyle).
-    {
-      id: 'obstacles-area', type: 'circle', minzoom: 8, filter: OBSTACLE_AREA_FILTER,
-      layout: { visibility: showObstacles ? 'visible' : 'none' }, paint: OBSTACLE_AREA_PAINT,
-    },
     {
       id: 'obstacles-label', type: 'symbol', minzoom: OBSTACLE_LABEL_MINZOOM, filter: OBSTACLE_SYMBOL_FILTER,
       layout: {
@@ -1783,20 +1781,26 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       },
       paint: { 'text-color': theme.textMuted, 'text-halo-color': theme.surfaceBase, 'text-halo-width': 1 },
     },
-    // In flight: red / amber behind the obstacles near the own altitude.
-    {
-      id: 'obstacles-hazard', type: 'circle', minzoom: 8, filter: hazardFilter(hazard),
-      layout: { visibility: showObstacles ? 'visible' : 'none' }, paint: hazardPaint(hazard),
-    },
     {
       id: 'obstacles-circle', type: 'symbol', minzoom: 8,
       filter: OBSTACLE_SYMBOL_FILTER,
       layout: {
         visibility: showObstacles ? 'visible' : 'none',
         'icon-image': OBSTACLE_ICON_IMAGE,
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.28, 10.5, 0.34, 13, 0.4, 15, 0.5],   // half of web's: these images are at pixelRatio 1
+        'icon-size': OBSTACLE_ICON_SIZE,
         'icon-allow-overlap': true,
         'icon-ignore-placement': false,   // labels keep clear of obstacles; landmarks give way to place names
+      },
+    },
+    // In flight: the obstacles near the own altitude in red / amber, over their normal symbols.
+    {
+      id: 'obstacles-hazard', type: 'symbol', minzoom: 8, filter: hazardFilter(hazard),
+      layout: {
+        visibility: showObstacles ? 'visible' : 'none',
+        'icon-image': hazardIconImage(hazard),
+        'icon-size': OBSTACLE_ICON_SIZE,
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,   // the normal symbol below keeps the room: this larger one would push the altitude label away
       },
     },
     // How many a symbol stands for (see pointSymbolStyle).
@@ -4750,6 +4754,19 @@ export const AviationMap = React.memo(function AviationMap({
           'obs-chimney':      require('../../assets/poi_icons/obs-chimney.png'),
           'obs-building':     require('../../assets/poi_icons/obs-building.png'),
           'obs-other':        require('../../assets/poi_icons/obs-other.png'),
+          // in the warning colours (hazardIconImage)
+          'obs-wind-turbine-red': require('../../assets/poi_icons/obs-wind-turbine-red.png'),
+          'obs-wind-turbine-amber': require('../../assets/poi_icons/obs-wind-turbine-amber.png'),
+          'obs-tower-red': require('../../assets/poi_icons/obs-tower-red.png'),
+          'obs-tower-amber': require('../../assets/poi_icons/obs-tower-amber.png'),
+          'obs-chimney-red': require('../../assets/poi_icons/obs-chimney-red.png'),
+          'obs-chimney-amber': require('../../assets/poi_icons/obs-chimney-amber.png'),
+          'obs-building-red': require('../../assets/poi_icons/obs-building-red.png'),
+          'obs-building-amber': require('../../assets/poi_icons/obs-building-amber.png'),
+          'obs-water-tower-red': require('../../assets/poi_icons/obs-water-tower-red.png'),
+          'obs-water-tower-amber': require('../../assets/poi_icons/obs-water-tower-amber.png'),
+          'obs-other-red': require('../../assets/poi_icons/obs-other-red.png'),
+          'obs-other-amber': require('../../assets/poi_icons/obs-other-amber.png'),
           'lmk-church':       require('../../assets/poi_icons/lmk-church.png'),
           'lmk-mast':         require('../../assets/poi_icons/lmk-mast.png'),
           'lmk-windmill':     require('../../assets/poi_icons/lmk-windmill.png'),

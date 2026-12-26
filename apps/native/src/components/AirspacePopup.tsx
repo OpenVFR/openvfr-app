@@ -5,6 +5,7 @@
  * Tap any row to expand for detail.
  */
 
+import { SYMBOL_PLATE_COLOR } from '@open-vfr/shared/featureColors'
 import { sortFrequencies, type AirspaceFrequency } from '@open-vfr/shared/radioFrequencies'
 import React, { useEffect, useState } from 'react'
 import { formatCallsign } from '@open-vfr/shared/callsignFormat'
@@ -466,7 +467,7 @@ export function AirspacePopup({ features, regionalNotams = [], subject = null, a
               ? <PlaceSymbol size={scaledTheme.scale(32)} style={{ marginRight: scaledTheme.space3 }} />
               : typeof subject.icon === 'string'
                 ? <Text style={styles.subjectIcon}>{subject.icon}</Text>
-                : <Image source={subject.icon} style={styles.subjectIconImg} resizeMode="contain" />
+                : <View style={styles.subjectPlate}><Image source={subject.icon} style={styles.subjectIconImg} resizeMode="contain" /></View>
           )}
           <View style={{ flex: 1 }}>
             <Text style={styles.countTxt} numberOfLines={2}>
@@ -697,7 +698,9 @@ function makeStyles(theme: ScaledTheme) {
   groundTxt: { color: theme.textPrimary, fontSize: theme.textSm, fontWeight: '600' },
   airspaceHere: { color: theme.textSecondary, fontSize: theme.textXs + 1, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', paddingHorizontal: theme.space4, paddingTop: theme.space3, paddingBottom: theme.space1 },
   subjectIcon:  { fontSize: theme.scale(22), marginRight: theme.space3 },
-  subjectIconImg: { width: theme.scale(32), height: theme.scale(32), marginRight: theme.space3 },
+  // a light plate: most symbols are dark, the card too
+  subjectPlate: { marginRight: theme.space3, padding: theme.scale(3), borderRadius: theme.scale(6), backgroundColor: SYMBOL_PLATE_COLOR },
+  subjectIconImg: { width: theme.scale(28), height: theme.scale(28) },
   subjectTitle: { color: theme.textPrimary, fontSize: theme.textLg, fontWeight: '700' },
   subjectSub:   { color: theme.textSecondary, fontSize: theme.textSm, marginTop: theme.scale(2), textTransform: 'capitalize' },
   subjectRow:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: theme.scale(3) },

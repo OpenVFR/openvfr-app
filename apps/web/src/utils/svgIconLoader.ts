@@ -27,6 +27,7 @@ export async function registerColoredSvgIcon(
   svgUrl: string,
   color: string,
   sizePx: number,
+  recolour: (svg: string) => string = (svg) => svg.replace(/(<svg\b)/, `$1 fill="${color}" color="${color}"`),
 ): Promise<void> {
   if (map.hasImage(id) || inFlight.has(id)) return
   inFlight.add(id)
@@ -34,9 +35,7 @@ export async function registerColoredSvgIcon(
   try {
     const res = await fetch(svgUrl)
     if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${svgUrl}`)
-    let svgText = await res.text()
-
-    svgText = svgText.replace(/(<svg\b)/, `$1 fill="${color}" color="${color}"`)
+    const svgText = recolour(await res.text())
 
     const blob    = new Blob([svgText], { type: 'image/svg+xml' })
     const blobUrl = URL.createObjectURL(blob)

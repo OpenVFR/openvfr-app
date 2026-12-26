@@ -185,7 +185,7 @@ import type { FlyingMode, MapOrientation, GpsPosition } from '../utils/gpsTypes'
 import { TILES_BASE_URL } from '../utils/env'
 import { crashedWith, crashNotice, tileCacheZoomLevels, watchHeavy, type HeavyFeature } from '../utils/memoryGuard'
 import { waitForTileManifest, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
-import { groupCount, groupSplitZoom, groupTop, hazardFilter, hazardLevel, hazardPaint, obstacleMapLabel, type HazardLevel } from '@open-vfr/shared/pointSymbolStyle'
+import { groupCount, groupSplitZoom, groupTop, hazardFilter, hazardIconImage, hazardLevel, obstacleMapLabel, type HazardLevel } from '@open-vfr/shared/pointSymbolStyle'
 import { parseMapLink, hasMapLink, stripMapLinkParams } from '@open-vfr/shared/deepLink'
 import css from './MapView.module.css'
 import MapInfoBar from './MapInfoBar'
@@ -1481,7 +1481,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     }
   }, [terrainColoring, mapReady, flyingMode, gpsPosition?.altFt, satelliteShown])
 
-  // Obstacles near the own altitude: red / amber behind the symbol (in steps, see hazardLevel).
+  // Obstacles near the own altitude: their symbol in red / amber (in steps, see hazardLevel).
   const hazardRef = useRef<HazardLevel | null>(null)
   hazardRef.current = hazardLevel(hazardRef.current, alertPosition, alertPosition?.terrainFt)
   const hazard = hazardRef.current
@@ -1491,7 +1491,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     // A country's layers added later are copies of these, with the filter and colours of that moment.
     for (const id of idsWithClones(map, 'obstacles-hazard')) {
       map.setFilter(id, hazardFilter(hazard) as maplibregl.FilterSpecification)
-      map.setPaintProperty(id, 'circle-color', hazardPaint(hazard)['circle-color'] as ExpressionSpecification)
+      map.setLayoutProperty(id, 'icon-image', hazardIconImage(hazard) as ExpressionSpecification)
     }
   }, [hazard, mapReady])
 

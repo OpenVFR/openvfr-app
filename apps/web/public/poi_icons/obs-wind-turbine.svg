@@ -1,15 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 15 15">
-  <!-- White turbine on a dark halo (matches the Virtual Radar symbol). Explicit paint: the recolour step
-       (fill on the root) does not touch it. Halo first, then the white shapes. The rotor is turned 20 deg so
-       it does not read as an arrow; every halo edge stays inside the 15x15 box. -->
-  <g fill="none" stroke="#0b1522" stroke-opacity="0.85" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7.5 6.3V13" stroke-width="2.6"/>
-    <path d="M7.5 6.3L6.06 2.35M7.5 6.3L11.64 7.03M7.5 6.3L4.8 9.52" stroke-width="3.2"/>
+  <!-- White turbine with a thin dark outline: a tall slim tower and tapered blades, like the Virtual Radar symbol. Explicit
+       paint: the recolour step (fill on the root) does not touch it, and hazardIconSvg knows it by its #0b1522. The rotor is
+       turned 20 deg: with a blade straight up it reads as an arrow. To the left: the count badge sits at the upper right. -->
+  <g fill="#0b1522" stroke="#0b1522" stroke-width="1.2" stroke-linejoin="round">
+    <path d="M6.88 5.73L6.42 4.64L5.78 1.12L6.01 1.04L8.21 3.99L8.12 5.27ZM7.62 4.85L8.78 4.99L12.15 6.20L12.11 6.43L8.45 6.86L7.38 6.15ZM8.01 5.93L7.30 6.86L4.57 9.18L4.39 9.02L5.84 5.64L6.99 5.07ZM7.08 5.5L7.92 5.5L8.22 14.2L6.78 14.2Z"/>
+    <circle cx="7.5" cy="5.5" r="0.8"/>
   </g>
-  <circle cx="7.5" cy="6.3" r="2.3" fill="#0b1522" fill-opacity="0.85"/>
-  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7.5 6.3V13" stroke-width="1.1"/>
-    <path d="M7.5 6.3L6.06 2.35M7.5 6.3L11.64 7.03M7.5 6.3L4.8 9.52" stroke-width="1.5"/>
+  <g fill="#fff">
+    <path d="M6.88 5.73L6.42 4.64L5.78 1.12L6.01 1.04L8.21 3.99L8.12 5.27ZM7.62 4.85L8.78 4.99L12.15 6.20L12.11 6.43L8.45 6.86L7.38 6.15ZM8.01 5.93L7.30 6.86L4.57 9.18L4.39 9.02L5.84 5.64L6.99 5.07ZM7.08 5.5L7.92 5.5L8.22 14.2L6.78 14.2Z"/>
+    <circle cx="7.5" cy="5.5" r="0.85"/>
   </g>
-  <circle cx="7.5" cy="6.3" r="1.5" fill="#fff"/>
 </svg>

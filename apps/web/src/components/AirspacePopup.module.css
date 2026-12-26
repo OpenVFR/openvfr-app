@@ -331,7 +331,8 @@
 .subjectValue { font-size: 14px; font-weight: 800; letter-spacing: 0.01em; color: var(--text-primary); font-variant-numeric: tabular-nums; } /* same as .altBadge */
 .subjectSource { font-size: 10px; color: var(--text-muted); margin-top: 4px; }
 .subjectRelWarn { font-size: 11px; font-weight: 700; color: #f59f00; margin-top: 2px; }
-.subjectSymbol { flex: none; align-self: center; width: 22px; height: 22px; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-position: center; mask-position: center; }
+.subjectSymbol { flex: none; align-self: center; box-sizing: border-box; width: 32px; height: 32px; margin-right: 12px; padding: 3px; border-radius: 6px; }
+.subjectSymbol svg { display: block; width: 100%; height: 100%; }
 .pushRight { margin-left: auto; }
 .titleSubject { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--text-primary); }
 .pushRight ~ .chevron { margin-left: 0; }
@@ -342,7 +343,6 @@
 .titleBlock .titleSubject { font-size: 20px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.1; }
 .subTitle { font-size: 12px; color: var(--text-secondary); line-height: 1.2; }
 .header:has(.titleBlock) { align-items: center; }
-.subjectSymbol { width: 28px; height: 28px; margin-right: 12px; }
 
 .freqNote {
   color: var(--text-muted, #888);

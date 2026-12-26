@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 15 15">
-  <!-- Lattice mast: two legs, zig-zag bracing, guy wires, red beacon on top. -->
+  <!-- Lattice mast: two legs, zig-zag bracing, guy wires, beacon on top. -->
   <g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
     <path d="M6.6 2.2L5.6 14.6M8.4 2.2L9.4 14.6" stroke-width="1.1"/>
     <path d="M6.5 3.5L8.5 6 6.3 8.5 8.7 11 5.8 13.6" stroke-width="0.8"/>
     <path d="M7.5 6L1.2 14.6M7.5 6L13.8 14.6" stroke-width="0.6" opacity="0.6"/>
     <path d="M4.2 14.7h6.6" stroke-width="1.1"/>
   </g>
-  <circle cx="7.5" cy="1.4" r="0.95" fill="#ef4444" stroke="#fff" stroke-width="0.4"/>
+  <circle cx="7.5" cy="1.4" r="0.95" fill="currentColor" stroke="#fff" stroke-width="0.4"/>
 </svg>
