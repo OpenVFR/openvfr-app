@@ -62,7 +62,7 @@ Legend: **Yes** = available, **Partial** = available with differences
 | "What's here" popup on a map point | Yes | No | Native shows its own popover with Save / Direct / Route actions. |
 | Weather and winds along the route | Yes | Yes | |
 | Vertical profile (terrain, airspace, cloud) | Yes | Yes | Web: Virtual Radar, resizable. Native: vertical profile. |
-| 3D view (terrain, airspace volumes, route preview, in-flight follow) | Yes | No | Web only for now. |
+| 3D view (terrain, airspace volumes, route preview, in-flight follow) | Yes | No | Beta. Web only for now. |
 | Export route as GPX, import GPX | Yes | Yes | Web downloads a file; native opens the share sheet. |
 | Reverse route | Yes | Yes | |
 
@@ -96,8 +96,8 @@ Legend: **Yes** = available, **Partial** = available with differences
 | Flight logs: list, review on profile, GPX export and import | Yes | Yes | |
 | Flight logs sync between devices | Yes | Yes | |
 | Instrument readouts and gauges bar | No | Yes | Native only. |
-| Attitude indicator (experimental, supplementary; from the device's motion sensors or the simulator) | No | Yes | Native only, opt-in. |
-| GPS turn indicator (for a device on a knee or lap, or without a gyroscope) | No | Yes | Native only, opt-in. |
+| Attitude indicator (beta: experimental, supplementary; from the device's motion sensors or the simulator) | No | Yes | Native only, opt-in. |
+| GPS turn indicator (beta, supplementary; for a device on a knee or lap, or without a gyroscope) | No | Yes | Native only, opt-in. |
 | Internal barometer (phone pressure sensor) | No | Yes | Used for altitude on devices that have one. |
 | External vario (BlueFly) and phone vario | No | Yes | |
 | QNH from nearby stations, field QNH, baro prompt | No | Yes | Altitude reference handling is native only. |

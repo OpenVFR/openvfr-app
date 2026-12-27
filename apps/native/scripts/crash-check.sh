@@ -5,7 +5,8 @@
 #
 # The APK must be built with EXPO_PUBLIC_CRASH_CHECK=1 (src/utils/crashCheck.ts): "it did not crash" says nothing while a login or
 # "update required" screen is in front, so the app itself reports that the map style loaded and the app stayed up after it.
-# It then goes to dense places at zooms on both sides of the layers' limits, and starts once more with the data already there.
+# It then goes to dense places at zooms on both sides of the layers' limits, opens a very long route, and starts once more with the data
+# and that route already there (a stored route that crashes the app does so at every start).
 # Used by .github/workflows/crash-check.yml. ANDROID_SERIAL picks the device.
 set -euo pipefail
 
@@ -61,6 +62,24 @@ start() {   # $1 = which start
   fail "the map did not load within ${healthy_timeout} s at the $1 start"
 }
 
+# The chart of the long route is there (the app says so), and the app is still up after it was drawn with its terrain and symbols.
+profile() {   # $1 = when
+  local i line
+  for i in $(seq 60); do
+    check "with a long route $1" "$running"
+    line="$(app_log | grep -F 'profile shown' | tail -n 1 || true)"
+    if [ -n "$line" ]; then
+      sleep "$((settle * 2))"
+      check "with a long route $1" "$running"
+      adb exec-out screencap -p > "$out/route-${1// /-}.png" || true
+      echo "long route $1: ${line#*profile shown: }"
+      return
+    fi
+    sleep 1
+  done
+  fail "the profile of the long route did not show within 60 s $1"
+}
+
 for i in $(seq 60); do
   # not `| grep -q`: it stops reading at the first match, and with pipefail the cut-off adb then counts as a failure
   net="$(adb shell dumpsys connectivity | grep -c 'Capabilities:.*INTERNET.*VALIDATED' || true)"
@@ -83,6 +102,9 @@ for place in "${places[@]}"; do
   adb exec-out screencap -p > "$out/$(printf %02d "$n")-z$zoom.png" || true
   check "at $lat,$lng zoom $zoom" "$running"
 done
+must "open the long route" adb shell "am start -a android.intent.action.VIEW -d 'openvfr://map?crash-check=route' $pkg"
+profile "after opening it"
 start second
+profile "at the second start"
 summary "### Crash check passed"
-summary "Two starts with the map loaded, and ${#places[@]} places in between, without a crash."
+summary "Two starts with the map loaded, and ${#places[@]} places in between, and a very long route, without a crash."

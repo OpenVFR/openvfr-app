@@ -11,7 +11,7 @@ at its planned altitudes, and other traffic at its reported altitude. It
 helps you see whether an airspace is above you or in your way, where a
 floor steps down, and how high a leg passes over a ridge.
 
-The 3D view is in the web app (the mobile app does not have it yet).
+The 3D view is in beta, in the web app only (the mobile app does not have it yet).
 Select **3D** in the map buttons at the top right. Select **2D** in the
 bar at the bottom, or the 3D button again, to go back to the flat map.
 

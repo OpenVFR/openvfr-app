@@ -63,6 +63,7 @@ import { airacNoticeText } from '@open-vfr/shared/deviceAviationData'
 import { OfflineStatusBanner } from '../components/OfflineStatusBanner'
 import { scopeSets, countriesNearView, retainRecentCountries, capMapCountries, approxViewBounds } from '@open-vfr/shared/countryScope'
 import { setFlightActive } from '../utils/flightActive'
+import { CRASH_CHECK_ROUTE, isCrashCheckRouteLink } from '../utils/crashCheck'
 import { nextPlaceName } from '../utils/places'
 import type { NotamItem } from '@open-vfr/shared/fetchNotam'
 import { makeCirclePolygon } from '@open-vfr/shared/geoCircle'
@@ -1621,6 +1622,7 @@ function MapScreenForCountry() {
     let unmounted = false
     const handle = (url: string | null | undefined) => {
       if (!url || flyingRef.current) return
+      if (isCrashCheckRouteLink(url)) { setWaypoints(CRASH_CHECK_ROUTE, []); return }
       const q = url.indexOf('?')
       const link = parseMapLink(q >= 0 ? url.slice(q) : '')
       if (!hasMapLink(link)) return

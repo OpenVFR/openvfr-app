@@ -4,7 +4,8 @@
 on `release` (and on demand), POSTs the `DOCS_DEPLOY_HOOK_URL` secret (a deploy
 hook of the website build that renders the user guide from `release`). `promote.yml`
 starts it after fast-forwarding `release`, since pushes made with the workflow
-token do not trigger other workflows. No-op when the secret is unset.
+token do not trigger other workflows. When the secret is unset it fails in this
+repo (the guide on the website stays old) and does nothing in forks.
 
 `build-android.yml` / `build-ios.yml` — build `apps/native` with
 `eas build --local`, uploading the `.apk`/`.aab`/`.ipa` as a GitHub Actions
@@ -154,8 +155,8 @@ fallback for local builds. Checkouts need the tags and full history
 ## Crash check (`crash-check.yml`)
 
 Builds the Android app with `EXPO_PUBLIC_CRASH_CHECK=1` (opens the map without signing in, `apps/native/src/utils/crashCheck.ts`) and starts it
-on an emulator with `apps/native/scripts/crash-check.sh`: the map must load, survive a tour of places and zooms, and load again at a
-second start. Called by `publish-update.yml` before an update goes out; run it by hand for any branch. It takes about 15 minutes with
+on an emulator with `apps/native/scripts/crash-check.sh`: the map must load, survive a tour of places and zooms and a route of about
+1,200 NM (its profile chart was once too large a bitmap for Android), and load again at a second start with that route stored. Called by `publish-update.yml` before an update goes out; run it by hand for any branch. It takes about 15 minutes with
 warm caches. Screenshots and the crash log are in the `crash-check` artifact. It sees crashes on Android only, not a map that looks wrong
 and not iOS. On your own machine: build with the variable set (`npx expo prebuild`, `./gradlew :app:assembleRelease`) and run the script.
 

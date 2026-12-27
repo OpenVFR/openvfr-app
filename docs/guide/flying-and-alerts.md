@@ -171,7 +171,7 @@ What each way of flying shows:
 
 ### Flight instrument: turn indicator and attitude indicator (native)
 
-An optional instrument over the map in flying mode, in the bottom left corner
+An optional instrument (beta) over the map in flying mode, in the bottom left corner
 unless you [move it](#moving-the-instrument):
 
 - the **GPS turn indicator** (the default): how fast your track turns, from

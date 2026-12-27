@@ -3,7 +3,8 @@ name: Publish user guide
 # The user guide (docs/guide) is rendered by the project website build, which
 # pulls this folder in. This workflow asks that build to run again when the
 # guide (or the licence notices) change on `release`, the branch the website
-# shows (staging `main` is ahead of what is published). Skipped when no hook URL is configured (forks, self-hosters).
+# shows (staging `main` is ahead of what is published). Without the hook URL it fails in
+# the project's own repo (a skipped run looked like a published guide) and does nothing in forks.
 
 on:
   push:
@@ -21,8 +22,13 @@ jobs:
       - name: Call deploy hook
         env:
           DOCS_DEPLOY_HOOK_URL: ${{ secrets.DOCS_DEPLOY_HOOK_URL }}
+          OWN_REPO: ${{ github.repository == 'OpenVFR/openvfr-app' }}
         run: |
           if [ -z "$DOCS_DEPLOY_HOOK_URL" ]; then
+            if [ "$OWN_REPO" = true ]; then
+              echo "::error::The secret DOCS_DEPLOY_HOOK_URL is not set: the website still shows the old user guide. Create a deploy hook for the website build, save its URL as this secret and run this workflow again."
+              exit 1
+            fi
             echo "DOCS_DEPLOY_HOOK_URL not set; skipping."
             exit 0
           fi

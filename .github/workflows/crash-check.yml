@@ -1,7 +1,7 @@
 name: Crash check
 
 # Builds the Android app and starts it on an emulator (apps/native/scripts/crash-check.sh): the map must load and stay up, at several
-# places and zooms and over a second start. CI's other checks never start the app, and a wrong value in a map layer crashes it in
+# places and zooms, with a very long route, and over a second start. CI's other checks never start the app, and a wrong value in a map layer crashes it in
 # native code at every start (2026-12-26: `icon-padding: 0`, fine on the web map).
 #
 #  - publish-update.yml calls it before an app update goes out: no staging or production update when it fails.

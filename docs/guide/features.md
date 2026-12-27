@@ -14,7 +14,7 @@ see [Web app and native app](./platforms.md).
 - Aerodromes, runways, navaids, reporting points, VFR waypoints, obstacles, landmarks, summits and mountain passes, your places.
 - Terrain: land use, hillshade, contour lines in feet, terrain colour, ground height where you tap.
 - Wind arrows. Air traffic. [Air traffic](./air-traffic.md)
-- 3D view (web): terrain, airspace volumes, your route at its levels, obstacles, buildings, peaks and traffic; route preview and an in-flight follow camera. [3D view](./3d-view.md)
+- 3D view (web, beta): terrain, airspace volumes, your route at its levels, obstacles, buildings, peaks and traffic; route preview and an in-flight follow camera. [3D view](./3d-view.md)
 - Search by name, coordinate or bearing and distance, and open links that point at an aerodrome or position.
 - Ruler, compass and orientation, map info bar and credits.
 - What's here (web) and the tap popover (native).
@@ -47,6 +47,7 @@ see [Web app and native app](./platforms.md).
 - Auto start and stop.
 - Direct to and drop point.
 - Notepad for clearances and ATIS (native). [Flying mode and alerts](./flying-and-alerts.md#notepad-native)
+- Turn indicator from GPS, or an experimental attitude indicator (native, beta): supplementary only, not for flight in cloud. [Flying mode and alerts](./flying-and-alerts.md#flight-instrument-turn-indicator-and-attitude-indicator-native)
 - Pilot log: live ETA, frequencies. [Flying mode and alerts](./flying-and-alerts.md)
 - Alert stack: airspace, obstacles, aerodromes, NOTAMs.
 - Vertical profile with your aircraft. [Virtual Radar](./virtual-radar.md)
