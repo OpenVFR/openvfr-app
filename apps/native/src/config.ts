@@ -5,7 +5,7 @@
  * The aviation data is served by the web Vite dev server (port 5173).
  */
 import { layers, LIGHT } from '@protomaps/basemaps'
-import { basemapSlotLayers, terrainSlotLayers } from '@open-vfr/shared/basemapStack'
+import { basemapSlotLayers, terrainSlotLayers, basemapStack, stackSlotId } from '@open-vfr/shared/basemapStack'
 import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec'
 
 import { Platform } from 'react-native'
@@ -261,6 +261,12 @@ export function createProtomapsStyle(
   archiveUrl: (fileName: string) => string = tileFileUrl,
 ): StyleSpecification {
   const attribution = BASEMAP_ATTRIBUTION
+  const overview = (layers('protomaps-overview', LIGHT, { lang: 'en' }) as StyleSpecification['layers']).map(
+    (l) => (['background', 'earth', 'water'].includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
+  )
+  const slots = basemapSlotLayers() as unknown as StyleSpecification['layers']
+  const firstLabel = basemapStack('xx').find((l) => l.type === 'symbol')!
+  const labelsAt = slots.findIndex((l) => l.id === stackSlotId(firstLabel.id))
   return {
     version: 8,
     // jsDelivr mirror, not raw protomaps.github.io (DNS failures seen live on device; see git history). Same as web.
@@ -272,10 +278,12 @@ export function createProtomapsStyle(
       } as StyleSpecification['sources'][string],
     },
     layers: [
-      ...(layers('protomaps-overview', LIGHT, { lang: 'en' }) as StyleSpecification['layers']).map(
-        (l) => (['background', 'earth', 'water'].includes(l.id) ? { ...l, id: `ov-${l.id}` } : { ...l, id: `ov-${l.id}`, maxzoom: 7 }),
-      ),
-      ...(basemapSlotLayers() as unknown as StyleSpecification['layers']),
+      ...overview.filter((l) => l.type !== 'symbol'),
+      ...slots.slice(0, labelsAt),
+      // Its names above the countries' fills and below their names, as on web: under the fills, the land cover that fades in from
+      // zoom 5 to 7 covered them.
+      ...overview.filter((l) => l.type === 'symbol'),
+      ...slots.slice(labelsAt),
       ...(terrainSlotLayers({ relief: false }) as unknown as StyleSpecification['layers']),
     ],
   }
