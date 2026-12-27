@@ -5,7 +5,7 @@
  * may depend on what crashed.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import * as Application from 'expo-application'
 import * as Updates from 'expo-updates'
 import { canRestartInPlace, REOPEN_TEXT } from '../utils/updateRestart'
@@ -62,7 +62,7 @@ export function SafeModeScreen({ onStartNormally }: { onStartNormally: () => voi
 
   const build = Application.nativeBuildVersion
   return (
-    <View style={styles.root}>
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.root}>
       <View style={styles.card}>
         <Text style={styles.title} accessibilityRole="header">OpenVFR did not start properly</Text>
         <Text style={styles.body}>
@@ -86,12 +86,13 @@ export function SafeModeScreen({ onStartNormally }: { onStartNormally: () => voi
           {Updates.isEnabled && Updates.updateId ? ` · update ${Updates.updateId.slice(0, 8)}` : ''}
         </Text>
       </View>
-    </View>
+    </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0a0e16', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  scroll: { flex: 1, backgroundColor: '#0a0e16' },
+  root: { flexGrow: 1, backgroundColor: '#0a0e16', justifyContent: 'center', alignItems: 'center', padding: 24 },
   card: { width: '100%', maxWidth: 420, gap: 14 },
   title: { color: theme.textPrimary, fontSize: 24, fontWeight: '700' },
   body: { color: theme.textSecondary, fontSize: 16, lineHeight: 23 },

@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useState } from 'react'
 import { claimModal } from '@open-vfr/shared/modalGate'
-import { Modal, View, Text, TouchableOpacity, ActivityIndicator } from 'react-native'
+import { Modal, View, Text, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native'
 import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { AppIcon } from './AppIcon'
 import { canOfferNever, startPasskeyOffer, type PasskeyPromptState } from '@open-vfr/shared/passkeyPrompt'
@@ -16,11 +16,13 @@ import { fetchPasskeys } from '../utils/passkeyNative'
 import { fetchPasskeyAllowed, loadPromptState, recordDismissal } from '../utils/passkeyPrompt'
 import { baroOfferVisible } from './BaroPromptModal'
 import { useModalClaimed } from '../hooks/useModalClaimed'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { theme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 
 export function PasskeyPromptModal() {
   const { state, registerPasskey, passkeySupported } = useAuthContext()
   const styles = useThemedStyles(makeStyles)
+  const insets = useSafeAreaInsets()
   // First run shows the barometer offer too; never stack two sheets. Wait until
   // it is answered or the device has no sensor.
   const { settings, loaded } = useSettingsContext()
@@ -69,38 +71,38 @@ export function PasskeyPromptModal() {
 
   return (
     <Modal supportedOrientations={MODAL_ORIENTATIONS} visible transparent animationType="fade" onRequestClose={() => { if (!busy) close() }}>
-      <View style={styles.backdrop}>
-        <View style={styles.card} testID="passkey-prompt">
+      <View style={[styles.backdrop, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.card} testID="passkey-prompt" bounces={false}>
           <AppIcon name="key" size={32} color={theme.accentBlue} />
           {done ? (
             <>
-              <Text style={styles.title}>Passkey added</Text>
-              <Text style={styles.body}>Next time, tap “Sign in with passkey” instead of waiting for a code.</Text>
+              <Text maxFontSizeMultiplier={1.3} style={styles.title}>Passkey added</Text>
+              <Text maxFontSizeMultiplier={1.3} style={styles.body}>Next time, tap “Sign in with passkey” instead of waiting for a code.</Text>
               <TouchableOpacity style={[styles.btn, styles.btnPrimary]} onPress={() => close()}>
-                <Text style={styles.btnPrimaryText}>Done</Text>
+                <Text maxFontSizeMultiplier={1.3} style={styles.btnPrimaryText}>Done</Text>
               </TouchableOpacity>
             </>
           ) : (
             <>
-              <Text style={styles.title}>Sign in faster next time</Text>
-              <Text style={styles.body}>
+              <Text maxFontSizeMultiplier={1.3} style={styles.title}>Sign in faster next time</Text>
+              <Text maxFontSizeMultiplier={1.3} style={styles.body}>
                 Use your fingerprint, face or screen lock instead of waiting for an email code. It takes a few seconds to set up.
               </Text>
-              {!!message && <Text style={styles.error}>{message}</Text>}
+              {!!message && <Text maxFontSizeMultiplier={1.3} style={styles.error}>{message}</Text>}
               <TouchableOpacity style={[styles.btn, styles.btnPrimary, busy && styles.disabled]} disabled={busy} onPress={setUp} testID="passkey-prompt-setup">
-                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnPrimaryText}>Set up passkey</Text>}
+                {busy ? <ActivityIndicator color="#fff" /> : <Text maxFontSizeMultiplier={1.3} style={styles.btnPrimaryText}>Set up passkey</Text>}
               </TouchableOpacity>
               <TouchableOpacity style={styles.btn} disabled={busy} onPress={() => close()} testID="passkey-prompt-later">
-                <Text style={styles.btnText}>Not now</Text>
+                <Text maxFontSizeMultiplier={1.3} style={styles.btnText}>Not now</Text>
               </TouchableOpacity>
               {canOfferNever(prompt) && (
                 <TouchableOpacity disabled={busy} onPress={() => close(true)}>
-                  <Text style={styles.never}>Don’t ask again</Text>
+                  <Text maxFontSizeMultiplier={1.3} style={styles.never}>Don’t ask again</Text>
                 </TouchableOpacity>
               )}
             </>
           )}
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   )
@@ -109,12 +111,13 @@ export function PasskeyPromptModal() {
 function makeStyles(theme: ScaledTheme) {
   return {
     backdrop: { flex: 1, justifyContent: 'center' as const, padding: theme.space4, backgroundColor: 'rgba(0,0,0,0.6)' },
+    scroll: { flexGrow: 0, flexShrink: 1 },
     card: {
       padding: theme.space4, gap: theme.space3, borderRadius: theme.radiusLg, alignItems: 'center' as const,
       backgroundColor: theme.surfacePanel, borderWidth: 1, borderColor: theme.borderDefault,
     },
     title: { color: theme.textPrimary, fontSize: theme.textXl, fontWeight: '700' as const, textAlign: 'center' as const },
-    body:  { color: theme.textSecondary, fontSize: theme.textSm, lineHeight: 20, textAlign: 'center' as const },
+    body:  { color: theme.textSecondary, fontSize: theme.textSm, lineHeight: theme.scale(20), textAlign: 'center' as const },
     error: { color: theme.statusDanger, fontSize: theme.textSm, textAlign: 'center' as const },
     btn: {
       alignSelf: 'stretch' as const, alignItems: 'center' as const, minHeight: 44, justifyContent: 'center' as const,

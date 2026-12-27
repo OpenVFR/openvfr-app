@@ -12,7 +12,7 @@
 
 import React, { useEffect, useState } from 'react'
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet, Image,
+  View, Text, TextInput, TouchableOpacity, StyleSheet, Image, ScrollView,
   ActivityIndicator, Keyboard, Platform, useWindowDimensions, Linking,
 } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -85,7 +85,7 @@ export function LoginScreen() {
   const insets                           = useContentInsets()
   const scaledTheme                      = useScaledTheme()
   const { width, height }                = useWindowDimensions()
-  // No scrolling: the form and footer keep their natural (theme-scaled) size and
+  // The form and footer keep their natural (theme-scaled) size, scrolling only when too tall (large system font); and
   // the brand area above them takes whatever height is left (flex: 1). The
   // logo is sized to that measured area, so the screen always fits -- with or
   // without the keyboard -- and a short area just gets a smaller logo (hidden only below 24px).
@@ -202,6 +202,7 @@ export function LoginScreen() {
           <Text style={styles.subtitle} numberOfLines={1} adjustsFontSizeToFit>Open-Source VFR Flight Planning & Navigation</Text>
         )}
       </View>
+      <ScrollView style={styles.formScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View style={styles.card}>
 
         {restartPending && (
@@ -383,6 +384,7 @@ export function LoginScreen() {
           )}
         </View>
       )}
+      </ScrollView>
       </View>
     </View>
   )
@@ -405,6 +407,7 @@ function makeStyles(theme: ScaledTheme) {
     alignItems:      'center',
     overflow:        'hidden',
   },
+  formScroll: { flexGrow: 0, flexShrink: 1 },
   card: {
     gap:             theme.space3,
     width:           '100%',
