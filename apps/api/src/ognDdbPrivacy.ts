@@ -20,11 +20,12 @@
  *     build a set of opted-out device IDs, and filter their positions out
  *     of the merged traffic batch before it ever reaches a client.
  *
- * `identified=N` (also in the DDB) is not handled here — this app never
- * enriches OGN targets with DDB registration/aircraft-model data in the
- * first place, so there's nothing to withhold beyond the raw APRS
- * callsign, which OGN's own ground network already anonymizes (random
- * underscore-prefixed daily callsign) for any non-opted-in device.
+ * The DDB also names the aircraft (registration, model): ddbIdentity() hands
+ * them out for the traffic popups. `identified=N` means "do not show who this
+ * is": those devices get no registration or model at all, not even from the
+ * aircraft database (aircraftIdentity.ts), and until the list has loaded
+ * nobody does. The raw APRS callsign is already anonymized upstream (random
+ * underscore-prefixed daily callsign) for such devices.
  */
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
@@ -61,6 +62,8 @@ const RETRY_MAX_MS = 60 * 60 * 1000
 
 /** Set of uppercase 6-hex device IDs with tracked=N in the DDB. Empty until the first successful fetch. */
 let _optedOut = new Set<string>()
+/** null until a list with the identity columns was read (a cache file of an older version has none). */
+let _identities: DdbIdentities | null = null
 let _refreshTimer: ReturnType<typeof setInterval> | null = null
 let _retryDelayMs = RETRY_MIN_MS
 let _fetchedOnce = false
@@ -81,6 +84,47 @@ export function parseDdbCsv(text: string): Set<string> {
     if (deviceId && tracked === 'N') optedOut.add(deviceId.toUpperCase())
   }
   return optedOut
+}
+
+export interface DdbDevice { registration: string | null; model: string | null }
+
+export interface DdbIdentities {
+  /** Keyed like TrafficState.icao24: the address for ICAO devices, `ogn-` + id for FLARM / OGN trackers. */
+  devices: Map<string, DdbDevice>
+  /** Same keys: identified=N or tracked=N. */
+  withheld: Set<string>
+}
+
+/** Registration and model per device, and the devices whose owner does not want to be identified. */
+export function parseDdbIdentities(text: string): DdbIdentities {
+  const devices = new Map<string, DdbDevice>()
+  const withheld = new Set<string>()
+  const ambiguous = new Set<string>()
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const [type, id, model, registration, , tracked, identified] = trimmed.split(',').map(f => f.replace(/^'|'$/g, '').trim())
+    if (!id || !/^[0-9A-Fa-f]{6}$/.test(id)) continue
+    const key = type === 'I' ? id.toLowerCase() : `ogn-${id.toLowerCase()}`
+    if (tracked !== 'Y' || identified !== 'Y') { withheld.add(key); continue }
+    // A FLARM and an OGN tracker with the same id cannot be told apart in the feed: name neither.
+    if (devices.has(key)) ambiguous.add(key)
+    const known = model && !/^unknown$/i.test(model) ? model.slice(0, 60) : null
+    if (known || registration) devices.set(key, { registration: registration?.slice(0, 12).toUpperCase() || null, model: known })
+  }
+  for (const key of ambiguous) devices.delete(key)
+  return { devices, withheld }
+}
+
+/**
+ * What the DDB says about a target (TrafficState.icao24): 'withheld' = show
+ * neither registration nor model, null = nothing known. While the list is
+ * expected but not loaded, everything is withheld.
+ */
+export function ddbIdentity(icao24: string): DdbDevice | 'withheld' | null {
+  if (!_identities) return _refreshTimer ? 'withheld' : null
+  const key = icao24.toLowerCase()
+  return _identities.withheld.has(key) ? 'withheld' : _identities.devices.get(key) ?? null
 }
 
 /**
@@ -110,9 +154,10 @@ async function refresh(): Promise<boolean> {
       return false
     }
     _optedOut = optedOut
+    _identities = parseDdbIdentities(text)
     _fetchedOnce = true
     console.log(`[ogn-ddb] Loaded ${optedOut.size} tracking-opt-out device IDs`)
-    saveCache(optedOut)
+    saveCache(optedOut, _identities)
     return true
   } catch (err) {
     console.error('[ogn-ddb] Fetch error:', err instanceof Error ? err.message : String(err))
@@ -120,11 +165,11 @@ async function refresh(): Promise<boolean> {
   }
 }
 
-function saveCache(optedOut: Set<string>): void {
+function saveCache(optedOut: Set<string>, ids: DdbIdentities): void {
   try {
     mkdirSync(dirname(DDB_CACHE_FILE), { recursive: true })
     const tmp = `${DDB_CACHE_FILE}.tmp`
-    writeFileSync(tmp, JSON.stringify({ savedAt: new Date().toISOString(), optedOut: [...optedOut] }))
+    writeFileSync(tmp, JSON.stringify({ savedAt: new Date().toISOString(), optedOut: [...optedOut], devices: [...ids.devices], withheld: [...ids.withheld] }))
     renameSync(tmp, DDB_CACHE_FILE)  // atomic: never leave a half-written cache
   } catch (err) {
     console.warn('[ogn-ddb] Could not persist cache:', err instanceof Error ? err.message : String(err))
@@ -134,9 +179,10 @@ function saveCache(optedOut: Set<string>): void {
 /** Returns true if a previously saved list was loaded. Any parse/read failure is treated as "no cache". */
 function loadCache(): boolean {
   try {
-    const raw = JSON.parse(readFileSync(DDB_CACHE_FILE, 'utf8')) as { savedAt?: string; optedOut?: unknown }
+    const raw = JSON.parse(readFileSync(DDB_CACHE_FILE, 'utf8')) as { savedAt?: string; optedOut?: unknown; devices?: [string, DdbDevice][]; withheld?: string[] }
     if (!Array.isArray(raw.optedOut)) return false
     _optedOut = new Set(raw.optedOut.filter((x): x is string => typeof x === 'string'))
+    if (Array.isArray(raw.devices) && Array.isArray(raw.withheld)) _identities = { devices: new Map(raw.devices), withheld: new Set(raw.withheld) }
     _fetchedOnce = true
     console.log(`[ogn-ddb] Loaded ${_optedOut.size} tracking-opt-out device IDs from disk (saved ${raw.savedAt ?? 'unknown'})`)
     return true

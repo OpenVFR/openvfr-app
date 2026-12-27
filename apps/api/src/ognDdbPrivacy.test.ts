@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseDdbCsv, plausibleOptOutList } from './ognDdbPrivacy'
+import { parseDdbCsv, parseDdbIdentities, plausibleOptOutList } from './ognDdbPrivacy'
 
 const CSV = [
   '#DEVICE_TYPE,DEVICE_ID,AIRCRAFT_MODEL,REGISTRATION,CN,TRACKED,IDENTIFIED,AIRCRAFT_TYPE',
@@ -27,4 +27,21 @@ test('a list cut to under half the current one is refused; normal changes are ta
   assert.equal(plausibleOptOutList(new Set([...current].slice(0, 990)), current), true)
   assert.equal(plausibleOptOutList(new Set([...current, 'FFFFFF']), current), true)
   assert.equal(plausibleOptOutList(parseDdbCsv(CSV), new Set()), true)
+})
+
+test('identities: only tracked and identified devices are named; ICAO and FLARM ids are kept apart', () => {
+  const { devices, withheld } = parseDdbIdentities([
+    "'F','DD1234','ASK 21','SE-UZZ','ZZ','Y','Y','1'",
+    "'I','4AB123','PA-25 Pawnee','SE-KTX','','Y','Y','2'",
+    "'I','4AB999','Secret','SE-HID','','Y','N','1'",
+    "'F','DDA5BA','Duo Discus','SE-UXX','XX','N','Y','1'",
+    "'F','000009','Unknown','','','Y','Y','1'",
+    "'F','AAAAAA','One','D-1111','','Y','Y','1'",
+    "'O','AAAAAA','Two','D-2222','','Y','Y','1'",
+  ].join('\n'))
+  assert.deepEqual([...devices], [
+    ['ogn-dd1234', { registration: 'SE-UZZ', model: 'ASK 21' }],
+    ['4ab123', { registration: 'SE-KTX', model: 'PA-25 Pawnee' }],
+  ])
+  assert.deepEqual([...withheld], ['4ab999', 'ogn-dda5ba'])
 })

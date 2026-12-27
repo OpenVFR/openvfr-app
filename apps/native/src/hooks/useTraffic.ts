@@ -59,6 +59,10 @@ interface RawState {
   posTime?:    number | null
   category:    number | null
   source:      'opensky' | 'ogn'
+  /** Looked up by the server; absent when unknown (and from older servers). */
+  registration?: string
+  typeCode?:   string
+  model?:      string
 }
 
 interface TrafficBatch {
@@ -255,6 +259,9 @@ export function useTraffic({ enabled, ownAltFt, vertFilterFt = 0, own = null, ow
             urgency:   urg,
             category:  s.category,
             source:    s.source,
+            registration: s.registration ?? null,
+            typeCode:  s.typeCode ?? null,
+            model:     s.model ?? null,
             // iconId pre-computed here (not in AviationMap) so the symbol
             // layer's icon-image expression stays a plain ['get','iconId']
             // -- mirrors web's MapView.tsx doing the same selectTrafficIcon()

@@ -66,6 +66,7 @@ services:
       # ognFilter() in apps/api/src/ognTraffic.ts); set OGN_FILTER_LAT and
       # OGN_FILTER_LON (+ OGN_FILTER_RADIUS_KM) to use a circle instead.
       - OGN_ENABLED=${OGN_ENABLED:-true}
+      - AIRCRAFT_DB_URL=${AIRCRAFT_DB_URL:-}
       - OGN_FILTER_LAT=${OGN_FILTER_LAT:-}
       - OGN_FILTER_LON=${OGN_FILTER_LON:-}
       - OGN_FILTER_RADIUS_KM=${OGN_FILTER_RADIUS_KM:-350}

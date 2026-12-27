@@ -281,6 +281,13 @@ root `.env.example` to `.env` (and `apps/native/.env.example` /
   after 10 minutes), unless both `OGN_FILTER_LAT` and `OGN_FILTER_LON` are
   set, which switch it to a circle of `OGN_FILTER_RADIUS_KM` (default 350)
   around that point.
+- `AIRCRAFT_DB_URL` — optional. Registration and type of traffic targets come
+  from the OpenSky Network's aircraft database: at the first traffic request
+  the api downloads the newest file (~110 MB, reduced to ~25 MB in memory and
+  in `AIRCRAFT_DB_CACHE_FILE`, default `/data/aircraft-db.tsv`) and looks for
+  a newer one once a week. Set a URL to use another CSV with the same column
+  names, or `off` to leave it out. Glider and tracker names come from the OGN
+  device database, which the api loads anyway.
 - `NMS_CLIENT_ID` / `NMS_CLIENT_SECRET` — optional, enables NOTAM lookup
   via the FAA's NOTAM Management Service (NMS-API). **No self-service
   signup** — request credentials by emailing 7-AWA-NAIMES@faa.gov or

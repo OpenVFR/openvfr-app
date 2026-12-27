@@ -47,6 +47,13 @@ export function trafficDeviceLabel(icao24: string): 'FLARM' | 'ADS-B' {
   return icao24.startsWith('ogn-') ? 'FLARM' : 'ADS-B'
 }
 
+/** "Airbus A350-941 (A359)": model with the type code, which is left out when the model already says it. Null = unknown. */
+export function trafficAircraftLabel(model: string | null | undefined, typeCode: string | null | undefined): string | null {
+  if (!model) return typeCode || null
+  const plain = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  return !typeCode || plain(model).includes(plain(typeCode)) ? model : `${model} (${typeCode})`
+}
+
 /** The network the position came from, for attribution. */
 export function trafficNetworkLabel(source: 'opensky' | 'ogn' | string | undefined): string {
   return source === 'ogn' ? 'Open Glider Network' : 'OpenSky Network'

@@ -2,7 +2,7 @@ import type React from 'react'
 import type { AirspaceSubject } from './AirspacePopup'
 import RouteActionButton, { type RouteActionProps } from './RouteActionButton'
 import css from './FeaturePopup.module.css'
-import { TRAFFIC_CATEGORY_LABEL, trafficDeviceLabel, trafficNetworkLabel } from '@open-vfr/shared/trafficState'
+import { TRAFFIC_CATEGORY_LABEL, trafficAircraftLabel, trafficDeviceLabel, trafficNetworkLabel } from '@open-vfr/shared/trafficState'
 import { IconX } from '@tabler/icons-react'
 import { orbitLabel, type LocalAreaInfo } from '@open-vfr/shared/aerodromeDetails'
 import { useLocalInfo } from '../utils/aerodromeDetails'
@@ -67,6 +67,9 @@ export interface TrafficFeature {
   category: number | null
   onGround: boolean
   source:   'opensky' | 'ogn'
+  registration: string | null
+  typeCode: string | null
+  model:    string | null
 }
 
 export interface RegionalNotamFeature {
@@ -190,6 +193,7 @@ function TrafficHeader({ f }: { f: TrafficFeature }) {
   return (
     <div className={css.headerContent}>
       <span className={css.bigId}>{f.callsign ?? f.icao24}</span>
+      {f.registration && <span className={css.typeTag}>{f.registration}</span>}
       {f.callsign && <span className={css.typeTag}>{f.icao24.toUpperCase()}</span>}
       <span className={css.typeTag}>{trafficDeviceLabel(f.icao24)}</span>
     </div>
@@ -198,6 +202,7 @@ function TrafficHeader({ f }: { f: TrafficFeature }) {
 
 function TrafficBody({ f }: { f: TrafficFeature }) {
   const vertArrow = f.vertFpm > 100 ? ' ↑' : f.vertFpm < -100 ? ' ↓' : ' →'
+  const aircraft = trafficAircraftLabel(f.model, f.typeCode)
   return (
     <div className={css.body}>
       <div className={css.row}>
@@ -222,6 +227,12 @@ function TrafficBody({ f }: { f: TrafficFeature }) {
         <div className={css.row}>
           <span className={css.label}>Vert rate</span>
           <span className={css.value}>{f.vertFpm > 0 ? '+' : ''}{formatNumber(f.vertFpm)} fpm</span>
+        </div>
+      )}
+      {aircraft && (
+        <div className={css.row}>
+          <span className={css.label}>Aircraft</span>
+          <span className={css.value}>{aircraft}</span>
         </div>
       )}
       {f.category !== null && f.category > 0 && (

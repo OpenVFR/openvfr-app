@@ -5,9 +5,10 @@
  */
 
 import type { FeatureInfo } from '../components/FeaturePopup'
-import { TRAFFIC_CATEGORY_LABEL, trafficDeviceLabel, trafficNetworkLabel } from '@open-vfr/shared/trafficState'
+import { TRAFFIC_CATEGORY_LABEL, trafficAircraftLabel, trafficDeviceLabel, trafficNetworkLabel } from '@open-vfr/shared/trafficState'
 import { formatNumber } from '@open-vfr/shared/formatNumber'
 
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
 /** A feature from the traffic source: every one carries icao24 + iconId. */
@@ -26,6 +27,9 @@ export function trafficFeatureInfo(p: Record<string, unknown>, lngLat: [number, 
   const vertFpm  = num(p.vertFpm)
   const category = num(p.category)
 
+  const registration = str(p.registration)
+  const aircraft = trafficAircraftLabel(str(p.model), str(p.typeCode))
+
   const vertArrow = vertFpm == null ? '' : vertFpm > 100 ? ' ↑' : vertFpm < -100 ? ' ↓' : ' →'
   const signed = (n: number) => `${n > 0 ? '+' : ''}${formatNumber(n)}`
   const rows: (FeatureInfo['rows'][number] | null)[] = [
@@ -34,6 +38,7 @@ export function trafficFeatureInfo(p: Record<string, unknown>, lngLat: [number, 
     speedKts != null ? { label: 'Speed', value: `${speedKts} kt` } : null,
     trackDeg != null ? { label: 'Track', value: `${trackDeg}°` } : null,
     !onGround && vertFpm != null ? { label: 'Vert rate', value: `${signed(vertFpm)} fpm` } : null,
+    aircraft ? { label: 'Aircraft', value: aircraft, plain: true } : null,
     category != null && category > 0 ? { label: 'Category', value: TRAFFIC_CATEGORY_LABEL[category] ?? `Cat ${category}`, plain: true } : null,
     { label: 'Source', value: `${trafficDeviceLabel(icao24)} (${trafficNetworkLabel(typeof p.source === 'string' ? p.source : undefined)})`, plain: true },
   ]
@@ -41,7 +46,7 @@ export function trafficFeatureInfo(p: Record<string, unknown>, lngLat: [number, 
   return {
     kind:     'traffic',
     name:     callsign ?? icao24.toUpperCase(),
-    subtitle: callsign ? `ICAO ${icao24.toUpperCase()}` : 'Traffic',
+    subtitle: [registration, callsign ? `ICAO ${icao24.toUpperCase()}` : registration ? null : 'Traffic'].filter(Boolean).join(' · '),
     rows:     rows.filter((r): r is FeatureInfo['rows'][number] => r !== null),
     canAddToRoute: false,
     lngLat,

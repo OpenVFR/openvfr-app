@@ -24,6 +24,7 @@ information dialog shows the same list.
 | Planned activity in Swedish restricted and danger areas | Daily Use Plan, LFV |
 | Model wind and winds aloft | Open-Meteo |
 | Live traffic | OpenSky Network (ADS-B), Open Glider Network (gliders) |
+| Aircraft registration and type of traffic | OpenSky Network aircraft database, Open Glider Network device database |
 
 Coverage and detail vary by country, following what each source publishes.
 

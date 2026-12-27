@@ -71,6 +71,8 @@
  */
 
 import { ALL_BOXES, EUROPE_BOX, filterScope, inAnyBox, scopeForRequest, type RegionScope, type ScopeRequest } from './trafficRegions'
+import { ensureAircraftDb } from './aircraftDb'
+import { withIdentity } from './aircraftIdentity'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -122,6 +124,12 @@ export interface TrafficState {
   category:     number | null
   /** Which upstream feed this target came from. See docs/architecture.md — combined, never one-replaces-the-other. */
   source:       'opensky' | 'ogn'
+  /** Looked up by the server (aircraftIdentity.ts); left out when unknown or when the owner does not want it shown. */
+  registration?: string
+  /** ICAO type designator, e.g. A359. */
+  typeCode?:     string
+  /** Manufacturer and model in words. */
+  model?:        string
 }
 
 export interface TrafficBatch {
@@ -347,6 +355,7 @@ export function touchActivity(req?: ScopeRequest | null): void {
       if (oldest) { _latestScopes.delete(oldest[0]); _activeDirty = true }
     }
   }
+  ensureAircraftDb()
   ensurePolling()
   for (const fn of _activityListeners) fn()
 }
@@ -508,7 +517,7 @@ function recomputeAndBroadcast(): void {
 
 /** Called by ognTraffic.ts on every parsed APRS-IS aircraft beacon. Map write only — no broadcast per packet. */
 export function updateOgnState(state: TrafficState): void {
-  _ognStates.set(state.icao24, state)
+  _ognStates.set(state.icao24, withIdentity(state))
 }
 
 /** Called periodically by ognTraffic.ts (independent of OpenSky's ~65 s poll cycle) to prune stale OGN targets and push a merged rebroadcast at OGN's own, much faster, cadence. */
@@ -580,6 +589,7 @@ async function poll(): Promise<number> {
     // for). An explicit OPENSKY_BBOX is honoured as is (it may lie outside
     // the known regions).
     _openskyStates = BBOX_EXPLICIT ? states : states.filter(st => inAnyBox(st.lat, st.lon, ALL_BOXES))
+    _openskyStates = _openskyStates.map(st => withIdentity(st))
     _openskyOkAt = Math.floor(Date.now() / 1000)
     _openskyBlockedUntil = 0
     recomputeAndBroadcast()

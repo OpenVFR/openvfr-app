@@ -45,6 +45,10 @@ export interface TrafficTarget {
   category:  number | null
   /** Which upstream feed this target came from — 'opensky' (ADS-B) or 'ogn' (FLARM/glider network). */
   source:    'opensky' | 'ogn'
+  /** Looked up by the server; null when unknown. */
+  registration: string | null
+  typeCode:  string | null
+  model:     string | null
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -87,6 +91,10 @@ interface RawState {
   posTime?:    number | null
   category:    number | null
   source:      'opensky' | 'ogn'
+  /** Absent when unknown (and from older servers). */
+  registration?: string
+  typeCode?:   string
+  model?:      string
 }
 
 interface StoredTarget {
@@ -166,6 +174,9 @@ function deadReckon(stored: StoredTarget, nowS: number, ownAltFt: number | null)
     relAltFt,
     category: raw.category,
     source:   raw.source,
+    registration: raw.registration ?? null,
+    typeCode: raw.typeCode ?? null,
+    model:    raw.model ?? null,
   }
 }
 

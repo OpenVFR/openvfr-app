@@ -26,6 +26,12 @@ Symbols follow the aircraft type (for example light aircraft, helicopter or
 glider) and whether it is airborne or on the ground. Tap a symbol to see
 its details.
 
+When known, the details also show the registration and the aircraft type.
+They are looked up from public aircraft databases, not sent by the aircraft,
+so they can be missing (often for new aircraft) or out of date. Glider and
+tracker owners who chose not to be identified in the glider network's device
+database are shown without them.
+
 ## Filtering by altitude
 
 With Air Traffic on, a **Traffic vertical filter** slider appears under it

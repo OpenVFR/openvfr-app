@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { trafficOnGround, trafficAltitudeM, trafficDeviceLabel, trafficNetworkLabel } from './trafficState'
+import { trafficOnGround, trafficAltitudeM, trafficDeviceLabel, trafficNetworkLabel, trafficAircraftLabel } from './trafficState'
 
 describe('trafficOnGround', () => {
   it('trusts the ground flag while slow', () => {
@@ -44,4 +44,11 @@ it('knows the own aircraft by its address or its registration', () => {
   expect(isOwnTraffic({ icao24: 'ffffff', callsign: 'SEABC ' }, { registration: 'SE-ABC' })).toBe(true)
   expect(isOwnTraffic({ icao24: 'ffffff', callsign: 'SEABD' }, { registration: 'SE-ABC', modeSHex: '' })).toBe(false)
   expect(isOwnTraffic({ icao24: 'ffffff', callsign: null }, { registration: '' })).toBe(false)
+})
+
+it('trafficAircraftLabel: the type code only when the model does not say it', () => {
+  expect(trafficAircraftLabel('Airbus A350-941', 'A359')).toBe('Airbus A350-941 (A359)')
+  expect(trafficAircraftLabel('Diamond DA-42', 'DA42')).toBe('Diamond DA-42')
+  expect(trafficAircraftLabel(null, 'A359')).toBe('A359')
+  expect(trafficAircraftLabel(undefined, undefined)).toBeNull()
 })
