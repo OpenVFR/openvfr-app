@@ -36,9 +36,9 @@ export interface ProfileChartLayout {
 /** Most px per NM the zoom may reach (about 1 NM per 3 cm on a phone). */
 export const MAX_PROFILE_PX_PER_NM = 120
 
-/** Zoom factor limits: 1 (fit / minimum legible) up to MAX_PROFILE_PX_PER_NM. */
-export function clampProfileZoom(zoom: number, basePlotW: number, totalNm: number): number {
-  const max = basePlotW > 0 && totalNm > 0 ? Math.max(1, (MAX_PROFILE_PX_PER_NM * totalNm) / basePlotW) : 1
+/** Zoom factor limits: 1 (fit / minimum legible) up to MAX_PROFILE_PX_PER_NM, and not wider than `maxPlotW`. */
+export function clampProfileZoom(zoom: number, basePlotW: number, totalNm: number, maxPlotW = Infinity): number {
+  const max = basePlotW > 0 && totalNm > 0 ? Math.max(1, Math.min(MAX_PROFILE_PX_PER_NM * totalNm, maxPlotW) / basePlotW) : 1
   if (!Number.isFinite(zoom)) return 1
   return Math.max(1, Math.min(max, zoom))
 }
@@ -60,6 +60,17 @@ export function scrollAfterZoom(o: {
 }
 
 /**
+ * Widest plot (dp) that a chart drawn as ONE bitmap may have. react-native-svg does that on Android, the part scrolled out of view
+ * included, and Android throws on a bitmap over 100 MB ("trying to draw too large bitmap"): a route of some hundred NM, or a shorter
+ * one zoomed in, crashed the app, and at every start after it, because the route is stored.
+ */
+export const MAX_CHART_BITMAP_BYTES = 64_000_000
+export function maxBitmapPlotW(chartH: number, pixelRatio: number, marginW: number): number {
+  const px = MAX_CHART_BITMAP_BYTES / 4 / Math.max(1, chartH * pixelRatio)
+  return Math.max(0, Math.floor(px / Math.max(1, pixelRatio)) - marginW)
+}
+
+/**
  * Plot geometry for a route of `totalNm` drawn into a viewport `viewportW` px
  * wide. The plot never gets narrower than `minPxPerNm` per NM: a long route
  * grows the content past the viewport (and the caller scrolls it) instead of
@@ -76,12 +87,15 @@ export function profileChartLayout(o: {
   minPxPerNm: number
   /** User zoom on the distance axis, 1 = the base width (default). */
   zoom?: number
+  /** The plot is never wider than this, whatever the route and the zoom (maxBitmapPlotW); the panel's own width always fits. */
+  maxPlotW?: number
 }): ProfileChartLayout {
   const { viewportW, height, margin: m, totalNm, yMax, minPxPerNm } = o
   const yMin = Math.max(0, Math.min(o.yMin ?? 0, yMax - 1))
   const availablePlotW = Math.max(0, viewportW - m.left - m.right)
-  const basePlotW = Math.max(availablePlotW, totalNm * minPxPerNm)
-  const plotW = basePlotW * clampProfileZoom(o.zoom ?? 1, basePlotW, totalNm)
+  const maxPlotW = Math.max(availablePlotW, o.maxPlotW ?? Infinity)
+  const basePlotW = Math.max(availablePlotW, Math.min(totalNm * minPxPerNm, maxPlotW))
+  const plotW = basePlotW * clampProfileZoom(o.zoom ?? 1, basePlotW, totalNm, maxPlotW)
   const plotH = Math.max(0, height - m.top - m.bottom)
   const contentW = plotW + m.left + m.right
   const plotLeft = m.left
@@ -248,58 +262,53 @@ export function nearestSampleIndex(distNms: readonly number[], distNm: number): 
 
 // ── Obstacle / landmark symbols ────────────────────────────────────────────
 
-/** Room (px) between two symbols: enough for the count badge at the first one's shoulder. */
-export const GROUND_SYMBOL_GAP_PX = 9
+/** Room (px) between two symbols. */
+export const GROUND_SYMBOL_GAP_PX = 2
 /** A landmark that only gives way to a `reserved` symbol joins a group at most this far away (px), else it is drawn after all. */
 const JOIN_MAX_PX = 40
 
 /**
- * Groups the profile's ground symbols (obstacles and landmarks together, by their real drawn width): returns the symbols to
- * draw with the number each one stands for (1 = just itself). A crowd (a city, a wind farm) becomes one real symbol with a
- * count badge. Obstacles that set the MSA (`setsMsa`) go first, then the highest priority; ties go left to right. Every other
- * symbol is counted in a drawn one of the same `kind` it overlaps (a mast never disappears in a turbine), and only in one whose tip (`tipFt`) is at least as high: the chart must never
- * show a crowd lower than it is, so a higher one that only overlaps lower ones (a mast beside the lower obstacle that sets the
- * MSA) is drawn too, over them. Landmarks (`yields`) also keep clear of `reserved` (the aerodrome / navaid / reporting point
- * symbols, which are always drawn); an obstacle does not: it must not vanish behind an aerodrome.
+ * Which of the profile's ground symbols (obstacles and landmarks together, by their real drawn width) are drawn: as many as fit
+ * without touching. Seen from the side only the highest top at a spot matters, so obstacles that set the MSA (`setsMsa`) go first,
+ * then the highest priority; ties go left to right. A symbol that would touch a drawn one is left out, but only beside one whose tip
+ * (`tipFt`) is at least as high, whatever its kind: the chart must never show a spot lower than it is, so a higher one that only
+ * touches lower ones (a mast beside the lower obstacle that sets the MSA) is drawn too, over them. Landmarks (`yields`) also keep
+ * clear of `reserved` (the aerodrome / navaid / reporting point symbols, which are always drawn); an obstacle does not: it must not
+ * vanish behind an aerodrome. Returns the drawn symbols with how many each stands for; `members` lists them (a tap on the symbol
+ * shows them, profileGroupList.ts). No numbers on the chart: with several kinds at one spot they covered each other.
  */
 export function groupGroundSymbols(
-  symbols: readonly { id: string; x: number; halfW: number; tipFt: number; priority: number; kind?: string; setsMsa?: boolean; yields?: boolean }[],
+  symbols: readonly { id: string; x: number; halfW: number; tipFt: number; priority: number; setsMsa?: boolean; yields?: boolean }[],
   reserved: readonly { x: number; halfW: number }[] = [],
   gapPx = GROUND_SYMBOL_GAP_PX,
+  /** Filled with the symbols each drawn one stands for, itself first. */
+  members?: Map<string, string[]>,
 ): Map<string, number> {
   type Extent = { x: number; halfW: number }
   type Item = (typeof symbols)[number]
   const placed: Item[] = []
   const counts = new Map<string, number>()
   const waiting: Item[] = []
-  const place = (s: Item) => { placed.push(s); counts.set(s.id, 1) }
-  const join = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1)
+  const place = (s: Item) => { placed.push(s); counts.set(s.id, 1); members?.set(s.id, [s.id]) }
+  const join = (id: string, s: Item) => { counts.set(id, (counts.get(id) ?? 0) + 1); members?.get(id)?.push(s.id) }
   /** The nearest drawn symbol that may stand for `s`. */
   const hostOf = (s: Item, reach: (o: Item) => boolean) => placed
-    .filter((o) => o.kind === s.kind && o.tipFt >= s.tipFt && reach(o))
+    .filter((o) => o.tipFt >= s.tipFt && reach(o))
     .reduce<Item | undefined>((best, o) => (!best || Math.abs(o.x - s.x) < Math.abs(best.x - s.x) ? o : best), undefined)
   const order = [...symbols].sort((a, b) => Number(!!b.setsMsa) - Number(!!a.setsMsa) || b.priority - a.priority || a.x - b.x)
   for (const s of order) {
     const touches = (o: Extent) => Math.abs(o.x - s.x) < o.halfW + s.halfW + gapPx
     const host = hostOf(s, touches)
-    if (host) join(host.id)
+    if (host) join(host.id, s)
     else if (s.yields && reserved.some((o) => Math.abs(o.x - s.x) < o.halfW + s.halfW)) waiting.push(s)
     else place(s)
   }
   for (const s of waiting) {
     const host = hostOf(s, (o) => Math.abs(o.x - s.x) <= JOIN_MAX_PX)
-    if (host) join(host.id)
+    if (host) join(host.id, s)
     else place(s)
   }
   return counts
-}
-
-/** The count badge of a group: a pill at the symbol's upper right shoulder (`top` = the symbol's top edge); null for a single symbol. */
-export function groupBadge(cx: number, top: number, count: number): { left: number; right: number; top: number; bottom: number; text: string } | null {
-  if (count < 2) return null
-  const text = String(count)
-  const w = Math.max(12, text.length * 6 + 6)
-  return { left: cx + 3, right: cx + 3 + w, top: top - 8, bottom: top + 4, text }
 }
 
 /** Puts a labelled obstacle before every unlabelled one: more than any tip altitude (ft). */

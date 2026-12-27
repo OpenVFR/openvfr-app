@@ -111,6 +111,34 @@
   background: var(--border-subtle);
 }
 
+/* A symbol: opens the list of what stands there. */
+.groupBtn { position: absolute; z-index: 4; padding: 0; background: none; border: none; border-radius: 6px; cursor: pointer; }
+.groupBtn:hover, .groupBtn:focus-visible, .groupBtn[aria-expanded='true'] { outline: 1.5px solid rgba(255, 255, 255, 0.7); }
+.groupList {
+  position: absolute;
+  z-index: 29;
+  top: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100% - 16px));
+  max-height: calc(100% - 42px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-elevated);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.groupListHead { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-weight: 700; border-bottom: 1px solid var(--border-subtle); }
+.groupList ul { margin: 0; padding: 4px 0; list-style: none; overflow-y: auto; }
+.groupList li { display: grid; grid-template-columns: 72px 1fr auto; gap: 8px; padding: 3px 10px; }
+.groupTop { font-weight: 700; font-variant-numeric: tabular-nums; }
+.groupWhere { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
 .collapseBtn {
   background: none;
   border: none;

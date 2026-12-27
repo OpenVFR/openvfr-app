@@ -400,7 +400,7 @@ export function pointAirspaceSubject(f: ObstacleFeature | LandmarkFeature | Nava
       name: f.name || undefined,
       rows: groupRows(f.group, 'obstacle'),
       figures: { ...obstacleFigures(f.obstacleKind, f.height_m, f.height_est_m, f.elevation_ft), groupTop: f.groupTop },
-      source: '© openAIP (CC BY-NC 4.0)',
+      source: '© openAIP (CC BY-NC 4.0), OpenStreetMap contributors (ODbL)',
     }
   }
   return {

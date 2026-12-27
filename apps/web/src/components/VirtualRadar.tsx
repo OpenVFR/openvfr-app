@@ -7,7 +7,7 @@ import {
   type BoxRect, type LabelRequest, type PlacedLabel,
 } from '@open-vfr/shared/profileLabels'
 import {
-  symbolGroundY, LIMITING_LABEL_MERGE_PX, GROUP_BADGE_FILL, GROUP_BADGE_STROKE, GROUP_BADGE_TEXT, GROUP_BADGE_FONT_PX, POI_SCALE, POI_HALO_COLOR, POI_HALO_WIDTH, POI_EDGE_COLOR, POI_EDGE_WIDTH, POI_FILL_OPACITY, poiCenterY, SKY_TOP, SKY_BOTTOM, PLAN_COLOR, MSA_COLOR, GROUND_COLOR, GROUND_OUTLINE, CORRIDOR_FILL, CORRIDOR_OUTLINE, CORRIDOR_OUTLINE_WIDTH,
+  symbolGroundY, LIMITING_LABEL_MERGE_PX, POI_SCALE, POI_HALO_COLOR, POI_HALO_WIDTH, POI_EDGE_COLOR, POI_EDGE_WIDTH, POI_FILL_OPACITY, poiCenterY, SKY_TOP, SKY_BOTTOM, PLAN_COLOR, MSA_COLOR, GROUND_COLOR, GROUND_OUTLINE, CORRIDOR_FILL, CORRIDOR_OUTLINE, CORRIDOR_OUTLINE_WIDTH,
   DANGER_COLOR, DANGER_TEXT, PHASE_SHORT_COLOR, WIND_LABEL_COLOR, windAloftFit, terrainGradientStops, phaseLabelText,
   FLOWN_COLOR, FLOWN_GAP_COLOR, FLOWN_SPEED_COLOR, FLOWN_NEAR_FIELD_COLOR, FLOWN_NEAR_FIELD_NM,
 } from '@open-vfr/shared/radarStyle'
@@ -25,13 +25,14 @@ import { CLOUD_COLORS } from '@open-vfr/shared/featureColors'
 import type { ParsedCloudLayer } from '@open-vfr/shared/fetchWx'
 import {
   profileChartLayout, clampProfileZoom, scrollAfterZoom, profileYMax, profileYMin, liveAltitudeWindow, altitudeTicksFrom, formatAltitudeTick, formatAltitudeFt, distanceTicks,
-  polylinePath, groundAreaPath, belowMsaRuns, nearestSampleIndex, groupGroundSymbols, groupBadge, limitingRank, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, isLimitingObstacle, type ProfileChartLayout,
+  polylinePath, groundAreaPath, belowMsaRuns, nearestSampleIndex, groupGroundSymbols, limitingRank, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, isLimitingObstacle, type ProfileChartLayout,
 } from '@open-vfr/shared/profileChart'
 import type { RouteWaypoint } from '../utils/routeCalc'
 import { useMsaMargins } from '../db/useSettings'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
 import { collectRoutePois, poiBaseFt } from '@open-vfr/shared/routePois'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
+import { profileGroupRows, profileGroupTitle, type ProfileGroupMember } from '@open-vfr/shared/profileGroupList'
 import { useTerrainRetryTick } from '../hooks/useTerrainRetryTick'
 import { carryLookaheadTerrain, carryRouteTerrain } from '@open-vfr/shared/lookaheadTerrain'
 import { plannedLineEnds } from '@open-vfr/shared/pathAhead'
@@ -785,14 +786,30 @@ const FlownScrubOverlay = memo(function FlownScrubOverlay({ layout: L, series, f
 /** Half width of an aerodrome / navaid / reporting-point symbol on the chart (obstacles keep clear of it). */
 const POI_HALF_W_PX = 6
 
-/** Count of the crowd a symbol stands for, null when it is just itself. */
-type GroupBadge = ReturnType<typeof groupBadge>
-type ObstacleMark = { key: string; kind: string; cx: number; cy: number; groundY: number; opacity: number; limiting: boolean; priority: number; estimated: boolean; badge: GroupBadge; label: string; labelPos?: PlacedLabel; leader?: boolean }
+type GroupList = { key: string; box: BoxRect; members: ProfileGroupMember[] }
+type ObstacleMark = { key: string; kind: string; cx: number; cy: number; groundY: number; opacity: number; limiting: boolean; priority: number; estimated: boolean; label: string; labelPos?: PlacedLabel; leader?: boolean }
 type PoiMark = { key: string; kind: string; subtype: string; towered: boolean; label: string; cx: number; cy: number; priority: number; labelPos?: PlacedLabel }
-type LandmarkMark = { key: string; kind: string; cx: number; cy: number; tipY: number; groundY: number; estimated: boolean; badge: GroupBadge }
+type LandmarkMark = { key: string; kind: string; cx: number; cy: number; tipY: number; groundY: number; estimated: boolean }
 
 /** Half-height of a leg's drag target around its level line (px). */
 const LEG_HIT_HALF_PX = 12
+
+/** The obstacles / landmarks at the spot of a symbol. */
+function GroupListPanel({ members, onClose }: { members: ProfileGroupMember[]; onClose: () => void }) {
+  return (
+    <div className={css.groupList} role="dialog" aria-label={profileGroupTitle(members)}>
+      <div className={css.groupListHead}>
+        <span>{profileGroupTitle(members)}</span>
+        <button type="button" className={css.collapseBtn} onClick={onClose} aria-label="Close the list"><IconX size={14} aria-hidden="true" /></button>
+      </div>
+      <ul>
+        {profileGroupRows(members).map((r) => (
+          <li key={r.key}><span className={css.groupTop}>{r.top}</span><span>{r.title}</span><span className={css.groupWhere}>{r.where}</span></li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 type LegDragState = { leg: number; startAlt: number; startY: number; cand: number | null; shown: number; moved: boolean }
 
@@ -1622,11 +1639,12 @@ function VirtualRadar({
     const left = isLast ? x - LINE_LABEL_INSET - w : x + LINE_LABEL_INSET
     return { left, right: left + w, top: layout.plotTop + LINE_LABEL_INSET, bottom: layout.plotTop + LINE_LABEL_INSET + 16 }
   }) : []), [visibleWaypointTicks, layout])
+  const [openGroup, setOpenGroup] = useState<string | null>(null)
   const chipBoxes = useMemo((): BoxRect[] => (profile && layout
     ? layoutAirspaceChips(airspaceChips(profile.airspaceBands, yMax), layout.xOf, layout.yOf).map((c) => ({ left: c.px, right: c.px + c.w, top: c.py, bottom: c.py + c.h }))
     : []), [profile, layout, yMax])
-  const { obstacleMarks, landmarkMarks, poiMarks } = useMemo(() => {
-    const none = { obstacleMarks: [] as ObstacleMark[], landmarkMarks: [] as LandmarkMark[], poiMarks: [] as PoiMark[] }
+  const { obstacleMarks, landmarkMarks, poiMarks, groupLists } = useMemo(() => {
+    const none = { obstacleMarks: [] as ObstacleMark[], landmarkMarks: [] as LandmarkMark[], poiMarks: [] as PoiMark[], groupLists: [] as GroupList[] }
     if (!profile || !layout) return none
     const L = layout
     const margins = resolveMsaMargins(msaMargins)
@@ -1643,7 +1661,7 @@ function VirtualRadar({
       // Only what is near the route, or what sets the MSA (see OBSTACLE_DISPLAY_NM).
       if (!obstacleShownOnChart(o.lateralNm, limiting, margins.abeamNm)) return []
       return [{
-        key: `obs-${i}`, kind: o.kind, cx: clampX(L.xOf(o.distNm), 8), cy: L.yOf(tipFt), groundY: L.yOf(Math.max(0, baseFt)), tipFt, lateralNm: o.lateralNm,
+        key: `obs-${i}`, kind: o.kind, distNm: o.distNm, name: o.name, side: o.side, cx: clampX(L.xOf(o.distNm), 8), cy: L.yOf(tipFt), groundY: L.yOf(Math.max(0, baseFt)), tipFt, lateralNm: o.lateralNm,
         opacity: obstacleOpacity(o.lateralNm, margins.abeamNm) * (eh.estimated ? 0.85 : 1), limiting,
         priority: tipFt, estimated: eh.estimated,
         label: limiting && showObstLabels ? limitingObstacleLabel(o.kind, o.name, tipFt, eh.estimated) : '', labelPos: undefined as PlacedLabel | undefined, leader: false,
@@ -1657,7 +1675,7 @@ function VirtualRadar({
       const eh = effectiveHeight(l.kind, l.heightM, l.heightEstM)
       const tipFt = Math.round(baseFt + eh.heightM * FT_PER_M)
       return {
-        key: `lmk-${i}`, kind: l.kind, cx: clampX(L.xOf(l.distNm), 7), cy: L.yOf(baseFt),
+        key: `lmk-${i}`, kind: l.kind, distNm: l.distNm, name: l.name, side: l.side, cx: clampX(L.xOf(l.distNm), 7), cy: L.yOf(baseFt),
         // Where the structure ends (its tip), for the full-height shape.
         tipY: L.yOf(tipFt), tipFt, lateralNm: l.lateralNm ?? 0, groundY: L.yOf(baseFt), estimated: eh.estimated,
       }
@@ -1674,22 +1692,23 @@ function VirtualRadar({
         priority: p.kind === 'aerodrome' ? (p.towered ? 4 : 3) : p.kind === 'navaid' ? 2 : 1, labelPos: undefined as PlacedLabel | undefined,
       }
     })
-    // Obstacles and landmarks are grouped by their real width: a crowd is its highest member with a count badge
+    // Obstacles and landmarks are grouped by their real width: a crowd is its highest member
     // (groupGroundSymbols), the obstacles setting the MSA first. The labelled one of those is always drawn.
+    const inGroup = new Map<string, string[]>()
     const groups = groupGroundSymbols([
-      ...allObs.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, kind: m.kind, priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting,
+      ...allObs.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting,
         halfW: obstacleXScale(m.kind) * symbolHalfWidth(obstacleSymbol(m.kind, m.cx, m.cy, symbolGroundY(m.cy, m.groundY, L.plotBottom), m.estimated), m.cx) })),
-      ...allLmk.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, kind: LANDMARK_SHAPE_KIND[m.kind] ?? 'tower', priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true,
+      ...allLmk.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true,
         halfW: symbolHalfWidth(obstacleSymbol(LANDMARK_SHAPE_KIND[m.kind] ?? 'tower', m.cx, m.tipY, m.groundY, m.estimated), m.cx) })),
-    ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })))
+    ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })), undefined, inGroup)
     // Names (the obstacle that sets the MSA, aerodromes, navaids, reporting
     // points) are placed by rectangle: each tries above / below / beside its
     // symbol and takes the first spot clear of every symbol and other label.
     const sym = (cx: number, top: number, bottom: number, half: number): BoxRect => ({ left: cx - half, right: cx + half, top, bottom })
     const obsBox = (m: (typeof allObs)[number]) => symbolGroundY(m.cy, m.groundY, L.plotBottom) - m.cy >= MIN_FULL_HEIGHT_PX ? sym(m.cx, m.cy, symbolGroundY(m.cy, m.groundY, L.plotBottom), 11) : sym(m.cx, m.cy - 16, Math.max(m.cy, m.groundY), 8)
     const lmkBox = (m: (typeof allLmk)[number]) => m.groundY - m.tipY >= MIN_FULL_HEIGHT_PX ? sym(m.cx, m.tipY, m.groundY, 11) : sym(m.cx, m.cy - 14, m.cy, 7)
-    const obs = allObs.filter((m) => groups.has(m.key)).map((m) => ({ ...m, badge: groupBadge(m.cx, obsBox(m).top, groups.get(m.key)!) }))
-    const lmk = allLmk.filter((m) => groups.has(m.key)).map((m) => ({ ...m, badge: groupBadge(m.cx, lmkBox(m).top, groups.get(m.key)!) }))
+    const obs = allObs.filter((m) => groups.has(m.key))
+    const lmk = allLmk.filter((m) => groups.has(m.key))
     const chipBoxes: BoxRect[] = [
       ...layoutAirspaceChips(airspaceChips(profile.airspaceBands, yMax), L.xOf, L.yOf)
         .map((c): BoxRect => ({ left: c.px, right: c.px + c.w, top: c.py, bottom: c.py + c.h })),
@@ -1707,7 +1726,6 @@ function VirtualRadar({
     const avoid: BoxRect[] = [
       ...obs.map(obsBox),
       ...lmk.map(lmkBox),
-      ...[...obs, ...lmk].flatMap((m) => (m.badge ? [m.badge] : [])),
       ...pois.map((m) => sym(m.cx, m.cy - 6, m.cy + 6, 6)),
     ]
     const requests: LabelRequest[] = [
@@ -1728,8 +1746,15 @@ function VirtualRadar({
     obs.forEach((m) => { m.leader = leaders.has(m.key) })
     obs.forEach((m) => { m.labelPos = placed.get(m.key) })
     pois.forEach((m) => { m.labelPos = placed.get(m.key) })
-    return { obstacleMarks: obs, landmarkMarks: lmk, poiMarks: pois }
+    // What stands where each symbol is (the list a tap on it opens).
+    const all = new Map<string, ProfileGroupMember>([...allObs.map((m) => ({ ...m, landmark: false })), ...allLmk.map((m) => ({ ...m, landmark: true }))].map((m) => [m.key, m]))
+    const list = (key: string, box: BoxRect) => ({ key, box, members: inGroup.get(key)!.map((k) => all.get(k)!) })
+    const groupLists = [...obs.map((m) => list(m.key, obsBox(m))), ...lmk.map((m) => list(m.key, lmkBox(m)))]
+    return { obstacleMarks: obs, landmarkMarks: lmk, poiMarks: pois, groupLists }
   }, [profile, layout, terrainPts, getMsa, msaMargins, waypoints, poiSets, yMax, yMin, weatherMarks, showObstLabels])
+
+  // Gone when the group is (zoomed, another route).
+  const openList = openGroup ? groupLists.find((g) => g.key === openGroup) : undefined
 
   const scene = useMemo(() => {
     if (!profile || !layout || !series) return null
@@ -2032,14 +2057,6 @@ function VirtualRadar({
           )
         })}
 
-        {/* ── How many obstacles / landmarks a symbol stands for ── */}
-        {[...landmarkMarks, ...obstacleMarks].map(({ key, badge: b }) => b && (
-          <g key={`n-${key}`} aria-hidden="true">
-            <rect x={b.left} y={b.top} width={b.right - b.left} height={b.bottom - b.top} rx={(b.bottom - b.top) / 2} fill={GROUP_BADGE_FILL} stroke={GROUP_BADGE_STROKE} strokeWidth={0.75} />
-            <text x={(b.left + b.right) / 2} y={b.bottom - 3} textAnchor="middle" fontSize={GROUP_BADGE_FONT_PX} fontWeight={700} fill={GROUP_BADGE_TEXT}>{b.text}</text>
-          </g>
-        ))}
-
         {/* ── Labels on top of every line (plan, MSA, below-MSA): chips, then obstacle names ── */}
         {renderAirspaceChips(placedChips)}
         {obstacleMarks.filter((m) => m.labelPos && m.leader).map((m) => (
@@ -2260,6 +2277,9 @@ function VirtualRadar({
       </div>
 
       {/* ── Chart ──────────────────────────────────────────────────── */}
+      {!collapsed && openList && (
+        <GroupListPanel members={openList.members} onClose={() => setOpenGroup(null)} />
+      )}
       {!collapsed && (
         <div className={css.chartWrap} ref={chartWrapRef} style={{ height: chartH + 18 }}>
           {L?.scrollable && <span className={css.scrollHint}>↔ scroll</span>}
@@ -2300,6 +2320,15 @@ function VirtualRadar({
                   setDrag={setLegDrag}
                 />
               )}
+              {/* A symbol opens the list of what stands there. */}
+              {groupLists.map((g) => (
+                <button
+                  key={`gl-${g.key}`} type="button" className={css.groupBtn}
+                  style={{ left: g.box.left + 2, top: g.box.top - 2, width: g.box.right - g.box.left - 4, height: g.box.bottom - g.box.top + 4 }}
+                  onClick={() => setOpenGroup((k) => (k === g.key ? null : g.key))}
+                  aria-label={`${profileGroupTitle(g.members)}: show the list`} aria-expanded={openGroup === g.key}
+                />
+              ))}
             </div>
           )}
         </div>

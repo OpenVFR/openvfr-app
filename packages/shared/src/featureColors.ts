@@ -74,7 +74,7 @@ export const OBSTACLE_COLORS = {
 /** Behind a map symbol on a card: most symbols are dark, and so are the cards. */
 export const SYMBOL_PLATE_COLOR = '#e8ecf1'
 
-/** Count badge of a group of obstacles or landmarks, on the map and on the Virtual Radar. */
+/** Count badge of a group of obstacles or landmarks, on the map. */
 export const GROUP_BADGE_COLORS = { fill: '#1f2937', stroke: '#ffffff', text: '#ffffff' } as const
 
 /** Obstacle colour in the 3D view per data `kind`; any other kind is OBSTACLE_COLORS.default. */

@@ -27,8 +27,10 @@ import { useOverdue } from '../hooks/useOverdue'
 import { useStoredTerrainTick } from '../hooks/useStoredTerrainTick'
 import React, { useEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from 'react'
 import {
-  View, Text, TouchableOpacity, StyleSheet, Image, PanResponder, ActivityIndicator, useWindowDimensions, Dimensions, Modal, Pressable, type LayoutChangeEvent,
+  View, Text, TouchableOpacity, StyleSheet, Image, PanResponder, ActivityIndicator, useWindowDimensions, Dimensions, Modal, PixelRatio, Pressable, type LayoutChangeEvent,
+  ScrollView,
 } from 'react-native'
+import { profileGroupRows, profileGroupTitle, type ProfileGroupMember } from '@open-vfr/shared/profileGroupList'
 import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { COLLAPSE_THRESHOLD, DEFAULT_CHART_H, MAX_CHART_H, MIN_CHART_H } from '../utils/chartHeight'
 import type { FeatureCollection } from 'geojson'
@@ -79,7 +81,7 @@ import {
   type BoxRect, type LabelRequest, type PlacedLabel,
 } from '@open-vfr/shared/profileLabels'
 import {
-  symbolGroundY, LIMITING_LABEL_MERGE_PX, GROUP_BADGE_FILL, GROUP_BADGE_STROKE, GROUP_BADGE_TEXT, GROUP_BADGE_FONT_PX, POI_SCALE, POI_HALO_COLOR, POI_HALO_WIDTH, POI_EDGE_COLOR, POI_EDGE_WIDTH, POI_FILL_OPACITY, poiCenterY, SKY_TOP, SKY_BOTTOM, PLAN_COLOR, MSA_COLOR, GROUND_OUTLINE, CORRIDOR_FILL, CORRIDOR_OUTLINE, CORRIDOR_OUTLINE_WIDTH,
+  symbolGroundY, LIMITING_LABEL_MERGE_PX, POI_SCALE, POI_HALO_COLOR, POI_HALO_WIDTH, POI_EDGE_COLOR, POI_EDGE_WIDTH, POI_FILL_OPACITY, poiCenterY, SKY_TOP, SKY_BOTTOM, PLAN_COLOR, MSA_COLOR, GROUND_OUTLINE, CORRIDOR_FILL, CORRIDOR_OUTLINE, CORRIDOR_OUTLINE_WIDTH,
   DANGER_COLOR, DANGER_TEXT, PHASE_SHORT_COLOR, WIND_LABEL_COLOR, windAloftFit, terrainGradientStops, phaseLabelText,
   FLOWN_COLOR, FLOWN_GAP_COLOR, GROUND_COLOR, FLOWN_SPEED_COLOR, FLOWN_NEAR_FIELD_COLOR, FLOWN_NEAR_FIELD_NM,
 } from '@open-vfr/shared/radarStyle'
@@ -90,7 +92,7 @@ import {
 import { plannedAltitudesAlongTrack, type FlightLogRoute } from '@open-vfr/shared/flightLogRoute'
 import { createValueStore, useStoreValue, type ValueStore } from '../utils/valueStore'
 import {
-  profileChartLayout, clampProfileZoom, scrollAfterZoom, profileYMax, profileYMin, liveAltitudeWindow, groupGroundSymbols, groupBadge, limitingRank, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, isLimitingObstacle, altitudeTicksFrom, formatAltitudeTick, distanceTicks, belowMsaRuns, polylinePath,
+  profileChartLayout, clampProfileZoom, maxBitmapPlotW, scrollAfterZoom, profileYMax, profileYMin, liveAltitudeWindow, groupGroundSymbols, limitingRank, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, isLimitingObstacle, altitudeTicksFrom, formatAltitudeTick, distanceTicks, belowMsaRuns, polylinePath,
 } from '@open-vfr/shared/profileChart'
 import { getAircraftSilhouette } from '@open-vfr/shared/aircraftSilhouette'
 import { airspaceOutlines, airspaceChips, layoutAirspaceChips } from '@open-vfr/shared/airspaceOutline'
@@ -1007,14 +1009,6 @@ const ProfileCStatic = React.memo(function ProfileCStatic({
     ]),
     [landmarkMarks, obstacleMarks],
   )
-  const badges = useMemo(
-    () => [...landmarkMarks, ...obstacleMarks].flatMap((m: any) => (m.badge ? [m.badge as NonNullable<ReturnType<typeof groupBadge>>] : [])),
-    [landmarkMarks, obstacleMarks],
-  )
-  const badgePath = useMemo(() => badges.map((b) => {
-    const r = (b.bottom - b.top) / 2
-    return `M${b.left + r},${b.top} H${b.right - r} A${r},${r} 0 0 1 ${b.right - r},${b.bottom} H${b.left + r} A${r},${r} 0 0 1 ${b.left + r},${b.top} Z`
-  }).join(' '), [badges])
   return (
     <>
                 {obstacleMarks.map((m: any) => {
@@ -1097,11 +1091,6 @@ const ProfileCStatic = React.memo(function ProfileCStatic({
                         )
                       })}
                     </G>
-                  ))}
-                  {/* How many obstacles / landmarks a symbol stands for: all pills in one path (few SVG elements). */}
-                  <Path d={badgePath} fill={GROUP_BADGE_FILL} stroke={GROUP_BADGE_STROKE} strokeWidth={0.75} />
-                  {badges.map((b) => (
-                    <SvgText key={`${b.left},${b.top}`} x={(b.left + b.right) / 2} y={b.bottom - 3} textAnchor="middle" fontSize={GROUP_BADGE_FONT_PX} fontWeight="700" fill={GROUP_BADGE_TEXT}>{b.text}</SvgText>
                   ))}
                 </Svg>
 
@@ -1620,11 +1609,14 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // Zoom on the distance axis (1 = fitted / minimum legible): + / − buttons and a
   // two-finger pinch. See zoomBy below.
   const [zoom, setZoom] = useState(1)
+  const maxPlotW = maxBitmapPlotW(chartH, PixelRatio.get(), MARGIN_L + MARGIN_R)
+  const maxPlotWRef = useRef(maxPlotW)
+  maxPlotWRef.current = maxPlotW
   const layout = useMemo(() => profileChartLayout({
     viewportW: chartW, height: chartH,
     margin: { top: MARGIN_T, right: MARGIN_R, bottom: MARGIN_B, left: MARGIN_L },
-    totalNm, yMax, yMin, minPxPerNm: MIN_PX_PER_NM, zoom,
-  }), [chartW, chartH, totalNm, yMax, yMin, zoom])
+    totalNm, yMax, yMin, minPxPerNm: MIN_PX_PER_NM, zoom, maxPlotW,
+  }), [chartW, chartH, totalNm, yMax, yMin, zoom, maxPlotW])
   const { plotW, plotH, contentW, scrollable, xOf, yOf } = layout
   const plotBottom = MARGIN_T + plotH
 
@@ -1654,7 +1646,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // distance the MSA uses and fade with distance off track; the one that sets
   // the MSA is named in red; a crowd collapses to dots (highest first keeps its
   // pictogram). Landmarks thin out the same way, lower priority. Mirrors web.
-  const { obstacleMarks, landmarkMarks, poiMarks } = useMemo(() => {
+  const { obstacleMarks, landmarkMarks, poiMarks, groupLists } = useMemo(() => {
     const margins = resolveMsaMargins(msaMargins)
     // Symbols at the very start/end of the route (the destination's church, an
     // aerodrome on the last waypoint) are kept fully inside the plot instead of
@@ -1673,7 +1665,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       // The symbol spans the true tip altitude down to the real ground (symbolGroundY).
       const symY = symbolGroundY(cy, groundY, plotBottom)
       return [{
-        key: `obs-${i}`, kind: o.kind, cx, cy, groundY, tipFt, lateralNm: o.lateralNm,
+        key: `obs-${i}`, kind: o.kind, distNm: o.distNm, name: o.name, side: o.side, cx, cy, groundY, tipFt, lateralNm: o.lateralNm,
         opacity: obstacleOpacity(o.lateralNm, margins.abeamNm) * (eh.estimated ? 0.85 : 1), limiting,
         priority: tipFt, estimated: eh.estimated,
         label: limiting && showObstLabels ? limitingObstacleLabel(o.kind, o.name, tipFt, eh.estimated) : '', labelPos: undefined as PlacedLabel | undefined, leader: false,
@@ -1691,7 +1683,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       const tipFt = Math.round(baseFt + eh.heightM * FT_PER_M)
       const tipY = yOf(tipFt)
       return {
-        key: `lmk-${i}`, kind: l.kind, cx, cy: groundY, tipY, tipFt, lateralNm: l.lateralNm ?? 0, estimated: eh.estimated,
+        key: `lmk-${i}`, kind: l.kind, distNm: l.distNm, name: l.name, side: l.side, cx, cy: groundY, tipY, tipFt, lateralNm: l.lateralNm ?? 0, estimated: eh.estimated,
         shape: obstacleSymbol(LANDMARK_SHAPE_KIND[l.kind] ?? 'tower', cx, tipY, groundY, eh.estimated),
       }
     })
@@ -1707,12 +1699,13 @@ export const VerticalProfile = React.memo(function VerticalProfile({
         priority: p.kind === 'aerodrome' ? (p.towered ? 4 : 3) : p.kind === 'navaid' ? 2 : 1, labelPos: undefined as PlacedLabel | undefined,
       }
     })
-    // Obstacles and landmarks are grouped by their real width: a crowd is its highest member with a count badge
+    // Obstacles and landmarks are grouped by their real width: a crowd is its highest member
     // (groupGroundSymbols), the obstacles setting the MSA first. The labelled one of those is always drawn.
+    const inGroup = new Map<string, string[]>()
     const groups = groupGroundSymbols([
-      ...allObs.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, kind: m.kind, halfW: obstacleXScale(m.kind) * symbolHalfWidth(m.shape, m.cx), priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting })),
-      ...allLmk.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, kind: LANDMARK_SHAPE_KIND[m.kind] ?? 'tower', halfW: symbolHalfWidth(m.shape, m.cx), priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true })),
-    ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })))
+      ...allObs.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, halfW: obstacleXScale(m.kind) * symbolHalfWidth(m.shape, m.cx), priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting })),
+      ...allLmk.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, halfW: symbolHalfWidth(m.shape, m.cx), priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true })),
+    ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })), undefined, inGroup)
     // Names (the obstacle that sets the MSA, aerodromes, navaids, reporting
     // points) are placed by rectangle: each tries above / below / beside its
     // symbol and takes the first spot clear of every symbol and other label.
@@ -1720,12 +1713,11 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     const sym = (cx: number, top: number, bottom: number, half: number): BoxRect => ({ left: cx - half, right: cx + half, top, bottom })
     const obsBox = (m: (typeof allObs)[number]) => m.shape ? sym(m.cx, m.cy, m.symY, 11) : sym(m.cx, m.cy - 16, Math.max(m.cy, m.groundY), 8)
     const lmkBox = (m: (typeof allLmk)[number]) => m.shape ? sym(m.cx, m.tipY, m.cy, 11) : sym(m.cx, m.cy - 14, m.cy, 7)
-    const obs = allObs.filter((m) => groups.has(m.key)).map((m) => ({ ...m, badge: groupBadge(m.cx, obsBox(m).top, groups.get(m.key)!) }))
-    const lmk = allLmk.filter((m) => groups.has(m.key)).map((m) => ({ ...m, badge: groupBadge(m.cx, lmkBox(m).top, groups.get(m.key)!) }))
+    const obs = allObs.filter((m) => groups.has(m.key))
+    const lmk = allLmk.filter((m) => groups.has(m.key))
     const avoid: BoxRect[] = [
       ...obs.map(obsBox),
       ...lmk.map(lmkBox),
-      ...[...obs, ...lmk].flatMap((m) => (m.badge ? [m.badge] : [])),
       ...pois.map((m) => sym(m.cx, m.cy - 6, m.cy + 6, 6)),
     ]
     const requests: LabelRequest[] = [
@@ -1752,7 +1744,11 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     })
     obs.forEach((m) => { m.leader = leaders.has(m.key); m.labelPos = placed.get(m.key) })
     pois.forEach((m) => { m.labelPos = placed.get(m.key) })
-    return { obstacleMarks: obs, landmarkMarks: lmk, poiMarks: pois }
+    // What stands where each symbol is (the list a tap on it opens).
+    const all = new Map<string, ProfileGroupMember>([...allObs.map((m) => ({ ...m, landmark: false })), ...allLmk.map((m) => ({ ...m, landmark: true }))].map((m) => [m.key, m]))
+    const list = (key: string, box: BoxRect) => ({ key, box, members: inGroup.get(key)!.map((k) => all.get(k)!) })
+    const groupLists = [...obs.map((m) => list(m.key, obsBox(m))), ...lmk.map((m) => list(m.key, lmkBox(m)))]
+    return { obstacleMarks: obs, landmarkMarks: lmk, poiMarks: pois, groupLists }
   }, [profile, terrainPts, getMsa, msaMargins, xOf, yOf, totalNm, waypoints, poiSets, yMax, plotW, plotBottom, weatherMarks, showObstLabels])
   const maxScrollX  = Math.max(0, contentW - chartW)
   // Clamped x for wind arrows/labels only -- keeps the marker inside the
@@ -1854,7 +1850,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   const zoomBy = useCallback((factor: number, anchorPx?: number) => {
     const L0 = layoutRef.current, vw = chartWRef.current
     const base = L0.plotW / zoomRef.current
-    const next = clampProfileZoom(zoomRef.current * factor, base, L0.totalNm)
+    const next = clampProfileZoom(zoomRef.current * factor, base, L0.totalNm, maxPlotWRef.current)
     if (next === zoomRef.current) { pinchScale.value = 1; return }
     const newPlotW = base * next
     pendingScrollRef.current = scrollAfterZoom({
@@ -1870,10 +1866,10 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   }, [zoomBy, scrollX])
   useEffect(() => {
     zoomSV.value = zoom
-    maxRatioSV.value = clampProfileZoom(1e9, plotW / zoom, totalNm) / zoom
+    maxRatioSV.value = Math.max(1, clampProfileZoom(1e9, plotW / zoom, totalNm, maxPlotW) / zoom)
     if (pendingScrollRef.current != null) { setScroll(pendingScrollRef.current); pendingScrollRef.current = null }
     pinchScale.value = 1
-  }, [zoom, plotW, totalNm, zoomSV, maxRatioSV, pinchScale, setScroll])
+  }, [zoom, plotW, totalNm, maxPlotW, zoomSV, maxRatioSV, pinchScale, setScroll])
 
   const totalNmSV = useSharedValue(totalNm)
   const plotWSV   = useSharedValue(plotW)
@@ -1965,7 +1961,19 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   }, [])
   const onLegTapRef = useRef(onLegTap)
   onLegTapRef.current = onLegTap
-  const reportLegTap = useCallback((leg: number) => { onLegTapRef.current?.(leg) }, [])
+  const groupListsRef = useRef(groupLists)
+  groupListsRef.current = groupLists
+  const [openGroup, setOpenGroup] = useState<string | null>(null)
+  /** A tap on the chart (content px): on a leg's line as before, else on a symbol the list of what stands there. */
+  const reportTap = useCallback((x: number, y: number, leg: number) => {
+    if (leg >= 0) { onLegTapRef.current?.(leg); return }
+    const off = (b: BoxRect) => Math.abs((b.left + b.right) / 2 - x)
+    const hit = groupListsRef.current
+      .filter(({ box: b }) => x >= b.left - 6 && x <= b.right + 6 && y >= b.top - 10 && y <= b.bottom + 10)
+      .sort((p, q) => off(p.box) - off(q.box))[0]
+    if (hit) setOpenGroup(hit.key)
+  }, [])
+  const openList = openGroup ? groupLists.find((g) => g.key === openGroup) : undefined
   const legDragEnd = useCallback((success: boolean) => {
     const cur = dragStore.get()
     dragStore.set(null)
@@ -2114,10 +2122,9 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     onFinalize: (e) => {
       'worklet'
       if (legModeSV.value === 1) scheduleOnRN(legDragEnd, !e.canceled)
-      // A tap on a leg's line (no drag): report it (in flight: unlock the leg).
-      else if (legTapSV.value && legHitSV.value >= 0 && !flownModeSV.value
-        && flownMoveSV.value < FLOWN_TAP_SLOP_PX && Date.now() - flownBeginSV.value.t <= FLOWN_TAP_MAX_MS) {
-        scheduleOnRN(reportLegTap, legHitSV.value)
+      // A tap (no drag): on a symbol, the list of what stands there; on a leg's line, report it (in flight: unlock the leg).
+      else if (!flownModeSV.value && flownMoveSV.value < FLOWN_TAP_SLOP_PX && Date.now() - flownBeginSV.value.t <= FLOWN_TAP_MAX_MS) {
+        scheduleOnRN(reportTap, flownBeginSV.value.x + scrollX.value, legTouchYSV.value, legTapSV.value ? legHitSV.value : -1)
       }
       // Flight log: a tap away from the aircraft moves it there.
       // (Not gated on e.canceled: a quick tap that never moved ends the pan gesture as
@@ -2625,6 +2632,27 @@ export const VerticalProfile = React.memo(function VerticalProfile({
           )}
         </Pressable>
       </Modal>
+      {/* What stands at a tapped symbol. */}
+      <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={!!openList} transparent animationType="fade" onRequestClose={() => setOpenGroup(null)}>
+        <Pressable style={styles.groupBackdrop} onPress={() => setOpenGroup(null)} accessibilityLabel="Close the list">
+          {openList && (
+            <View style={styles.groupCard} onStartShouldSetResponder={() => true}>
+              <Text style={styles.groupTitle}>{profileGroupTitle(openList.members)}</Text>
+              <ScrollView>
+                {profileGroupRows(openList.members).map((r) => (
+                  <View key={r.key} style={styles.groupRow}>
+                    <Text style={styles.groupTop}>{r.top}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.layersTxt}>{r.title}</Text>
+                      <Text style={styles.groupWhere}>{r.where}</Text>
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          )}
+        </Pressable>
+      </Modal>
       {/* ── Chart ──────────────────────────────────────────────────── */}
       {!collapsed && (
         <View style={[styles.chartWrap, { height: chartH }]} onLayout={onChartLayout}>
@@ -2983,6 +3011,12 @@ function makeStyles(theme: ScaledTheme) {
   layersBox:   { color: theme.textMuted, fontSize: 18 },
   layersBoxOn: { color: '#00dcff' },
   layersTxt:   { color: theme.textPrimary, fontSize: 14 },
+  groupBackdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: theme.space4, backgroundColor: 'rgba(0,0,0,0.4)' },
+  groupCard:   { width: '100%', maxWidth: 420, maxHeight: '70%', backgroundColor: theme.surfaceSheet, borderRadius: theme.radiusLg, borderWidth: 1, borderColor: theme.borderDefault, paddingVertical: theme.space3 },
+  groupTitle:  { color: theme.textPrimary, fontSize: 16, fontWeight: '700', paddingHorizontal: theme.space4, paddingBottom: theme.space2 },
+  groupRow:    { flexDirection: 'row', alignItems: 'center', gap: theme.space3, paddingHorizontal: theme.space4, paddingVertical: theme.space2 },
+  groupTop:    { color: theme.textPrimary, fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'], minWidth: 84 },
+  groupWhere:  { color: theme.textSecondary, fontSize: 13 },
   logTitle: {
     color:      theme.textSecondary,
     fontSize:   10,

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  profileChartLayout, profileYMax, groupGroundSymbols, groupBadge, limitingRank, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, obstacleDisplayNm, isLimitingObstacle, altitudeTicks, formatAltitudeTick, formatAltitudeFt, distanceTicks,
-  polylinePath, groundAreaPath, belowMsaRuns, nearestSampleIndex, clampProfileZoom, scrollAfterZoom, MAX_PROFILE_PX_PER_NM, profileYMin, altitudeTicksFrom,
+  profileChartLayout, profileYMax, groupGroundSymbols, limitingRank, profileSymbolPriority, obstacleOpacity, obstacleShownOnChart, obstacleDisplayNm, isLimitingObstacle, altitudeTicks, formatAltitudeTick, formatAltitudeFt, distanceTicks,
+  polylinePath, groundAreaPath, belowMsaRuns, nearestSampleIndex, clampProfileZoom, maxBitmapPlotW, MAX_CHART_BITMAP_BYTES, scrollAfterZoom, MAX_PROFILE_PX_PER_NM, profileYMin, altitudeTicksFrom,
 } from './profileChart'
 
 const margin = { top: 10, right: 10, bottom: 30, left: 40 }
@@ -170,22 +170,6 @@ describe('groupGroundSymbols', () => {
   })
 })
 
-describe('groupGroundSymbols by kind', () => {
-  it('a mast never disappears in a wind turbine', () => {
-    const s = (id: string, x: number, tipFt: number, kind: string) => ({ id, x, halfW: 6, tipFt, priority: tipFt, kind })
-    expect([...groupGroundSymbols([s('t1', 50, 600, 'wind_turbine'), s('t2', 54, 500, 'wind_turbine'), s('mast', 56, 400, 'tower')])]).toEqual([['t1', 2], ['mast', 1]])
-  })
-})
-
-describe('groupBadge', () => {
-  it('only for a group, wide enough for its number', () => {
-    expect(groupBadge(10, 50, 1)).toBeNull()
-    expect(groupBadge(10, 50, 7)!.text).toBe('7')
-    const w = (n: number) => { const b = groupBadge(10, 50, n)!; return b.right - b.left }
-    expect(w(120)).toBeGreaterThan(w(12))
-  })
-})
-
 describe('obstacleOpacity', () => {
   it('is full near the line and fades to 65 % at the display limit (2 NM, or the abeam limit if smaller)', () => {
     expect(obstacleOpacity(0.4, 5)).toBe(1)
@@ -233,6 +217,18 @@ describe('profile zoom', () => {
     expect(clampProfileZoom(0.2, 390, 100)).toBe(1)
     expect(clampProfileZoom(1e6, 390, 100)).toBeCloseTo((MAX_PROFILE_PX_PER_NM * 100) / 390)
     expect(clampProfileZoom(NaN, 390, 100)).toBe(1)
+  })
+  it('on a phone the chart never becomes a bitmap Android refuses (100 MB), however long the route and deep the zoom', () => {
+    for (const [ratio, viewportW, height] of [[2.625, 411, 190], [3.5, 411, 190], [3.5, 411, 420], [4, 360, 700], [2, 1280, 500]] as const) {
+      const maxPlotW = maxBitmapPlotW(height, ratio, 50)
+      for (const totalNm of [5, 60, 90, 360, 780, 3000]) for (const zoom of [1, 3, 1e6]) {
+        const l = profileChartLayout({ viewportW, height, margin, totalNm, yMax: 5000, minPxPerNm: 30, zoom, maxPlotW })
+        expect(l.contentW * ratio * height * ratio * 4).toBeLessThanOrEqual(MAX_CHART_BITMAP_BYTES + 1)
+        expect(l.contentW).toBeGreaterThanOrEqual(viewportW)
+      }
+    }
+    // ordinary routes keep their width
+    expect(profileChartLayout({ viewportW: 411, height: 190, margin, totalNm: 150, yMax: 5000, minPxPerNm: 30, maxPlotW: maxBitmapPlotW(190, 3.5, 50) }).plotW).toBe(4500)
   })
   it('keeps the anchored route position under the same viewport x', () => {
     const sl = scrollAfterZoom({ scrollLeft: 100, anchorPx: 200, plotLeft: 40, oldPlotW: 800, newPlotW: 1600, viewportW: 440, newContentW: 1650 })

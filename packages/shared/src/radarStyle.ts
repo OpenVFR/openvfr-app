@@ -3,7 +3,6 @@
  * (VirtualRadar.tsx) and native (VerticalProfile.tsx) so the two charts keep
  * the same colours, symbol sizes and marker wording.
  */
-import { GROUP_BADGE_COLORS } from './featureColors'
 import { formatAltitudeFt } from './profileChart'
 import type { BoxRect } from './profileLabels'
 
@@ -13,9 +12,6 @@ export const OBSTACLE_X_SCALE = 1.6
  *  The symbol spans exactly tip to ground (height is data); an obstacle too short on this scale for
  *  a full shape (obstacleSymbol returns null) is drawn as the map pictogram instead. */
 export const symbolGroundY = (_tipY: number, groundY: number, plotBottom: number) => Math.min(groundY, plotBottom)
-
-/** Count badge of a group of obstacles / landmarks (groupBadge in profileChart). */
-export const GROUP_BADGE_FILL = GROUP_BADGE_COLORS.fill, GROUP_BADGE_STROKE = GROUP_BADGE_COLORS.stroke, GROUP_BADGE_TEXT = GROUP_BADGE_COLORS.text, GROUP_BADGE_FONT_PX = 9
 
 /** Limiting obstacles closer than this (px) share a single label. */
 export const LIMITING_LABEL_MERGE_PX = 160
