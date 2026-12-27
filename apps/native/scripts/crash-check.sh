@@ -34,6 +34,12 @@ fail() {
   summary '```'; summary "$( { app_log; cut -c1-220 "$out/crash.txt"; } | head -40)"; summary '```'
   exit 1
 }
+# Runs a command; when it fails, so does the check, with what was being done and what the command said (on one
+# line: an annotation shows only the first).
+must() {   # $1 = what, rest = the command
+  local what="$1" said; shift
+  said="$("$@" 2>&1)" || fail "could not $what: $(tail -n 3 <<< "$said" | tr '\r\n' '  ' | cut -c1-400)"
+}
 check() {   # $1 = what was being done, $2 = the process it must still be
   local log; log="$(app_log)"
   case "$log" in *'render error'*) fail "the app showed its error screen $1" ;; esac
@@ -41,9 +47,9 @@ check() {   # $1 = what was being done, $2 = the process it must still be
   case "$(crash_log)" in *am_anr*) fail "the app stopped responding $1" ;; esac
 }
 start() {   # $1 = which start
-  adb logcat -c -b all || adb logcat -c
-  adb shell am force-stop "$pkg"
-  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  adb logcat -c -b all 2>/dev/null || must "clear the log" adb logcat -c
+  must "stop the app" adb shell am force-stop "$pkg"
+  must "launch the app at the $1 start" adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
   local i p=""
   for i in $(seq "$healthy_timeout"); do
     sleep 1
@@ -59,19 +65,19 @@ for i in $(seq 60); do
   # not `| grep -q`: it stops reading at the first match, and with pipefail the cut-off adb then counts as a failure
   net="$(adb shell dumpsys connectivity | grep -c 'Capabilities:.*INTERNET.*VALIDATED' || true)"
   if [ "${net:-0}" -gt 0 ]; then break; fi
-  if [ "$i" = 60 ]; then echo "::error::the emulator has no internet connection"; exit 1; fi
+  if [ "$i" = 60 ]; then fail "the emulator has no internet connection"; fi
   sleep 2
 done
-adb shell settings put global hide_error_dialogs 1
+must "change a system setting" adb shell settings put global hide_error_dialogs 1
 adb uninstall "$pkg" >/dev/null 2>&1 || true
-adb install -g "$apk"
+must "install the app" adb install -g "$apk"
 
 running=""
 start first
 n=0
 for place in "${places[@]}"; do
   IFS=, read -r lat lng zoom <<< "$place"
-  adb shell "am start -a android.intent.action.VIEW -d 'openvfr://map?c=$lat,$lng&z=$zoom' $pkg" >/dev/null
+  must "open the map at $lat,$lng zoom $zoom" adb shell "am start -a android.intent.action.VIEW -d 'openvfr://map?c=$lat,$lng&z=$zoom' $pkg"
   sleep "$settle"
   n=$((n + 1))
   adb exec-out screencap -p > "$out/$(printf %02d "$n")-z$zoom.png" || true

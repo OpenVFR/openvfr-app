@@ -29,13 +29,18 @@ name: Publish app update
 # per group (a newly queued run cancels the pending one), so:
 #  - registering a store build only touches runtimes/<platform>/... and runs
 #    outside the group (job `register`): it is never cancelled by queueing;
-#  - the automatic staging publish does not queue at all when another publish is
-#    running or waiting: it skips (the next push to main, or a manual publish,
-#    brings staging up to date), so it can never replace a waiting manual run.
+#  - the automatic staging publish does not queue behind another publish, so it
+#    does not replace a waiting manual run: after its crash check it waits outside
+#    the group until the others are done (job `recheck`,
+#    .github/scripts/publish-gate.sh). It skips when main moved on, when someone
+#    rolled staging back meanwhile, or when the others take too long.
 #  A seed or manual run that is replaced shows as cancelled; run it again.
 #
 # Everything runs in the `updates` environment (deployment branches main and
 # release). See .github/workflows/README.md for the variables and secrets.
+
+# The action and channel of a manual run, for publish-gate.sh (the API does not tell a run's inputs).
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('Publish app update: {0} {1}', inputs.action, inputs.channel) || 'Publish app update' }}"
 
 on:
   workflow_run:
@@ -110,13 +115,17 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read   # the busy check below
+      actions: read   # earlier runs, see publish-gate.sh
     outputs:
       action: ${{ steps.decide.outputs.action }}
       channel: ${{ steps.decide.outputs.channel }}
       platforms: ${{ steps.decide.outputs.platforms }}
       sha: ${{ steps.decide.outputs.sha }}
+      at: ${{ steps.decide.outputs.at }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Decide what to do
         id: decide
         env:
@@ -168,10 +177,9 @@ jobs:
             fi
           fi
           if [ "$action" = auto ]; then
-            # Nothing that goes into the app changed since the last finished publish run (docs, CI, other apps only): nothing to
+            # Nothing that goes into the app changed since the last run that published (docs, CI, other apps only): nothing to
             # export. Anything unclear (no earlier run, a compare that fails, a long file list) publishes as before.
-            prev=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish-update.yml/runs?branch=main&event=workflow_run&status=success&per_page=10" \
-              --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID)][0].head_sha // empty" 2>/dev/null || true)
+            prev=$(bash .github/scripts/publish-gate.sh last-published 2>/dev/null || true)
             if [ -n "$prev" ] && [ "$prev" != "$sha" ]; then
               if files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$prev...$sha" --jq '.files[].filename' 2>/dev/null) && [ -n "$files" ]; then
                 if ! grep -E '^(apps/native/|packages/|scripts/version\.mjs$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<<"$files" >/dev/null; then
@@ -181,26 +189,7 @@ jobs:
               fi
             fi
           fi
-          if [ "$action" = auto ]; then
-            # Never queue behind another publish (see the header): skip instead.
-            busy=0
-            for wf in publish-update.yml build-android.yml build-ios.yml; do
-              for st in in_progress queued waiting pending requested; do
-                for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?status=$st&per_page=50" --jq '.workflow_runs[].id'); do
-                  [ "$id" = "$GITHUB_RUN_ID" ] && continue
-                  # A run still at its crash check is not one: this run's own crash check replaces it (concurrency group there).
-                  n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
-                    --jq 'if any(.jobs[]; (.name | test("Crash check")) and .status != "completed") then 0 else [.jobs[] | select((.name | test("App update")) and (.status != "completed"))] | length end')
-                  busy=$((busy + n))
-                done
-              done
-            done
-            if [ "$busy" -gt 0 ]; then
-              reason="Not published: another app update publish or store build is running or waiting. The next push to main, or a manual publish on main, updates staging."
-              action=none
-            fi
-          fi
-          { echo "action=$action"; echo "channel=$channel"; echo "platforms=$platforms"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
+          { echo "action=$action"; echo "channel=$channel"; echo "platforms=$platforms"; echo "sha=$sha"; echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$GITHUB_OUTPUT"
           # The summary of this decision: what ran, for which commit, and why it will or will not publish.
           subject=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '.commit.message | split("\n")[0]' 2>/dev/null || true)
           case "$action" in
@@ -327,13 +316,42 @@ jobs:
     secrets:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
+  # The crash check takes 15-75 minutes, so what Decide saw is old by now: automatic publishes ask again right before they queue, and wait
+  # here for other publishes to finish (see the header).
+  recheck:
+    name: Still current
+    needs: [decide, crash-check]
+    if: needs.decide.outputs.action == 'auto'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      hold: ${{ steps.hold.outputs.hold }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+      - id: hold
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.decide.outputs.sha }}
+          SINCE: ${{ needs.decide.outputs.at }}
+        run: |
+          set -euo pipefail
+          hold=$(bash .github/scripts/publish-gate.sh hold "$SHA" "$SINCE")
+          echo "hold=$hold" >> "$GITHUB_OUTPUT"
+          [ -z "$hold" ] || echo "**Not published after all:** $hold" >> "$GITHUB_STEP_SUMMARY"
+
   update:
     name: App update
-    needs: [decide, register, crash-check]
+    needs: [decide, register, crash-check, recheck]
     if: >-
       always() && needs.decide.result == 'success' && needs.decide.outputs.action != 'none' && needs.decide.outputs.action != 'check-key' &&
       (needs.register.result == 'success' || needs.register.result == 'skipped') &&
-      (needs.crash-check.result == 'success' || needs.crash-check.result == 'skipped')
+      (needs.crash-check.result == 'success' || needs.crash-check.result == 'skipped') &&
+      (needs.recheck.result == 'skipped' || (needs.recheck.result == 'success' && needs.recheck.outputs.hold == ''))
     runs-on: ubuntu-latest
     environment: updates
     timeout-minutes: 30
