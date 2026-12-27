@@ -44,7 +44,7 @@
  *
  *   FLRDDA5BA>APRS,qAS,LFMX:/074556h4415.41N/00600.75E'268/054/A=005524 id0ADDA5BA -019fpm +0.0rot 55.2dB 0e -4.9kHz
  *
- *   /074556h              timestamp (ignored — packet arrival time used instead)
+ *   /074556h              UTC time the position was measured (reportTime())
  *   4415.41N / 00600.75E  position (degrees + decimal minutes)
  *   268/054               course (deg) / ground speed (KNOTS)
  *   A=005524              altitude, FEET
@@ -58,8 +58,9 @@
 
 import net from 'node:net'
 import { boxesFor, makeScope, type Box } from './trafficRegions'
-import { activeRegionCodes, hasActiveConsumers, onConsumerActivity, setOgnConnected, updateOgnState, pruneAndBroadcastOgn, type TrafficState } from './traffic'
-import { startDdbPrivacyRefresh, isTrackingOptedOut } from './ognDdbPrivacy'
+import { activeRegionCodes, hasActiveConsumers, onConsumerActivity, setOgnConnected, updateOgnState, removeOgnState, pruneAndBroadcastOgn, type TrafficState } from './traffic'
+import { OgnPlausibility } from './ognPlausibility'
+import { startDdbPrivacyRefresh, isTrackingOptedOut, ddbIdentity } from './ognDdbPrivacy'
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -167,7 +168,7 @@ const FLARM_TYPE_TO_CATEGORY: Record<number, number> = {
 // Header: SRCCALL>DST,path...:BODY  — split on the first ':' after '>'.
 const HEADER_RE = /^([^>]+)>[^:]*:(.*)$/
 // Body: /HHMMSSh DDMM.mmN <symtable> DDDMM.mmE <symcode> [course/speed] /A=altft <comment>
-const BODY_RE = /^[/=]\d{6}h(\d{2})(\d{2}\.\d{2})([NS])(.)(\d{3})(\d{2}\.\d{2})([EW])(.)(?:(\d{3})\/(\d{3}))?\/A=(-?\d{5,6})(.*)$/
+const BODY_RE = /^[/=](\d{6})h(\d{2})(\d{2}\.\d{2})([NS])(.)(\d{3})(\d{2}\.\d{2})([EW])(.)(?:(\d{3})\/(\d{3}))?\/A=(-?\d{5,6})(.*)$/
 const ID_RE = /\bid([0-9A-Fa-f]{2})([0-9A-Fa-f]{6})\b/
 const FPM_RE = /([+-]\d+)fpm/
 // Position precision enhancement: !Wab! adds a third decimal to the lat (a)
@@ -177,6 +178,19 @@ const FL_RE = /\bFL(-?\d+(?:\.\d+)?)\b/
 // ADS-B relayed by OGN receivers: `A3:SAS093` = emitter category (set A,
 // same numbers as OpenSky's category 1-7) and flight callsign.
 const ADSB_RE = /\bA(\d):(\S+)/
+
+/** A report time further off than this is a wrong clock, not a late report. */
+const MAX_REPORT_AGE_S = 300
+
+/**
+ * Unix seconds of a report's HHMMSS. Some receivers deliver reports 40 s late, in between current ones of others: taken
+ * as current they threw the aircraft back on the map. A time in the future or far off counts as now.
+ */
+export function reportTime(hhmmss: string, nowS: number): number {
+  const ofDay = Number(hhmmss.slice(0, 2)) * 3600 + Number(hhmmss.slice(2, 4)) * 60 + Number(hhmmss.slice(4, 6))
+  const age = (((nowS - ofDay) % 86_400) + 86_400) % 86_400  // also right just after midnight
+  return age <= MAX_REPORT_AGE_S ? nowS - age : nowS
+}
 
 /** Parses one APRS-IS line into a traffic state (null = not an aircraft beacon). Exported for tests. */
 export function parseLine(line: string, nowS: number): TrafficState | null {
@@ -191,9 +205,9 @@ export function parseLine(line: string, nowS: number): TrafficState | null {
   if (!bm) return null  // receiver status/metric beacons don't match — filtered out naturally
 
   const [
-    , latDegS, latMinS, ns, , lonDegS, lonMinS, ew, , courseS, speedKnS, altFtS, comment,
+    , timeS, latDegS, latMinS, ns, , lonDegS, lonMinS, ew, , courseS, speedKnS, altFtS, comment,
   ] = bm
-  if (!latDegS || !latMinS || !ns || !lonDegS || !lonMinS || !ew || !altFtS || comment === undefined) return null
+  if (!timeS || !latDegS || !latMinS || !ns || !lonDegS || !lonMinS || !ew || !altFtS || comment === undefined) return null
 
   const idm = ID_RE.exec(comment)
   if (!idm) return null  // no OGN id field — can't classify/dedup this beacon, skip
@@ -263,7 +277,7 @@ export function parseLine(line: string, nowS: number): TrafficState | null {
     // styling until it stops transmitting and goes stale.
     onGround: false,
     lastContact: nowS,
-    posTime: nowS,
+    posTime: reportTime(timeS, nowS),
     category: adsbCategory > 0 ? adsbCategory : category,
     source: 'ogn',
   }
@@ -273,6 +287,7 @@ export function parseLine(line: string, nowS: number): TrafficState | null {
 
 let _socket: net.Socket | null = null
 let _lineBuf = ''
+const _plausibility = new OgnPlausibility()
 let _reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let _idleCheckTimer: ReturnType<typeof setInterval> | null = null
 let _broadcastTimer: ReturnType<typeof setInterval> | null = null
@@ -316,7 +331,9 @@ function connect(): void {
       // license (see ognDdbPrivacy.ts's module doc).
       const bareAddr = state.icao24.startsWith('ogn-') ? state.icao24.slice(4) : state.icao24
       if (isTrackingOptedOut(bareAddr)) continue
-      updateOgnState(state)
+      const verdict = _plausibility.judge(state, nowS, ddbIdentity(state.icao24) !== null)
+      if (verdict === 'show') updateOgnState(state)
+      else if (verdict === 'hide') removeOgnState(state.icao24)
     }
   })
 

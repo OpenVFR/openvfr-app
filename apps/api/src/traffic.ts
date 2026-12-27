@@ -520,6 +520,11 @@ export function updateOgnState(state: TrafficState): void {
   _ognStates.set(state.icao24, withIdentity(state))
 }
 
+/** Called by ognTraffic.ts for a device that keeps reporting impossible positions (ognPlausibility.ts). */
+export function removeOgnState(icao24: string): void {
+  _ognStates.delete(icao24)
+}
+
 /** Called periodically by ognTraffic.ts (independent of OpenSky's ~65 s poll cycle) to prune stale OGN targets and push a merged rebroadcast at OGN's own, much faster, cadence. */
 export function pruneAndBroadcastOgn(staleS: number): void {
   const nowS = Date.now() / 1000

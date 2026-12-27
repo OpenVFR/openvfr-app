@@ -20,6 +20,11 @@ more often. Your device moves each aircraft
 forward from its last speed, track and vertical rate in between, so the
 symbols move smoothly. An aircraft not seen for a while is removed.
 
+A faulty device can report positions that no aircraft could fly. Single
+reports like that are ignored, and a glider network device that keeps
+sending them is hidden until it behaves again. Not every false target can
+be recognised.
+
 ## Reading the symbols
 
 Symbols follow the aircraft type (for example light aircraft, helicopter or

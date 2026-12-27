@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseLine, ognFilter, ognFilterForRegions } from './ognTraffic.js'
+import { parseLine, reportTime, ognFilter, ognFilterForRegions } from './ognTraffic.js'
 import { filterBatch, boxesFor, inAnyBox, regionKey, ALL_BOXES, makeScope, EUROPE_BOX } from './trafficRegions.js'
 import { mergeTrafficStates, getFreshBatch, batchIsFresh, type TrafficState } from './traffic.js'
 
@@ -148,4 +148,13 @@ test('cell scope: targets inside the cells only, OGN codes = regions the cells t
   assert.equal(scopeForRequest({ regions: ['de'], cells: ['55_12', '55_13'] }), scope)
   assert.equal(scopeForRequest({ regions: ['dk', 'se'] }).key, 'dk,se')
   assert.equal(scopeForRequest({}).key, 'se')
+})
+
+test('reportTime: late reports keep their time, also over midnight; a wrong clock counts as now', () => {
+  const noon = Date.UTC(2026, 11, 27, 12, 0, 0) / 1000
+  assert.equal(reportTime('115920', noon), noon - 40)
+  assert.equal(reportTime('120000', noon), noon)
+  assert.equal(reportTime('120005', noon), noon)
+  assert.equal(reportTime('090000', noon), noon)
+  assert.equal(reportTime('235950', noon + 12 * 3600 + 5), noon + 12 * 3600 - 10)
 })
