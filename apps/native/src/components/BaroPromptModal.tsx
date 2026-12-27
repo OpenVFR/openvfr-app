@@ -12,7 +12,7 @@ import { Modal, View, Text, TouchableOpacity, Platform, ScrollView } from 'react
 import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { useSettingsContext } from '../context/SettingsContext'
 import { useInternalBarometer, type BaroAvailability } from '../hooks/useInternalBarometer'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { PROMPT_MAX_FONT_SCALE, usePromptBackdropInsets } from './promptModal'
 import { useThemedStyles, type ScaledTheme } from '../styles/theme'
 
 /** Whether the first-run barometer offer is showing. Other first-run offers wait on this. */
@@ -28,48 +28,48 @@ export function BaroPromptModal() {
   const { settings, update, loaded } = useSettingsContext()
   const baro = useInternalBarometer(false)
   const styles = useThemedStyles(makeStyles)
-  const insets = useSafeAreaInsets()
+  const backdropInsets = usePromptBackdropInsets()
 
   const visible = baroOfferVisible(settings, loaded, baro.availability)
 
   return (
     <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={visible} transparent animationType="fade" onRequestClose={() => update({ baroPromptSeen: true })}>
-      <View style={[styles.backdrop, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
+      <View style={[styles.backdrop, backdropInsets]}>
         <View style={styles.card}>
           <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator>
-          <Text maxFontSizeMultiplier={1.3} style={styles.title}>Use device barometer?</Text>
-          <Text maxFontSizeMultiplier={1.3} style={styles.body}>
-            This device has a barometric sensor. Using it gives smoother, faster-reacting
-            altitude than GPS, plus a vertical-speed (VS) readout.
-          </Text>
-          <Text maxFontSizeMultiplier={1.3} style={styles.heading}>Limitations</Text>
-          <Text maxFontSizeMultiplier={1.3} style={styles.body}>
-            {'• Measures pressure at the device: cabin pressure, vents, a pocket or a case can cause drift and spikes.\n'}
-            {'• Altitude depends on QNH. Keep QNH set (auto from nearest METAR by default).\n'}
-            {'• The sensor updates about once a second, so VS lags a few seconds.\n'}
-            {'• Slightly higher battery use.\n'}
-            {Platform.OS === 'ios'
-              ? '• iOS will ask for Motion & Fitness access. It is only used to read the pressure sensor.\n'
-              : ''}
-            {'• Advisory only. Not a certified altimeter.'}
-          </Text>
-          <Text maxFontSizeMultiplier={1.3} style={styles.body}>
-            A BlueFly Vario (Bluetooth, external vented sensor) is faster and more
-            accurate for VS, and is always preferred over the device barometer when connected: Settings → Vario.
-          </Text>
+            <Text maxFontSizeMultiplier={PROMPT_MAX_FONT_SCALE} style={styles.title}>Use device barometer?</Text>
+            <Text maxFontSizeMultiplier={PROMPT_MAX_FONT_SCALE} style={styles.body}>
+              This device has a barometric sensor. Using it gives smoother, faster-reacting
+              altitude than GPS, plus a vertical-speed (VS) readout.
+            </Text>
+            <Text maxFontSizeMultiplier={PROMPT_MAX_FONT_SCALE} style={styles.heading}>Limitations</Text>
+            <Text maxFontSizeMultiplier={PROMPT_MAX_FONT_SCALE} style={styles.body}>
+              {'• Measures pressure at the device: cabin pressure, vents, a pocket or a case can cause drift and spikes.\n'}
+              {'• Altitude depends on QNH. Keep QNH set (auto from nearest METAR by default).\n'}
+              {'• The sensor updates about once a second, so VS lags a few seconds.\n'}
+              {'• Slightly higher battery use.\n'}
+              {Platform.OS === 'ios'
+                ? '• iOS will ask for Motion & Fitness access. It is only used to read the pressure sensor.\n'
+                : ''}
+              {'• Advisory only. Not a certified altimeter.'}
+            </Text>
+            <Text maxFontSizeMultiplier={PROMPT_MAX_FONT_SCALE} style={styles.body}>
+              A BlueFly Vario (Bluetooth, external vented sensor) is faster and more
+              accurate for VS, and is always preferred over the device barometer when connected: Settings → Vario.
+            </Text>
           </ScrollView>
           <View style={styles.actions}>
             <TouchableOpacity style={styles.btn} onPress={() => update({ baroPromptSeen: true })}>
-              <Text maxFontSizeMultiplier={1.3} style={styles.btnText}>Not now</Text>
+              <Text maxFontSizeMultiplier={PROMPT_MAX_FONT_SCALE} style={styles.btnText}>Not now</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.btn, styles.btnPrimary]}
               onPress={() => update({ baroPromptSeen: true, useInternalBarometer: true })}
             >
-              <Text maxFontSizeMultiplier={1.3} style={[styles.btnText, styles.btnPrimaryText]}>Enable</Text>
+              <Text maxFontSizeMultiplier={PROMPT_MAX_FONT_SCALE} style={[styles.btnText, styles.btnPrimaryText]}>Enable</Text>
             </TouchableOpacity>
           </View>
-          <Text maxFontSizeMultiplier={1.3} style={styles.hint}>You can change this anytime in Settings.</Text>
+          <Text maxFontSizeMultiplier={PROMPT_MAX_FONT_SCALE} style={styles.hint}>You can change this anytime in Settings.</Text>
         </View>
       </View>
     </Modal>

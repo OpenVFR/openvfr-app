@@ -85,10 +85,10 @@ export function LoginScreen() {
   const insets                           = useContentInsets()
   const scaledTheme                      = useScaledTheme()
   const { width, height }                = useWindowDimensions()
-  // The form and footer keep their natural (theme-scaled) size, scrolling only when too tall (large system font); and
-  // the brand area above them takes whatever height is left (flex: 1). The
-  // logo is sized to that measured area, so the screen always fits -- with or
-  // without the keyboard -- and a short area just gets a smaller logo (hidden only below 24px).
+  // The form and footer keep their natural (theme-scaled) size and the brand area above them takes
+  // whatever height is left (flex: 1). The logo is sized to that measured area, so a short area just gets
+  // a smaller logo (hidden only below 24px). If the form and footer are taller than the screen (large
+  // system font, keyboard open), they scroll.
   const kbHeight                         = useKeyboardHeight()
   const keyboardOpen                     = kbHeight > 0
   const [brandH, setBrandH]              = useState(0)

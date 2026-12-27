@@ -9,6 +9,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import * as Application from 'expo-application'
 import * as Updates from 'expo-updates'
 import { canRestartInPlace, REOPEN_TEXT } from '../utils/updateRestart'
+import { initialWindowMetrics } from 'react-native-safe-area-context'
 import { theme } from '../styles/theme'
 
 type Phase = 'checking' | 'restarting' | 'ready' | 'none' | 'failed'
@@ -61,8 +62,10 @@ export function SafeModeScreen({ onStartNormally }: { onStartNormally: () => voi
   }, [check])
 
   const build = Application.nativeBuildVersion
+  // Rendered outside SafeAreaProvider (nothing here may depend on what crashed): the window metrics measured at start-up.
+  const insets = initialWindowMetrics?.insets ?? { top: 0, bottom: 0 }
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.root}>
+    <ScrollView style={styles.scroll} contentContainerStyle={[styles.root, { paddingTop: 24 + insets.top, paddingBottom: 24 + insets.bottom }]}>
       <View style={styles.card}>
         <Text style={styles.title} accessibilityRole="header">OpenVFR did not start properly</Text>
         <Text style={styles.body}>
@@ -92,7 +95,7 @@ export function SafeModeScreen({ onStartNormally }: { onStartNormally: () => voi
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: '#0a0e16' },
-  root: { flexGrow: 1, backgroundColor: '#0a0e16', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  root: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
   card: { width: '100%', maxWidth: 420, gap: 14 },
   title: { color: theme.textPrimary, fontSize: 24, fontWeight: '700' },
   body: { color: theme.textSecondary, fontSize: 16, lineHeight: 23 },
