@@ -78,7 +78,7 @@ describe('obstacles', () => {
   const shown = (p: Record<string, unknown>, z: number) => run(OBSTACLE_SYMBOL_FILTER, p, z)
 
   it('in a file without groups: known low ones come with the zoom, an unknown height is always there', () => {
-    expect([[80, 8], [80, 9], [50, 10.9], [50, 11], [0, 8], [95, 8]].map(([height_m, z]) => shown({ kind: 'tower', height_m }, z!))).toEqual([false, true, false, true, true, true])
+    expect([[80, 8], [80, 9], [50, 9.9], [50, 10], [0, 8], [95, 8]].map(([height_m, z]) => shown({ kind: 'tower', height_m }, z!))).toEqual([false, true, false, true, true, true])
   })
   it('a group is labelled with its highest top, rounded up, not with the drawn one\'s', () => {
     const p = { kind: 'wind_turbine', height_m: 200, elevation_ft: 100, n10: 4, t10: 1801, n12: 2, n13: 1 }

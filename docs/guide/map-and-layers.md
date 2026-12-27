@@ -79,8 +79,9 @@ zoom in until they separate; in flight the map stays with you and the card opens
 symbol: obstacles from about 1:45,000, landmarks from about 1:11,000.
 
 - **Obstacles:** the symbol is the tallest one, never more than 2 NM from the others. From about 1:170,000 the label is the highest top of the whole group above
-  sea level, rounded up to the next 100 ft (`~` = estimated). Obstacles known to be lower than about 300 ft appear from
-  regional zoom, those under 200 ft closer in; one of unknown height is always shown.
+  sea level, rounded up to the next 100 ft (`~` = estimated). Zoomed out, obstacles known to be lower than about 300 ft
+  have no symbol of their own, only a place in the number of a group near them; from about 1:180,000 every obstacle is drawn
+  or counted. One of unknown height is always shown.
 - **In flight** (from 30 kt) the obstacle's own symbol turns **red** (a wind turbine stays white and gets a red edge) when its top is above you or less than 500 ft below, **amber** when
   less than 1,000 ft below. A group is judged by its highest top. An unknown height counts with its estimate. Where the label
   says `AGL` the ground elevation is not known: the ground under the aircraft is taken instead, and without that the obstacle

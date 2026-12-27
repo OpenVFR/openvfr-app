@@ -11,7 +11,7 @@
  *   t<z>  obstacles only: the highest top of the group (ft AMSL), when another member reaches higher than the drawn one.
  *   e<z>  1 when that top rests on an estimated height.
  * Obstacles are represented by the tallest one of the kind, never farther than 2 NM from it; ones known to be lower than
- * OBSTACLE_MIN_HEIGHT_M join no group at the zooms where they do not show. Landmarks are represented by the highest one known to
+ * OBSTACLE_MIN_HEIGHT_M only count in a group at the zooms where they have no symbol of their own. Landmarks are represented by the highest one known to
  * be 60 m or higher, else by a named one. Zoomed in all are drawn (n = 1): obstacles from zoom 12, landmarks from 14.
  *
  * The features themselves are all still there: alerts, the profile and the MSA never look at these counts, and what needs
@@ -35,11 +35,12 @@ const perZoom = (cond: (z: number) => unknown[]): unknown[][] =>
   ZOOMS.map((z) => ['all', ...(z > FIRST_ZOOM ? [['>=', ['zoom'], z]] : []), ['<', ['zoom'], z + 1], cond(z)])
 
 /**
- * Obstacles KNOWN to be lower than this (m) are not on the map yet below the given zoom: about 300 ft at zoom 8, 200 ft at 9
- * and 10. An unknown height always shows: "not on the map" must not be read as "low". The data uses the same figures: what
- * is hidden here is in no group there.
+ * Obstacles KNOWN to be lower than this (m) have no symbol of their own below the given zoom: about 300 ft at zoom 8, 200 ft at 9.
+ * They still count in a group near them (the data does that, with the same figures). From zoom 10 every obstacle is drawn or
+ * counted: hidden there, small turbines vanished and a group's number changed for no reason a pilot could see. An unknown height
+ * always shows: "not on the map" must not be read as "low".
  */
-export const OBSTACLE_MIN_HEIGHT_M: readonly { belowZoom: number; heightM: number }[] = [{ belowZoom: 9, heightM: 90 }, { belowZoom: 11, heightM: 60 }]
+export const OBSTACLE_MIN_HEIGHT_M: readonly { belowZoom: number; heightM: number }[] = [{ belowZoom: 9, heightM: 90 }, { belowZoom: 10, heightM: 60 }]
 const HEIGHT = ['to-number', ['get', 'height_m'], 0]
 const OBSTACLE_SHOWN: unknown[] = ['all', ...OBSTACLE_MIN_HEIGHT_M.map(({ belowZoom, heightM }) =>
   ['any', ['>=', ['zoom'], belowZoom], ['<=', HEIGHT, 0], ['>=', HEIGHT, heightM]])]
