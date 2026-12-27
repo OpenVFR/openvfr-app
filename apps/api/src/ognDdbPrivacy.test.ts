@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { parseDdbCsv, parseDdbIdentities, plausibleOptOutList } from './ognDdbPrivacy'
 
 const CSV = [
@@ -44,4 +47,33 @@ test('identities: only tracked and identified devices are named; ICAO and FLARM 
     ['4ab123', { registration: 'SE-KTX', model: 'PA-25 Pawnee' }],
   ])
   assert.deepEqual([...withheld], ['4ab999', 'ogn-dda5ba'])
+})
+
+test('both lists read a line the same way: spaces around fields and quotes, lower case', () => {
+  const line = " 'F' , 'dda5ba' ,'Duo Discus','SE-UXX','XX', 'N' ,'Y','1'\r"
+  assert.deepEqual([...parseDdbCsv(line)], ['DDA5BA'])
+  assert.deepEqual([...parseDdbIdentities(line).withheld], ['ogn-dda5ba'])
+})
+
+test('a cache without identities: opt-outs at once, and retried until the identities are there', async (t) => {
+  const file = join(mkdtempSync(join(tmpdir(), 'ddb-')), 'cache.json')
+  writeFileSync(file, JSON.stringify({ savedAt: 'x', optedOut: ['DDA5BA'] }))
+  process.env['DDB_CACHE_FILE'] = file
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  t.mock.method(console, 'error', () => {}); t.mock.method(console, 'warn', () => {}); t.mock.method(console, 'log', () => {})
+  let ok = false
+  const calls = t.mock.method(globalThis, 'fetch', async () => (ok ? new Response(CSV) : new Response('', { status: 429 })))
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)) }
+  const copy: string = './ognDdbPrivacy.ts?cache-test'  // a second instance: the module reads its env once
+  const fresh = await import(copy) as typeof import('./ognDdbPrivacy')
+  fresh.startDdbPrivacyRefresh()
+  await settle()
+  assert.equal(calls.mock.callCount(), 1)
+  assert.equal(fresh.isTrackingOptedOut('dda5ba'), true)
+  assert.equal(fresh.ddbIdentity('ogn-dd1234'), 'withheld')
+  ok = true
+  t.mock.timers.tick(5 * 60 * 1000)          // not the daily timer: the first retry
+  await settle()
+  assert.equal(calls.mock.callCount(), 2)
+  assert.deepEqual(fresh.ddbIdentity('ogn-dd1234'), { registration: 'SE-UZZ', model: 'ASK 21' })
 })

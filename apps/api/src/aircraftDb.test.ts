@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AircraftIndex, csvFields, modelName, newestDatabaseKey, reduceCsv } from './aircraftDb'
+import { AircraftIndex, csvFields, modelName, newestDatabaseKey, nextAttemptMs, reduceCsv } from './aircraftDb'
 import { mergeIdentity } from './aircraftIdentity'
 
 const CSV = [
@@ -37,6 +37,12 @@ test('reduceCsv + index: any chunk size, unsorted input; owner never kept', asyn
 
 test('an error page is not taken for the database', async () => {
   await assert.rejects(reduceCsv(chunks('<html>\n<body>Not found</body>\n', 100)), /not the aircraft database/)
+})
+
+test('nextAttemptMs: weekly when fine, 1 h doubling up to a week after failures, a refused file not before the weekly check', () => {
+  const h = 60 * 60 * 1000, week = 7 * 24 * h
+  assert.deepEqual([0, 1, 2, 3, 8, 9, 50].map(n => nextAttemptMs(n)), [week, h, 2 * h, 4 * h, 128 * h, week, week])
+  assert.equal(nextAttemptMs(1, true), week)
 })
 
 test('modelName and newestDatabaseKey', () => {

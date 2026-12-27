@@ -55,7 +55,7 @@ const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000
  * in quick succession, seen live on a deploy -- must NOT wait a full day
  * to retry: that would show opted-out gliders for up to 24h. Backs off
  * from 5 min up to 1 h (the DDB's limiter is strict; hammering it only
- * extends the ban). Only reached when there is no on-disk cache either.
+ * extends the ban). Only reached without a complete on-disk cache.
  */
 const RETRY_MIN_MS = 5 * 60 * 1000
 const RETRY_MAX_MS = 60 * 60 * 1000
@@ -68,21 +68,27 @@ let _refreshTimer: ReturnType<typeof setInterval> | null = null
 let _retryDelayMs = RETRY_MIN_MS
 let _fetchedOnce = false
 
+interface DdbRow { type: string; id: string; model: string; registration: string; tracked: string; identified: string }
+
 /**
- * CSV-ish format, single-quoted fields, `#`-prefixed comment lines:
+ * The rows of the DDB file. CSV-ish format, single-quoted fields, `#`-prefixed comment lines:
  *   'F','DDA5BA','TypeName','Registration','CN','Y','Y','1'
- * Columns: device_type, device_id, aircraft_model, registration, cn, tracked, identified, aircraft_type
+ * Columns: device_type, device_id, aircraft_model, registration, cn, tracked, identified, aircraft_type.
+ * The only parser of it: the opt-out list and the identities must never read a line differently.
  */
-export function parseDdbCsv(text: string): Set<string> {
-  const optedOut = new Set<string>()
+function* ddbRows(text: string): Generator<DdbRow> {
   for (const line of text.split('\n')) {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('#')) continue
-    const fields = trimmed.split(',').map(f => f.replace(/^'|'$/g, ''))
-    const deviceId = fields[1]
-    const tracked = fields[5]
-    if (deviceId && tracked === 'N') optedOut.add(deviceId.toUpperCase())
+    const [type = '', id = '', model = '', registration = '', , tracked = '', identified = ''] = trimmed.split(',').map(f => f.trim().replace(/^'|'$/g, '').trim())
+    yield { type, id: id.toUpperCase(), model, registration, tracked, identified }
   }
+}
+
+/** Device ids with tracked=N. Any id counts, also one that is no 6-digit hex: an opt-out is never dropped for its looks. */
+export function parseDdbCsv(text: string): Set<string> {
+  const optedOut = new Set<string>()
+  for (const { id, tracked } of ddbRows(text)) if (id && tracked === 'N') optedOut.add(id)
   return optedOut
 }
 
@@ -100,17 +106,14 @@ export function parseDdbIdentities(text: string): DdbIdentities {
   const devices = new Map<string, DdbDevice>()
   const withheld = new Set<string>()
   const ambiguous = new Set<string>()
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const [type, id, model, registration, , tracked, identified] = trimmed.split(',').map(f => f.replace(/^'|'$/g, '').trim())
-    if (!id || !/^[0-9A-Fa-f]{6}$/.test(id)) continue
+  for (const { type, id, model, registration, tracked, identified } of ddbRows(text)) {
+    if (!/^[0-9A-F]{6}$/.test(id)) continue
     const key = type === 'I' ? id.toLowerCase() : `ogn-${id.toLowerCase()}`
     if (tracked !== 'Y' || identified !== 'Y') { withheld.add(key); continue }
     // A FLARM and an OGN tracker with the same id cannot be told apart in the feed: name neither.
     if (devices.has(key)) ambiguous.add(key)
     const known = model && !/^unknown$/i.test(model) ? model.slice(0, 60) : null
-    if (known || registration) devices.set(key, { registration: registration?.slice(0, 12).toUpperCase() || null, model: known })
+    if (known || registration) devices.set(key, { registration: registration.slice(0, 12).toUpperCase() || null, model: known })
   }
   for (const key of ambiguous) devices.delete(key)
   return { devices, withheld }
@@ -191,10 +194,11 @@ function loadCache(): boolean {
   }
 }
 
-/** Boot-time fetch with backoff until the first success; the daily refresh takes over after that. */
+/** Boot-time fetch with backoff until the first complete list; the daily refresh takes over after that. */
 async function refreshUntilFirstSuccess(): Promise<void> {
   if (await refresh()) return
-  console.warn(`[ogn-ddb] No opt-out list yet (failing open) -- retrying in ${Math.round(_retryDelayMs / 1000)}s`)
+  const missing = _fetchedOnce ? 'No identities yet (cached opt-out list in use, everyone withheld)' : 'No opt-out list yet (failing open)'
+  console.warn(`[ogn-ddb] ${missing} -- retrying in ${Math.round(_retryDelayMs / 1000)}s`)
   setTimeout(() => { void refreshUntilFirstSuccess() }, _retryDelayMs)
   _retryDelayMs = Math.min(_retryDelayMs * 2, RETRY_MAX_MS)
 }
@@ -206,15 +210,18 @@ async function refreshUntilFirstSuccess(): Promise<void> {
  */
 export function startDdbPrivacyRefresh(): void {
   if (_refreshTimer) return
-  if (loadCache()) {
-    // Privacy-correct from the cached list already; a plain refresh (no
-    // retry loop) is enough -- if it 429s, the daily timer tries again.
+  if (loadCache() && _identities) {
+    // Complete and privacy-correct from the cached list already; a plain
+    // refresh (no retry loop) is enough -- if it 429s, the daily timer tries
+    // again. A cache of an older version has the opt-outs (in use from here
+    // on) but no identities: those need the retry loop, or every aircraft
+    // would stay withheld for a day.
     void refresh()
   } else {
     void refreshUntilFirstSuccess()
   }
   // A daily refresh that fails just keeps the previous (still valid) list;
-  // only a cold start with no cache needs the retry loop above.
+  // only a start without a complete cache needs the retry loop above.
   _refreshTimer = setInterval(() => { void refresh() }, REFRESH_INTERVAL_MS)
 }
 

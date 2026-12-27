@@ -34,10 +34,19 @@ const CACHE_FILE = process.env['AIRCRAFT_DB_CACHE_FILE'] || '/data/aircraft-db.t
 
 /** How often to look for a newer file; downloaded only when its URL changed. */
 const CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000
-const RETRY_MS          = 60 * 60 * 1000
+const RETRY_MIN_MS      = 60 * 60 * 1000
 const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000
 /** Fewer aircraft than this = not the database (an error page) or cut off: refused. */
 const MIN_AIRCRAFT = 100_000
+
+/** The file itself is not usable. Downloading the same ~110 MB again changes nothing. */
+class RefusedFile extends Error {}
+
+/** When to try again after `failures` failed attempts in a row (0 = it worked): 1 h, doubling up to the weekly check. A refused file waits for that check. */
+export function nextAttemptMs(failures: number, refused = false): number {
+  if (failures === 0 || refused) return CHECK_INTERVAL_MS
+  return Math.min(RETRY_MIN_MS * 2 ** (failures - 1), CHECK_INTERVAL_MS)
+}
 
 // ── Index ─────────────────────────────────────────────────────────────────────
 
@@ -207,20 +216,27 @@ let _index: AircraftIndex | null = null
 /** URL the loaded data came from (first line of the cache file, `#<url>`). */
 let _loadedUrl = ''
 let _started = false
+let _failures = 0
 
 function loadCache(): void {
   try {
     const text = readFileSync(CACHE_FILE)
     const index = new AircraftIndex(text)
-    if (index.size < MIN_AIRCRAFT) return
+    if (index.size < MIN_AIRCRAFT) {
+      console.warn(`[aircraft-db] Cache not used: only ${index.size} aircraft in ${CACHE_FILE}`)
+      return
+    }
     _index = index
     _loadedUrl = text[0] === 35 ? text.toString('utf8', 1, text.indexOf(10)) : ''
     console.log(`[aircraft-db] Loaded ${index.size} aircraft from disk`)
-  } catch { /* no cache yet */ }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return  // no cache yet
+    console.warn(`[aircraft-db] Cache not used (${CACHE_FILE}):`, err instanceof Error ? err.message : String(err))
+  }
 }
 
 async function refresh(): Promise<void> {
-  let next = CHECK_INTERVAL_MS
+  let refused = false
   try {
     const url = await databaseUrl()
     if (!_index || url !== _loadedUrl) {
@@ -228,7 +244,7 @@ async function refresh(): Promise<void> {
       if (!res.ok || !res.body) throw new Error(`download failed: ${res.status}`)
       const text = await reduceCsv(res.body, url)
       const index = new AircraftIndex(text)
-      if (index.size < MIN_AIRCRAFT) throw new Error(`refused: only ${index.size} aircraft`)
+      if (index.size < MIN_AIRCRAFT) throw new RefusedFile(`refused: only ${index.size} aircraft in ${url}`)
       _index = index
       _loadedUrl = url
       console.log(`[aircraft-db] Loaded ${index.size} aircraft from ${url}`)
@@ -240,11 +256,13 @@ async function refresh(): Promise<void> {
         console.warn('[aircraft-db] Could not save the cache:', err instanceof Error ? err.message : String(err))
       }
     }
+    _failures = 0
   } catch (err) {
-    next = RETRY_MS
+    _failures++
+    refused = err instanceof RefusedFile
     console.error('[aircraft-db]', err instanceof Error ? err.message : String(err))
   }
-  setTimeout(() => { void refresh() }, next).unref()
+  setTimeout(() => { void refresh() }, nextAttemptMs(_failures, refused)).unref()
 }
 
 /** Called on every traffic consumer request; does its work once. */
