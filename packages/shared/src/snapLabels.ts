@@ -14,6 +14,7 @@ export const OBSTACLE_KIND_LABEL: Record<string, string> = {
   tower:        'Tower',
   chimney:      'Chimney',
   building:     'Building',
+  water_tower:  'Water Tower',
   other:        'Obstacle',
 }
 

@@ -3,6 +3,7 @@
  * however far the chart is zoomed in, and only the highest is drawn: a tap on it lists them all (web VirtualRadar, native VerticalProfile).
  */
 import { formatNumber } from './formatNumber'
+import type { BoxRect } from './profileLabels'
 import { LANDMARK_KIND_LABEL, OBSTACLE_KIND_LABEL } from './snapLabels'
 
 export interface ProfileGroupMember {
@@ -17,9 +18,27 @@ export interface ProfileGroupMember {
   /** Side of the route in its direction, when known. */
   side?: 'left' | 'right'
 }
+/** A drawn symbol: where it is on the chart (a tap there opens the list) and everything it stands for. */
+export interface ProfileGroup { key: string; box: BoxRect; members: ProfileGroupMember[] }
+
+/** One list per drawn symbol. `groups`: groupGroundSymbols' result; `drawn`: the box of each drawn symbol. */
+export function buildGroupLists(
+  obstacles: readonly Omit<ProfileGroupMember, 'landmark'>[],
+  landmarks: readonly Omit<ProfileGroupMember, 'landmark'>[],
+  groups: ReadonlyMap<string, readonly string[]>,
+  drawn: readonly { key: string; box: BoxRect }[],
+): ProfileGroup[] {
+  const all = new Map<string, ProfileGroupMember>()
+  for (const m of obstacles) all.set(m.key, { ...m, landmark: false })
+  for (const m of landmarks) all.set(m.key, { ...m, landmark: true })
+  return drawn.map(({ key, box }) => ({
+    key, box, members: (groups.get(key) ?? []).flatMap((id) => all.get(id) ?? []),
+  }))
+}
+
 export interface ProfileGroupRow { key: string; title: string; top: string; where: string }
 
-const label = (m: ProfileGroupMember): string => (m.landmark ? LANDMARK_KIND_LABEL[m.kind] ?? 'Landmark' : OBSTACLE_KIND_LABEL[m.kind] ?? (m.kind === 'water_tower' ? 'Water Tower' : 'Obstacle'))
+const label = (m: ProfileGroupMember): string => (m.landmark ? LANDMARK_KIND_LABEL[m.kind] ?? 'Landmark' : OBSTACLE_KIND_LABEL[m.kind] ?? 'Obstacle')
 
 /** Off the line: nothing below 0.05 NM, where the side says nothing either. */
 function offRoute(m: ProfileGroupMember): string {

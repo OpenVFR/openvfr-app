@@ -30,7 +30,7 @@ import {
   View, Text, TouchableOpacity, StyleSheet, Image, PanResponder, ActivityIndicator, useWindowDimensions, Dimensions, Modal, PixelRatio, Pressable, type LayoutChangeEvent,
   ScrollView,
 } from 'react-native'
-import { profileGroupRows, profileGroupTitle, type ProfileGroupMember } from '@open-vfr/shared/profileGroupList'
+import { buildGroupLists, profileGroupRows, profileGroupTitle } from '@open-vfr/shared/profileGroupList'
 import { MODAL_ORIENTATIONS } from '../utils/modalOrientations'
 import { COLLAPSE_THRESHOLD, DEFAULT_CHART_H, MAX_CHART_H, MIN_CHART_H } from '../utils/chartHeight'
 import type { FeatureCollection } from 'geojson'
@@ -1665,7 +1665,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       // The symbol spans the true tip altitude down to the real ground (symbolGroundY).
       const symY = symbolGroundY(cy, groundY, plotBottom)
       return [{
-        key: `obs-${i}`, kind: o.kind, distNm: o.distNm, name: o.name, side: o.side, cx, cy, groundY, tipFt, lateralNm: o.lateralNm,
+        key: `obs-${o.id ?? i}`, kind: o.kind, distNm: o.distNm, name: o.name, side: o.side, cx, cy, groundY, tipFt, lateralNm: o.lateralNm,
         opacity: obstacleOpacity(o.lateralNm, margins.abeamNm) * (eh.estimated ? 0.85 : 1), limiting,
         priority: tipFt, estimated: eh.estimated,
         label: limiting && showObstLabels ? limitingObstacleLabel(o.kind, o.name, tipFt, eh.estimated) : '', labelPos: undefined as PlacedLabel | undefined, leader: false,
@@ -1683,7 +1683,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
       const tipFt = Math.round(baseFt + eh.heightM * FT_PER_M)
       const tipY = yOf(tipFt)
       return {
-        key: `lmk-${i}`, kind: l.kind, distNm: l.distNm, name: l.name, side: l.side, cx, cy: groundY, tipY, tipFt, lateralNm: l.lateralNm ?? 0, estimated: eh.estimated,
+        key: `lmk-${l.id ?? i}`, kind: l.kind, distNm: l.distNm, name: l.name, side: l.side, cx, cy: groundY, tipY, tipFt, lateralNm: l.lateralNm ?? 0, estimated: eh.estimated,
         shape: obstacleSymbol(LANDMARK_SHAPE_KIND[l.kind] ?? 'tower', cx, tipY, groundY, eh.estimated),
       }
     })
@@ -1701,11 +1701,10 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     })
     // Obstacles and landmarks are grouped by their real width: a crowd is its highest member
     // (groupGroundSymbols), the obstacles setting the MSA first. The labelled one of those is always drawn.
-    const inGroup = new Map<string, string[]>()
     const groups = groupGroundSymbols([
       ...allObs.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, halfW: obstacleXScale(m.kind) * symbolHalfWidth(m.shape, m.cx), priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting })),
       ...allLmk.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, halfW: symbolHalfWidth(m.shape, m.cx), priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true })),
-    ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })), undefined, inGroup)
+    ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })))
     // Names (the obstacle that sets the MSA, aerodromes, navaids, reporting
     // points) are placed by rectangle: each tries above / below / beside its
     // symbol and takes the first spot clear of every symbol and other label.
@@ -1745,9 +1744,7 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     obs.forEach((m) => { m.leader = leaders.has(m.key); m.labelPos = placed.get(m.key) })
     pois.forEach((m) => { m.labelPos = placed.get(m.key) })
     // What stands where each symbol is (the list a tap on it opens).
-    const all = new Map<string, ProfileGroupMember>([...allObs.map((m) => ({ ...m, landmark: false })), ...allLmk.map((m) => ({ ...m, landmark: true }))].map((m) => [m.key, m]))
-    const list = (key: string, box: BoxRect) => ({ key, box, members: inGroup.get(key)!.map((k) => all.get(k)!) })
-    const groupLists = [...obs.map((m) => list(m.key, obsBox(m))), ...lmk.map((m) => list(m.key, lmkBox(m)))]
+    const groupLists = buildGroupLists(allObs, allLmk, groups, [...obs.map((m) => ({ key: m.key, box: obsBox(m) })), ...lmk.map((m) => ({ key: m.key, box: lmkBox(m) }))])
     return { obstacleMarks: obs, landmarkMarks: lmk, poiMarks: pois, groupLists }
   }, [profile, terrainPts, getMsa, msaMargins, xOf, yOf, totalNm, waypoints, poiSets, yMax, plotW, plotBottom, weatherMarks, showObstLabels])
   const maxScrollX  = Math.max(0, contentW - chartW)
@@ -1849,9 +1846,11 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   const maxRatioSV = useSharedValue(1)
   const zoomBy = useCallback((factor: number, anchorPx?: number) => {
     const L0 = layoutRef.current, vw = chartWRef.current
-    const base = L0.plotW / zoomRef.current
-    const next = clampProfileZoom(zoomRef.current * factor, base, L0.totalNm, maxPlotWRef.current)
-    if (next === zoomRef.current) { pinchScale.value = 1; return }
+    const base = L0.basePlotW, max = maxPlotWRef.current
+    // The zoom asked for can be more than what is drawn: a taller panel allows less width (maxBitmapPlotW).
+    const now = clampProfileZoom(zoomRef.current, base, L0.totalNm, max)
+    const next = clampProfileZoom(now * factor, base, L0.totalNm, max)
+    if (next === now) { pinchScale.value = 1; return }
     const newPlotW = base * next
     pendingScrollRef.current = scrollAfterZoom({
       scrollLeft: scrollXRef.current, anchorPx: anchorPx ?? vw / 2, plotLeft: L0.plotLeft,
@@ -1865,11 +1864,11 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     zoomBy(scale, focal)
   }, [zoomBy, scrollX])
   useEffect(() => {
-    zoomSV.value = zoom
-    maxRatioSV.value = Math.max(1, clampProfileZoom(1e9, plotW / zoom, totalNm, maxPlotW) / zoom)
+    zoomSV.value = layout.zoom
+    maxRatioSV.value = Math.max(1, clampProfileZoom(1e9, layout.basePlotW, totalNm, maxPlotW) / layout.zoom)
     if (pendingScrollRef.current != null) { setScroll(pendingScrollRef.current); pendingScrollRef.current = null }
     pinchScale.value = 1
-  }, [zoom, plotW, totalNm, maxPlotW, zoomSV, maxRatioSV, pinchScale, setScroll])
+  }, [layout, totalNm, maxPlotW, zoomSV, maxRatioSV, pinchScale, setScroll])
 
   const totalNmSV = useSharedValue(totalNm)
   const plotWSV   = useSharedValue(plotW)
@@ -1974,6 +1973,9 @@ export const VerticalProfile = React.memo(function VerticalProfile({
     if (hit) setOpenGroup(hit.key)
   }, [])
   const openList = openGroup ? groupLists.find((g) => g.key === openGroup) : undefined
+  // Its symbol is no longer drawn (zoomed out, another route): closed for good, not back when the symbol is.
+  const listGone = openGroup !== null && !openList
+  useEffect(() => { if (listGone) setOpenGroup(null) }, [listGone])
   const legDragEnd = useCallback((success: boolean) => {
     const cur = dragStore.get()
     dragStore.set(null)

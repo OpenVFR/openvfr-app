@@ -133,23 +133,24 @@ describe('profileSymbolPriority', () => {
 })
 
 describe('groupGroundSymbols', () => {
+  const counts = (...a: Parameters<typeof groupGroundSymbols>) => new Map([...groupGroundSymbols(...a)].map(([id, m]) => [id, m.length]))
   const sym = (id: string, x: number, priority: number, extra = {}) => ({ id, x, halfW: 8, tipFt: priority, priority, ...extra })
   const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0)
 
   it('symbols with room stand alone', () => {
-    expect([...groupGroundSymbols([sym('a', 0, 1), sym('b', 50, 1)])]).toEqual([['a', 1], ['b', 1]])
+    expect([...counts([sym('a', 0, 1), sym('b', 50, 1)])]).toEqual([['a', 1], ['b', 1]])
   })
   it('a crowd is its highest member with the count', () => {
-    expect([...groupGroundSymbols([sym('low', 50, 200), sym('high', 55, 600), sym('mid', 60, 400)])]).toEqual([['high', 3]])
+    expect([...counts([sym('low', 50, 200), sym('high', 55, 600), sym('mid', 60, 400)])]).toEqual([['high', 3]])
   })
   const sets = (id: string, x: number, tipFt: number, labelled = false) => sym(id, x, limitingRank(tipFt, labelled), { tipFt, setsMsa: true })
   it('an obstacle setting the MSA goes first and stands for lower ones, but a higher one beside it is drawn too', () => {
-    expect([...groupGroundSymbols([sym('lower', 50, 500), sets('sets', 52, 600)])]).toEqual([['sets', 2]])
-    expect([...groupGroundSymbols([sym('higher', 50, 5000), sym('lower', 54, 500), sets('sets', 52, 600)])]).toEqual([['sets', 2], ['higher', 1]])
+    expect([...counts([sym('lower', 50, 500), sets('sets', 52, 600)])]).toEqual([['sets', 2]])
+    expect([...counts([sym('higher', 50, 5000), sym('lower', 54, 500), sets('sets', 52, 600)])]).toEqual([['sets', 2], ['higher', 1]])
   })
   it('a wind farm where all set the MSA: none overlap, none is lost, the labelled (highest) one is drawn', () => {
     const farm = Array.from({ length: 70 }, (_, i) => sets(`t${i}`, 100 + i, i === 30 ? 620 : 600 + (i % 7), i === 30))
-    const g = groupGroundSymbols(farm)
+    const g = counts(farm)
     const xs = farm.filter((f) => g.has(f.id)).map((f) => f.x).sort((a, b) => a - b)
     for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeGreaterThanOrEqual(16)
     expect(g.has('t30')).toBe(true)
@@ -157,16 +158,16 @@ describe('groupGroundSymbols', () => {
   })
   it('never counts one in a lower symbol', () => {
     const all = Array.from({ length: 200 }, (_, i) => { const tip = 200 + ((i * 37) % 101) * 10; return i % 5 ? sym(`s${i}`, (i * 53) % 400, tip, { yields: i % 2 === 0 }) : sets(`s${i}`, (i * 53) % 400, tip) })
-    const g = groupGroundSymbols(all, [{ x: 100, halfW: 6 }, { x: 300, halfW: 6 }])
+    const g = counts(all, [{ x: 100, halfW: 6 }, { x: 300, halfW: 6 }])
     for (const s of all) if (!g.has(s.id)) expect(all.some((o) => g.has(o.id) && o.tipFt >= s.tipFt && Math.abs(o.x - s.x) <= 40)).toBe(true)
     expect(total(g)).toBe(200)
   })
   it('a landmark gives way to an aerodrome symbol but stays counted, or drawn when no group is near; an obstacle never does', () => {
     const at = [{ x: 20, halfW: 6 }]
-    expect([...groupGroundSymbols([sym('church', 20, 100, { yields: true }), sym('mast', 50, 300)], at)]).toEqual([['mast', 2]])
-    expect([...groupGroundSymbols([sym('church', 20, 100, { yields: true }), sym('mast', 200, 300)], at)]).toEqual([['mast', 1], ['church', 1]])
-    expect([...groupGroundSymbols([sym('mast', 20, 300)], at)]).toEqual([['mast', 1]])
-    expect([...groupGroundSymbols([sym('tall church', 20, 400, { yields: true }), sym('mast', 50, 300)], at)]).toEqual([['mast', 1], ['tall church', 1]])
+    expect([...counts([sym('church', 20, 100, { yields: true }), sym('mast', 50, 300)], at)]).toEqual([['mast', 2]])
+    expect([...counts([sym('church', 20, 100, { yields: true }), sym('mast', 200, 300)], at)]).toEqual([['mast', 1], ['church', 1]])
+    expect([...counts([sym('mast', 20, 300)], at)]).toEqual([['mast', 1]])
+    expect([...counts([sym('tall church', 20, 400, { yields: true }), sym('mast', 50, 300)], at)]).toEqual([['mast', 1], ['tall church', 1]])
   })
 })
 
@@ -229,6 +230,15 @@ describe('profile zoom', () => {
     }
     // ordinary routes keep their width
     expect(profileChartLayout({ viewportW: 411, height: 190, margin, totalNm: 150, yMax: 5000, minPxPerNm: 30, maxPlotW: maxBitmapPlotW(190, 3.5, 50) }).plotW).toBe(4500)
+  })
+  it('says which zoom it really applied: a taller panel allows less width than was asked for', () => {
+    const at = (height: number, zoom: number) => profileChartLayout({ viewportW: 411, height, margin, totalNm: 100, yMax: 5000, minPxPerNm: 30, zoom, maxPlotW: maxBitmapPlotW(height, 3.5, 50) })
+    const low = at(150, 2.5), tall = at(400, 2.5)
+    expect(low.zoom).toBeCloseTo(2.5)
+    expect(tall.zoom).toBeLessThan(2.5)
+    for (const l of [low, tall]) expect(l.basePlotW * l.zoom).toBeCloseTo(l.plotW)
+    // one step out from what is drawn makes the chart narrower at once
+    expect(at(400, tall.zoom / 1.5).plotW).toBeLessThan(tall.plotW)
   })
   it('keeps the anchored route position under the same viewport x', () => {
     const sl = scrollAfterZoom({ scrollLeft: 100, anchorPx: 200, plotLeft: 40, oldPlotW: 800, newPlotW: 1600, viewportW: 440, newContentW: 1650 })

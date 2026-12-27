@@ -32,7 +32,7 @@ import { useMsaMargins } from '../db/useSettings'
 import { resolveMsaMargins } from '@open-vfr/shared/msaMargins'
 import { collectRoutePois, poiBaseFt } from '@open-vfr/shared/routePois'
 import { fetchTerrainProfileShared } from '@open-vfr/shared/terrainCache'
-import { profileGroupRows, profileGroupTitle, type ProfileGroupMember } from '@open-vfr/shared/profileGroupList'
+import { buildGroupLists, profileGroupRows, profileGroupTitle, type ProfileGroup, type ProfileGroupMember } from '@open-vfr/shared/profileGroupList'
 import { useTerrainRetryTick } from '../hooks/useTerrainRetryTick'
 import { carryLookaheadTerrain, carryRouteTerrain } from '@open-vfr/shared/lookaheadTerrain'
 import { plannedLineEnds } from '@open-vfr/shared/pathAhead'
@@ -786,7 +786,6 @@ const FlownScrubOverlay = memo(function FlownScrubOverlay({ layout: L, series, f
 /** Half width of an aerodrome / navaid / reporting-point symbol on the chart (obstacles keep clear of it). */
 const POI_HALF_W_PX = 6
 
-type GroupList = { key: string; box: BoxRect; members: ProfileGroupMember[] }
 type ObstacleMark = { key: string; kind: string; cx: number; cy: number; groundY: number; opacity: number; limiting: boolean; priority: number; estimated: boolean; label: string; labelPos?: PlacedLabel; leader?: boolean }
 type PoiMark = { key: string; kind: string; subtype: string; towered: boolean; label: string; cx: number; cy: number; priority: number; labelPos?: PlacedLabel }
 type LandmarkMark = { key: string; kind: string; cx: number; cy: number; tipY: number; groundY: number; estimated: boolean }
@@ -1459,11 +1458,11 @@ function VirtualRadar({
   const pendingScrollRef = useRef<number | null>(null)
   // The zoom buttons only appear when there is room to zoom: a short route already sits near the maximum
   // scale, where they would change nothing.
-  const canZoom = zoom > 1 || (layout != null && clampProfileZoom(1e9, layout.plotW / zoom, layout.totalNm) > 1.05)
+  const canZoom = zoom > 1 || (layout != null && clampProfileZoom(1e9, layout.basePlotW, layout.totalNm) > 1.05)
   const zoomBy = useCallback((factor: number, anchorPx?: number) => {
     const el = chartWrapRef.current, L0 = layoutRef.current
     if (!el || !L0) return
-    const base = L0.plotW / zoomRef.current
+    const base = L0.basePlotW
     const next = clampProfileZoom(zoomRef.current * factor, base, L0.totalNm)
     if (next === zoomRef.current) return
     const newPlotW = base * next
@@ -1644,7 +1643,7 @@ function VirtualRadar({
     ? layoutAirspaceChips(airspaceChips(profile.airspaceBands, yMax), layout.xOf, layout.yOf).map((c) => ({ left: c.px, right: c.px + c.w, top: c.py, bottom: c.py + c.h }))
     : []), [profile, layout, yMax])
   const { obstacleMarks, landmarkMarks, poiMarks, groupLists } = useMemo(() => {
-    const none = { obstacleMarks: [] as ObstacleMark[], landmarkMarks: [] as LandmarkMark[], poiMarks: [] as PoiMark[], groupLists: [] as GroupList[] }
+    const none = { obstacleMarks: [] as ObstacleMark[], landmarkMarks: [] as LandmarkMark[], poiMarks: [] as PoiMark[], groupLists: [] as ProfileGroup[] }
     if (!profile || !layout) return none
     const L = layout
     const margins = resolveMsaMargins(msaMargins)
@@ -1661,7 +1660,7 @@ function VirtualRadar({
       // Only what is near the route, or what sets the MSA (see OBSTACLE_DISPLAY_NM).
       if (!obstacleShownOnChart(o.lateralNm, limiting, margins.abeamNm)) return []
       return [{
-        key: `obs-${i}`, kind: o.kind, distNm: o.distNm, name: o.name, side: o.side, cx: clampX(L.xOf(o.distNm), 8), cy: L.yOf(tipFt), groundY: L.yOf(Math.max(0, baseFt)), tipFt, lateralNm: o.lateralNm,
+        key: `obs-${o.id ?? i}`, kind: o.kind, distNm: o.distNm, name: o.name, side: o.side, cx: clampX(L.xOf(o.distNm), 8), cy: L.yOf(tipFt), groundY: L.yOf(Math.max(0, baseFt)), tipFt, lateralNm: o.lateralNm,
         opacity: obstacleOpacity(o.lateralNm, margins.abeamNm) * (eh.estimated ? 0.85 : 1), limiting,
         priority: tipFt, estimated: eh.estimated,
         label: limiting && showObstLabels ? limitingObstacleLabel(o.kind, o.name, tipFt, eh.estimated) : '', labelPos: undefined as PlacedLabel | undefined, leader: false,
@@ -1675,7 +1674,7 @@ function VirtualRadar({
       const eh = effectiveHeight(l.kind, l.heightM, l.heightEstM)
       const tipFt = Math.round(baseFt + eh.heightM * FT_PER_M)
       return {
-        key: `lmk-${i}`, kind: l.kind, distNm: l.distNm, name: l.name, side: l.side, cx: clampX(L.xOf(l.distNm), 7), cy: L.yOf(baseFt),
+        key: `lmk-${l.id ?? i}`, kind: l.kind, distNm: l.distNm, name: l.name, side: l.side, cx: clampX(L.xOf(l.distNm), 7), cy: L.yOf(baseFt),
         // Where the structure ends (its tip), for the full-height shape.
         tipY: L.yOf(tipFt), tipFt, lateralNm: l.lateralNm ?? 0, groundY: L.yOf(baseFt), estimated: eh.estimated,
       }
@@ -1694,13 +1693,12 @@ function VirtualRadar({
     })
     // Obstacles and landmarks are grouped by their real width: a crowd is its highest member
     // (groupGroundSymbols), the obstacles setting the MSA first. The labelled one of those is always drawn.
-    const inGroup = new Map<string, string[]>()
     const groups = groupGroundSymbols([
       ...allObs.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, priority: m.limiting ? limitingRank(m.tipFt, !!m.label) : profileSymbolPriority(m.tipFt, m.lateralNm, true, m.estimated), setsMsa: m.limiting,
         halfW: obstacleXScale(m.kind) * symbolHalfWidth(obstacleSymbol(m.kind, m.cx, m.cy, symbolGroundY(m.cy, m.groundY, L.plotBottom), m.estimated), m.cx) })),
       ...allLmk.map((m) => ({ id: m.key, x: m.cx, tipFt: m.tipFt, priority: profileSymbolPriority(m.tipFt, m.lateralNm, false, m.estimated), yields: true,
         halfW: symbolHalfWidth(obstacleSymbol(LANDMARK_SHAPE_KIND[m.kind] ?? 'tower', m.cx, m.tipY, m.groundY, m.estimated), m.cx) })),
-    ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })), undefined, inGroup)
+    ], pois.map((m) => ({ x: m.cx, halfW: POI_HALF_W_PX })))
     // Names (the obstacle that sets the MSA, aerodromes, navaids, reporting
     // points) are placed by rectangle: each tries above / below / beside its
     // symbol and takes the first spot clear of every symbol and other label.
@@ -1747,14 +1745,14 @@ function VirtualRadar({
     obs.forEach((m) => { m.labelPos = placed.get(m.key) })
     pois.forEach((m) => { m.labelPos = placed.get(m.key) })
     // What stands where each symbol is (the list a tap on it opens).
-    const all = new Map<string, ProfileGroupMember>([...allObs.map((m) => ({ ...m, landmark: false })), ...allLmk.map((m) => ({ ...m, landmark: true }))].map((m) => [m.key, m]))
-    const list = (key: string, box: BoxRect) => ({ key, box, members: inGroup.get(key)!.map((k) => all.get(k)!) })
-    const groupLists = [...obs.map((m) => list(m.key, obsBox(m))), ...lmk.map((m) => list(m.key, lmkBox(m)))]
+    const groupLists = buildGroupLists(allObs, allLmk, groups, [...obs.map((m) => ({ key: m.key, box: obsBox(m) })), ...lmk.map((m) => ({ key: m.key, box: lmkBox(m) }))])
     return { obstacleMarks: obs, landmarkMarks: lmk, poiMarks: pois, groupLists }
   }, [profile, layout, terrainPts, getMsa, msaMargins, waypoints, poiSets, yMax, yMin, weatherMarks, showObstLabels])
 
-  // Gone when the group is (zoomed, another route).
   const openList = openGroup ? groupLists.find((g) => g.key === openGroup) : undefined
+  // Its symbol is no longer drawn (zoomed out, another route): closed for good, not back when the symbol is.
+  const listGone = openGroup !== null && !openList
+  useEffect(() => { if (listGone) setOpenGroup(null) }, [listGone])
 
   const scene = useMemo(() => {
     if (!profile || !layout || !series) return null

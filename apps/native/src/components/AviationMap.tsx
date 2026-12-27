@@ -1811,7 +1811,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
       id: 'obstacles-badge-count', type: 'symbol', minzoom: 8, filter: GROUP_BADGE_FILTER,
       layout: { visibility: showObstacles ? 'visible' : 'none', ...BADGE.text.layout }, paint: BADGE.text.paint,
     },
-  ]), [showObstacles, distanceUnit, theme, hazard])
+  ]), [showObstacles, distanceUnit, hazard])
   const AS_PARAMS: Record<'ctr' | 'tma' | 'g' | 'r' | 'dng' | 'act', AsParams> = {
     ctr: { inset: { w: 6, off: 3,   op: 0.22 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
     tma: { inset: { w: 10, off: 5,  op: 0.28 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },

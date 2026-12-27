@@ -25,6 +25,9 @@ export interface ProfileChartLayout {
   yMax: number
   /** Altitude at the plot bottom (0 unless the ground is high). */
   yMin: number
+  /** Plot width at zoom 1, and the zoom really applied: `zoom` may ask for more than the limits allow. */
+  basePlotW: number
+  zoom: number
   /** NM along the route -> px from the content's left edge. */
   xOf: (distNm: number) => number
   /** Feet AMSL -> px from the top. */
@@ -59,12 +62,13 @@ export function scrollAfterZoom(o: {
   return Math.max(0, Math.min(maxScroll, next))
 }
 
+/** Largest chart bitmap: well under the 100 MB Android refuses, because several of these layers are in memory at once. */
+export const MAX_CHART_BITMAP_BYTES = 64_000_000
 /**
  * Widest plot (dp) that a chart drawn as ONE bitmap may have. react-native-svg does that on Android, the part scrolled out of view
  * included, and Android throws on a bitmap over 100 MB ("trying to draw too large bitmap"): a route of some hundred NM, or a shorter
  * one zoomed in, crashed the app, and at every start after it, because the route is stored.
  */
-export const MAX_CHART_BITMAP_BYTES = 64_000_000
 export function maxBitmapPlotW(chartH: number, pixelRatio: number, marginW: number): number {
   const px = MAX_CHART_BITMAP_BYTES / 4 / Math.max(1, chartH * pixelRatio)
   return Math.max(0, Math.floor(px / Math.max(1, pixelRatio)) - marginW)
@@ -95,7 +99,8 @@ export function profileChartLayout(o: {
   const availablePlotW = Math.max(0, viewportW - m.left - m.right)
   const maxPlotW = Math.max(availablePlotW, o.maxPlotW ?? Infinity)
   const basePlotW = Math.max(availablePlotW, Math.min(totalNm * minPxPerNm, maxPlotW))
-  const plotW = basePlotW * clampProfileZoom(o.zoom ?? 1, basePlotW, totalNm, maxPlotW)
+  const zoom = clampProfileZoom(o.zoom ?? 1, basePlotW, totalNm, maxPlotW)
+  const plotW = basePlotW * zoom
   const plotH = Math.max(0, height - m.top - m.bottom)
   const contentW = plotW + m.left + m.right
   const plotLeft = m.left
@@ -105,7 +110,7 @@ export function profileChartLayout(o: {
     contentW, plotW, plotH, plotLeft, plotTop, plotBottom,
     plotRight: plotLeft + plotW,
     scrollable: contentW > viewportW + 0.5,
-    totalNm, yMax, yMin,
+    totalNm, yMax, yMin, basePlotW, zoom,
     xOf: (distNm) => plotLeft + (totalNm > 0 ? (distNm / totalNm) * plotW : 0),
     yOf: (altFt) => plotBottom - (yMax > 0 ? ((altFt - yMin) / (yMax - yMin)) * plotH : 0),
     nmAtX: (px) => (plotW > 0 ? Math.max(0, Math.min(totalNm, ((px - plotLeft) / plotW) * totalNm)) : 0),
@@ -274,41 +279,37 @@ const JOIN_MAX_PX = 40
  * (`tipFt`) is at least as high, whatever its kind: the chart must never show a spot lower than it is, so a higher one that only
  * touches lower ones (a mast beside the lower obstacle that sets the MSA) is drawn too, over them. Landmarks (`yields`) also keep
  * clear of `reserved` (the aerodrome / navaid / reporting point symbols, which are always drawn); an obstacle does not: it must not
- * vanish behind an aerodrome. Returns the drawn symbols with how many each stands for; `members` lists them (a tap on the symbol
- * shows them, profileGroupList.ts). No numbers on the chart: with several kinds at one spot they covered each other.
+ * vanish behind an aerodrome. Returns the drawn symbols, each with the ids of all it stands for, itself first (a tap on the symbol
+ * lists them, profileGroupList.ts). No numbers on the chart: with several kinds at one spot they covered each other.
  */
 export function groupGroundSymbols(
   symbols: readonly { id: string; x: number; halfW: number; tipFt: number; priority: number; setsMsa?: boolean; yields?: boolean }[],
   reserved: readonly { x: number; halfW: number }[] = [],
   gapPx = GROUND_SYMBOL_GAP_PX,
-  /** Filled with the symbols each drawn one stands for, itself first. */
-  members?: Map<string, string[]>,
-): Map<string, number> {
+): Map<string, string[]> {
   type Extent = { x: number; halfW: number }
   type Item = (typeof symbols)[number]
-  const placed: Item[] = []
-  const counts = new Map<string, number>()
+  const placed: { item: Item; members: string[] }[] = []
   const waiting: Item[] = []
-  const place = (s: Item) => { placed.push(s); counts.set(s.id, 1); members?.set(s.id, [s.id]) }
-  const join = (id: string, s: Item) => { counts.set(id, (counts.get(id) ?? 0) + 1); members?.get(id)?.push(s.id) }
+  const place = (s: Item) => { placed.push({ item: s, members: [s.id] }) }
   /** The nearest drawn symbol that may stand for `s`. */
   const hostOf = (s: Item, reach: (o: Item) => boolean) => placed
-    .filter((o) => o.tipFt >= s.tipFt && reach(o))
-    .reduce<Item | undefined>((best, o) => (!best || Math.abs(o.x - s.x) < Math.abs(best.x - s.x) ? o : best), undefined)
+    .filter((o) => o.item.tipFt >= s.tipFt && reach(o.item))
+    .reduce<(typeof placed)[number] | undefined>((best, o) => (!best || Math.abs(o.item.x - s.x) < Math.abs(best.item.x - s.x) ? o : best), undefined)
   const order = [...symbols].sort((a, b) => Number(!!b.setsMsa) - Number(!!a.setsMsa) || b.priority - a.priority || a.x - b.x)
   for (const s of order) {
     const touches = (o: Extent) => Math.abs(o.x - s.x) < o.halfW + s.halfW + gapPx
     const host = hostOf(s, touches)
-    if (host) join(host.id, s)
+    if (host) host.members.push(s.id)
     else if (s.yields && reserved.some((o) => Math.abs(o.x - s.x) < o.halfW + s.halfW)) waiting.push(s)
     else place(s)
   }
   for (const s of waiting) {
     const host = hostOf(s, (o) => Math.abs(o.x - s.x) <= JOIN_MAX_PX)
-    if (host) join(host.id, s)
+    if (host) host.members.push(s.id)
     else place(s)
   }
-  return counts
+  return new Map(placed.map((p) => [p.item.id, p.members]))
 }
 
 /** Puts a labelled obstacle before every unlabelled one: more than any tip altitude (ft). */

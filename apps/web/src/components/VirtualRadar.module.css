@@ -112,7 +112,8 @@
 }
 
 /* A symbol: opens the list of what stands there. */
-.groupBtn { position: absolute; z-index: 4; padding: 0; background: none; border: none; border-radius: 6px; cursor: pointer; }
+/* Below the readout / aircraft layer (2) and the leg drag layer (3): a leg's line or the aircraft over a symbol is what gets pressed. */
+.groupBtn { position: absolute; z-index: 1; padding: 0; background: none; border: none; border-radius: 6px; cursor: pointer; }
 .groupBtn:hover, .groupBtn:focus-visible, .groupBtn[aria-expanded='true'] { outline: 1.5px solid rgba(255, 255, 255, 0.7); }
 .groupList {
   position: absolute;
@@ -186,6 +187,8 @@
   top: 0;
   left: 0;
   z-index: 2;
+  /* It listens on the chart container; the symbols below stay clickable. */
+  pointer-events: none;
 }
 
 .dragHint {

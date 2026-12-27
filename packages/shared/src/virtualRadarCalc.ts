@@ -108,6 +108,9 @@ export type AirspaceCrossSection = {
   freq?:    string
 }
 
+/** Identity of a point feature: its kind and position (the data has one of a kind at a spot). */
+const pointId = (kind: unknown, lng: number, lat: number): string => `${String(kind ?? '')}@${lng.toFixed(5)},${lat.toFixed(5)}`
+
 /** Side of the route a point is on, in the direction of its segment. */
 export function sideOfRoute(coords: readonly (readonly number[])[], segment: number | undefined, lng: number, lat: number): 'left' | 'right' | undefined {
   const i = Math.min(segment ?? -1, coords.length - 2)
@@ -124,6 +127,8 @@ export type ObstacleMarker = {
   /** Distance off the route line (NM), for fading far-off obstacles. */
   lateralNm:   number
   side?:       'left' | 'right'
+  /** The same for the same obstacle whatever the route (pointId); missing on markers built elsewhere. */
+  id?:         string
   /** Surveyed GROUND elevation of the structure (ft AMSL), 0 if unknown. The tip
    *  is this (or the terrain) plus the height: see obstacleHeights.ts. */
   elevationFt: number
@@ -148,6 +153,8 @@ export type LandmarkMarker = {
    *  markers built elsewhere (flight-log profiles); missing = treated as on the line. */
   lateralNm?: number
   side?: 'left' | 'right'
+  /** As ObstacleMarker.id. */
+  id?: string
   /** OSM height in metres, 0 when unknown (an estimate is used then). */
   heightM: number
   /** The data's own estimate when heightM is unknown (`height_est_m`, e.g. a floodlight mast), else 0. */
@@ -642,6 +649,7 @@ export function buildVirtualRadarProfile(
     obstacleMarkers.push({
       // not 0.1 NM: zoomed in that is 12 px, and neighbours fell on the same spot
       distNm:      Math.round(distNm * 100) / 100,
+      id:          pointId(p.kind, ptLng, ptLat),
       side:        sideOfRoute(coords, snapped.properties.segmentIndex, ptLng, ptLat),
       lateralNm:   Math.round(lateralKm * 0.539957 * 10) / 10,
       elevationFt: Number(p.elevation_ft ?? 0),
@@ -671,6 +679,7 @@ export function buildVirtualRadarProfile(
 
     landmarkMarkers.push({
       distNm: Math.round(distNm * 100) / 100,
+      id: pointId(p?.kind, ptLng, ptLat),
       side: sideOfRoute(coords, snapped.properties.segmentIndex, ptLng, ptLat),
       lateralNm: Math.round(lateralKm * 0.539957 * 10) / 10,
       heightM: Number(p?.height_m ?? 0) || 0,
