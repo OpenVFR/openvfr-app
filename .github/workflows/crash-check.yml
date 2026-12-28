@@ -138,6 +138,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          ram-size: 4096M   # the app takes about 1.4 GB with the long route: on a smaller one Android itself died (2026-12-28)
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash apps/native/scripts/crash-check.sh "${{ runner.temp }}/crash-check.apk" "${{ runner.temp }}/crash-check"
