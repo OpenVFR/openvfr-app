@@ -124,6 +124,9 @@ On native the same switches are in the **Map display** sheet:
   label "unknown class" (for example "CTR unknown class SFC-2000"). Treat it
   as controlled airspace that needs a clearance until you have checked the
   class in the AIP; alerts, the route profile and the pre-flight check do.
+- Areas that only restrict drones and model aircraft are marked **Drones
+  only** on their card. They do not apply to manned aircraft, so there is
+  no warning for them and they are not in the route profile.
 - Limits are shown as published. A limit given as AGL or GND is a height
   above ground, not an altitude, so compare it with your height above
   ground, not your altitude above sea level.

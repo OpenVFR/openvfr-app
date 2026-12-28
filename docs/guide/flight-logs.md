@@ -112,6 +112,8 @@ On the web app you can also see the flight in 3D, at its recorded
 altitudes over the terrain and the airspace, and replay it: see
 [3D view](./3d-view.md#replay-a-flight).
 
+![Web app: a flight log replayed in 3D, with the aircraft on its recorded track](./images/web-3d-replay.png)
+
 ## GPX
 
 Export a log as GPX, or import a GPX file that has timed track points.

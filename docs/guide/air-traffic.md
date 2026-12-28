@@ -16,7 +16,7 @@ without a transponder or ADS-B out, and aircraft out of reception range, do
 not appear.
 
 Transponder positions update about once a minute, glider network positions
-more often. Your device moves each aircraft
+more often (the mobile app fetches new positions every 20 seconds). Your device moves each aircraft
 forward from its last speed, track and vertical rate in between, so the
 symbols move smoothly. An aircraft not seen for a while is removed.
 

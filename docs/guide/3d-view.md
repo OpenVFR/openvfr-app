@@ -20,6 +20,8 @@ bar at the bottom, or the 3D button again, to go back to the flat map.
 > Never use it to judge terrain or obstacle clearance; use the vertical
 > profile, the MSA and the chart for that.
 
+![Web app: the 3D view of an example flight from Östersund to Åre, with airspace volumes, name tags and the status card (satellite ground off)](./images/web-3d-view.png)
+
 ## What you see
 
 - **Terrain** with a satellite image on it while you plan. In flight, or
@@ -94,6 +96,8 @@ the ground, and the view turns to show the whole flight. If a route was
 planned for that flight, it is drawn too, at its planned levels, so you
 can compare plan and flight.
 
+![Web app: replaying a flight log in 3D, with the slider, speed, camera choice and the altitude profile below](./images/web-3d-replay.png)
+
 Select **play** to replay the flight: an aircraft follows the track in
 recorded time, 10×, 30× or 120× faster (the speed button), with the camera
 following it. The slider moves to any moment; the time and altitude are
@@ -124,6 +128,8 @@ options to fade airspace wholly above or below your altitude.
 ## Options
 
 Select the sliders button in the bottom bar.
+
+![Web app: the 3D view options for airspace, ground and camera](./images/web-3d-options.png)
 
 - **Airspace:**
   - **Volumes:** airspace as volumes.

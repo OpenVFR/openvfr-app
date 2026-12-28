@@ -34,6 +34,9 @@ longest runway's surface and size; both are listed in full below.
   calculated" means the source gives no LDA for that end: it is the runway
   length minus the displaced threshold. Otherwise one
   line gives the shortest value of the two ends.
+- Elevation. **(terrain model)** after it means no source gives a usable
+  figure and the height is read from the terrain data: an estimate, not the
+  published elevation.
 - Hours of operation, and whether the tower is open now, worked out from
   the published schedule. A hint appears if an active NOTAM might affect
   ATC or opening hours: check the NOTAM tab. The hint comes from keywords

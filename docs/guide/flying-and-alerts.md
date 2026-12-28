@@ -78,6 +78,8 @@ Notepad** (a dot on the tile means there are notes), or in flight with the
 notepad button in the vertical profile's header. It works on the ground and in flight, and the
 screen stays on while it is open.
 
+![Native app: the notepad with a clearance form filled in by hand](./images/native-notepad.png)
+
 - **Write** anywhere on the page. Only one finger writes: a second touch,
   such as a hand resting on the screen, cancels the line being drawn. Once
   you write with a stylus, finger touches stop writing so your hand leaves
@@ -209,8 +211,9 @@ can ever open in flight, where a pilot reaching for it may be entering cloud.
 
 A plain drag never moves it, so a knock or a resting hand cannot. It stays
 clear of the map buttons, the compass and the bar at the bottom, and below
-the room the usual alerts need (beside them on a phone in landscape); only
-several red alerts at once can reach over it. While following, the map keeps
+the room the usual alerts need (beside them on a phone in landscape). When
+many alerts show at once, or a notice above them, the stack can still reach
+over it on a phone: close the notice, or move the instrument. While following, the map keeps
 your aircraft out from under it.
 
 Portrait and landscape each remember their own place, on this device.
@@ -263,6 +266,8 @@ attitude only while a flight simulator sends it. Settings → Flight instrument
 says so.
 
 #### GPS turn indicator
+
+![Native app: the GPS turn indicator over the map in a gentle right turn (simulated flight)](./images/native-turn-indicator.png)
 
 The default instrument, and the one for a device on a knee or lap or without
 a gyroscope (Settings → Flight instrument → Instrument → GPS turn; from the
