@@ -8,7 +8,7 @@
  * Read-only except for queueing a run; the pipeline itself does the work.
  */
 import { TILE_FETCH_HEADERS } from './tileFetch.js'
-import { countryArchiveFile, countryCuratedFiles, countryDatasetFile, countryDisplayTilesFile, countryMefFile, type CountryArchive } from '@open-vfr/shared/countryData'
+import { countryArchiveFile, countryCuratedFiles, countryDatasetFile, countryDisplayTilesFile, countryMefFile } from '@open-vfr/shared/countryData'
 import { ARCHIVE_TWIN_PREFIX, getCachedTileManifest, terrainArchiveName } from '@open-vfr/shared/tileManifest'
 import { pool } from './db.js'
 import { tileManifestReady } from './tileManifestSync.js'
@@ -68,7 +68,7 @@ export function isPipelineJob(v: unknown): v is PipelineJob {
  * refreshes it (null = only produced by a full build). The `airspace` file is also changed by
  * `sup_airspace` (AIP supplement areas added after each OFMX build); `job` names the one that builds it.
  */
-const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | null; archive?: CountryArchive }[] = [
+const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | null }[] = [
   { id: 'airspace',          file: cc => countryDatasetFile(cc, 'airspace'),         job: 'ofmx' },
   { id: 'aerodromes',        file: cc => countryDatasetFile(cc, 'aerodromes'),       job: 'ofmx' },
   { id: 'navaids',           file: cc => countryDatasetFile(cc, 'navaids'),          job: 'ofmx' },
@@ -81,12 +81,12 @@ const DATASETS: { id: string; file: (cc: string) => string; job: PipelineJob | n
   // Large lakes taken from the water polygons by the same job; the glide check reads this file, not the water file.
   { id: 'lakes',             file: cc => countryDatasetFile(cc, 'lakes'),            job: 'water' },
   { id: 'aeroways',          file: cc => countryDatasetFile(cc, 'aeroways'),         job: 'aeroways' },
-  { id: 'landuse',           file: cc => countryArchiveFile(cc, 'landuse'),          job: 'landuse', archive: 'landuse' },
-  { id: 'basemap',           file: cc => countryArchiveFile(cc, 'basemap'),          job: 'basemap', archive: 'basemap' },
-  { id: 'hillshade',         file: cc => countryArchiveFile(cc, 'hillshade'),        job: 'hillshade', archive: 'hillshade' },
+  { id: 'landuse',           file: cc => countryArchiveFile(cc, 'landuse'),          job: 'landuse' },
+  { id: 'basemap',           file: cc => countryArchiveFile(cc, 'basemap'),          job: 'basemap' },
+  { id: 'hillshade',         file: cc => countryArchiveFile(cc, 'hillshade'),        job: 'hillshade' },
   { id: 'terrain',           file: terrainArchiveName,                               job: 'terrain' },
   { id: 'mef',               file: countryMefFile,                                   job: 'mef' },
-  { id: 'contours',          file: cc => countryArchiveFile(cc, 'contours'),         job: 'contours', archive: 'contours' },
+  { id: 'contours',          file: cc => countryArchiveFile(cc, 'contours'),         job: 'contours' },
   // Map labels made with the landmarks from the same extract.
   { id: 'summits',           file: cc => countryDisplayTilesFile(cc, 'summits'),     job: 'landmarks' },
 ]
@@ -211,9 +211,7 @@ interface RunRow {
 }
 
 /**
- * The files the tile host should serve for one country. Archive names follow the loaded tile manifest like in the apps
- * (`next-<cc>-<kind>.pmtiles` when listed, see countryArchiveFile); a plain archive the manifest still lists next to
- * its next- twin is expected too (the release before the switch reads it). `listed` = the manifest's file names.
+ * The files the tile host should serve for one country. `listed` = the manifest's file names.
  * Exported for tests.
  */
 export function expectedTileFiles(cc: string, listed: ReadonlySet<string>): string[] {
@@ -223,16 +221,12 @@ export function expectedTileFiles(cc: string, listed: ReadonlySet<string>): stri
   const notPublishedYet = (d: { id: string; file: (cc: string) => string }) => (d.id === 'terrain' || d.id === 'summits') && !listed.has(d.file(cc))
   const replacedByTerrain = (d: { id: string }) => d.id === 'hillshade' && listed.has(terrain) && !listed.has(countryArchiveFile(cc, 'hillshade'))
   const out = DATASETS.filter(d => !notPublishedYet(d) && !replacedByTerrain(d)).map(d => d.file(cc))
-  for (const d of DATASETS) {
-    const plain = d.archive ? `${cc}-${d.archive}.pmtiles` : null
-    if (plain && d.file(cc) !== plain && listed.has(plain)) out.push(plain)
-  }
   return [...out, ...countryCuratedFiles(cc)]
 }
 
 /** Everything the admin UI shows for one country. */
 export async function countryPipelineDetail(cc: string, registry: { enabled: boolean; ready: boolean }) {
-  // Archive names depend on the manifest; unreachable = the last one known, or plain names.
+  // Which archives are expected depends on the manifest; unreachable = the last one known.
   await tileManifestReady()
   const expected = expectedTileFiles(cc, new Set(Object.keys(getCachedTileManifest()?.files ?? {})))
   const [loads, runs, latest, files] = await Promise.all([

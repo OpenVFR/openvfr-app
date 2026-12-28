@@ -218,16 +218,11 @@ countries to load (`packages/shared/src/countryScope.ts`):
   `packages/shared/src/deviceAviationData.ts`: missing safety countries are saved also in flight; updates of stored
   copies wait for the ground; auto-saved countries unused for 60 days are removed; the pilot's own downloads are never
   removed.
-- **Temporary `next-` archives** (`NEXT_ARCHIVE_PREFIX` in `@open-vfr/shared/tileManifest`, the one place it is
-  set): until this reaches production, the tile host publishes the border-cut basemap/landuse and the neighbour-aware
-  hillshade as `next-<cc>-<kind>.pmtiles`, so the production single-country app on the same tile host keeps its files.
-  `countryArchiveFile` returns the `next-` name when the manifest lists it, else the plain one (self-hosters without
-  `next-` files are unaffected). At the release the prefix becomes '' and the tile host publishes those files under the
-  plain names. A copy stored on a device under either name is found and the other one deleted on the next download or
-  removal (native `offlineCache` `storedName`, `ARCHIVE_TWIN_PREFIX`). The API server loads the same manifest
-  (`apps/api/src/tileManifestSync.ts`, checked at most every 5 minutes when a name is needed; plain names while none
-  could be loaded), so its terrain DEM and the admin tile-file table use the same names, and the table lists a
-  country's `next-` files too.
+- **Archive names** (`countryArchiveFile`): `<cc>-<kind>.pmtiles`. In December 2026 basemap, landuse and hillshade were published as
+  `next-<cc>-<kind>.pmtiles` for a while: a copy stored on a device under that name is still found, and deleted on the next download or
+  removal (native `offlineCache` `storedName`, `ARCHIVE_TWIN_PREFIX`). The API server loads the tile manifest too
+  (`apps/api/src/tileManifestSync.ts`, checked at most every 5 minutes when a name is needed), so its terrain DEM and the admin tile-file
+  table use the terrain archive exactly where the apps do.
 - **Search index** (`search-index.json`, `@open-vfr/shared/searchIndex`): every served country's aerodromes, navaids and
   reporting points without their details; web search and flight-log place names, and the native aerodrome link (which
   then loads only that country's file). Without it the apps fall back to the per-country files.

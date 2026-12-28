@@ -1,8 +1,7 @@
 /**
  * Keeps the shared tile manifest (`@open-vfr/shared/tileManifest`) loaded in the api, so file names that depend on it
- * resolve as they do in the apps. Today that is `countryArchiveFile()`: it picks `next-<cc>-<kind>.pmtiles` only when
- * the manifest lists that file. Without a manifest every name is the plain one, which is also the fallback when the
- * tile host is unreachable or TILES_BASE_URL is unset.
+ * resolve as they do in the apps. Today that is `countryTerrainFile()`: it picks `<cc>-terrain.pmtiles` only when the
+ * manifest lists that file, else `<cc>-hillshade.pmtiles`, also when the tile host is unreachable or TILES_BASE_URL is unset.
  *
  * Cost: no timer. The manifest is refreshed at most once per `checkMs` and only when a caller asks; a caller waits
  * (bounded by `waitMs`) only while no manifest is known at all, otherwise it goes on with the last one and the refresh

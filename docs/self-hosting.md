@@ -705,7 +705,7 @@ api, PostgREST and cron (and re-set their passwords: renaming clears an MD5 pass
   answers cost no upstream budget (`X-Cache: LOCAL`; own per-user cap of
   3 000/h, 20 000/day). `ELEVATION_DEM_SOURCES` (API server env): unset =
   `<TILES_BASE_URL>/<cc>-hillshade.pmtiles` for every available country
-  (`<cc>-terrain.pmtiles` or the `next-<cc>-hillshade.pmtiles` twin
+  (`<cc>-terrain.pmtiles`
   instead when `manifest.json` lists one, the same rule the apps use; nothing when `TILES_BASE_URL` is
   unset); `off`; or a comma-separated list
   of archive URLs and/or absolute file paths (e.g. a volume with the archives

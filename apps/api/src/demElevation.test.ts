@@ -257,9 +257,9 @@ test('hourly refresh reuses unchanged archives; all failing keeps the previous s
   assert.ok((await f('60,15'))?.includes('"elevation":42'))
 })
 
-test('auto mode reads the next- terrain archive the tile manifest lists (plain names without one)', async () => {
+test('auto mode reads the terrain archive the tile manifest lists, else hillshade', async () => {
   const { createTileManifestSync } = await import('./tileManifestSync.js')
-  const files = { 'next-se-hillshade.pmtiles': { sha256: 'b'.repeat(64), bytes: 1 }, 'no-hillshade.pmtiles': { sha256: 'c'.repeat(64), bytes: 1 } }
+  const files = { 'se-terrain.pmtiles': { sha256: 'b'.repeat(64), bytes: 1 }, 'no-hillshade.pmtiles': { sha256: 'c'.repeat(64), bytes: 1 } }
   const manifestReady = createTileManifestSync({ baseUrl: 'https://t',
     fetchImpl: (async () => Response.json({ generated_at: 'x', countries: {}, files })) as unknown as typeof fetch })
   const made: string[] = []
@@ -267,5 +267,5 @@ test('auto mode reads the next- terrain archive the tile manifest lists (plain n
   const f = createDemElevation({ sources: 'auto', tilesBaseUrl: 'https://t', countries: async () => ['se', 'no'], manifestReady,
     archive: (l) => { made.push(l); return fakeArchive(st)() } })!
   assert.ok(await f('60,15'))
-  assert.deepEqual(made.sort(), ['https://t/next-se-hillshade.pmtiles', 'https://t/no-hillshade.pmtiles'])
+  assert.deepEqual(made.sort(), ['https://t/no-hillshade.pmtiles', 'https://t/se-terrain.pmtiles'])
 })

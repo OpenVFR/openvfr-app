@@ -100,17 +100,28 @@ describe('downloadAssets records the version it downloaded', () => {
   })
 })
 
+/** What a device looks like that stored a file under a former name: the file and all bookkeeping about it. */
+function storedAs(from: string, to: string): void {
+  for (const [k, v] of [...disk]) {
+    const text = new TextDecoder().decode(v)
+    const key = k.replace(from, to)
+    disk.delete(k)
+    disk.set(key, k.endsWith('.json') ? new TextEncoder().encode(text.replaceAll(from, to)) : v)
+  }
+}
+
 describe('an archive the tile host renamed (next-se-basemap -> se-basemap)', () => {
   const NEXT = 'next-se-basemap.pmtiles', PLAIN = 'se-basemap.pmtiles'
   const lists = (name: string, sha256: string): void => { manifest = { files: { [name]: { sha256, bytes: V1.byteLength } } } }
 
   it('the stored copy is current while its content is the published one, outdated after that', async () => {
-    lists(NEXT, 'map-v1')
+    lists(PLAIN, 'map-v1')
+    await (await import('./offlineCache')).downloadAssets((await import('./offlineCache')).assetsFor('se').filter(a => a.key === 'basemap'))
+    storedAs(PLAIN, NEXT)
+    vi.resetModules()
     const m = await import('./offlineCache')
     const basemap = m.assetsFor('se').find(a => a.key === 'basemap')!
-    expect(basemap.fileName).toBe(NEXT)
-    await m.downloadAssets([basemap])
-    lists(PLAIN, 'map-v1')
+    expect([...disk.keys()].filter(k => k.endsWith('.pmtiles'))).toEqual([`file:///doc/ovfr-offline/${NEXT}`])
     expect(basemap.fileName).toBe(PLAIN)
     expect(m.isCached(basemap)).toBe(true)
     expect(m.isStale(basemap)).toBe(false)
@@ -125,11 +136,13 @@ describe('an archive the tile host renamed (next-se-basemap -> se-basemap)', () 
 describe('the terrain archive replaces the older hillshade one', () => {
   it('the stored hillshade file is used until terrain is downloaded, then it is gone', async () => {
     const lists = (...names: string[]): void => { manifest = { files: Object.fromEntries(names.map(n => [n, { sha256: `sha-${n}`, bytes: V1.byteLength }])) } }
-    lists('next-se-hillshade.pmtiles')
+    lists('se-hillshade.pmtiles')
+    await (await import('./offlineCache')).downloadAssets((await import('./offlineCache')).assetsFor('se').filter(a => a.key === 'hillshade'))
+    storedAs('se-hillshade.pmtiles', 'next-se-hillshade.pmtiles')
+    vi.resetModules()
     const m = await import('./offlineCache')
     const relief = m.assetsFor('se').find(a => a.key === 'hillshade')!
-    await m.downloadAssets([relief])
-    lists('next-se-hillshade.pmtiles', 'se-terrain.pmtiles')
+    lists('se-hillshade.pmtiles', 'se-terrain.pmtiles')
     expect(relief.fileName).toBe('se-terrain.pmtiles')
     expect(m.isCached(relief)).toBe(true)
     expect(m.isStale(relief)).toBe(true)

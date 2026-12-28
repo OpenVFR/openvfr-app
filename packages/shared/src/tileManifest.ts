@@ -256,18 +256,8 @@ function changedFiles(a: TileManifest, b: TileManifest): string[] {
   return [...names].filter(n => an[n]?.sha256 !== bn[n]?.sha256).sort()
 }
 
-/**
- * TEMPORARY, until the multi-country app reaches production: the tile host publishes the archives the multi-country
- * pipeline builds differently under the same name -- basemap and landuse cut at the border partition, hillshade whose
- * relief fades inside a served neighbour -- as `next-<cc>-<kind>.pmtiles`, so the production single-country app (same
- * tile host) keeps the files it was made for while staging tests the new ones. The apps read the next- name when the
- * manifest lists it, else the plain one (countryArchiveFile in ./countryData).
- * At the release this is set to '' (the only place in the apps); the tile host then publishes those files under the
- * plain names and drops the next- ones. ARCHIVE_TWIN_PREFIX stays, so copies stored under either name are still found
- * and cleaned up (native offlineCache).
- */
-export const NEXT_ARCHIVE_PREFIX = 'next-'
-/** The prefix the archive twins were ever published under (see NEXT_ARCHIVE_PREFIX); not changed at the release. */
+/** December 2026: basemap, landuse and hillshade were published as `next-<cc>-<kind>.pmtiles` for a while. Devices still hold copies
+ *  under those names: they are found, used and cleaned up (archiveNames, native offlineCache). */
 export const ARCHIVE_TWIN_PREFIX = 'next-'
 
 /** File name of a country's terrain archive (real heights and relief); not every country has one, see countryTerrainFile. */

@@ -23,7 +23,7 @@
  * Sources (env ELEVATION_DEM_SOURCES):
  *  - unset: `${TILES_BASE_URL}/<cc>-hillshade.pmtiles` for every country the
  *    registry lists as available (none when TILES_BASE_URL is unset), or its
- *    `next-<cc>-hillshade.pmtiles` twin when the tile manifest lists one
+ *    `<cc>-terrain.pmtiles` when the tile manifest lists one
  *    (countryTerrainFile, the apps' rule; plain names while no manifest
  *    could be loaded);
  *  - `off`: disabled;
