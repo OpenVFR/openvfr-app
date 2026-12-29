@@ -1,13 +1,13 @@
 /**
  * Stores the terrain along the planned route while online (routeTerrainStore), so that a flight through a country without
  * downloaded terrain keeps its ground line and heights above ground when the connection drops. Runs once the route has
- * been still for SETTLE_MS, when the manifest names new data, and when the app comes to the front; a failed save again
+ * been still for SETTLE_MS, when the manifest is first fetched or names new data, and when the app comes to the front; a failed save again
  * after RETRY_MS, then less and less often. "Online" as in useAviationAutoSave: a manifest was fetched this session.
  */
 import { useEffect } from 'react'
 import { AppState } from 'react-native'
 import { getServedCountries } from '@open-vfr/shared/countryData'
-import { loadTileManifest, manifestFetchedThisSession, onTileManifestChanged } from '@open-vfr/shared/tileManifest'
+import { loadTileManifest, manifestFetchedThisSession, onTileManifestChanged, onTileManifestFetched } from '@open-vfr/shared/tileManifest'
 import { TILE_BASE } from '../config'
 import { isFlightActive, onFlightActiveChange } from '../utils/flightActive'
 import { saveRouteTerrain } from '../utils/routeTerrainStore'
@@ -40,6 +40,7 @@ export function useRouteTerrainSave(waypoints: readonly { lat: number; lng: numb
     later(SETTLE_MS)
     const offs = [
       onTileManifestChanged(() => later(SETTLE_MS)),
+      onTileManifestFetched(() => later(SETTLE_MS)),                      // started without a connection
       onFlightActiveChange((flying) => { if (!flying) later(SETTLE_MS) }), // a held-back newer version
     ]
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') later(SETTLE_MS) })

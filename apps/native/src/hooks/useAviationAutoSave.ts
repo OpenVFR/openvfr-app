@@ -11,7 +11,8 @@
  *  - auto-saved countries not needed for AUTO_SAVED_KEEP_MS are removed again (the pilot's own downloads never).
  *
  * "Online" = a manifest was fetched from the network this session (the stored copy from an earlier session says nothing
- * about the connection now). A failed save is tried again after RETRY_MS or at the next trigger.
+ * about the connection now). After a start without a connection the manifest is asked for again when the tile host answers, when
+ * the app comes to the front, and every RETRY_MS. A failed save is tried again after RETRY_MS or at the next trigger.
  * Mounted once, by MapScreen.
  */
 import { useEffect } from 'react'
@@ -21,9 +22,10 @@ import {
 } from '@open-vfr/shared/countryData'
 import { planAutoSave, pruneAutoSaved } from '@open-vfr/shared/deviceAviationData'
 import {
-  getCachedTileManifest, manifestFetchedThisSession, loadTileManifest, onTileManifestChanged,
+  ensureTileManifestFetched, getCachedTileManifest, manifestFetchedThisSession, loadTileManifest, onTileManifestChanged,
 } from '@open-vfr/shared/tileManifest'
 import { TILE_BASE } from '../config'
+import { onTileHostOnline } from '../utils/connectivity'
 import { isFlightActive, onFlightActiveChange } from '../utils/flightActive'
 import {
   autoSavedCountries, autoSavedLastSeen, deviceAviation, removeAutoSaved, saveAviation, setAutoSavedLastSeen,
@@ -44,6 +46,10 @@ export function useAviationAutoSave(): void {
     let alive = true
     let retryTimer: ReturnType<typeof setTimeout> | null = null
 
+    const retryLater = () => { if (alive && !retryTimer) retryTimer = setTimeout(() => { retryTimer = null; connect() }, RETRY_MS) }
+    /** There may be a connection (again). */
+    const connect = () => { void ensureTileManifestFetched(TILE_BASE).then(trigger) }
+    const trigger = () => { void run() }
     const run = async (): Promise<void> => {
       if (!alive) return
       if (running) { again = true; return }
@@ -52,7 +58,7 @@ export function useAviationAutoSave(): void {
         do {
           again = false
           const manifest = getCachedTileManifest()
-          if (!manifest || !manifestFetchedThisSession()) break
+          if (!manifest || !manifestFetchedThisSession()) { retryLater(); break }
           const safety = getSafetyCountries()
           const plan = planAutoSave({ safety, device: deviceAviation(), served: getServedCountries(), flightActive: isFlightActive() })
           let failed = false
@@ -70,7 +76,7 @@ export function useAviationAutoSave(): void {
           })
           for (const cc of pruned.remove) removeAutoSaved(cc)
           setAutoSavedLastSeen(pruned.lastSeen)
-          if (failed && !retryTimer) retryTimer = setTimeout(() => { retryTimer = null; void run() }, RETRY_MS)
+          if (failed) retryLater()
         } while (again && alive)
       } catch (err) {
         console.warn('[autoSave] failed:', err)
@@ -82,7 +88,6 @@ export function useAviationAutoSave(): void {
     }
     latestRun = run
 
-    const trigger = () => { void run() }
     // First run once this session's manifest fetch has settled (its first arrival, or a fetched copy equal to the stored
     // one, notifies nobody).
     void loadTileManifest(TILE_BASE).then(trigger)
@@ -90,10 +95,11 @@ export function useAviationAutoSave(): void {
       onSafetyCountriesChange(trigger),
       onServedCountriesChange(trigger),
       onTileManifestChanged(trigger),
+      onTileHostOnline(connect),
       // A landing lets the held-back updates through.
       onFlightActiveChange((flying) => { if (!flying) trigger() }),
     ]
-    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') trigger() })
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') connect() })
     return () => {
       alive = false
       if (latestRun === run) latestRun = null

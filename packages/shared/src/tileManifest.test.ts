@@ -35,6 +35,38 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('a start without a connection', () => {
+  const body = manifest('ab')
+  const stored = { getItem: () => JSON.stringify({ base: BASE, manifest: body }), setItem: () => {} }
+
+  it('asks again when told to, once for all callers, and says when the manifest is there', async () => {
+    let online = false
+    const fetchMock = vi.fn(async () => { if (!online) throw new Error('offline'); return { ok: true, json: async () => body } as Response })
+    vi.stubGlobal('fetch', fetchMock)
+    mod.enableTileManifestPersistence(stored)
+    const fetched = vi.fn(), changed = vi.fn()
+    mod.onTileManifestFetched(fetched)
+    mod.onTileManifestChanged(changed)
+
+    await mod.loadTileManifest(BASE)
+    expect(mod.isTileManifestFromStorage()).toBe(true)
+    expect(await mod.ensureTileManifestFetched(BASE)).toBe(false)
+    expect(fetched).not.toHaveBeenCalled()
+
+    online = true
+    fetchMock.mockClear()
+    expect(await Promise.all([mod.ensureTileManifestFetched(BASE), mod.ensureTileManifestFetched(BASE)])).toEqual([true, true])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetched).toHaveBeenCalledTimes(1)
+    expect(changed).not.toHaveBeenCalled()      // the same data as the stored copy
+
+    await mod.ensureTileManifestFetched(BASE)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await mod.refreshTileManifest(BASE)
+    expect(fetched).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('versionedTileUrlReady', () => {
   it('returns the versioned URL once the manifest resolves, even when asked before it', async () => {
     const f = deferredFetch()
