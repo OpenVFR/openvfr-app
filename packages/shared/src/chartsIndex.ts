@@ -45,6 +45,13 @@ export interface ChartGeoref {
   crop_corners?: [LngLat, LngLat, LngLat, LngLat]
   /** Estimated positional accuracy of the fit, metres. */
   accuracy_m?: number
+  /**
+   * Corners of equal pieces of the map frame, rows from the top, each row from the left: (n + 1) x (n + 1) points for n x n pieces. A small-scale
+   * chart bends against the map, so one flat picture is some hundred metres off in places; drawn in pieces it is not.
+   */
+  grid?: LngLat[][]
+  /** As `accuracy_m`, when the chart is drawn in the pieces of `grid`. */
+  grid_accuracy_m?: number
   printed_scale?: number | null
 }
 
@@ -125,6 +132,14 @@ function isQuad(v: unknown): v is [LngLat, LngLat, LngLat, LngLat] {
   return Array.isArray(v) && v.length === 4 && v.every(isLngLat)
 }
 
+/** More pieces than this are never needed; a larger grid is a broken file. */
+const GRID_MAX = 12
+
+function isGrid(v: unknown): v is LngLat[][] {
+  return Array.isArray(v) && v.length >= 2 && v.length <= GRID_MAX + 1
+    && v.every(row => Array.isArray(row) && row.length === v.length && row.every(isLngLat))
+}
+
 function parseGeoref(v: unknown): ChartGeoref | undefined {
   if (!v || typeof v !== 'object') return undefined
   const g = v as Record<string, unknown>
@@ -142,6 +157,10 @@ function parseGeoref(v: unknown): ChartGeoref | undefined {
     crop: cropOk ? crop as [number, number, number, number] : undefined,
     crop_corners: cropOk && isQuad(g['crop_corners']) ? g['crop_corners'] : undefined,
     accuracy_m: typeof g['accuracy_m'] === 'number' ? g['accuracy_m'] : undefined,
+    ...(cropOk && isGrid(g['grid']) ? {
+      grid: g['grid'],
+      ...(typeof g['grid_accuracy_m'] === 'number' ? { grid_accuracy_m: g['grid_accuracy_m'] } : {}),
+    } : {}),
     printed_scale: typeof g['printed_scale'] === 'number' ? g['printed_scale'] : null,
   }
 }
@@ -228,6 +247,27 @@ export function chartsForAerodrome(indexes: readonly ChartsIndex[], icao: string
 export function overlayGeometry(g: ChartGeoref): { corners: [LngLat, LngLat, LngLat, LngLat]; crop: [number, number, number, number] } {
   if (g.crop && g.crop_corners) return { corners: g.crop_corners, crop: g.crop }
   return { corners: g.corners, crop: [0, 0, 1, 1] }
+}
+
+export interface OverlayPiece {
+  /** TL, TR, BR, BL on the map. */
+  corners: [LngLat, LngLat, LngLat, LngLat]
+  /** The piece's part of the map frame, as fractions of it: [left, top, right, bottom]. */
+  part: [number, number, number, number]
+}
+
+/** The pictures to draw for an overlay: the pieces of `grid`, else the whole frame as one. `part` is within `overlayGeometry(g).crop`. */
+export function overlayPieces(g: ChartGeoref): OverlayPiece[] {
+  if (!g.grid || !g.crop) return [{ corners: overlayGeometry(g).corners, part: [0, 0, 1, 1] }]
+  const n = g.grid.length - 1
+  const out: OverlayPiece[] = []
+  for (let j = 0; j < n; j++) {
+    const top = g.grid[j]!, bottom = g.grid[j + 1]!
+    for (let i = 0; i < n; i++) {
+      out.push({ corners: [top[i]!, top[i + 1]!, bottom[i + 1]!, bottom[i]!], part: [i / n, j / n, (i + 1) / n, (j + 1) / n] })
+    }
+  }
+  return out
 }
 
 /**

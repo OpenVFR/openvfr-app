@@ -564,6 +564,9 @@ entries and non-https URLs).
           "corners": [[lon, lat] x4],           // whole page: TL, TR, BR, BL
           "crop": [0.05, 0.12, 0.95, 0.77],     // map frame as page fractions (l, t, r, b)
           "crop_corners": [[lon, lat] x4],      // map frame: TL, TR, BR, BL
+          "grid": [[[lon, lat], ...], ...],     // optional, small-scale charts: corners of n x n equal pieces of the map frame,
+                                                // rows from the top, (n + 1) x (n + 1) points; web draws the pieces (overlayPieces)
+          "grid_accuracy_m": 250,               // as accuracy_m, when drawn in those pieces
           "accuracy_m": 350, "printed_scale": 250000
         }
       }]
@@ -576,7 +579,7 @@ entries and non-https URLs).
 first); every chart links to the publisher. Signed-in users also get an
 in-app viewer (`ChartViewer`, pdf.js) and, for georeferenced charts, a map
 overlay (`ChartOverlay`): the map frame (`crop`) is rendered client-side into
-a MapLibre `canvas` source at `crop_corners`, below the airspace layers, with
+a MapLibre `canvas` source at `crop_corners` (one per piece when there is a `grid`), below the airspace layers, with
 an opacity slider. A canvas source needs no network fetch, so it works under
 the CSP (`connect-src` doesn't list `blob:`/`data:`). pdf.js is loaded on
 first use only. Documents are always the publisher's own, never altered or
