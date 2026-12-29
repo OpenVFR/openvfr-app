@@ -97,6 +97,13 @@ test('capMapCountries keeps the safety countries and the nearest others', () => 
   expect(capMapCountries(['at', 'de', 'dk', 'se'], ['at', 'de', 'se'], view, 2)).toEqual(['at', 'de', 'se'])
 })
 
+test('capMapCountries: with room for one more, the country the view centre lies in, not a neighbour whose box covers it', () => {
+  for (const [lat, lng, cc] of [[48.14, 11.58, 'de'], [48.37, 10.9, 'de'], [47.8, 13.04, 'at'], [47.27, 11.39, 'at'], [54.78, 9.43, 'de'], [55.62, 12.65, 'dk']] as const) {
+    const view = approxViewBounds({ lat, lng }, 10.5, 411, 914)
+    expect(capMapCountries(['at', 'de', 'dk', 'se'], ['se'], view, 2)).toEqual([cc, 'se'].sort())
+  }
+})
+
 test('approxViewBounds: a z10 tablet view over Copenhagen lies inside Denmark\'s box and puts dk in scope', () => {
   const b = approxViewBounds({ lat: 55.62, lng: 12.65 }, 10, 800, 1340)
   expect(b[0]).toBeLessThan(12.65); expect(b[2]).toBeGreaterThan(12.65)

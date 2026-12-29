@@ -185,7 +185,7 @@ export function retainRecentCountries(
 
 /**
  * Caps the countries whose map sources are mounted (native, basemap by view): the `keep` countries (safety set: route,
- * position, home) always stay, the others are added nearest to the view centre first until `max` (a device-memory
+ * position, home) always stay, the others are added, the one the view centre lies in and then the nearest, until `max` (a device-memory
  * budget) is reached. Sorted. Without a view the extras are dropped first.
  */
 export function capMapCountries(
@@ -196,8 +196,11 @@ export function capMapCountries(
   if (kept.length + extras.length <= max) return [...countries].sort()
   const cx = view ? (view[0] + view[2]) / 2 : 0
   const cy = view ? (view[1] + view[3]) / 2 : 0
+  // The country the centre lies in first: Munich is inside Austria's box too, and with room for one the map stayed empty.
+  const centre = view ? countryAt(cy, cx) : null
   const dist = (c: string) => {
     if (!view) return Infinity
+    if (c === centre) return -1
     let best = Infinity
     for (const b of boundsOf(c)) {
       const lat = Math.max(b[1], Math.min(b[3], cy)), lng = Math.max(b[0], Math.min(b[2], cx))
