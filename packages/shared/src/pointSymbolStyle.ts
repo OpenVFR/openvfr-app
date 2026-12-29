@@ -120,6 +120,12 @@ export const HAZARD_RED_FT = OBSTRUCTION_VERTICAL_BUFFER_FT
 /** Amber: less than this below the aircraft. */
 export const HAZARD_AMBER_FT = 1000
 
+/** Always / never true, by a property: iOS turns a comparison of two constants into the old filter syntax and then drops the
+ *  whole filter, so that every obstacle was in red (see iosUnsafeFilterConditions). */
+const NO_KIND = 'no-such-kind'
+const ALWAYS: unknown[] = ['!=', ['get', 'kind'], NO_KIND]
+const NEVER: unknown[] = ['==', ['get', 'kind'], NO_KIND]
+
 /** What the colours are worked out for: own altitude and the ground under the aircraft (null = not known), ft AMSL. */
 export interface HazardLevel { altFt: number; groundFt: number | null }
 
@@ -131,13 +137,13 @@ export interface HazardLevel { altFt: number; groundFt: number | null }
 function topAbove(z: number | null, limitFt: number, groundFt: number | null, unknown: boolean): unknown[] {
   const own = ['any',
     ['all', ['>', GROUND, 0], ['>', OWN_TOP_FT, limitFt]],
-    ['all', ['<=', GROUND, 0], groundFt == null ? ['==', ['literal', unknown], true] : ['>', ['+', groundFt, OWN_HEIGHT_FT], limitFt]]]
+    ['all', ['<=', GROUND, 0], groundFt == null ? (unknown ? ALWAYS : NEVER) : ['>', ['+', groundFt, OWN_HEIGHT_FT], limitFt]]]
   return z == null ? own : ['any', ['>', groupTopFt(z), limitFt], own]
 }
 
 /** The drawn obstacles whose top is less than HAZARD_AMBER_FT below the aircraft or not known at all; none without a level. */
 export function hazardFilter(level: HazardLevel | null): unknown[] {
-  if (!level) return ['==', ['literal', 0], 1]
+  if (!level) return NEVER
   const near = level.altFt - HAZARD_AMBER_FT
   return ['all', OBSTACLE_SYMBOL_FILTER, ['any',
     ...perZoom((z) => topAbove(z, near, level.groundFt, true)),

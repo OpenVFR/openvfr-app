@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { badgeLayers, GROUP_BADGE_FILTER, GROUP_COUNT_TEXT, GROUP_SYMBOL_FILTER, groupCount, groupRows, groupSplitZoom, groupTop, hazardFilter, hazardIconImage, hazardLevel, type HazardLevel, LANDMARK_SYMBOL_FILTER, OBSTACLE_LABEL_SORT_KEY, OBSTACLE_SYMBOL_FILTER, obstacleMapLabel, opacityWithoutKinds } from './pointSymbolStyle'
 import { OBSTACLE_COLORS } from './featureColors'
 import { HAZARD_IMAGES, hazardIconSvg } from './hazardIcon'
-import { iosUnsafeCaseConditions } from './iosSafeExpression'
+import { iosUnsafeCaseConditions, iosUnsafeFilterConditions } from './iosSafeExpression'
 
 /** Evaluates the few operators used here. */
 function run(e: unknown, p: Record<string, unknown>, zoom: number): any {
@@ -22,6 +22,7 @@ function run(e: unknown, p: Record<string, unknown>, zoom: number): any {
     case '<': return v(a[0]) < v(a[1])
     case '<=': return v(a[0]) <= v(a[1])
     case '==': return v(a[0]) === v(a[1])
+    case '!=': return v(a[0]) !== v(a[1])
     case '+': return v(a[0]) + v(a[1])
     case '*': return a.reduce((x: number, y) => x * v(y), 1)
     case '/': return v(a[0]) / v(a[1])
@@ -138,6 +139,11 @@ describe('obstacles at the own altitude', () => {
     expect(at(missing, 10, alt(5000, null))).toBe(AMBER)
   })
   it('survives the iOS conversion', () => { expect(iosUnsafeCaseConditions([hazardIconImage(alt(1200)), hazardIconImage(alt(1200, null))])).toEqual([]) })
+  it('the filters survive the iOS conversion, also when not flying (else every obstacle is in red)', () => {
+    expect(iosUnsafeFilterConditions(['any', ['==', ['literal', 0], 1], ['==', ['get', 'kind'], 'x']])).toEqual(['$[1]'])
+    for (const f of [hazardFilter(null), hazardFilter(alt(1200)), hazardFilter(alt(1200, null)), OBSTACLE_SYMBOL_FILTER, LANDMARK_SYMBOL_FILTER, GROUP_BADGE_FILTER])
+      expect(iosUnsafeFilterConditions(f)).toEqual([])
+  })
   it('every kind has its picture in both colours, an unknown kind the general one', () => {
     const ids = HAZARD_IMAGES.map((i) => i.id)
     for (const kind of ['wind_turbine', 'tower', 'chimney', 'building', 'water_tower', 'crane'])
