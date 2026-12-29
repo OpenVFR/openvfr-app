@@ -21,7 +21,7 @@ import { pointInPolygon } from './airspaceGeometry'
 import { airspaceDisplayClass } from './airspaceColors'
 import { airspaceEnded } from './airspaceInForce'
 import { supScheduleLine, supValidityLine } from './supSchedule'
-import type { DatasetSource } from './countryData'
+import { missingCountriesOf, type DatasetSource } from './countryData'
 import type { AirspaceFrequency } from './radioFrequencies'
 import { dailyUsePlanLines, loadDailyUsePlans, type DailyUsePlan } from './dailyUsePlan'
 
@@ -40,14 +40,16 @@ export interface AirspaceQueryFeature {
 
 /** The features of one source (key): each load resolves to its own list, so a slow load of a previous country set can
  *  never overwrite the list of the current one (the set changes while panning). null = the load failed. */
-let _loaded: { key: string; promise: Promise<Feature[] | null> } | null = null
+let _loaded: { key: string; promise: Promise<Loaded | null> } | null = null
+/** `partial`: some country's file failed. Used for this tap, not kept. */
+interface Loaded { features: Feature[]; partial: boolean }
 
-async function load(source: string | DatasetSource): Promise<Feature[] | null> {
+async function load(source: string | DatasetSource): Promise<Loaded | null> {
   try {
     const data = typeof source === 'string'
       ? await (await fetch(source)).json() as FeatureCollection
       : await source.load()
-    return Array.isArray(data?.features) ? data.features : null
+    return Array.isArray(data?.features) ? { features: data.features, partial: missingCountriesOf(data).length > 0 } : null
   } catch {
     return null
   }
@@ -74,14 +76,14 @@ export async function queryAirspaceAtPoint(
   const key = typeof source === 'string' ? source : source.key
   if (!_loaded || _loaded.key !== key) _loaded = { key, promise: load(source) }
   const entry = _loaded
-  const features = await entry.promise
+  const loaded = await entry.promise
   // Nothing this tap; the next tap loads again. A failed load used to stay as an empty
   // list for the whole session (one tap without network, and no airspace was ever found again).
-  if (features === null && _loaded === entry) _loaded = null
+  if ((loaded === null || loaded.partial) && _loaded === entry) _loaded = null
   const plans = await loadDailyUsePlans()
 
   const out: AirspaceQueryFeature[] = []
-  for (const f of features ?? []) {
+  for (const f of loaded?.features ?? []) {
     const geom = f.geometry as (Polygon | MultiPolygon | null)
     if (!geom || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) continue
     const p    = (f.properties ?? {}) as Record<string, unknown>

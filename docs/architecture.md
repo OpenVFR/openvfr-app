@@ -275,8 +275,10 @@ countries to load (`packages/shared/src/countryScope.ts`):
 - **Map files are versioned:** a stored copy keeps its URI when an update replaces it, so the map gets a copy named by its
   size and modification time (`geoJsonCache` `versionedCopy`), joined files are named by those, every file is written
   beside (unique `.part`) and moved into place, and the caches are dropped on a stored-file change. A load that missed a
-  country (its file failed) is returned marked `missingCountries`, not cached, and loaded again after 20 s
-  (`onPartialDataRetry` native, `onCountryDataRetry` web). Note: expo-file-system's `write`/`move`/`copy` are async;
+  country (its file failed) is returned marked `missingCountries` and completed later. Web: not cached, loaded again after 20 s
+  (`onCountryDataRetry`). Native: `loadMerged` keeps it and asks every 20 s for just the countries that failed, or for which an older
+  stored copy stands in; when one arrives, `tileDataKey` changes (`#n`) and readers are told (`onPartialDataRetry`), so what was
+  derived from the incomplete data is made again, and nothing is recomputed while the retries fail. Note: expo-file-system's `write`/`move`/`copy` are async;
   the code uses the `*Sync` variants (an un-awaited `move` raced the next write).
 - **Native file order:** the stored copy when its recorded hash equals the manifest's (or no manifest is known), else the
   network with the stored copy as the fallback. Parsed files are cached per source and dropped a few minutes after their

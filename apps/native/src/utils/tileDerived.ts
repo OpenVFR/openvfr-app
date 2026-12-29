@@ -15,7 +15,7 @@
  */
 import { useEffect, useState } from 'react'
 import { onTileDataChange } from '../config'
-import { missingCountriesOf, onPartialDataRetry, tileDataSourceReady, type ObjectKey } from './geoJsonCache'
+import { onPartialDataRetry, tileDataSourceReady, type ObjectKey } from './geoJsonCache'
 import { getSafetyCountries } from '@open-vfr/shared/countryData'
 import { onDeviceDataChange } from './offlineCache'
 
@@ -37,11 +37,7 @@ export function createTileDerived<T>(key: ObjectKey, derive: (fc: GeoJSON.Featur
     if (!cur || cur.key !== dataKey) {
       const mine: { key: string; p: Promise<T> } = {
         key: dataKey,
-        p: src.load().then((fc) => {
-          // without some country's file: not kept, the next tick (onPartialDataRetry) derives again
-          if (missingCountriesOf(fc).length > 0) queueMicrotask(() => { if (cur === mine) cur = null })
-          return derive(fc)
-        }),
+        p: src.load().then(derive),   // without some country's file too: the key changes when it has arrived
       }
       cur = mine
       mine.p.catch(() => { if (cur === mine) cur = null })        // a failed load is retried next time

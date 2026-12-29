@@ -15,13 +15,15 @@
  */
 
 import type { Polygon, MultiPolygon, Feature } from 'geojson'
-import type { DatasetSource } from './countryData'
+import { missingCountriesOf, type DatasetSource } from './countryData'
 
 type Key = string   // `${name}|${lower_ft}|${upper_ft}`
 
 /** The rings of one source (key): each load resolves to its own map, so a slow load of a previous country set never
  *  overwrites the current one's. null = the load failed (tried again on the next call). */
-let _loaded: { key: string; promise: Promise<Map<Key, number[][]> | null> } | null = null
+let _loaded: { key: string; promise: Promise<Loaded | null> } | null = null
+/** `partial`: some country's file failed. Used this time, not kept. */
+interface Loaded { rings: Map<Key, number[][]>; partial: boolean }
 
 function makeKey(props: Record<string, unknown>): Key {
   return `${props.name ?? ''}|${props.lower_ft ?? ''}|${props.upper_ft ?? ''}`
@@ -36,7 +38,7 @@ function exteriorRing(geom: Polygon | MultiPolygon): number[][] {
   )
 }
 
-async function loadCache(source: string | DatasetSource): Promise<Map<Key, number[][]> | null> {
+async function loadCache(source: string | DatasetSource): Promise<Loaded | null> {
   try {
     const data = typeof source === 'string'
       ? await (await fetch(source)).json() as { features: Feature[] }
@@ -48,7 +50,7 @@ async function loadCache(source: string | DatasetSource): Promise<Map<Key, numbe
       if (!geom || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) continue
       rings.set(makeKey(p), exteriorRing(geom))
     }
-    return rings
+    return { rings, partial: missingCountriesOf(data).length > 0 }
   } catch {
     return null   // fallback to clipped geometry this time
   }
@@ -66,10 +68,10 @@ export async function getFullRing(
   const sourceKey = typeof source === 'string' ? source : source.key
   if (!_loaded || _loaded.key !== sourceKey) _loaded = { key: sourceKey, promise: loadCache(source) }
   const entry = _loaded
-  const rings = await entry.promise
-  if (rings === null && _loaded === entry) _loaded = null
+  const loaded = await entry.promise
+  if ((loaded === null || loaded.partial) && _loaded === entry) _loaded = null
 
   const key   = makeKey(props as Record<string, unknown>)
-  const found = rings?.get(key)
+  const found = loaded?.rings.get(key)
   return found ?? clippedCoords
 }
