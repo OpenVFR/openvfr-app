@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { FeatureCollection } from 'geojson'
 import {
   configureCountryData, setActiveCountries, getActiveCountries, loadCountryGeojson,
@@ -90,6 +90,24 @@ describe('a country whose file fails', () => {
     await loadCountryGeojson('aerodromes', ['se', 'xx'])
     expect(fetched).toEqual(['https://tiles/xx-aerodromes.geojson'])
     expect(missingCountriesOf(await loadCountryGeojson('aerodromes', ['se']))).toEqual([])
+  })
+})
+
+describe('the key for derived data', () => {
+  it('changes when a missing country is due again, of that dataset only', async () => {
+    vi.useFakeTimers()
+    vi.resetModules()      // its own copy: the tests above left a retry pending on the real clock
+    try {
+      const own = await import('./countryData')
+      own.configureCountryData({ resolveUrl: f => `https://tiles/${f}`, fetchJson: async (url) => { if (url.includes('/xx-')) throw new Error('404'); return fc() } })
+      const key = (kind: 'aerodromes' | 'airspace') => own.countryDatasetSource(kind, ['se', 'xx']).key
+      const before = [key('aerodromes'), key('airspace')]
+      await own.loadCountryGeojson('aerodromes', ['se', 'xx'])
+      expect(key('aerodromes')).toBe(before[0])      // kept meanwhile
+      vi.advanceTimersByTime(own.RETRY_MISSING_MS)
+      expect(key('aerodromes')).not.toBe(before[0])
+      expect(key('airspace')).toBe(before[1])
+    } finally { vi.useRealTimers() }
   })
 })
 

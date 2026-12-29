@@ -6,7 +6,7 @@
  * tile base vs. offline-cache-aware getResolvedTileUrls()), so the cache is
  * keyed by URL (or merged-source key) rather than assuming a single global source.
  */
-import { missingCountriesOf, type DatasetSource } from './countryData'
+import type { DatasetSource } from './countryData'
 
 export interface StationRecord {
   icao: string
@@ -40,7 +40,7 @@ export function loadStations(source: string | DatasetSource): Promise<StationRec
         const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates
         arr.push({ icao, name: String(p['name'] ?? ''), lat, lng })
       }
-      if (missingCountriesOf(fc).length === 0) cache.set(aerodromesUrl, arr)   // else asked again: the key does not say it
+      cache.set(aerodromesUrl, arr)
       inFlight.delete(aerodromesUrl)
       return arr
     })

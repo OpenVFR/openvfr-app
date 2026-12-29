@@ -21,10 +21,12 @@ let _timer: ReturnType<typeof setTimeout> | null = null
 let _appState: string | null | undefined = AppState.currentState
 let _inFlight = false
 const _listeners = new Set<(v: boolean | null) => void>()
+const _onlineListeners = new Set<() => void>()
 
 function set(v: boolean) {
   if (v === _online) return
   _online = v
+  if (v) for (const l of _onlineListeners) l()
   for (const l of _listeners) l(v)
 }
 
@@ -59,6 +61,12 @@ AppState.addEventListener('change', (s) => {
   if (s === 'active' && _listeners.size > 0) void probe().then(schedule)
   else schedule()
 })
+
+/** Called when the tile host can be reached (again). Starts no probing of its own: only while a component does. */
+export function onTileHostOnline(listener: () => void): () => void {
+  _onlineListeners.add(listener)
+  return () => { _onlineListeners.delete(listener) }
+}
 
 /** True / false once known (null before the first answer, and while not enabled). Probes only while a component uses
  *  it with `enabled`. */

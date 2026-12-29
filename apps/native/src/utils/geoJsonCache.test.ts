@@ -1,17 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The device: an older copy of se-obstacles, a server with a newer one that may not answer.
-const dev = vi.hoisted(() => ({ online: false, version: 0, current: new Set<string>(), stored: {} as Record<string, unknown>, parsed: 0, change: [] as (() => void)[] }))
+// The device: which stored copies there are (and are current), and a tile host that may not answer for Sweden.
+const dev = vi.hoisted(() => ({
+  online: false, version: 0, current: new Set<string>(), stored: {} as Record<string, unknown>, parsed: 0,
+  deviceChanged: [] as (() => void)[], hostOnline: [] as (() => void)[],
+}))
 const file = (name: string) => ({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [18, 59] }, properties: { kind: 'mast', name } }] })
 
+vi.mock('react-native', () => ({ AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }))
 vi.mock('expo-file-system', () => ({ File: class {}, Directory: class {}, Paths: {} }))
 vi.mock('../config', () => ({ TILE_BASE: 'https://t', onTileDataChange: () => () => {}, tileFileUrl: (f: string) => `https://t/${f}?v=${dev.version}`, tileFileUrlReady: async (f: string) => `https://t/${f}` }))
+vi.mock('./connectivity', () => ({ onTileHostOnline: (l: () => void) => { dev.hostOnline.push(l) } }))
 vi.mock('@open-vfr/shared/tileManifest', async (orig) => ({ ...(await orig<object>()), waitForTileManifest: async () => {}, onTileManifestChanged: () => () => {}, getCachedTileManifest: () => null }))
 vi.mock('./offlineCache', () => ({
   currentLocalUri: (f: string) => (dev.current.has(f) ? `file:///d/${f}` : null),
   localUriIfCached: (f: string) => (dev.stored[f] ? `file:///d/${f}` : null),
   readLocalJson: async (f: string) => { dev.parsed++; return dev.stored[f] ?? null },
-  onDeviceDataChange: (l: () => void) => { dev.change.push(l) }, discardStored: () => {}, downloadWithStallGuard: async () => {},
+  onDeviceDataChange: (l: () => void) => { dev.deviceChanged.push(l) }, discardStored: () => {}, downloadWithStallGuard: async () => {},
 }))
 const fetched = vi.fn(async (url: string) => {
   if (!dev.online && !url.includes('/dk-')) throw new Error('no network')
@@ -19,79 +24,89 @@ const fetched = vi.fn(async (url: string) => {
 })
 vi.stubGlobal('fetch', fetched)
 
-const { setActiveCountries } = await import('@open-vfr/shared/countryData')
-const { loadSafetyPoints, loadTileGeoJson, tileDataKey, missingCountriesOf, onPartialDataRetry } = await import('./geoJsonCache')
+const { missingCountriesOf, setActiveCountries, setSafetyCountries } = await import('@open-vfr/shared/countryData')
+const { loadSafetyPoints, loadTileGeoJson, tileDataKey, onPartialDataRetry } = await import('./geoJsonCache')
 
+const deviceChanged = () => dev.deviceChanged.forEach(l => l())
+const downloadsOf = (cc: string) => fetched.mock.calls.filter(([url]) => url.includes(`/${cc}-`)).length
+/** Past the pause between the two attempts of a download. */
 const settled = async <T>(p: Promise<T>): Promise<T> => { await vi.advanceTimersByTimeAsync(1000); return p }
+
 const readers = {
-  obstacles: async () => (await settled(loadSafetyPoints('obstacles'))),
-  airspace: async () => (await settled(loadTileGeoJson('airspace'))),
+  obstacles: async () => [...(await loadSafetyPoints('obstacles')).names],
+  airspace: async () => (await loadTileGeoJson('airspace')).features.map(f => String(f.properties!['name'])),
 }
-const names = (d: object): string[] => ('names' in d ? [...(d as { names: string[] }).names] : (d as GeoJSON.FeatureCollection).features.map(f => String(f.properties!['name'])))
 
 describe.each(['obstacles', 'airspace'] as const)('%s when a download fails', (key) => {
-  const load = readers[key], stored = `se-${key}.geojson`
+  const load = () => settled(readers[key]())
+  const loadRaw = (): Promise<object> => (key === 'obstacles' ? loadSafetyPoints(key) : loadTileGeoJson(key))
+  const seFile = `se-${key}.geojson`
   const told = vi.fn()
-  onPartialDataRetry(told)
+  let stopTelling: () => void
+
   beforeEach(() => {
     vi.useFakeTimers(); vi.spyOn(console, 'warn').mockImplementation(() => {})
-    dev.version++   // nothing downloaded earlier is current
+    dev.version++   // nothing downloaded in an earlier test is current
     dev.online = false; dev.current.clear(); dev.stored = {}; dev.parsed = 0
-    dev.change.forEach(l => l())
-    setActiveCountries(['dk', 'se'])
-    told.mockClear(); fetched.mockClear()
+    setActiveCountries(['dk', 'se']); setSafetyCountries(['dk', 'se'])
+    fetched.mockClear(); told.mockClear()
+    stopTelling = onPartialDataRetry(told)
   })
-  afterEach(() => { setActiveCountries(['no']); vi.advanceTimersByTime(60_000); vi.useRealTimers() })
+  afterEach(() => {
+    stopTelling()
+    deviceChanged()   // empties the merges, which ends their retries
+    vi.useRealTimers()
+  })
 
-  it('an older copy is used and kept while the download fails, then the new file replaces it', async () => {
-    dev.stored[stored] = file('old')
-    const first = await load(), key1 = tileDataKey(key)
-    expect(names(first)).toEqual(['dk', 'old'])
-    expect(missingCountriesOf(first)).toEqual([])
-    const asked = fetched.mock.calls.length
-    await vi.advanceTimersByTimeAsync(65_000)
-    expect(fetched.mock.calls.length).toBeGreaterThan(asked + 2)             // tried again ...
-    expect([dev.parsed, told.mock.calls.length, tileDataKey(key)]).toEqual([1, 0, key1])   // ... without work for anyone
-    expect(await load()).toBe(first)
+  it('an older copy is used, parsed once however long the download fails', async () => {
+    dev.stored[seFile] = file('old')
+    expect(await load()).toEqual(['dk', 'old'])
+    const key1 = tileDataKey(key), tries = downloadsOf('se')
+    await vi.advanceTimersByTimeAsync(70_000)
+    expect(downloadsOf('se')).toBeGreaterThan(tries)
+    expect(downloadsOf('dk')).toBe(1)
+    expect(dev.parsed).toBe(1)
+    expect(told).not.toHaveBeenCalled()
+    expect(tileDataKey(key)).toBe(key1)
+  })
+  it('the new file replaces the older copy as soon as the tile host answers again', async () => {
+    dev.stored[seFile] = file('old')
+    await load()
+    const key1 = tileDataKey(key)
     dev.online = true
-    await vi.advanceTimersByTimeAsync(25_000)
+    dev.hostOnline.forEach(l => l())
+    await vi.advanceTimersByTimeAsync(1000)
     expect(told).toHaveBeenCalledTimes(1)
-    expect(tileDataKey(key)).not.toBe(key1)                                  // what others derived from the old copy is made again
-    expect(names(await load())).toEqual(['dk', 'new'])
-    const done = fetched.mock.calls.length
-    await vi.advanceTimersByTimeAsync(65_000)
-    expect(fetched.mock.calls.length).toBe(done)
+    expect(tileDataKey(key)).not.toBe(key1)
+    expect(await load()).toEqual(['dk', 'new'])
   })
   it('a country without any copy is named as missing until its file arrives', async () => {
-    const first = await load(), key1 = tileDataKey(key)
-    expect([names(first), missingCountriesOf(first)]).toEqual([['dk'], ['se']])
+    expect(missingCountriesOf(await settled(loadRaw()))).toEqual(['se'])
     dev.online = true
     await vi.advanceTimersByTimeAsync(25_000)
-    const then = await load()
-    expect([names(then), missingCountriesOf(then)]).toEqual([['dk', 'new'], []])
-    expect(tileDataKey(key)).not.toBe(key1)
+    expect(missingCountriesOf(await settled(loadRaw()))).toEqual([])
+    expect(await load()).toEqual(['dk', 'new'])
   })
   it('an unrelated change on the device does not leave an incomplete result under the same key', async () => {
     await load()
     const key1 = tileDataKey(key)
-    dev.change.forEach(l => l())
+    deviceChanged()
     expect(tileDataKey(key)).not.toBe(key1)
-  })
-  it('nor does one that was still loading then', async () => {
-    const key1 = tileDataKey(key)
-    const p: Promise<object> = key === 'obstacles' ? loadSafetyPoints(key) : loadTileGeoJson(key)
-    await vi.advanceTimersByTimeAsync(100)   // between the two download attempts
-    dev.change.forEach(l => l())
-    expect(missingCountriesOf(await settled(p))).toEqual(['se'])
-    expect(tileDataKey(key)).not.toBe(key1)
-    await vi.advanceTimersByTimeAsync(25_000)
-    expect(told).toHaveBeenCalled()
   })
   it('a file saved to the device is read from there', async () => {
     dev.online = true
     await load()
-    dev.stored[stored] = file('saved'); dev.current.add(stored)
-    dev.change.forEach(l => l())
-    expect(names(await load())).toEqual(['dk', 'saved'])
+    dev.stored[seFile] = file('saved'); dev.current.add(seFile)
+    deviceChanged()
+    expect(await load()).toEqual(['dk', 'saved'])
+  })
+  it('a reader that comes during a retry shares its download, and falls back to the older copy', async () => {
+    dev.stored[seFile] = file('old')
+    await load()
+    await vi.advanceTimersByTimeAsync(20_000)       // the retry has made its first attempt, the second follows
+    const tries = downloadsOf('se')
+    setActiveCountries(['se']); setSafetyCountries(['se'])
+    expect(await load()).toEqual(['old'])
+    expect(downloadsOf('se')).toBe(tries + 1)
   })
 })

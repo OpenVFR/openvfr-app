@@ -276,9 +276,11 @@ countries to load (`packages/shared/src/countryScope.ts`):
   size and modification time (`geoJsonCache` `versionedCopy`), joined files are named by those, every file is written
   beside (unique `.part`) and moved into place, and the caches are dropped on a stored-file change. A load that missed a
   country (its file failed) is returned marked `missingCountries` and completed later. Web: not cached, loaded again after 20 s
-  (`onCountryDataRetry`). Native: `loadMerged` keeps it and asks every 20 s for just the countries that failed, or for which an older
-  stored copy stands in; when one arrives, `tileDataKey` changes (`#n`) and readers are told (`onPartialDataRetry`), so what was
-  derived from the incomplete data is made again, and nothing is recomputed while the retries fail. Note: expo-file-system's `write`/`move`/`copy` are async;
+  (`onCountryDataRetry`). Native: `mergedCache` keeps it and asks for just the countries that failed, or for which an older stored
+  copy stands in: after 20 s, then less and less often (5 min at most), at once when the app comes to the front or the tile host answers
+  again, and in the background only in flight. When one arrives, readers are told (`onPartialDataRetry`); nothing is recomputed while the
+  retries fail. The contract for derived data (airspace index, stations): it is kept per data key, and the key changes when a
+  country that had failed may be there (`tileDataKey`, web `countryDatasetSource`). Note: expo-file-system's `write`/`move`/`copy` are async;
   the code uses the `*Sync` variants (an un-awaited `move` raced the next write).
 - **Native file order:** the stored copy when its recorded hash equals the manifest's (or no manifest is known), else the
   network with the stored copy as the fallback. Parsed files are cached per source and dropped a few minutes after their

@@ -362,7 +362,7 @@ function loadResolved(kind: CountryDataset, countries: readonly string[]): Promi
       if (missing.length === 0) return merged
       // Partial: not kept (the next load tries the missing countries again), marked, and a retry is announced.
       if (_cache.get(key) === mine) _cache.delete(key)
-      scheduleRetry()
+      scheduleRetry(kind)
       return { ...merged, missingCountries: missing } as FeatureCollection
     })
     p = mine
@@ -387,9 +387,18 @@ const MERGED_PER_KIND = 3
 export const RETRY_MISSING_MS = 20_000
 const _retryListeners = new Set<() => void>()
 let _retryTimer: ReturnType<typeof setTimeout> | null = null
-function scheduleRetry(): void {
+/** Datasets with a retry due, and how many each has had: part of the key of what is derived from them (countryDatasetSource). */
+const _retryKinds = new Set<CountryDataset>()
+const _retries = new Map<CountryDataset, number>()
+function scheduleRetry(kind: CountryDataset): void {
+  _retryKinds.add(kind)
   if (_retryTimer) return
-  _retryTimer = setTimeout(() => { _retryTimer = null; _retryListeners.forEach(l => l()) }, RETRY_MISSING_MS)
+  _retryTimer = setTimeout(() => {
+    _retryTimer = null
+    for (const k of _retryKinds) _retries.set(k, (_retries.get(k) ?? 0) + 1)
+    _retryKinds.clear()
+    _retryListeners.forEach(l => l())
+  }, RETRY_MISSING_MS)
 }
 /** Called RETRY_MISSING_MS after a load returned without some country's file: load again. */
 export function onCountryDataRetry(listener: () => void): () => void {
@@ -421,7 +430,8 @@ function releaseUnusedCountries(): void {
 
 /**
  * A cache-key + loader pair for modules that keep their own derived cache
- * (e.g. airspaceQuery): the key changes whenever the merged data would.
+ * (e.g. airspaceQuery): the key changes whenever the merged data would, also when a country whose file had failed may be
+ * there now (native: has arrived). So a derived result is kept for its key even when the data lacked a country.
  */
 export interface DatasetSource {
   key: string
@@ -433,5 +443,5 @@ export interface DatasetSource {
 export function countryDatasetSource(kind: CountryDataset, countries: readonly string[] = _active): DatasetSource {
   const snapshot = [...countries]
   const urls = snapshot.map(c => countryFileUrl(countryDatasetFile(c, kind)))
-  return { key: `${kind}|${urls.join('|')}`, load: () => loadCountryGeojson(kind, snapshot) }
+  return { key: `${kind}|${urls.join('|')}#${_retries.get(kind) ?? 0}`, load: () => loadCountryGeojson(kind, snapshot) }
 }

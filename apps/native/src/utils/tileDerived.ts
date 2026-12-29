@@ -52,14 +52,14 @@ export function createSafetyTileDerived<T>(key: ObjectKey, derive: (fc: GeoJSON.
 }
 
 /** Ticks when data loaded earlier may be outdated (country set, manifest, a file saved to / removed from the device, or
- *  a load that missed a country is due again): put it in a load effect's deps. */
+ *  a country whose file had failed has arrived): put it in a load effect's deps. */
 export function useTileDataTick(): number {
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const bump = () => setTick(t => t + 1)
     const offData = onTileDataChange(bump)
     const offDevice = onDeviceDataChange(bump)
-    const offRetry = onPartialDataRetry(bump)   // a load came back without some country: load again
+    const offRetry = onPartialDataRetry(bump)   // a country that was missing has arrived, or a map file is due again
     return () => { offData(); offDevice(); offRetry() }
   }, [])
   return tick

@@ -20,14 +20,6 @@ describe('queryAirspaceAtPoint', () => {
     expect(calls).toBe(2)
   })
 
-  it('a load without some country is not kept under the same key', async () => {
-    let calls = 0
-    const src = { key: 'partial-test', load: async () => (++calls === 1 ? { type: 'FeatureCollection' as const, features: [], missingCountries: ['se'] } : area) }
-    const found = async () => (await queryAirspaceAtPoint(13.5, 55.5, src)).length
-    expect([await found(), await found(), await found()]).toEqual([0, 1, 1])
-    expect(calls).toBe(2)
-  })
-
   it('a slow load of an earlier country set never answers for the current one', async () => {
     let releaseOld!: (fc: typeof area) => void
     const empty = { type: 'FeatureCollection' as const, features: [] }

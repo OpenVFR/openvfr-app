@@ -17,9 +17,13 @@ import {
   countryDatasetFile, getActiveCountries, getSafetyCountries, mergeFeatureCollections, onActiveCountriesChange,
   onSafetyCountriesChange, type DatasetSource,
 } from '@open-vfr/shared/countryData'
+import { AppState } from 'react-native'
 import { retainRecentCountries } from '@open-vfr/shared/countryScope'
 import { mergePointTables, pointTableOf, type PointTable } from '@open-vfr/shared/pointTable'
 import { TILE_BASE, onTileDataChange, tileFileUrl, tileFileUrlReady, type TileKey as ConfigTileKey } from '../config'
+import { onTileHostOnline } from './connectivity'
+import { isFlightActive } from './flightActive'
+import { KeyRevisions, MergedCache, type CountryPart, type MergedCacheOptions } from './mergedCache'
 import { currentLocalUri, discardStored, downloadWithStallGuard, localUriIfCached, onDeviceDataChange, readLocalJson } from './offlineCache'
 
 /** A per-country GeoJSON dataset: the tile datasets plus the optional aerodrome details (circuits, areas, holdings). */
@@ -116,11 +120,6 @@ const fileNameOf = (url: string): string => url.split('?')[0]!.split('/').pop()!
 const OPTIONAL_DATASETS: ReadonlySet<TileKey> = new Set<TileKey>(['aerodromeDetails'])
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
-/** One country's file (see the module comment for the order). Waits for the manifest first (bounded). */
-export async function loadCountryGeoJson(cc: string, key: ObjectKey): Promise<GeoJSON.FeatureCollection> {
-  return (await readCountryFile(cc, key, OBJECT_READER)).data
-}
-
 /** How one kind of data (objects, tables) is had from a country's file. */
 interface FileReader<T> {
   /** The current stored copy. */
@@ -128,173 +127,117 @@ interface FileReader<T> {
   download: (url: string) => Promise<T>
   /** From a parsed file. */
   make: (fc: GeoJSON.FeatureCollection) => T
-  /** What stands for an optional dataset this country does not publish. */
-  unpublished?: T
 }
-
-const OBJECT_READER: FileReader<GeoJSON.FeatureCollection> = { stored: loadLocalOnce, download: loadGeoJsonOnce, make: fc => fc, unpublished: EMPTY_FC }
-
-/** One country's share of a merge; `outdated`: an older stored copy stood in for a failed download. */
-interface CountryPart<T> { data: T; outdated?: boolean }
-
-/** `currentOnly`: fails instead of falling back to an older stored copy (a retry: the caller has that already). */
-async function readCountryFile<T>(cc: string, key: TileKey, read: FileReader<T>, currentOnly = false): Promise<CountryPart<T>> {
-  await waitForTileManifest(TILE_BASE)
-  const fileName = countryDatasetFile(cc, key)
-  const local = currentLocalUri(fileName)
-  // An unreadable stored copy: the network instead (else the country dropped out of every merge).
-  if (local) return { data: await read.stored(fileName, local).catch((err: unknown) => {
-    console.warn(`[geoJsonCache] stored ${fileName} unusable, loading it from the network:`, err)
-    return read.download(tileFileUrl(fileName))
-  }) }
-  // An optional dataset the manifest does not list is not published for this country: empty, not a 404 per country.
-  const files = getCachedTileManifest()?.files
-  if (files && !files[fileName] && OPTIONAL_DATASETS.has(key) && read.unpublished) return { data: read.unpublished }
-  try { return { data: await read.download(tileFileUrl(fileName)) } } catch (err) {
-    const older = currentOnly ? null : await readLocalJson(fileName)
-    if (isFc(older)) {
-      // an older version than the server's (currentLocalUri said so): say that the data in use is outdated, and why
-      console.warn(`[geoJsonCache] ${fileName}: network failed, using the OLDER stored copy:`, err)
-      return { data: read.make(older), outdated: true }
-    }
-    throw err
-  }
-}
-
-/** One country's obstacles or landmarks by source (countrySource). The parsed file itself is dropped once the table is made. */
-const _tables = new Map<string, Promise<CountryPart<PointTable>>>()
-
+const OBJECT_READER: FileReader<GeoJSON.FeatureCollection> = { stored: loadLocalOnce, download: loadGeoJsonOnce, make: fc => fc }
 const POINT_READER: FileReader<PointTable> = {
   stored: async fileName => pointTableOf(await readLocalFc(fileName)),
   download: async url => pointTableOf(await fetchGeoJsonRetried(url)),
   make: pointTableOf,
 }
 
-async function loadCountryPoints(cc: string, key: PointKey, currentOnly: boolean): Promise<CountryPart<PointTable>> {
+/** The current version of one country's file: the stored copy when it is that, else the download. Call after the manifest wait. */
+async function readCurrent<T>(cc: string, key: TileKey, read: FileReader<T>): Promise<T> {
+  const fileName = countryDatasetFile(cc, key)
+  const local = currentLocalUri(fileName)
+  // An unreadable stored copy: the network instead (else the country dropped out of every merge).
+  if (local) return read.stored(fileName, local).catch((err: unknown) => {
+    console.warn(`[geoJsonCache] stored ${fileName} unusable, loading it from the network:`, err)
+    return read.download(tileFileUrl(fileName))
+  })
+  // An optional dataset the manifest does not list is not published for this country: empty, not a 404 per country.
+  const files = getCachedTileManifest()?.files
+  if (files && !files[fileName] && OPTIONAL_DATASETS.has(key)) return read.make(EMPTY_FC)
+  return read.download(tileFileUrl(fileName))
+}
+
+/** `current`, or when that fails the stored copy whatever its version (`outdated`). */
+async function orOlderCopy<T>(cc: string, key: TileKey, read: FileReader<T>, current: Promise<T>): Promise<CountryPart<T>> {
+  try { return { data: await current } } catch (err) {
+    const fileName = countryDatasetFile(cc, key)
+    const older = await readLocalJson(fileName)
+    if (!isFc(older)) throw err
+    // an older version than the server's (currentLocalUri said so): say that the data in use is outdated, and why
+    console.warn(`[geoJsonCache] ${fileName}: network failed, using the OLDER stored copy:`, err)
+    return { data: read.make(older), outdated: true }
+  }
+}
+
+/** One country's file (see the module comment for the order). Waits for the manifest first (bounded). */
+export async function loadCountryGeoJson(cc: string, key: ObjectKey): Promise<GeoJSON.FeatureCollection> {
+  return (await readObjects(cc, key, false)).data
+}
+
+async function readObjects(cc: string, key: ObjectKey, currentOnly: boolean): Promise<CountryPart<GeoJSON.FeatureCollection>> {
+  await waitForTileManifest(TILE_BASE)
+  const current = readCurrent(cc, key, OBJECT_READER)
+  return currentOnly ? { data: await current } : orOlderCopy(cc, key, OBJECT_READER, current)
+}
+
+/** The current obstacles or landmarks of one country by source (countrySource), loaded or loading: one download and parse, whoever
+ *  asks (up to 17 MB). The parsed file itself is dropped once the table is made. */
+const _tables = new Map<string, Promise<PointTable>>()
+
+async function readPoints(cc: string, key: PointKey, currentOnly: boolean): Promise<CountryPart<PointTable>> {
   await waitForTileManifest(TILE_BASE)
   const source = countrySource(cc, key)
-  const known = _tables.get(source)
-  if (known) return known
-  const mine = readCountryFile(cc, key, POINT_READER, currentOnly)
-  const drop = () => { if (_tables.get(source) === mine) _tables.delete(source) }
-  mine.then(({ outdated }) => { if (outdated) drop() }, drop)
-  // not a retry's while it runs: a reader that shared it would go without the older copy
-  if (currentOnly) mine.then(() => { if (!_tables.has(source)) _tables.set(source, mine) }, () => {})
-  else _tables.set(source, mine)
-  return mine
+  let current = _tables.get(source)
+  if (!current) {
+    const mine = readCurrent(cc, key, POINT_READER)
+    mine.catch(() => { if (_tables.get(source) === mine) _tables.delete(source) })
+    _tables.set(source, mine)
+    current = mine
+  }
+  return currentOnly ? { data: await current } : orOlderCopy(cc, key, POINT_READER, current)
 }
 
 // ── Merged over countries ──
 
-/** Merged collections by data key, least recently used first; a few per dataset are kept (each holds every feature of
- *  its set): the map's (active set), the route/position readers' (safety set), and one spare while a set changes. */
-const _merged = new Map<string, Promise<GeoJSON.FeatureCollection>>()
-const _mergedTables = new Map<string, Promise<PointTable>>()
-const MERGED_PER_DATASET = 3
+const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every(cc => b.includes(cc))
 
-/** How often an incomplete merge of these sources was replaced or dropped, by the key without it. */
-const _revisions = new Map<string, number>()
-/** Merges that lack a country or hold an older copy of one: their key -> the key without the revision. */
-const _incomplete = new Map<string, string>()
+const _revisions = new KeyRevisions()
+const MERGE_OPTIONS: MergedCacheOptions = {
+  revisions: _revisions,
+  // each holds every feature of its set: the map's (active set), the flight readers' (safety set), and one spare while a set changes
+  max: 3,
+  waitMs: 20_000,
+  maxWaitMs: 5 * 60_000,
+  isInUse: countries => sameSet(countries, getActiveCountries()) || sameSet(countries, safetyOrActive()),
+  // In the background only in flight: alerts are spoken with the screen off, everything else waits for the app to be in front.
+  mayRetry: () => AppState.currentState === 'active' || isFlightActive(),
+  onChange: tellPartialListeners,
+}
+const _merged = new MergedCache<GeoJSON.FeatureCollection>(MERGE_OPTIONS)
+const _mergedTables = new MergedCache<PointTable>(MERGE_OPTIONS)
+
+function clearMerged(): void { _merged.clear(); _mergedTables.clear() }
+function resumeMerged(): void { _merged.resume(); _mergedTables.resume() }
+AppState.addEventListener('change', (s) => { if (s === 'active') resumeMerged() })
+onTileHostOnline(resumeMerged)
+
+const sourcesOf = (key: TileKey, countries: readonly string[]): string => `${key}|${countries.map(cc => countrySource(cc, key)).join('|')}`
 
 /** Identifies what loadTileGeoJson(key, countries) returns now: changes when the set, a file version or the local/remote
  *  choice changes, and when a country that had failed has arrived. For caches of derived data (airspace index, ...). */
 export function tileDataKey(key: TileKey, countries: readonly string[] = getActiveCountries()): string {
-  const sources = `${key}|${countries.map(cc => countrySource(cc, key)).join('|')}`
-  const revision = _revisions.get(sources)
-  return revision ? `${sources}#${revision}` : sources
-}
-
-/** Drops a merge. An incomplete one takes its key with it: else what others derived from it would pass for current. */
-function dropMerged(cache: Map<string, unknown>, mergedKey: string): void {
-  cache.delete(mergedKey)
-  const sources = _incomplete.get(mergedKey)
-  if (sources === undefined) return
-  _incomplete.delete(mergedKey)
-  revise(sources)
-}
-
-const revise = (sources: string): void => { _revisions.set(sources, (_revisions.get(sources) ?? 0) + 1) }
-
-function clearMerged(): void {
-  for (const cache of [_merged, _mergedTables]) for (const k of [...cache.keys()]) dropMerged(cache, k)
+  return _revisions.key(sourcesOf(key, countries))
 }
 
 /**
  * One dataset for these countries (default: the active set), merged; exact duplicates across countries (a border
  * aerodrome, a shared area in both extracts) dropped. A country whose file fails is skipped with a warning; only when
- * every country fails does it reject. Waits for the manifest first (bounded).
+ * every country fails does it reject. Such an incomplete result is kept, marked (missingCountriesOf), and completed in the
+ * background (mergedCache): then the data key changes and onPartialDataRetry tells. Waits for the manifest first (bounded).
  */
 export async function loadTileGeoJson(key: ObjectKey, countries: readonly string[] = getActiveCountries()): Promise<GeoJSON.FeatureCollection> {
   if (countries.length === 0) return { type: 'FeatureCollection', features: [] }
-  return loadMerged(key, [...countries], _merged, (cc, currentOnly) => readCountryFile(cc, key, OBJECT_READER, currentOnly), mergeFeatureCollections)
-}
-
-async function loadMerged<T extends object>(
-  key: TileKey, set: string[], cache: Map<string, Promise<T>>,
-  loadOne: (cc: string, currentOnly: boolean) => Promise<CountryPart<T>>, merge: (parts: T[]) => T,
-): Promise<T> {
+  const set = [...countries]
   await waitForTileManifest(TILE_BASE)
-  const mergedKey = tileDataKey(key, set)
-  const known = cache.get(mergedKey)
-  if (known) {
-    // Most recently used: move to the end, so a set in use is never the one evicted.
-    cache.delete(mergedKey)
-    cache.set(mergedKey, known)
-    return known
-  }
-
-  type Parts = (CountryPart<T> | null)[]
-  const join = (parts: Parts): T => {
-    const ok = parts.flatMap(p => (p ? [p.data] : []))
-    if (ok.length === 0) throw new Error(`No ${key} data could be loaded`)
-    const missing = set.filter((_, i) => !parts[i])
-    const merged = merge(ok)
-    return missing.length > 0 ? { ...merged, missingCountries: missing } : merged
-  }
-  const keep = (k: string, p: Promise<T>): void => {
-    cache.set(k, p)
-    // Bound: drop the oldest merged entries of this dataset beyond MERGED_PER_DATASET (Map keeps insertion order).
-    const ofKey = [...cache.keys()].filter(c => c.startsWith(`${key}|`))
-    for (const old of ofKey.slice(0, Math.max(0, ofKey.length - MERGED_PER_DATASET))) dropMerged(cache, old)
-  }
-  /** Some country failed or is an older copy: asks for just those again until they are there, then every reader is told. Until
-   *  then the merge stays as it is, so nobody works out a profile or an airspace index again for the same data. */
-  const completeLater = (k: string, p: Promise<T>, parts: Parts): void => {
-    if (parts.every(x => x && !x.outdated)) return
-    const sources = k.split('#')[0]!
-    // dropped while it was loading, but its readers have it: under a new key they ask again
-    if (cache.get(k) !== p) { revise(sources); schedulePartialRetry(); return }
-    _incomplete.set(k, sources)
-    setTimeout(() => { void (async () => {
-      if (cache.get(k) !== p) return
-      const used = new Set([...getActiveCountries(), ...getSafetyCountries()])
-      if (!set.every(cc => used.has(cc))) { dropMerged(cache, k); return }
-      const next = await Promise.all(parts.map((x, i) => (x && !x.outdated ? x : loadOne(set[i]!, true).catch(() => x))))
-      if (cache.get(k) !== p) return
-      if (next.every((x, i) => x === parts[i])) { completeLater(k, p, parts); return }
-      dropMerged(cache, k)
-      const better = Promise.resolve(join(next))
-      const newKey = tileDataKey(key, set)
-      keep(newKey, better)
-      completeLater(newKey, better, next)
-      tellPartialListeners()
-    })() }, PARTIAL_RETRY_MS)
-  }
-
-  const loading: Promise<Parts> = Promise.all(set.map(cc => loadOne(cc, false).catch((err: unknown) => {
-    console.warn(`[geoJsonCache] ${key} for ${cc} failed:`, err)
-    return null
-  })))
-  const mine = loading.then(join)
-  keep(mergedKey, mine)
-  mine.then(async () => completeLater(mergedKey, mine, await loading), () => { if (cache.get(mergedKey) === mine) cache.delete(mergedKey) })
-  return mine
+  return _merged.load({ dataset: key, sources: sourcesOf(key, set), countries: set, read: (cc, currentOnly) => readObjects(cc, key, currentOnly), merge: mergeFeatureCollections })
 }
 
-// ── Retrying what came back incomplete ──
+// ── Telling the readers ──
 
-/** What missed a country is loaded again after this: a merge by itself (loadMerged), a map file by its reader. */
+/** A map file that missed a country is asked for again by its reader after this. */
 const PARTIAL_RETRY_MS = 20_000
 const _partialListeners = new Set<() => void>()
 let _partialTimer: ReturnType<typeof setTimeout> | null = null
@@ -314,12 +257,6 @@ export function onPartialDataRetry(listener: () => void): () => void {
   return () => { _partialListeners.delete(listener) }
 }
 
-/** Countries a merged result lacks because their file failed (empty when complete). */
-export function missingCountriesOf(fc: object): string[] {
-  const m = (fc as { missingCountries?: unknown }).missingCountries
-  return Array.isArray(m) ? m as string[] : []
-}
-
 /**
  * One dataset for the SAFETY set (route + position + home, never the view): for readers about the flight -- alerts, the
  * vertical profile, MSA, the pre-flight check. Panning the map does not change it, so their heavy derived work (profile,
@@ -330,7 +267,7 @@ export function loadSafetyGeoJson(key: ObjectKey): Promise<GeoJSON.FeatureCollec
   return loadTileGeoJson(key, safetyOrActive())
 }
 
-const safetyOrActive = (): readonly string[] => {
+function safetyOrActive(): readonly string[] {
   const safety = getSafetyCountries()
   return safety.length > 0 ? safety : getActiveCountries()
 }
@@ -339,7 +276,8 @@ const safetyOrActive = (): readonly string[] => {
 export async function loadSafetyPoints(key: PointKey): Promise<PointTable> {
   const set = [...safetyOrActive()]
   if (set.length === 0) return pointTableOf(EMPTY_FC)
-  return loadMerged(key, set, _mergedTables, (cc, currentOnly) => loadCountryPoints(cc, key, currentOnly), mergePointTables)
+  await waitForTileManifest(TILE_BASE)
+  return _mergedTables.load({ dataset: key, sources: sourcesOf(key, set), countries: set, read: (cc, currentOnly) => readPoints(cc, key, currentOnly), merge: mergePointTables })
 }
 
 /** A key + loader pair for the shared modules that keep a derived cache (airspace query/index, full rings, stations). */
