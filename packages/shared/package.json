@@ -54,6 +54,7 @@
     "./promiseTimeout": "./src/promiseTimeout.ts",
     "./waypointLabels": "./src/waypointLabels.ts",
     "./obstructionPoints": "./src/obstructionPoints.ts",
+    "./pointTable": "./src/pointTable.ts",
     "./alertDismiss": "./src/alertDismiss.ts",
     "./climbRate": "./src/climbRate.ts",
     "./plannedCourse": "./src/plannedCourse.ts",

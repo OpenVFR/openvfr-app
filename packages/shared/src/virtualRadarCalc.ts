@@ -39,6 +39,7 @@
  * feet.
  */
 
+import { pointsIn, type PointSource } from './pointTable'
 import { resolveMsaMargins, type MsaMargins } from './msaMargins'
 import { distanceNm } from './routeCalc'
 import { GRID_OVER_DEM_FT, mefCellAt, mefFtAt, segmentStripMaxFt, waypointCapMaxFt, type MefGrid } from './mefGrid'
@@ -363,10 +364,6 @@ function bboxesOverlap(a: Bbox, b: Bbox): boolean {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
 
-function pointInBbox(lng: number, lat: number, box: Bbox): boolean {
-  return lng >= box[0] && lng <= box[2] && lat >= box[1] && lat <= box[3]
-}
-
 // ---------------------------------------------------------------------------
 // GeoJSON feature types for airspace + obstacle data
 // ---------------------------------------------------------------------------
@@ -406,8 +403,8 @@ interface LandmarkProps {
  * @param waypoints     The planned route waypoints (≥ 2 required)
  * @param legOverrides  Per-leg altitude/speed overrides
  * @param airspaceGeoJson  Raw GeoJSON FeatureCollection loaded from se-airspace.geojson
- * @param obstacleGeoJson  Raw GeoJSON FeatureCollection loaded from se-obstacles.geojson
- * @param landmarkGeoJson  Raw GeoJSON FeatureCollection loaded from se-landmarks.geojson
+ * @param obstaclePoints  The obstacles files (<cc>-obstacles.geojson): the parsed collection, or a PointTable of them (native)
+ * @param landmarkPoints  The same for the landmarks (<cc>-landmarks.geojson)
  *                         (optional — omitted/undefined simply yields no landmark markers,
  *                         same graceful degradation as the other optional layers)
  */
@@ -415,8 +412,8 @@ export function buildVirtualRadarProfile(
   waypoints:       RouteWaypoint[],
   legOverrides:    LegOverride[],
   airspaceGeoJson: GeoJSON.FeatureCollection,
-  obstacleGeoJson: GeoJSON.FeatureCollection,
-  landmarkGeoJson?: GeoJSON.FeatureCollection,
+  obstaclePoints: PointSource,
+  landmarkPoints?: PointSource,
   /** Same ceiling filter as the map's airspace layers (AviationMap.tsx's
    *  ceilingFilter / MapView.tsx equivalent, both `lower_ft <= ceilingFt`)
    *  -- previously never threaded through to VerticalProfile at all, so
@@ -634,12 +631,10 @@ export function buildVirtualRadarProfile(
   const obstacleCorridorKm = obstacleCorridorNm / 0.539957  // NM → km
   const landmarkCorridorKm = landmarkCorridorNm / 0.539957
 
-  for (const feature of obstacleGeoJson.features) {
-    if (feature.geometry?.type !== 'Point') continue
-    const [ptLng, ptLat] = (feature.geometry as GeoJSON.Point).coordinates as [number, number]
-    if (!pointInBbox(ptLng, ptLat, routeBboxCorridor)) continue   // cheap nationwide-dataset reject
+  for (const { feature } of pointsIn(obstaclePoints, routeBboxCorridor)) {
+    const [ptLng, ptLat] = feature.geometry.coordinates as [number, number]
     const p = feature.properties as ObstacleProps
-    const snapped = nearestPointOnLine(routeLine, feature as Feature<GeoJSON.Point>, { units: 'kilometers' })
+    const snapped = nearestPointOnLine(routeLine, feature, { units: 'kilometers' })
     const lateralKm = snapped.properties.dist ?? Infinity
     if (lateralKm > obstacleCorridorKm) continue
 
@@ -665,12 +660,10 @@ export function buildVirtualRadarProfile(
   // elevation/height fields — the renderer floors them at sampled terrain.
   const landmarkMarkers: LandmarkMarker[] = []
 
-  for (const feature of landmarkGeoJson?.features ?? []) {
-    if (feature.geometry?.type !== 'Point') continue
-    const [ptLng, ptLat] = (feature.geometry as GeoJSON.Point).coordinates as [number, number]
-    if (!pointInBbox(ptLng, ptLat, routeBboxCorridor)) continue   // cheap nationwide-dataset reject
+  for (const { feature } of pointsIn(landmarkPoints, routeBboxCorridor)) {
+    const [ptLng, ptLat] = feature.geometry.coordinates as [number, number]
     const p = feature.properties as LandmarkProps
-    const snapped = nearestPointOnLine(routeLine, feature as Feature<GeoJSON.Point>, { units: 'kilometers' })
+    const snapped = nearestPointOnLine(routeLine, feature, { units: 'kilometers' })
     const lateralKm = snapped.properties.dist ?? Infinity
     if (lateralKm > landmarkCorridorKm) continue
 

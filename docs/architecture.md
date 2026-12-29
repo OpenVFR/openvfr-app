@@ -251,8 +251,12 @@ countries to load (`packages/shared/src/countryScope.ts`):
   Tried: reading obstacles / landmarks as a chunked stream and parsing only the cells along the route and around the
   aircraft: the corridor of a 650 NM route keeps 35-39 % of Germany's features, it is rebuilt several times while the
   position and route settle (each pass rescans every file, 10-33 s) and Hermes keeps the garbage, so the total moved by
-  only ~20 MB; not shipped. The way to the 150 MB is not parsing those two files into JS at all (alerts, profile and
-  declutter reading the display tiles or a compact index instead), not filtering them.
+  only ~20 MB; not shipped.
+  **Obstacles and landmarks are tables on native** (`@open-vfr/shared/pointTable`, `loadSafetyPoints`): each country's file is parsed once,
+  turned into columns of numbers and dropped. `pointsIn` gives the points of a box back as the same features in the same order, so
+  alerts, profile, MSA and declutter run the same code as web; the types keep both datasets out of `loadTileGeoJson`. Emulator, release build,
+  route EDDF-ESNQ (1,172 NM; DE, DK, SE: 158,000 points), total PSS, two runs: 1,389 / 1,412 -> 1,161 / 1,169 MB. Not loading them at all
+  saves only ~70 MB more; the chart's bitmaps are 120-150 MB of the rest.
   (tile caches, indexes, GL). Heavy layers from tiles for every country (all four served countries' tiles available):
   585 / 731 / 1082 / 1380 / 1321 MB -- the start back at the single-country release's 584 MB; airspace from tiles too:
   541 / 684 / 1065 / 1329 / 1331 MB (measured with one archive of all countries; now per country). Basemap mounted by view (below): 947-964 / 1065-1080 / 1357-1386 / 1671-1674 / 1583-1624

@@ -12,10 +12,11 @@
  * 1 NM around the aircraft. An obstacle recorded with elevation 0 (unknown) is
  * treated the same way.
  */
-import type { FeatureCollection, Point } from 'geojson'
+import type { Feature, Point } from 'geojson'
 import { effectiveHeight, FT_PER_M } from './obstacleHeights'
 import { DISMISS_GONE_REARM_MS } from './alertDismiss'
 import { mefFtAt, type MefGrid } from './mefGrid'
+import { pointsIn, type PointBox, type PointSource } from './pointTable'
 
 export type ObstructionPoint = {
   key: string
@@ -40,17 +41,19 @@ function gridGroundFt(grids: readonly MefGrid[], lat: number, lng: number): numb
   return null
 }
 
+const EVERYWHERE: PointBox = [-Infinity, -Infinity, Infinity, Infinity]
+
+/** The points in `box` (default: all of them). */
 export function buildObstructionPoints(
-  obstacles: FeatureCollection | null,
-  landmarks: FeatureCollection | null,
+  obstacles: PointSource | null,
+  landmarks: PointSource | null,
   grids: readonly MefGrid[],
+  box: PointBox = EVERYWHERE,
 ): ObstructionPoint[] {
   const pts: ObstructionPoint[] = []
-  const add = (fc: FeatureCollection | null, prefix: string, ground: (lat: number, lng: number, elevProp: unknown) => number | null) => {
-    if (!fc) return
-    fc.features.forEach((f, i) => {
-      if (f.geometry?.type !== 'Point') return
-      const [lng, lat] = (f.geometry as Point).coordinates
+  const add = (source: PointSource | null, prefix: string, ground: (lat: number, lng: number, elevProp: unknown) => number | null) => {
+    const one = (f: Feature<Point>, i: number) => {
+      const [lng, lat] = f.geometry.coordinates
       const p = (f.properties ?? {}) as Record<string, unknown>
       const elevFt = ground(lat, lng, p['elevation_ft'])
       const groundKnown = elevFt != null
@@ -63,7 +66,9 @@ export function buildObstructionPoints(
         tipFt: (elevFt ?? 0) + Math.round(h.heightM * FT_PER_M), groundKnown,
         estimated: h.estimated,
       })
-    })
+    }
+    // `index` is the point's place in the whole source: the same obstacle keeps its key from fix to fix
+    for (const { index, feature } of pointsIn(source, box)) one(feature, index)
   }
   add(obstacles, 'obs', (lat, lng, e) => {
     const v = Number(e ?? 0)
@@ -252,6 +257,13 @@ export function obstructionThreatDistNm(
   if (along < 0 || along > obstructionReachNm(own.speedKts)) return null
   if (cross > OBSTRUCTION_CORRIDOR_HALF_NM + acc) return null
   return dist
+}
+
+/** Holds every obstacle obstructionThreatDistNm can report for an aircraft here at this speed, with room to spare. */
+export function obstructionBox(own: { lat: number; lng: number; speedKts: number }): PointBox {
+  const dLat = (obstructionReachNm(own.speedKts) / NM_PER_DEG) * 1.2
+  const dLng = dLat / Math.max(0.05, Math.cos((Math.min(89, Math.abs(own.lat) + dLat) * Math.PI) / 180))
+  return [own.lng - dLng, own.lat - dLat, own.lng + dLng, own.lat + dLat]
 }
 
 export type SummarizableAlert = GroupableAlert & { count: number }

@@ -1,10 +1,9 @@
 /**
- * One aviation dataset of the ACTIVE countries (view + route + position + home), merged, for a map source:
- * <GeoJSONSource data={useTileData('airspace')}>. Shares the parsed files with every other reader (alerts, profile,
- * lookups) through utils/geoJsonCache, so the map costs no second copy.
- *
- * Replaces handing MapLibre one country's file URL: the map now draws every active country's airspace, aerodromes,
- * obstacles, ... -- a route or a view across a border shows both sides.
+ * The aviation datasets of several countries, merged, for the map; a route or a view across a border shows both sides:
+ *  - useMapData: a file for a map source (<GeoJSONSource data={useMapData('navaids')}>), nothing held in JS;
+ *  - useTileData: parsed features of the ACTIVE countries (view + route + position + home), where the code needs them;
+ *  - useSafetyPoints: obstacles / landmarks of the safety set (route + position + home), as tables.
+ * The last two share what utils/geoJsonCache holds with every other reader (alerts, profile, lookups).
  *
  *  - Keeps the data it has while the next set loads (no blank layer when a country is added).
  *  - Reloads when the active set or the data changes (useTileDataTick: country set, manifest, device data).
@@ -15,7 +14,8 @@
  */
 import { useEffect, useState } from 'react'
 import { useTileDataTick } from '../utils/tileDerived'
-import { loadSafetyGeoJson, loadTileGeoJson, mapDataUri, type TileKey } from '../utils/geoJsonCache'
+import { loadSafetyPoints, loadTileGeoJson, mapDataUri, type ObjectKey, type PointKey, type TileKey } from '../utils/geoJsonCache'
+import type { PointTable } from '@open-vfr/shared/pointTable'
 import { getActiveCountries, getSafetyCountries } from '@open-vfr/shared/countryData'
 
 const RETRY_MS = 20_000
@@ -56,23 +56,31 @@ const NONE: readonly string[] = []
 /** Stable empty collection (memoized consumers). */
 export const EMPTY_TILE_DATA: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
+/** One dataset of the active countries (the countries in view too) as parsed features. */
+export function useTileData(key: ObjectKey): GeoJSON.FeatureCollection {
+  return useLoaded(key, loadTileGeoJson, EMPTY_TILE_DATA)
+}
+
 /**
- * `scope`: 'active' (default) = also the countries in view; 'safety' = route + position + home only. The heavy point
- * datasets (obstacles, landmarks, taxiways) use 'safety': a view touching a large country pulled its whole files in
- * (Germany: 24 MB of them), which froze the JS thread for minutes at 1.8 GB on a device (Salzburg, AT/DE border).
+ * The obstacles or landmarks of the safety set (route + position + home), as a table; null until loaded. Never of the view: one
+ * touching a large country pulled its whole files in (Germany: 24 MB), which froze the JS thread for minutes at 1.8 GB on a device
+ * (Salzburg, AT/DE border).
  */
-export function useTileData(key: TileKey, enabled = true, scope: 'active' | 'safety' = 'active'): GeoJSON.FeatureCollection {
+export function useSafetyPoints(key: PointKey): PointTable | null {
+  return useLoaded<PointKey, PointTable | null>(key, loadSafetyPoints, null)
+}
+
+function useLoaded<K extends TileKey, T>(key: K, load: (key: K) => Promise<T>, empty: T): T {
   const tick = useTileDataTick()
   const [retry, setRetry] = useState(0)
-  const [data, setData] = useState<GeoJSON.FeatureCollection>(EMPTY_TILE_DATA)
+  const [data, setData] = useState<T>(empty)
   useEffect(() => {
-    if (!enabled) return
     let alive = true
     let timer: ReturnType<typeof setTimeout> | null = null
-    ;(scope === 'safety' ? loadSafetyGeoJson(key) : loadTileGeoJson(key))
-      .then((d) => { if (alive) setData(prev => (prev === d ? prev : d)) })
+    load(key)
+      .then((d) => { if (alive) setData(d) })
       .catch(() => { if (alive) timer = setTimeout(() => setRetry(r => r + 1), RETRY_MS) })
     return () => { alive = false; if (timer) clearTimeout(timer) }
-  }, [key, tick, retry, enabled, scope])
+  }, [key, tick, retry, load])
   return data
 }

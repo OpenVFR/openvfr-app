@@ -111,7 +111,8 @@ import { projectTrafficMarks, trafficOpacity, type RadarTrafficTarget } from '@o
 import { API_BASE } from '../config'
 import { getOfflineDem } from '../utils/terrainDem'
 import { crashCheckLog } from '../utils/crashCheck'
-import { loadSafetyGeoJson } from '../utils/geoJsonCache'
+import { loadSafetyGeoJson, loadSafetyPoints } from '../utils/geoJsonCache'
+import type { PointTable } from '@open-vfr/shared/pointTable'
 import { useTileDataTick } from '../utils/tileDerived'
 import { theme, useScaledTheme, useThemedStyles, type ScaledTheme } from '../styles/theme'
 import { AppIcon } from './AppIcon'
@@ -1340,8 +1341,8 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   const flownBeginSV = useSharedValue({ t: 0, x: 0 })
   const chartWSV = useSharedValue(0)
   const [airspaceGeo, setAirspaceGeo] = useState<GeoJSON.FeatureCollection | null>(null)
-  const [obstacleGeo, setObstacleGeo] = useState<GeoJSON.FeatureCollection | null>(null)
-  const [landmarkGeo, setLandmarkGeo] = useState<GeoJSON.FeatureCollection | null>(null)
+  const [obstaclePoints, setObstaclePoints] = useState<PointTable | null>(null)
+  const [landmarkPoints, setLandmarkPoints] = useState<PointTable | null>(null)
   // The landmark file is optional: the chart waits for it to settle (loaded or failed) so it renders once.
   const [landmarksSettled, setLandmarksSettled] = useState(false)
   // Airspace or obstacle data that could not be loaded: the chart cannot be built.
@@ -1446,8 +1447,8 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   useEffect(() => {
     // The safety set (route + position + home): panning the map does not rebuild the profile.
     loadSafetyGeoJson('airspace').then(setAirspaceGeo).catch(() => setProfileDataFailed(true))
-    loadSafetyGeoJson('obstacles').then(setObstacleGeo).catch(() => setProfileDataFailed(true))
-    loadSafetyGeoJson('landmarks').then(setLandmarkGeo).catch(() => { /* optional layer — offline-safe no-op */ }).finally(() => setLandmarksSettled(true))
+    loadSafetyPoints('obstacles').then(setObstaclePoints).catch(() => setProfileDataFailed(true))
+    loadSafetyPoints('landmarks').then(setLandmarkPoints).catch(() => { /* optional layer — offline-safe no-op */ }).finally(() => setLandmarksSettled(true))
     {
       const none = () => null
       Promise.all([
@@ -1516,9 +1517,9 @@ export const VerticalProfile = React.memo(function VerticalProfile({
   // obstacle that raises the MSA is always on the chart.
   const abeamNm = resolveMsaMargins(msaMargins).abeamNm
   const rawProfile = useMemo(() => {
-    if (waypoints.length < 2 || !airspaceGeo || !obstacleGeo) return null
-    return buildVirtualRadarProfile(waypoints, legOverrides, airspaceGeo, obstacleGeo, landmarkGeo ?? undefined, airspaceCeilingFt ?? Infinity, aircraftProfile?.cruiseAltFt || undefined, { obstacleNm: abeamNm })
-  }, [waypoints, legOverrides, airspaceGeo, obstacleGeo, landmarkGeo, airspaceCeilingFt, aircraftProfile?.cruiseAltFt, abeamNm])
+    if (waypoints.length < 2 || !airspaceGeo || !obstaclePoints) return null
+    return buildVirtualRadarProfile(waypoints, legOverrides, airspaceGeo, obstaclePoints, landmarkPoints ?? undefined, airspaceCeilingFt ?? Infinity, aircraftProfile?.cruiseAltFt || undefined, { obstacleNm: abeamNm })
+  }, [waypoints, legOverrides, airspaceGeo, obstaclePoints, landmarkPoints, airspaceCeilingFt, aircraftProfile?.cruiseAltFt, abeamNm])
   // AGL limits are published as heights: lift them onto the terrain along the
   // crossing once the terrain profile is in, so bands draw at their real altitude.
   const profile = useMemo(

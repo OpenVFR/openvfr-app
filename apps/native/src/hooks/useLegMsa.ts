@@ -7,6 +7,7 @@
  */
 import { useStoredTerrainTick } from './useStoredTerrainTick'
 import { missingCountriesOf } from '@open-vfr/shared/countryData'
+import type { PointSource } from '@open-vfr/shared/pointTable'
 import { useEffect, useMemo, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
@@ -54,8 +55,8 @@ export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMa
   const [failed, setFailed] = useState(false)
   const [doneKey, setDoneKey] = useState('')
   const [obstaclesFailed, setObstaclesFailed] = useState(false)
-  const [obstacleGeo, setObstacleGeo] = useState<GeoJSON.FeatureCollection | null>(null)
-  const [landmarkGeo, setLandmarkGeo] = useState<GeoJSON.FeatureCollection | null>(null)
+  const [obstaclePoints, setObstaclePoints] = useState<PointSource | null>(null)
+  const [landmarkPoints, setLandmarkPoints] = useState<PointSource | null>(null)
   const grids = useMefGrids()
 
   // Again when the active countries or the data change: a route into another country needs its obstacles.
@@ -63,8 +64,8 @@ export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMa
   useEffect(() => {
     let alive = true
     setObstaclesFailed(false)
-    loadObstacles().then((d) => { if (alive) setObstacleGeo(d) }).catch(() => { if (alive) { setObstacleGeo(EMPTY_FC); setObstaclesFailed(true) } })
-    loadLandmarks().then((d) => { if (alive) setLandmarkGeo(d) }).catch(() => { if (alive) { setLandmarkGeo(EMPTY_FC); setObstaclesFailed(true) } })
+    loadObstacles().then((d) => { if (alive) setObstaclePoints(d) }).catch(() => { if (alive) { setObstaclePoints(EMPTY_FC); setObstaclesFailed(true) } })
+    loadLandmarks().then((d) => { if (alive) setLandmarkPoints(d) }).catch(() => { if (alive) { setLandmarkPoints(EMPTY_FC); setObstaclesFailed(true) } })
     return () => { alive = false }
   }, [dataTick])
 
@@ -84,16 +85,16 @@ export function useLegMsa(liveWaypoints: RouteWaypoint[], margins: Partial<MsaMa
   // Geometry and obstacles only: airspace and level overrides do not change
   // leg spans or obstacle positions.
   const profile = useMemo(
-    () => waypoints.length < 2 || !obstacleGeo
+    () => waypoints.length < 2 || !obstaclePoints
       ? null
-      : buildVirtualRadarProfile(waypoints, [], EMPTY_FC, obstacleGeo, landmarkGeo ?? undefined, Infinity, undefined, { obstacleNm: resolveMsaMargins(margins).abeamNm, landmarkNm: resolveMsaMargins(margins).abeamNm }),
+      : buildVirtualRadarProfile(waypoints, [], EMPTY_FC, obstaclePoints, landmarkPoints ?? undefined, Infinity, undefined, { obstacleNm: resolveMsaMargins(margins).abeamNm, landmarkNm: resolveMsaMargins(margins).abeamNm }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [routeKey, obstacleGeo, landmarkGeo, margins.abeamNm],
+    [routeKey, obstaclePoints, landmarkPoints, margins.abeamNm],
   )
 
   const obstacleGaps = useMemo(
-    () => [...new Set([obstacleGeo, landmarkGeo].flatMap(fc => (fc ? missingCountriesOf(fc) : [])))].sort(),
-    [obstacleGeo, landmarkGeo],
+    () => [...new Set([obstaclePoints, landmarkPoints].flatMap(fc => (fc ? missingCountriesOf(fc) : [])))].sort(),
+    [obstaclePoints, landmarkPoints],
   )
 
   return useMemo(() => {

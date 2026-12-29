@@ -37,7 +37,8 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { GpsPosition } from '../utils/gpsTypes'
-import { buildObstructionPoints, obstructionTipFt, groupObstructionAlerts, dismissObstructionGroup, filterDismissedObstructions, obstructionAlertsSig, obstructionReachNm, obstructionThreatDistNm, obstructionRiskAltFt, OBSTRUCTION_VERTICAL_BUFFER_FT, type ObstructionMember, type ObstructionMute, type ObstructionPoint } from '@open-vfr/shared/obstructionPoints'
+import { pointCount } from '@open-vfr/shared/pointTable'
+import { buildObstructionPoints, obstructionBox, obstructionTipFt, groupObstructionAlerts, dismissObstructionGroup, filterDismissedObstructions, obstructionAlertsSig, obstructionThreatDistNm, obstructionRiskAltFt, OBSTRUCTION_VERTICAL_BUFFER_FT, type ObstructionMember, type ObstructionMute } from '@open-vfr/shared/obstructionPoints'
 import { missingCountriesOf } from '@open-vfr/shared/countryData'
 import { airspaceMuteKey, dismissAirspaceAlert, filterDismissed } from '@open-vfr/shared/alertDismiss'
 import { airspaceEnded } from '@open-vfr/shared/airspaceInForce'
@@ -53,7 +54,7 @@ import { airspaceKeysOnRoute } from '@open-vfr/shared/voiceAlerts'
 import { useSettled, ROUTE_SETTLE_MS } from './useSettled'
 import { airspaceDisplayClass } from '@open-vfr/shared/airspaceColors'
 import { createSafetyTileDerived, useTileDerived } from '../utils/tileDerived'
-import { loadSafetyGeoJson } from '../utils/geoJsonCache'
+import { loadSafetyPoints } from '../utils/geoJsonCache'
 import { altitudeForLimit, effectiveLimitFt, effectiveCeilingFt, limitMarginFt, insideBand } from '@open-vfr/shared/airspaceAltitude'
 import { cautiousGroundFt, corridorMaxFt } from '@open-vfr/shared/mefGrid'
 
@@ -120,7 +121,6 @@ type AirspaceFeature = {
   geometry: { type: 'Polygon'; coordinates: number[][][] }
            | { type: 'MultiPolygon'; coordinates: number[][][][] }
 }
-type ObstaclePoint = ObstructionPoint
 type AerodromeFeature = {
   key: string; icao: string; name: string; lat: number; lng: number
   elevationFt: number; primaryFreq: string | null
@@ -193,8 +193,8 @@ const loadAerodromeFeatures = createSafetyTileDerived('aerodromes', (fc): Aerodr
   }
   return arr
 })
-const loadObstacleFc = () => loadSafetyGeoJson('obstacles')
-const loadLandmarkFc = () => loadSafetyGeoJson('landmarks')   // optional dataset: absent = no landmarks
+const loadObstaclePoints = () => loadSafetyPoints('obstacles')
+const loadLandmarkPoints = () => loadSafetyPoints('landmarks')   // optional dataset: absent = no landmarks
 const NO_AIRSPACE: AirspaceFeature[] = []
 const NO_AERODROMES: AerodromeFeature[] = []
 
@@ -254,13 +254,12 @@ export function usePositionAlerts(
   const airspaceData      = useTileDerived(loadAirspace)
   const airspaceFeatures  = airspaceData?.features ?? NO_AIRSPACE
   // Obstacles + landmarks; unknown heights use the per-kind estimate.
-  const obstacleFc        = useTileDerived(loadObstacleFc)
-  const landmarkFc        = useTileDerived(loadLandmarkFc)
+  const obstacles         = useTileDerived(loadObstaclePoints)
+  const landmarks         = useTileDerived(loadLandmarkPoints)
   // Only worth a line in the stack when it lasts: a normal load is over before MISSING_AFTER_MS.
   const airspaceMissing   = useLasting(!airspaceData?.complete, MISSING_AFTER_MS)
-  const obstaclesMissing  = useLasting(!obstacleFc || missingCountriesOf(obstacleFc).length > 0, MISSING_AFTER_MS)
+  const obstaclesMissing  = useLasting(!obstacles || missingCountriesOf(obstacles).length > 0, MISSING_AFTER_MS)
   const mefGrids                                  = useMefGrids()
-  const obstacleFeatures = useMemo<ObstaclePoint[]>(() => buildObstructionPoints(obstacleFc, landmarkFc, mefGrids), [obstacleFc, landmarkFc, mefGrids])
   const aerodromeFeatures = useTileDerived(loadAerodromeFeatures) ?? NO_AERODROMES
 
   const [airspaceAlerts, setAirspaceAlerts]               = useState<AirspaceAlert[]>([])
@@ -465,17 +464,15 @@ export function usePositionAlerts(
     }
 
     // ── Obstruction warnings (useObstructionWarnings algorithm) ──────────
-    if (obstacleFeatures.length > 0) {
+    if (pointCount(obstacles) + pointCount(landmarks) > 0) {
       const found: ObstructionAlert[] = []
       // Only obstacles in the forward corridor (none while nearly stationary).
-      const reachNm = obstructionReachNm(speedKts)
       // A fix without altitude carries altFt 0: restart the rate (as the airspace check does) instead of reading a
       // dive to sea level and the climb back from it as the aircraft's vertical speed.
       obsClimbRef.current = noAltitude ? null : updateClimbRate(obsClimbRef.current, altFt, now)
       const climbRateFpm = obsClimbRef.current?.rateFpm ?? 0
       const own = { lat, lng, trackDeg, speedKts, accuracyM: accuracy }
-      for (const obs of obstacleFeatures) {
-        if (Math.abs(obs.lat - lat) > reachNm / NM_PER_DEG_LAT * 1.2) continue
+      for (const obs of buildObstructionPoints(obstacles, landmarks, mefGrids, obstructionBox(own))) {
         const distNm = obstructionThreatDistNm(own, obs)
         if (distNm == null) continue
         const tipFt = obstructionTipFt(obs, terrainFt)
@@ -530,7 +527,7 @@ export function usePositionAlerts(
       airfieldSigRef.current = ''
       setAirfieldAlerts([])
     }
-  }, [position, airspaceFeatures, obstacleFeatures, aerodromeFeatures, routeWaypoints, lookaheadMin, verticalFt, suppressOnCourse, airspaceLevels, mefGrids])
+  }, [position, airspaceFeatures, obstacles, landmarks, aerodromeFeatures, routeWaypoints, lookaheadMin, verticalFt, suppressOnCourse, airspaceLevels, mefGrids])
 
   const dismissAirspace = useCallback((key: string) => {
     dismissAirspaceAlert(airspaceDismissedRef.current, key, airspaceShownRef.current.some(a => a.key === key && a.inside), Date.now())

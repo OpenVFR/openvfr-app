@@ -376,7 +376,7 @@ function loadResolved(kind: CountryDataset, countries: readonly string[]): Promi
 }
 
 /** Countries a merged result lacks because their file failed to load (empty when complete). */
-export function missingCountriesOf(fc: FeatureCollection): string[] {
+export function missingCountriesOf(fc: object): string[] {
   const m = (fc as { missingCountries?: unknown }).missingCountries
   return Array.isArray(m) ? m as string[] : []
 }

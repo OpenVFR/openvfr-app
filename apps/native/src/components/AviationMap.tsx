@@ -92,7 +92,8 @@ import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
 import { buildTerrainColorExpr } from '@open-vfr/shared/terrainColor'
 import { terrainColorLiveAltFt } from '../utils/terrainColorAlt'
 import { useWindGrid } from '../hooks/useWindGrid'
-import { useTileData, useMapData } from '../hooks/useTileData'
+import { useSafetyPoints, useTileData, useMapData } from '../hooks/useTileData'
+import { eachPlaceIn, type PointSource } from '@open-vfr/shared/pointTable'
 import { useTileDataTick, createTileDerived, useTileDerived } from '../utils/tileDerived'
 import { parseAerodromeDetails, localAreaInfo, AREA_KINDS } from '@open-vfr/shared/aerodromeDetails'
 import { ChartOverlayLayer } from './ChartOverlay'
@@ -1524,18 +1525,12 @@ function areaContaining(data: GeoJSON.FeatureCollection | null, lng: number, lat
 }
 
 /** Landmark and obstacle symbols the map draws near the camera: the places a reporting point is moved clear of (symbolDeclutter). */
-function symbolBlockers(landmarks: GeoJSON.FeatureCollection | null | undefined, obstacles: GeoJSON.FeatureCollection | null | undefined,
+function symbolBlockers(landmarks: PointSource | null | undefined, obstacles: PointSource | null | undefined,
   showLandmarks: boolean, showObstacles: boolean, cam: { lon: number; lat: number; zoom: number }): Blocker[] {
   const out: Blocker[] = []
   const span = 0.9 * 360 / 2 ** cam.zoom * 2              // about two screen widths (degrees), generous: the exact cut is the screen in displaceReportingPoints
-  const near = (lon: number, lat: number) => Math.abs(lon - cam.lon) < span && Math.abs(lat - cam.lat) < span
-  const add = (fc: GeoJSON.FeatureCollection | null | undefined, r: number) => {
-    for (const f of fc?.features ?? []) {
-      if (f.geometry?.type !== 'Point') continue
-      const [lon, lat] = f.geometry.coordinates
-      if (near(lon, lat)) out.push({ lon, lat, r })
-    }
-  }
+  const box = [cam.lon - span, cam.lat - span, cam.lon + span, cam.lat + span] as const
+  const add = (points: PointSource | null | undefined, r: number) => eachPlaceIn(points, box, (lon, lat) => { out.push({ lon, lat, r }) })
   if (cam.zoom >= 10 && showLandmarks) add(landmarks, NATIVE_RADII.landmark(cam.zoom))
   if (cam.zoom >= 11 && showObstacles) add(obstacles, NATIVE_RADII.obstacle(cam.zoom))
   return out
@@ -1548,7 +1543,7 @@ const hasDisplaced = (fc: GeoJSON.FeatureCollection): boolean => fc.features.som
 /** Computes where the base layer's VFR reporting points are drawn (moved beside landmark / obstacle symbols; mandatory ones never) and publishes it. Renders nothing.
  *  It needs the waypoints as data: while they are only a file address (a downloaded country) the map draws them unmoved. */
 const WaypointDeclutter = React.memo(function WaypointDeclutter({ waypoints, landmarks, obstacles, showLandmarks, showObstacles }:
-  { waypoints?: GeoJSON.FeatureCollection | null; landmarks?: GeoJSON.FeatureCollection | null; obstacles?: GeoJSON.FeatureCollection | null; showLandmarks: boolean; showObstacles: boolean }) {
+  { waypoints?: GeoJSON.FeatureCollection | null; landmarks?: PointSource | null; obstacles?: PointSource | null; showLandmarks: boolean; showObstacles: boolean }) {
   const cam = useCameraView()
   const { width, height } = useWindowDimensions()
   const last = React.useRef<GeoJSON.FeatureCollection | null>(null)
@@ -1568,7 +1563,7 @@ const WaypointDeclutter = React.memo(function WaypointDeclutter({ waypoints, lan
 
 const AerodromeDetailsLayers = React.memo(function AerodromeDetailsLayers({ data, showCircuits, showHoldings, showWaypoints, landmarks, obstacles, showLandmarks, showObstacles, waypoints }:
   { data: GeoJSON.FeatureCollection; showCircuits: boolean; showHoldings: boolean; showWaypoints: boolean
-    landmarks?: GeoJSON.FeatureCollection | null; obstacles?: GeoJSON.FeatureCollection | null; showLandmarks: boolean; showObstacles: boolean
+    landmarks?: PointSource | null; obstacles?: PointSource | null; showLandmarks: boolean; showObstacles: boolean
     waypoints?: GeoJSON.FeatureCollection | null }) {
   const chosen = useCircuitFocus()
   const focus = React.useMemo(() => focusWithCircuits(data as { features: readonly Feature[] }, chosen), [data, chosen])      // an end the aerodrome draws no circuit for keeps them all
@@ -1604,8 +1599,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   pointTileCountries,
   airspaceDedupe,
   aerodromesSource,
-  obstaclesFc,
-  landmarksFc,
+  obstaclePoints,
+  landmarkPoints,
   aerodromesData,
   airspaceCeilingFt,
   airspaceData,
@@ -2223,8 +2218,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
 
         {/* ── Aerodrome details (experimental): areas, circuits, holding orbits ── */}
         {detailsData && <AerodromeDetailsLayers data={detailsData} showCircuits={showCircuits} showHoldings={showHoldings} showWaypoints={showVfrWaypoints}
-          landmarks={landmarksFc} obstacles={obstaclesFc} showLandmarks={!!showLandmarks} showObstacles={!!showObstacles} waypoints={waypointsData} />}
-        <WaypointDeclutter waypoints={waypointsData} landmarks={landmarksFc} obstacles={obstaclesFc} showLandmarks={!!showLandmarks} showObstacles={!!showObstacles} />
+          landmarks={landmarkPoints} obstacles={obstaclePoints} showLandmarks={!!showLandmarks} showObstacles={!!showObstacles} waypoints={waypointsData} />}
+        <WaypointDeclutter waypoints={waypointsData} landmarks={landmarkPoints} obstacles={obstaclePoints} showLandmarks={!!showLandmarks} showObstacles={!!showObstacles} />
 
         {/* ── Aerodromes ───────────────────────────────────── */}
         <GeoJSONSource id="ofm-aerodromes" onPress={() => {}} data={aerodromesSource} maxzoom={AVIATION_SOURCE_MAXZOOM}>
@@ -2708,7 +2703,7 @@ export const AviationMap = React.memo(function AviationMap({
   // loads). Before, the map drew the home country's files only: across a border there was no airspace on the map.
   // Map sources get FILES (useMapData: MapLibre reads them, nothing held in JS or in props); objects only where the code
   // needs the features: aerodromes (ATC ring, details), waypoints (declutter displaces them), obstacles/landmarks of the
-  // safety set (declutter; the same parsed copy the alerts use).
+  // safety set as tables (declutter; the same ones the alerts use).
   // Airspace, obstacles, landmarks, taxiways: drawn from each country's display tiles when it has them (DisplayTileLayers,
   // the stored copy when on the device -- saved with the dataset, refreshed with it on the ground, so as current as the
   // stored GeoJSON the alerts read). As GeoJSON sources the safety countries' points alone cost ~300 MB natively on a
@@ -2740,12 +2735,12 @@ export const AviationMap = React.memo(function AviationMap({
   const runwayThresholdsData = useMapData('runwayThresholds')
   // The heavy point datasets as GeoJSON only for the safety set (route + position + home), not the view: a view touching
   // a large country loaded its whole files (Germany 24 MB) and froze the JS thread on a device. Drawn only for countries
-  // without display tiles; the parsed objects (obstaclesFc, landmarksFc) are for the declutter and the alerts.
+  // without display tiles; the tables (obstaclePoints, landmarkPoints) are for the declutter.
   const aeroWaysData           = useMapData('aeroways', 'safety', tiledCountries.aeroways)
   const obstaclesData        = useMapData('obstacles', 'safety', tiledCountries.obstacles)
   const landmarksData        = useMapData('landmarks', 'safety', tiledCountries.landmarks)
-  const obstaclesFc          = useTileData('obstacles', true, 'safety')
-  const landmarksFc          = useTileData('landmarks', true, 'safety')
+  const obstaclePoints          = useSafetyPoints('obstacles')
+  const landmarkPoints          = useSafetyPoints('landmarks')
   const detailsData          = useAerodromeDetailsData(aerodromesData)
 
   // ── Towered-airport ATC status ring (aerodromes-atc-ring layer) ─────────
@@ -4396,8 +4391,8 @@ export const AviationMap = React.memo(function AviationMap({
           hazard={hazardRef.current}
           aerodromesData={aerodromesData}
           aerodromesSource={aerodromesSource}
-          obstaclesFc={obstaclesFc}
-          landmarksFc={landmarksFc}
+          obstaclePoints={obstaclePoints}
+          landmarkPoints={landmarkPoints}
           airspaceCeilingFt={airspaceCeilingFt}
           airspaceData={airspaceData}
           atcClosedIcaos={atcClosedIcaos}
