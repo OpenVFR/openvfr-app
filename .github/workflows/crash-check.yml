@@ -5,6 +5,7 @@ name: Crash check
 # native code at every start (2026-12-26: `icon-padding: 0`, fine on the web map).
 #
 #  - publish-update.yml calls it before an app update goes out: no staging or production update when it fails.
+#    Production does not repeat it for a commit that passed within the last week.
 #  - Run workflow (manual): any branch.
 #
 # Android only. It sees crashes, not wrong-looking maps: the screenshots are in the artifact.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Questions .github/workflows/publish-update.yml asks before an automatic staging publish. Needs gh (GH_TOKEN), git, GITHUB_REPOSITORY.
+# Questions .github/workflows/publish-update.yml asks before a publish. Needs gh (GH_TOKEN), git, GITHUB_REPOSITORY.
 #
 #   publish-gate.sh last-published
 #       commit of the last automatic run that really published (empty: none found). A run that decided not to publish ends green too, and
@@ -7,6 +7,9 @@
 #   publish-gate.sh hold <sha> <since>
 #       why the automatic publish of <sha>, decided at <since> (ISO time), must not go out; empty = go. While another publish runs it
 #       waits (at most WAIT_MIN minutes), outside the concurrency group: <sha> is main's head, so it should be the last one.
+#   publish-gate.sh crash-checked <sha>
+#       a run of the last CHECKED_DAYS days whose crash check passed on exactly <sha> (empty: none found). Not older: the build
+#       environment (EAS) can change without a commit.
 set -euo pipefail
 
 repo="repos/$GITHUB_REPOSITORY"
@@ -26,6 +29,18 @@ last_published() {
     { [ -z "$id" ] || [ "$id" = "${GITHUB_RUN_ID:-}" ]; } && continue
     if published "$id"; then echo "$sha"; return; fi
   done <<< "$list"
+}
+
+# The run itself need not have succeeded, only its check: the same commit is the same app.
+crash_checked() {
+  local id list yes since
+  since=$(date -u -d "${CHECKED_DAYS:-7} days ago" +%Y-%m-%d)
+  list=$(api "$runs?head_sha=$1&created=%3E%3D$since&per_page=20" --jq '.workflow_runs[].id') || exit 1
+  for id in $list; do
+    [ "$id" != "${GITHUB_RUN_ID:-}" ] || continue
+    yes=$(api "$repo/actions/runs/$id/jobs?per_page=100" --jq 'any(.jobs[]; (.name | startswith("Crash check")) and .conclusion == "success")') || exit 1
+    if [ "$yes" = true ]; then echo "$id"; return; fi
+  done
 }
 
 # Runs that hold the `app-updates` group or will want it. A manual run counts from its start, its crash check included: nothing replaces
@@ -80,5 +95,6 @@ hold() {
 case "${1:-}" in
   last-published) last_published ;;
   hold) hold "$2" "$3" ;;
-  *) echo "usage: publish-gate.sh last-published | hold <sha> <since>" >&2; exit 2 ;;
+  crash-checked) crash_checked "$2" ;;
+  *) echo "usage: publish-gate.sh last-published | hold <sha> <since> | crash-checked <sha>" >&2; exit 2 ;;
 esac

@@ -10,6 +10,7 @@ name: Publish app update
 #    A push that touches no app code (apps/native, packages, lockfile; only docs, CI,
 #    other apps) is not published at all (Decide job).
 #    Before that the app is built and started on an Android emulator (crash-check.yml): no update when it crashes.
+#    A production publish leaves that out when the same commit passed it within the last week (normally for staging).
 #  - Run workflow (manual): `publish` (production only from release, staging only
 #    from main), `rollback-previous`, `rollback-to-history <history key>`,
 #    `rollback-to-built-in`, `cleanup`, `check-key` (publishes nothing: checks
@@ -122,6 +123,7 @@ jobs:
       platforms: ${{ steps.decide.outputs.platforms }}
       sha: ${{ steps.decide.outputs.sha }}
       at: ${{ steps.decide.outputs.at }}
+      checked: ${{ steps.decide.outputs.checked }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -189,12 +191,18 @@ jobs:
               fi
             fi
           fi
-          { echo "action=$action"; echo "channel=$channel"; echo "platforms=$platforms"; echo "sha=$sha"; echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$GITHUB_OUTPUT"
+          # Production: the run that already started this very commit on an emulator. Anything unclear: it is checked again.
+          checked=""
+          if [ "$action" = publish ] && [ "$channel" = production ]; then
+            checked=$(bash .github/scripts/publish-gate.sh crash-checked "$sha" || true)
+          fi
+          { echo "action=$action"; echo "channel=$channel"; echo "platforms=$platforms"; echo "sha=$sha"; echo "checked=$checked"; echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >> "$GITHUB_OUTPUT"
           # The summary of this decision: what ran, for which commit, and why it will or will not publish.
           subject=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '.commit.message | split("\n")[0]' 2>/dev/null || true)
           case "$action" in
             auto)     title="Publishing to staging"; trigger="CI passed on main"; reason="Exporting both platforms. A platform without a store build for its runtime, or with unchanged code, is skipped further down." ;;
-            publish)  title="Publishing to $channel"; trigger="manual run by $GITHUB_ACTOR"; reason="Manual publish." ;;
+            publish)  title="Publishing to $channel"; trigger="manual run by $GITHUB_ACTOR"; reason="Manual publish."
+                      [ -z "$checked" ] || reason="$reason No new crash check: this commit passed it in [run $checked]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$checked)." ;;
             register) title="Registering a store build"; trigger="store build of $platforms"
                       bj=$(printf '%s' "$BUILD_B64" | base64 -d 2>/dev/null || true)
                       bv=$(jq -r '.version // empty' <<<"$bj" 2>/dev/null || true); bn=$(jq -r '.build // empty' <<<"$bj" 2>/dev/null || true)
@@ -300,13 +308,14 @@ jobs:
             appendFileSync(process.env.GITHUB_STEP_SUMMARY, msg + "\n")
           '
 
-  # The update's code, built into an app and started on an Android emulator. Rollbacks republish what already ran.
+  # The update's code, built into an app and started on an Android emulator. Rollbacks republish what already ran,
+  # and a production publish of a commit that passed (Decide: `checked`) has nothing new to find.
   # An automatic run replaces an older one that is still checking: that one ends as cancelled, so its commit stays "not published yet"
   # for the change check in Decide.
   crash-check:
     name: Crash check
     needs: decide
-    if: needs.decide.outputs.action == 'auto' || (needs.decide.outputs.action == 'publish' && !inputs.skip_crash_check)
+    if: needs.decide.outputs.action == 'auto' || (needs.decide.outputs.action == 'publish' && !inputs.skip_crash_check && needs.decide.outputs.checked == '')
     concurrency:
       group: crash-check-${{ needs.decide.outputs.action }}-${{ needs.decide.outputs.channel }}
       cancel-in-progress: ${{ needs.decide.outputs.action == 'auto' }}
