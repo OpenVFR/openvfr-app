@@ -53,7 +53,7 @@ import {
   buildRunwayWindHighlight,
   type RunwayWindHighlightEnd,
 } from '@open-vfr/shared/runwayWind'
-import { AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, ZONE_TYPES, controlledStyle, controlledStyleUnknown } from '@open-vfr/shared/airspaceColors'
+import { ACTIVE_AREA_FILL_OPACITY, AIRSPACE_COLORS as AC, CONTROLLED_CLASSES, DAILY_USE_PLAN_COLOR, NOTAM_COLOR, RESTRICTED_INSET, ZONE_TYPES, controlledStyle, controlledStyleUnknown } from '@open-vfr/shared/airspaceColors'
 import {
   AIRSPACE_LABEL_TEXT_FIELD as SHARED_AIRSPACE_LABEL_TEXT_FIELD, AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD as SHARED_RESTRICTED_LABEL_TEXT_FIELD,
   CLASSLESS_CONTROLLED_FILTER, DANGER_FILTER, RESTRICTED_FILTER, controlledKindFilter,
@@ -1121,9 +1121,9 @@ const NotamCoordinateLayer = React.memo(function NotamCoordinateLayer({ focus }:
       <Layer
         id="notam-coordinate-ring"
         type="circle"
-        paint={{ 'circle-radius': 14, 'circle-color': '#e64980', 'circle-opacity': 0.2, 'circle-stroke-width': 3, 'circle-stroke-color': '#e64980' }}
+        paint={{ 'circle-radius': 14, 'circle-color': NOTAM_COLOR, 'circle-opacity': 0.2, 'circle-stroke-width': 3, 'circle-stroke-color': NOTAM_COLOR }}
       />
-      <Layer id="notam-coordinate-dot" type="circle" paint={{ 'circle-radius': 3.5, 'circle-color': '#e64980' }} />
+      <Layer id="notam-coordinate-dot" type="circle" paint={{ 'circle-radius': 3.5, 'circle-color': NOTAM_COLOR }} />
     </GeoJSONSource>
   )
 })
@@ -1138,9 +1138,6 @@ function mapImages(build: () => MapImages): MapImages {
 /** Press handler of the pressable overlay sources: a source only reports its features in a map press when it has one. A
  *  module constant, not an inline arrow, so a re-render hands the source the same props. */
 const NOOP_PRESS = () => {}
-
-const NOTAM_COLOR = '#e64980'
-const DUP_COLOR = '#f08c00'
 
 /**
  * Saved places, regional NOTAM areas / points / obstacles, the NOTAM-matched charted areas, the Daily Use Plan areas and the
@@ -1196,7 +1193,7 @@ const OverlaySources = React.memo(function OverlaySources({
 
       {notamCirclesFC && notamCirclesFC.features.length > 0 && (
         <GeoJSONSource id="notam-circles-src" data={notamCirclesFC} onPress={NOOP_PRESS}>
-          <Layer id="notam-circles-fill" type="fill" paint={{ 'fill-color': NOTAM_COLOR, 'fill-opacity': 0.12 }} />
+          <Layer id="notam-circles-fill" type="fill" paint={{ 'fill-color': NOTAM_COLOR, 'fill-opacity': ACTIVE_AREA_FILL_OPACITY.notam }} />
           <Layer
             id="notam-circles-border" type="line"
             paint={{ 'line-color': NOTAM_COLOR, 'line-width': 1.5, 'line-dasharray': [3, 2], 'line-opacity': 0.8 }}
@@ -1206,20 +1203,20 @@ const OverlaySources = React.memo(function OverlaySources({
 
       {notamMatchedAirspaceFC && notamMatchedAirspaceFC.features.length > 0 && (
         <GeoJSONSource id="notam-matched-airspace-src" data={notamMatchedAirspaceFC} onPress={NOOP_PRESS}>
-          <Layer id="notam-matched-airspace-fill" type="fill" paint={{ 'fill-color': NOTAM_COLOR, 'fill-opacity': 0.18 }} />
+          <Layer id="notam-matched-airspace-fill" type="fill" paint={{ 'fill-color': NOTAM_COLOR, 'fill-opacity': ACTIVE_AREA_FILL_OPACITY.notamMatched }} />
           <Layer id="notam-matched-airspace-border" type="line" paint={{ 'line-color': NOTAM_COLOR, 'line-width': 2.5, 'line-opacity': 0.9 }} />
         </GeoJSONSource>
       )}
 
       {/* Always mounted (empty when off or outside active plan windows): MapLibre Native throws on re-adding a removed source id. */}
       <GeoJSONSource id="dup-active-airspace-src" data={dupActiveAirspaceFC ?? EMPTY_FC} onPress={NOOP_PRESS}>
-        <Layer id="dup-active-airspace-fill" type="fill" paint={{ 'fill-color': DUP_COLOR, 'fill-opacity': 0.16 }} />
-        <Layer id="dup-active-airspace-border" type="line" paint={{ 'line-color': DUP_COLOR, 'line-width': 3, 'line-opacity': 0.9 }} />
+        <Layer id="dup-active-airspace-fill" type="fill" paint={{ 'fill-color': DAILY_USE_PLAN_COLOR, 'fill-opacity': ACTIVE_AREA_FILL_OPACITY.dailyUsePlan }} />
+        <Layer id="dup-active-airspace-border" type="line" paint={{ 'line-color': DAILY_USE_PLAN_COLOR, 'line-width': 3, 'line-opacity': 0.9 }} />
       </GeoJSONSource>
 
       {notamPolygonsFC && notamPolygonsFC.features.length > 0 && (
         <GeoJSONSource id="notam-polygons-src" data={notamPolygonsFC} onPress={NOOP_PRESS}>
-          <Layer id="notam-polygons-fill" type="fill" paint={{ 'fill-color': NOTAM_COLOR, 'fill-opacity': 0.12 }} />
+          <Layer id="notam-polygons-fill" type="fill" paint={{ 'fill-color': NOTAM_COLOR, 'fill-opacity': ACTIVE_AREA_FILL_OPACITY.notam }} />
           <Layer
             id="notam-polygons-border" type="line"
             filter={['!=', ['get', 'approximate'], true]}
@@ -1816,8 +1813,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     ctr: { inset: { w: 6, off: 3,   op: 0.22 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
     tma: { inset: { w: 10, off: 5,  op: 0.28 }, bdr: { w: 1.5, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_LABEL_TEXT_FIELD } },
     g:   { inset: { w: 0, off: 0,   op: 0 },    bdr: { w: 1.0, dash: [2, 2] }, label: { size: 9,  field: AIRSPACE_ZONE_LABEL_TEXT_FIELD } },
-    r:   { inset: { w: 6, off: 3,   op: 0.24 }, bdr: { w: 1.8 },               label: { size: 10, field: AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD } },
-    dng: { inset: { w: 6, off: 3,   op: 0.24 }, bdr: { w: 1.8, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD } },
+    r:   { inset: { w: RESTRICTED_INSET.width, off: RESTRICTED_INSET.offset, op: RESTRICTED_INSET.opacity }, bdr: { w: 1.8 },               label: { size: 10, field: AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD } },
+    dng: { inset: { w: RESTRICTED_INSET.width, off: RESTRICTED_INSET.offset, op: RESTRICTED_INSET.opacity }, bdr: { w: 1.8, dash: [4, 3] }, label: { size: 10, field: AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD } },
     act: { inset: { w: 5, off: 2.5, op: 0.16 }, bdr: { w: 1.0, dash: [3, 2] }, label: { size: 9,  field: AIRSPACE_LABEL_TEXT_FIELD } },
   }
   // Controlled airspace (ICAO classes A-F, plus one 'unknown class' set for areas whose
@@ -1860,9 +1857,9 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
     // Static per-class fill colours: no data-driven colour expression on a GeoJSON fill layer. An expression-valued
     // fill-color aborted the app on iOS at style load (uncaught exception in MLRNStyle setFillColor).
     ...asVariants.filter(v => v.fill).map(v => L({ id: `as-fill-${v.k}`, type: 'fill', filter: v.f, paint: { 'fill-color': v.fill, 'fill-opacity': v.kind === 'ctr' ? ['interpolate', ['linear'], ['zoom'], 10, 1, 12, 0.15] : 1 }, layout: { visibility: v.show ? 'visible' : 'none' } })),
-    L({ id: 'as-fill-r', type: 'fill', filter: filterRed, paint: { 'fill-color': AC.rFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
-    L({ id: 'as-fill-tra', type: 'fill', filter: ['all', filterRestricted, ['==', ['get', 'class'], 'TRA']], paint: { 'fill-color': AC.traFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
-    L({ id: 'as-fill-tsa', type: 'fill', filter: ['all', filterRestricted, ['==', ['get', 'class'], 'TSA']], paint: { 'fill-color': AC.traFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-r', type: 'fill', filter: filterRed, paint: { 'fill-color': AC.rMapFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-tra', type: 'fill', filter: ['all', filterRestricted, ['==', ['get', 'class'], 'TRA']], paint: { 'fill-color': AC.traMapFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
+    L({ id: 'as-fill-tsa', type: 'fill', filter: ['all', filterRestricted, ['==', ['get', 'class'], 'TSA']], paint: { 'fill-color': AC.traMapFill, 'fill-opacity': 1 }, layout: { visibility: showRestricted ? 'visible' : 'none' } }),
     L({ id: 'as-fill-gldr', type: 'fill', filter: ['all', filterActivity, ['==', ['get', 'class'], 'GLDR']], paint: { 'fill-color': AC.gldrFill, 'fill-opacity': 1 }, layout: { visibility: showGlider ? 'visible' : 'none' } }),
     // the parachute symbol at the middle of each drop zone (PARA_ZONE_SYMBOL_LAYER), under the same switch
     L({ ...PARA_ZONE_SYMBOL_LAYER, layout: { ...PARA_ZONE_SYMBOL_LAYER.layout, visibility: showPara !== false ? 'visible' : 'none' } }),

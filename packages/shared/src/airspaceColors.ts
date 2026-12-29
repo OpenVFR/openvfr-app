@@ -63,10 +63,17 @@ export const AIRSPACE_COLORS = {
 
   /** Restricted (R), danger (D) and prohibited (P) areas: red. */
   rFill:       'rgba(215, 30, 40, 0.14)',
+  /** Map fill for R/D/P: faint, same reasoning as cTmaMapFill. These areas are
+   *  often stacked several deep and overlapping fills multiply, which hid the
+   *  map below; the border and the inset band (RESTRICTED_INSET) carry the
+   *  shape. (rFill and traFill: vertical profile and native popup.) */
+  rMapFill:    'rgba(215, 30, 40, 0.03)',
   rBorder:     'rgba(215, 30, 40, 0.85)',
 
   /** TRA (Temporary Reserved Area) and TSA (Temporary Segregated Area) — lighter variant of restricted */
   traFill:     'rgba(220, 100, 0, 0.07)',
+  /** Map fill for TRA/TSA: faint, see rMapFill. Much lower and a single area shows no tint at all. */
+  traMapFill:  'rgba(220, 100, 0, 0.03)',
   traBorder:   'rgba(220, 100, 0, 0.55)',
 
   /** Glider activity area */
@@ -90,6 +97,27 @@ export const AIRSPACE_COLORS = {
 
   /** Transparent — used as MapLibre expression fallback */
   transparent: 'rgba(0, 0, 0, 0)',
+} as const
+
+/** Inset band of the restricted, danger, TRA and TSA areas on the map (px, opacity). It shows which side of the border the
+ *  area is on, since the fill (rMapFill, traMapFill) is too faint to. `notStartedOpacity`: the dimmed band of an area
+ *  whose validity has not started yet (web only). */
+export const RESTRICTED_INSET = { width: 8, offset: 4, opacity: 0.3, notStartedOpacity: 0.12 } as const
+
+/** Map colour of NOTAM areas, points and highlights: pink, apart from the red restricted areas. */
+export const NOTAM_COLOR = '#e64980'
+/** Map colour of areas the Daily Use Plan has active now: amber. */
+export const DAILY_USE_PLAN_COLOR = '#f08c00'
+
+/** Map fill opacity of the overlays for areas active now or named by a NOTAM. Low, because they lie on top of the airspace fills
+ *  and of each other; their coloured borders carry the shape. */
+export const ACTIVE_AREA_FILL_OPACITY = {
+  /** NOTAM circles and polygons */
+  notam: 0.05,
+  /** charted areas a NOTAM names */
+  notamMatched: 0.06,
+  /** areas the Daily Use Plan has active now */
+  dailyUsePlan: 0.06,
 } as const
 
 export type AirspaceColorKey = keyof typeof AIRSPACE_COLORS

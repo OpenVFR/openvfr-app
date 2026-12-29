@@ -48,7 +48,7 @@ describe('temporary segregated areas (TSA) on the web map', () => {
     expect(filterDraws(AIRSPACE_BASE_FILTERS['airspace-border-danger'], tsa)).toBe(false)
   })
   it('in the TRA orange, with the type in the label', () => {
-    expect(evalMapExpression(layer('airspace-fill-restricted').paint!['fill-color'], tsa)).toBe(AC.traFill)
+    expect(evalMapExpression(layer('airspace-fill-restricted').paint!['fill-color'], tsa)).toBe(AC.traMapFill)
     expect(evalMapExpression(layer('airspace-border-restricted').paint!['line-color'], tsa)).toBe(AC.traBorder)
     expect(evalMapExpression(layer('airspace-label-restricted').layout!['text-field'], tsa)).toBe('EK TEST  ·  TSA  ·  SFC – 2000')
     expect(LAYER_GROUPS.find((g) => g.id === 'restricted')!.label).toMatch(/TSA/)

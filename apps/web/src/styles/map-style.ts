@@ -3,7 +3,7 @@ import { badgeLayers, GROUP_BADGE_FILTER, hazardFilter, hazardIconImage, LANDMAR
 import type { StyleSpecification, FilterSpecification, ExpressionSpecification, CircleLayerSpecification } from 'maplibre-gl'
 import { layers, LIGHT } from '@protomaps/basemaps'
 import { COPERNICUS_GLO30_NOTICE } from '@open-vfr/shared/attributionSources'
-import { AIRSPACE_COLORS as AC, CONTROLLED_LAYER_CLASSES, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
+import { AIRSPACE_COLORS as AC, CONTROLLED_LAYER_CLASSES, RESTRICTED_INSET, ZONE_TYPES, controlledStyle } from '@open-vfr/shared/airspaceColors'
 import {
   AIRSPACE_LABEL_TEXT_FIELD as SHARED_AIRSPACE_LABEL_TEXT_FIELD, AIRSPACE_RESTRICTED_LABEL_TEXT_FIELD as SHARED_RESTRICTED_LABEL_TEXT_FIELD,
   DANGER_FILTER as SHARED_DANGER_FILTER, RESTRICTED_FILTER as SHARED_RESTRICTED_FILTER, RESTRICTED_ONLY_FILTER as SHARED_RESTRICTED_ONLY_FILTER,
@@ -1276,7 +1276,7 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         source: 'ofm',
         filter: RESTRICTED_FILTER,
         paint: {
-          'fill-color': ['case', RED_STYLE, AC.rFill, TRA_OR_TSA, AC.traFill, AC.transparent],
+          'fill-color': ['case', RED_STYLE, AC.rMapFill, TRA_OR_TSA, AC.traMapFill, AC.transparent],
           'fill-outline-color': AC.transparent,
           'fill-opacity': ['case', notStarted, 0.35, 1],
         },
@@ -1288,9 +1288,9 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
         filter: RESTRICTED_FILTER,
         paint: {
           'line-color': ['case', RED_STYLE, AC.rBorder, TRA_OR_TSA, AC.traBorder, AC.traBorder],
-          'line-width': 6,
-          'line-offset': 3,
-          'line-opacity': ['case', notStarted, 0.1, 0.24],
+          'line-width': RESTRICTED_INSET.width,
+          'line-offset': RESTRICTED_INSET.offset,
+          'line-opacity': ['case', notStarted, RESTRICTED_INSET.notStartedOpacity, RESTRICTED_INSET.opacity],
         },
       },
       {

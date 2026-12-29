@@ -112,7 +112,9 @@ On native the same switches are in the **Map display** sheet:
 ## Airspace
 
 - Coloured by class, with a shaded band along the inside of the boundary so
-  you can tell which side is the airspace.
+  you can tell which side is the airspace. The inside is only faintly tinted,
+  so the map stays readable where several areas lie on top of each other. Tap
+  the map to see which airspace a point is in.
 - Restricted, prohibited and danger areas are red; TRAs (temporary reserved
   areas) are orange. A TSA (temporary segregated area, for example the
   Danish military areas from FL125) is drawn and alerted exactly like a TRA,
