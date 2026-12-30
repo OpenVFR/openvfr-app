@@ -255,6 +255,66 @@ describe('renderChartPage', () => {
   })
 })
 
+describe('renderChartPieces', () => {
+  const crop: [number, number, number, number] = [0.1, 0.2, 0.9, 0.8]
+  const parts = [[0, 0, 0.5, 0.5], [0.5, 0, 1, 0.5], [0, 0.5, 0.5, 1], [0.5, 0.5, 1, 1]] as const
+  const doc = 'file:///cache/ovfr-charts/at-x.pdf'
+
+  it('draws every piece of the frame at the sharpness of the whole and hands each over', async () => {
+    const m = await load()
+    pdfNative.renderPage.mockClear()
+    const got = new Map<number, string>()
+    await m.renderChartPieces(doc, 1, 1000, crop, parts, (i, uri) => { got.set(i, uri) })
+    expect(new Set(got.values()).size).toBe(4)
+    const calls = pdfNative.renderPage.mock.calls
+    expect(calls.map(c => (c[4] as number[]).map(v => Math.round(v * 1000) / 1000))).toEqual([[0.1, 0.2, 0.5, 0.5], [0.5, 0.2, 0.9, 0.5], [0.1, 0.5, 0.5, 0.8], [0.5, 0.5, 0.9, 0.8]])
+    expect(calls.every(c => c[2] === 500)).toBe(true)
+  })
+
+  it('starts in the middle of the chart', async () => {
+    const m = await load()
+    const nine = [0, 1, 2].flatMap(j => [0, 1, 2].map(i => [i / 3, j / 3, (i + 1) / 3, (j + 1) / 3] as const))
+    const order: number[] = []
+    await m.renderChartPieces(doc, 1, 900, crop, nine, i => { order.push(i) })
+    expect(order[0]).toBe(4)
+    expect(order.slice(-4).sort()).toEqual([0, 2, 6, 8])
+  })
+
+  it('stops between pieces when the chart is taken off the map', async () => {
+    const m = await load()
+    pdfNative.renderPage.mockClear()
+    const abort = new AbortController()
+    const seen: number[] = []
+    pdfNative.renderPage.mockImplementationOnce(async (_u, _p, w, h, _c, out) => { abort.abort(); return { uri: out, width: w, height: h, pageWidthPt: 595, pageHeightPt: 842 } })
+    await expect(m.renderChartPieces(doc, 1, 1000, crop, parts, i => { seen.push(i) }, abort.signal)).rejects.toThrow('cancelled')
+    expect(pdfNative.renderPage).toHaveBeenCalledTimes(1)
+    expect(seen).toEqual([])
+  })
+
+  it('opening the viewer afterwards does not sweep the pieces on the map away', async () => {
+    const m = await load()
+    pdfNative.renderPage.mockImplementation(async (_u, _p, w, h, _c, out) => { disk.set(out, PDF); return { uri: out, width: w, height: h, pageWidthPt: 595, pageHeightPt: 842 } })
+    disk.set('file:///cache/ovfr-charts-render/old.png', PDF)
+    const uris: string[] = []
+    await m.renderChartPieces(doc, 1, 1000, crop, parts, (_i, u) => { uris.push(u) })
+    await m.renderChartPage(doc, 1, 600)
+    expect(uris.every(u => disk.has(u))).toBe(true)
+    expect(disk.has('file:///cache/ovfr-charts-render/old.png')).toBe(false)
+  })
+
+  it('a new set removes the files of the last one', async () => {
+    const m = await load()
+    pdfNative.renderPage.mockImplementation(async (_u, _p, w, h, _c, out) => { disk.set(out, PDF); return { uri: out, width: w, height: h, pageWidthPt: 595, pageHeightPt: 842 } })
+    const first: string[] = [], second: string[] = []
+    await m.renderChartPieces(doc, 1, 1000, crop, parts, (_i, u) => { first.push(u) })
+    expect(first.every(u => disk.has(u))).toBe(true)
+    await new Promise(r => setTimeout(r, 2))
+    await m.renderChartPieces(doc, 1, 1000, crop, parts, (_i, u) => { second.push(u) })
+    expect(first.some(u => disk.has(u))).toBe(false)
+    expect(second.every(u => disk.has(u))).toBe(true)
+  })
+})
+
 describe('chart UI state', () => {
   it('toggling the same chart removes it, a new one frames the map, opacity is clamped', async () => {
     const m = await load()

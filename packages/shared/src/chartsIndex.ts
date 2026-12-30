@@ -256,18 +256,43 @@ export interface OverlayPiece {
   part: [number, number, number, number]
 }
 
-/** The pictures to draw for an overlay: the pieces of `grid`, else the whole frame as one. `part` is within `overlayGeometry(g).crop`. */
-export function overlayPieces(g: ChartGeoref): OverlayPiece[] {
-  if (!g.grid || !g.crop) return [{ corners: overlayGeometry(g).corners, part: [0, 0, 1, 1] }]
+/** Pieces per side when at most `maxPerSide` are wanted: whole steps of the grid only (6 -> 3; 5 -> 1, one flat picture). */
+function piecesPerSide(g: ChartGeoref, maxPerSide: number): number {
+  if (!g.grid || !g.crop) return 1
   const n = g.grid.length - 1
+  for (let k = 1; k < n; k++) if (n % k === 0 && n / k <= maxPerSide) return n / k
+  return 1
+}
+
+/**
+ * The pictures to draw for an overlay: the pieces of `grid`, else the whole frame as one. `part` is within `overlayGeometry(g).crop`. `maxPerSide`: a device that
+ * needs about a second per piece draws fewer and larger ones (see `overlayAccuracy`).
+ */
+export function overlayPieces(g: ChartGeoref, maxPerSide = Infinity): OverlayPiece[] {
+  const n = piecesPerSide(g, maxPerSide)
+  if (n === 1 || !g.grid) return [{ corners: overlayGeometry(g).corners, part: [0, 0, 1, 1] }]
+  const step = (g.grid.length - 1) / n
+  const at = (i: number, j: number) => g.grid![j * step]![i * step]!
   const out: OverlayPiece[] = []
   for (let j = 0; j < n; j++) {
-    const top = g.grid[j]!, bottom = g.grid[j + 1]!
     for (let i = 0; i < n; i++) {
-      out.push({ corners: [top[i]!, top[i + 1]!, bottom[i + 1]!, bottom[i]!], part: [i / n, j / n, (i + 1) / n, (j + 1) / n] })
+      out.push({ corners: [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], part: [i / n, j / n, (i + 1) / n, (j + 1) / n] })
     }
   }
   return out
+}
+
+/**
+ * Position accuracy (metres) of an overlay drawn as `overlayPieces(g, maxPerSide)`. What a flat picture leaves off shrinks with the square of the pieces per side
+ * (`accuracy_m` is one picture, `grid_accuracy_m` the whole grid; the corners of a piece are exact, so its middle is off by up to twice the best flat fit's share).
+ */
+export function overlayAccuracy(g: ChartGeoref, maxPerSide = Infinity): number | undefined {
+  const n = piecesPerSide(g, maxPerSide)
+  const full = g.grid ? g.grid.length - 1 : 1
+  if (n === 1 || g.accuracy_m === undefined || g.grid_accuracy_m === undefined) return g.accuracy_m
+  if (n === full) return g.grid_accuracy_m
+  const bend = (g.accuracy_m - g.grid_accuracy_m) / (1 - 2 / full ** 2)
+  return Math.round(g.accuracy_m - bend + 2 * bend / n ** 2)
 }
 
 /**

@@ -565,7 +565,7 @@ entries and non-https URLs).
           "crop": [0.05, 0.12, 0.95, 0.77],     // map frame as page fractions (l, t, r, b)
           "crop_corners": [[lon, lat] x4],      // map frame: TL, TR, BR, BL
           "grid": [[[lon, lat], ...], ...],     // optional, small-scale charts: corners of n x n equal pieces of the map frame,
-                                                // rows from the top, (n + 1) x (n + 1) points; web draws the pieces (overlayPieces)
+                                                // rows from the top, (n + 1) x (n + 1) points; n is even; web draws them all, native at most 3 x 3 (overlayPieces)
           "grid_accuracy_m": 250,               // as accuracy_m, when drawn in those pieces
           "accuracy_m": 350, "printed_scale": 250000
         }
@@ -587,7 +587,8 @@ stored server-side: the endpoint streams them through (a few chunks in memory at
 
 **Native (Android; iOS written, not compiled):** the same `ChartsSection` in the aerodrome sheet, an in-app viewer
 (`ChartViewer`, 1x/2x/3x, pages) and the map overlay (`ChartOverlayLayer` + `ChartOverlayBar`: an `ImageSource` at
-`crop_corners`, a raster layer below the airspace, opacity slider). Differences from web, all deliberate:
+`crop_corners`, a raster layer below the airspace, opacity slider; with a `grid`, one `ImageSource` per piece, put on the map as
+soon as it is drawn, from the middle outward). Differences from web, all deliberate:
 - **Public index only.** Native reads `<cc>-charts.public.json` (released airfields) and never a preview file: there is no
   "include unreviewed" on native, and nothing in `apps/native` references a `*Preview` dataset (`charts.test.ts` checks the
   request). An unreleased airfield shows no Charts section.

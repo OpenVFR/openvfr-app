@@ -12,7 +12,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type * as maplibregl from 'maplibre-gl'
-import { overlayGeometry, overlayPieces } from '@open-vfr/shared/chartsIndex'
+import { overlayAccuracy, overlayGeometry, overlayPieces } from '@open-vfr/shared/chartsIndex'
 import { chartUi, loadChartDocument, renderChartPage, useChartUi, ChartDocumentError } from '../utils/charts'
 import { OVERLAY_BELOW_LAYERS } from '../styles/map-style'
 import css from './ChartOverlay.module.css'
@@ -103,7 +103,7 @@ export default function ChartOverlay({ map }: { map: maplibregl.Map | null }) {
   }, [map, overlayOpacity])
 
   if (!overlay) return null
-  const accuracy = overlay.chart.georef?.grid_accuracy_m ?? overlay.chart.georef?.accuracy_m
+  const accuracy = overlay.chart.georef && overlayAccuracy(overlay.chart.georef)
   return (
     <div className={css.bar} role="group" aria-label="Chart on map">
       <div className={css.text}>

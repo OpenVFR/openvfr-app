@@ -257,6 +257,16 @@ const renderOrder: string[] = []
 const RENDER_KEEP = 10
 let rendersSwept = false
 
+/** The folder for drawn pages, emptied before its first use in a session: renders of an earlier one are not reused, they would only pile up. */
+function sweptRendersDir(): Directory {
+  const dir = rendersDir()
+  if (!rendersSwept) {
+    rendersSwept = true
+    for (const e of dir.list()) { try { e.delete() } catch { /* ignore */ } }
+  }
+  return dir
+}
+
 /**
  * One page (or the crop [left, top, right, bottom] as page fractions) of a local PDF as a PNG file, `targetWidthPx` wide (shrunk to
  * stay within the pixel cap). Same request = same file. Needs the native module (`pdfRenderingAvailable`).
@@ -266,11 +276,7 @@ export function renderChartPage(
 ): Promise<RenderedImage> {
   const native = OpenVfrPdf
   if (!native) return Promise.reject(new ChartDocumentError('This build cannot show charts in the app.'))
-  const dir = rendersDir()
-  if (!rendersSwept) {                                       // renders of an earlier session are not reused: they would only pile up
-    rendersSwept = true
-    for (const e of dir.list()) { try { e.delete() } catch { /* ignore */ } }
-  }
+  const dir = sweptRendersDir()
   const stem = docUri.split('/').pop()?.replace(/\.pdf$/i, '') ?? 'chart'
   const key = `${stem}-p${page}-w${Math.round(targetWidthPx)}-c${crop.map(c => Math.round(c * 1000)).join('_')}`
   const hit = rendered.get(key)
@@ -302,6 +308,44 @@ export function renderChartPage(
     try { const f = new File(dir, `${old}.png`); if (f.exists) f.delete() } catch { /* ignore */ }
   }
   return p
+}
+
+/** The files of the last set of pieces drawn (one chart is on the map at a time): deleted when the next set is started, not counted in RENDER_KEEP. */
+let pieceFiles: File[] = []
+
+/**
+ * The map frame of a chart (`crop`, page fractions) as one PNG per piece (`parts`: fractions of the frame), at the sharpness a frame `targetWidthPx` wide
+ * would have. One after the other (PdfRenderer has one page open at a time), those nearest the middle of the frame first; `onPiece` gets each as soon as it is
+ * drawn. A call costs about a second on a slow tablet however small the piece, so ask for few. Rejects with an AbortError when `signal` stops it.
+ */
+export async function renderChartPieces(
+  docUri: string, page: number, targetWidthPx: number, crop: [number, number, number, number],
+  parts: ReadonlyArray<readonly [number, number, number, number]>, onPiece: (index: number, uri: string) => void, signal?: AbortSignal,
+): Promise<void> {
+  const native = OpenVfrPdf
+  if (!native) throw new ChartDocumentError('This build cannot show charts in the app.')
+  const stopped = () => { if (signal?.aborted) throw new DOMException('The chart request was cancelled.', 'AbortError') }
+  for (const f of pieceFiles) { try { if (f.exists) f.delete() } catch { /* ignore */ } }
+  const mine: File[] = []
+  pieceFiles = mine
+  const dir = sweptRendersDir()
+  const info = await native.pageInfo(docUri, page)
+  const { width, height } = renderSize(info.widthPt, info.heightPt, targetWidthPx, crop)
+  const set = `pieces-${Date.now()}`                         // new names each time: the map keeps an image by its address
+  const [l, t, r, b] = crop
+  const fromMiddle = (p: readonly number[]) => Math.hypot((p[0]! + p[2]!) / 2 - 0.5, (p[1]! + p[3]!) / 2 - 0.5)
+  const order = parts.map((_, i) => i).sort((a, b) => fromMiddle(parts[a]!) - fromMiddle(parts[b]!))
+  for (const i of order) {
+    const p = parts[i]!
+    stopped()
+    const out = new File(dir, `${set}-${i}.png`)
+    mine.push(out)
+    const part = [l + (r - l) * p[0], t + (b - t) * p[1], l + (r - l) * p[2], t + (b - t) * p[3]]
+    const w = Math.max(1, Math.round(width * (p[2] - p[0]))), h = Math.max(1, Math.round(height * (p[3] - p[1])))
+    const { uri } = await native.renderPage(docUri, page, w, h, part, out.uri)
+    stopped()
+    onPiece(i, uri)
+  }
 }
 
 // ── UI state shared by the aerodrome sheet, the viewer and the map overlay ──

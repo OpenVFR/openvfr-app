@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  parseChartsIndex, chartsForAerodrome, overlayGeometry, overlayPieces, chartDocumentProxyUrl, chartDocumentHosts, findChart,
+  parseChartsIndex, chartsForAerodrome, overlayAccuracy, overlayGeometry, overlayPieces, chartDocumentProxyUrl, chartDocumentHosts, findChart,
 } from './chartsIndex'
 
 const corners = [[12.4, 57.0], [13.3, 57.0], [13.3, 56.4], [12.4, 56.4]]
@@ -101,6 +101,24 @@ describe('helpers', () => {
     expect(p[0]).toEqual({ corners: [grid[0]![0], grid[0]![1], grid[1]![1], grid[1]![0]], part: [0, 0, 0.5, 0.5] })
     expect(p[3]!.part).toEqual([0.5, 0.5, 1, 1])
     expect(p[0]!.corners[2]).toEqual(p[3]!.corners[0])
+  })
+
+  it('draws fewer, larger pieces on a slow device, with the accuracy that has', () => {
+    const base = idx.aerodromes['XXTT']!.charts.find(c => c.id === 'a')!.georef!
+    const square = (n: number) => Array.from({ length: n + 1 }, (_, j) => Array.from({ length: n + 1 }, (_, i) => [12 + i / 10, 57 - j / 10] as [number, number]))
+    const g = { ...base, grid: square(6), accuracy_m: 1080, grid_accuracy_m: 254 }
+    expect(overlayPieces(g)).toHaveLength(36)
+    const p = overlayPieces(g, 3)
+    expect(p).toHaveLength(9)
+    expect(p[0]).toEqual({ corners: [g.grid[0]![0], g.grid[0]![2], g.grid[2]![2], g.grid[2]![0]], part: [0, 0, 1 / 3, 1 / 3] })
+    expect(overlayAccuracy(g)).toBe(254)
+    expect(overlayAccuracy(g, 3)).toBeGreaterThan(254)
+    expect(overlayAccuracy(g, 3)).toBeLessThan(500)
+    expect(overlayAccuracy(g, 1)).toBe(1080)
+    expect(overlayPieces({ ...g, grid: square(4) }, 3)).toHaveLength(4)
+    expect(overlayPieces({ ...g, grid: square(5) }, 3)).toHaveLength(1)
+    expect(overlayPieces(base, 3)).toHaveLength(1)
+    expect(overlayAccuracy(base, 3)).toBe(base.accuracy_m)
   })
 
   it('keeps a square grid and ignores a broken one', () => {
