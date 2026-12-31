@@ -5821,8 +5821,8 @@ packages:
     engines: {node: '>=16.20.0'}
     hasBin: true
 
-  ua-parser-js@0.7.41:
-    resolution: {integrity: sha512-O3oYyCMPYgNNHuO7Jjk3uacJWZF8loBgwrfd/5LE/HyZ3lUIOdniQ7DNXJcIgZbwioZxk0fLfI4EVnetdiX5jg==}
+  ua-parser-js@0.7.42:
+    resolution: {integrity: sha512-ul+kFKZWeI3tW5+h4OQdzAOtNh8U8da1AHgoh4BC7u0vPm8dA5RRm1+Wk6Rz0jLXme7E5xgYkJNtOQWj5+szrg==}
     hasBin: true
 
   unbox-primitive@1.1.0:
@@ -9802,7 +9802,7 @@ snapshots:
   expo-device@59.0.0(expo@59.0.1(@babel/core@7.29.16(supports-color@10.2.2))(react-native-worklets@0.14.1(@babel/core@7.29.16(supports-color@10.2.2))(@react-native/metro-config@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(supports-color@10.2.2))(react-native@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(@react-native/metro-config@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.3)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2))(react-native@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(@react-native/metro-config@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.3)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)(typescript@7.0.2)):
     dependencies:
       expo: 59.0.1(@babel/core@7.29.16(supports-color@10.2.2))(react-native-worklets@0.14.1(@babel/core@7.29.16(supports-color@10.2.2))(@react-native/metro-config@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(supports-color@10.2.2))(react-native@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(@react-native/metro-config@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.3)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2))(react-native@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(@react-native/metro-config@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.3)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)(typescript@7.0.2)
-      ua-parser-js: 0.7.41
+      ua-parser-js: 0.7.42
 
   expo-document-picker@59.0.0(expo@59.0.1(@babel/core@7.29.16(supports-color@10.2.2))(react-native-worklets@0.14.1(@babel/core@7.29.16(supports-color@10.2.2))(@react-native/metro-config@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(supports-color@10.2.2))(react-native@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(@react-native/metro-config@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.3)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2))(react-native@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(@react-native/metro-config@0.89.0(@babel/core@7.29.16(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.3)(react@19.3.0)(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)(typescript@7.0.2)):
     dependencies:
@@ -11951,7 +11951,7 @@ snapshots:
       '@typescript/typescript-win32-arm64': 7.0.2
       '@typescript/typescript-win32-x64': 7.0.2
 
-  ua-parser-js@0.7.41: {}
+  ua-parser-js@0.7.42: {}
 
   unbox-primitive@1.1.0:
     dependencies:
