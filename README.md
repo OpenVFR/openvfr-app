@@ -147,6 +147,7 @@ and links to the website's full credits page,
 * **[Austro Control](https://www.austrocontrol.at/)** — the AIP Austria (aerodrome information, frequencies, circuits, routes) and the obstacle data set (© Austro Control GmbH, CC BY 4.0).
 * **[Naviair](https://aim.naviair.dk/)** and **[DFS](https://aip.dfs.de/basicVFR/)** — aerodrome information, frequencies, circuits and routes of Denmark (VFR Flight Guide) and Germany (AIP VFR and its visual charts); © Naviair / Trafikstyrelsen and © DFS, the source is shown with each value.
 * **[Bundesnetzagentur – Marktstammdatenregister](https://www.marktstammdatenregister.de/)**, **[DFS obstacle data set](https://aip.dfs.de/datasets/)**, **Land Niederösterreich**, **Land Steiermark**, **Land Vorarlberg** — wind turbine and obstacle data of Germany and Austria (dl-de/by-2-0, CC BY 4.0).
+* **[National Geographic Institute Belgium (NGI/IGN)](https://www.geo.be/catalog/details/94bc04de-a424-11eb-a0b2-24418cae2e72?l=en)** — obstacle data of Belgium: wind turbines, masts, chimneys, buildings (CC BY 4.0).
 * **[OpenFlightMaps](https://www.openflightmaps.org/)** — airspace, aerodromes,
   navaids, waypoints and runways. Licensed ODbL.
 * **[Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/)**

@@ -888,7 +888,8 @@ export function getMapStyle(country: string = DEFAULT_REGION, mapCountries: read
           ' · <a href="https://www.noe.gv.at/">Land Niederösterreich</a> (CC BY 4.0)' +
           ' · <a href="https://www.data.gv.at/katalog/datasets/e0993e81-595f-446a-8660-6277d7d67fed">Land Steiermark</a> (CC BY 4.0)' +
           ' · <a href="https://www.data.gv.at/katalog/datasets/c101098d-c726-4cab-8f05-c4a09ccb2ccb">Land Vorarlberg</a> (CC BY 4.0)' +
-          ' · <a href="https://www.austrocontrol.at/en/pilots/pre-flight_preparation/aim_products/obstacle_data_set_icao">Austro Control</a>',
+          ' · <a href="https://www.austrocontrol.at/en/pilots/pre-flight_preparation/aim_products/obstacle_data_set_icao">Austro Control</a>' +
+          ' · <a href="https://www.geo.be/catalog/details/94bc04de-a424-11eb-a0b2-24418cae2e72?l=en">NGI/IGN Belgium</a> (CC BY 4.0)',
       },
 
       // Layer 8 — OSM visual landmarks (churches, masts, windmills, water towers, chimneys)
