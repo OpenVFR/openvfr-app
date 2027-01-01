@@ -21,7 +21,7 @@
  * and overlap near borders, so a NOTAM near a border is usually kept for
  * both neighbours -- the safe direction for flight-relevant data.
  */
-import { EUROPEAN_REGIONS, type Region } from './regions'
+import { EUROPEAN_REGIONS, REGION_PARTS, type Region } from './regions'
 import { REGION_ICAO_PREFIXES } from './notamRelevance'
 import { countryAt, nearestCountry } from './countryShapes'
 import { OFFSHORE_NEAREST_KM } from './countryScope'
@@ -141,7 +141,7 @@ export function regionsQueryString(regions: string[] | undefined): string {
  */
 export function parseRegionsParam(raw: string | undefined | null): string[] | null | { error: string } {
   if (raw === undefined || raw === null || raw.trim() === '') return null
-  const codes = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+  const codes = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean).map(c => REGION_PARTS[c] ?? c)   // an older app still asks for `lu`
   if (codes.length > EUROPEAN_REGIONS.length) return { error: 'Too many regions.' }
   for (const c of codes) if (!REGION_BY_CODE.has(c)) return { error: `Unknown region: ${c.slice(0, 8)}` }
   return [...new Set(codes)]

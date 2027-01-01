@@ -21,7 +21,7 @@ export const REGION_ICAO_PREFIXES: Record<string, string[]> = {
   se: ['ES'], no: ['EN'], fi: ['EF'], dk: ['EK'], is: ['BI'],
   ee: ['EE'], lv: ['EV'], lt: ['EY'],
   gb: ['EG'], ie: ['EI'],
-  fr: ['LF'], be: ['EB'], nl: ['EH'], lu: ['EL'], de: ['ED', 'ET'], at: ['LO'], ch: ['LS'],
+  fr: ['LF'], be: ['EB', 'EL'], nl: ['EH'], de: ['ED', 'ET'], at: ['LO'], ch: ['LS'],
   pl: ['EP'], cz: ['LK'], sk: ['LZ'], hu: ['LH'],
   es: ['LE', 'GC'], pt: ['LP'], it: ['LI'], gr: ['LG'], cy: ['LC'], mt: ['LM'],
   ro: ['LR'], bg: ['LB'], hr: ['LD'], si: ['LJ'], rs: ['LY'], ba: ['LQ'], me: ['LY'], mk: ['LW'], al: ['LA'],

@@ -44,6 +44,14 @@ export function isSupportedRegion(code: string): boolean {
   return SUPPORTED_REGION_CODES.includes(code)
 }
 
+/**
+ * Countries that are part of another region here: one AIP, one FIR and one openflightmaps package cover Belgium and
+ * Luxembourg, so Luxembourg is served, downloaded and warned about as part of `be`. Its outline is merged into Belgium's
+ * (countryShapes.data.ts, apps/api/src/country-outlines.json) and its ICAO prefix counts for it. The data
+ * files of `be` must cover both.
+ */
+export const REGION_PARTS: Readonly<Record<string, string>> = { lu: 'be' }
+
 /** All supported European regions, grouped loosely north → south. */
 export const EUROPEAN_REGIONS: Region[] = [
   // ── Nordic ────────────────────────────────────────────────────────────────
@@ -61,9 +69,9 @@ export const EUROPEAN_REGIONS: Region[] = [
   { code: 'ie', name: 'Ireland',         bbox: [ 51.4, -10.5, 55.4, -5.9] },
   // ── Western Europe ────────────────────────────────────────────────────────
   { code: 'fr', name: 'France',          bbox: [ 41.3,  -5.1, 51.1,  9.6] },
-  { code: 'be', name: 'Belgium',         bbox: [ 49.5,   2.5, 51.5,  6.4] },
+  // Luxembourg included (REGION_PARTS)
+  { code: 'be', name: 'Belgium & Luxembourg', bbox: [ 49.4, 2.5, 51.5,  6.6] },
   { code: 'nl', name: 'Netherlands',     bbox: [ 50.7,   3.4, 53.6,  7.2] },
-  { code: 'lu', name: 'Luxembourg',      bbox: [ 49.4,   5.7, 50.2,  6.5] },
   // ── Central Europe ────────────────────────────────────────────────────────
   { code: 'de', name: 'Germany',         bbox: [ 47.3,   5.9, 55.1, 15.0] },
   { code: 'at', name: 'Austria',         bbox: [ 46.4,   9.5, 49.0, 17.2] },

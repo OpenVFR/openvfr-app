@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { EUROPEAN_REGIONS } from '@open-vfr/shared/regions'
+import { EUROPEAN_REGIONS, REGION_PARTS } from '@open-vfr/shared/regions'
 
 const SIMPLIFY_DEG = 0.005
 // Europe incl. Canaries/Azores/Madeira, without e.g. French Guiana, Svalbard.
@@ -70,7 +70,7 @@ const fc = JSON.parse(readFileSync(src, 'utf8')) as {
 }
 
 const out: Record<string, number[][][][]> = {}
-for (const { code } of EUROPEAN_REGIONS) {
+for (const code of [...EUROPEAN_REGIONS.map(r => r.code), ...Object.keys(REGION_PARTS)]) {
   const iso = code.toUpperCase()
   const f = fc.features.find(x => x.properties['ISO_A2_EH'] === iso || x.properties['ISO_A2'] === iso)
   if (!f) { console.error(`no outline for ${code}`); process.exit(1) }
@@ -84,7 +84,8 @@ for (const { code } of EUROPEAN_REGIONS) {
     const s = simplify(outer, SIMPLIFY_DEG)
     if (s.length >= MIN_RING_POINTS) kept.push([s]) // outer ring only: holes don't matter for "near"
   }
-  out[code] = kept
+  const into = REGION_PARTS[code] ?? code // Luxembourg's outline is part of Belgium's
+  out[into] = [...(out[into] ?? []), ...kept]
   console.error(`${code}: ${kept.length} polygons, ${kept.reduce((n, p) => n + p[0]!.length, 0)} points`)
 }
 
