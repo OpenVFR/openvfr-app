@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { notamRawText, notamFullText, notamShortText, icaoDateTime, notamText } from './notamIcaoFormat'
 import type { NotamIcaoFields } from './fetchNotam'
 
@@ -42,6 +42,9 @@ describe('notamRawText', () => {
 })
 
 describe('notamFullText / notamShortText', () => {
+  // the year is left out within the current one
+  beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-09-10T00:00:00Z') }) })
+  afterEach(() => { vi.useRealTimers() })
   it('full has validity + text', () => {
     const f = notamFullText({ ...n, icao: { ...icao, schedule: 'H24' } })
     expect(f.split('\n')[0]).toBe('Valid 07 Sep 00:00Z – 27 Sep 23:59Z')
