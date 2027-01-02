@@ -116,17 +116,23 @@ export default defineConfig({
         // use instead of precached for everyone: charts need the network anyway.
         globIgnores: ['**/*.pmtiles', '**/*.mbtiles', '**/assets/pdf-*.js', '**/assets/pdf.worker*'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        // The start page always comes from the network when there is one (runtime rule below), never first from the precache: a browser
+        // that installs the worker while a release is still spreading over the edge can precache the NEW files with the OLD start
+        // page, which names scripts that are gone. Served from the precache, that was a blank page at every visit (release 0.32.0).
+        // Both defaults put the precache first: '/' as index.html, and the navigation fallback.
+        directoryIndex: null,
+        navigateFallback: null,
         runtimeCaching: [
           {
-            // Navigation requests (HTML page loads) use NetworkFirst so the
-            // browser always receives fresh response headers (e.g. CSP) when
-            // online. Falls back to the precache when offline so the app still
-            // works without a connection.
+            // Navigation requests (HTML page loads): the network, so the browser gets the current page and response headers (e.g.
+            // CSP); offline or after 3 s the precached page, which fits this worker's own files.
             urlPattern: ({ request }: { request: Request }) => request.mode === 'navigate',
-            handler: 'NetworkFirst' as const,
-            options: {
-              cacheName: 'navigations',
-              networkTimeoutSeconds: 3,
+            // Self-contained: written into sw.js as text. The oldest precached page is the one of the active worker.
+            handler: async ({ request }: { request: Request }): Promise<Response> => {
+              const page = fetch(request).catch(() => undefined)
+              const first = await Promise.race([page, new Promise<undefined>((done) => { setTimeout(done, 3000) })])
+              if (first) return first
+              return (await caches.match('/index.html', { ignoreSearch: true })) ?? (await page) ?? Response.error()
             },
           },
           {

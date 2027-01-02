@@ -9,7 +9,6 @@ import { IconX } from '@tabler/icons-react'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
 import { matchingAlias, nameForQuery } from '@open-vfr/shared/airfieldAliases'
 import { countriesWithTowns, searchTowns, townLoader, townsFile, type Town } from '@open-vfr/shared/townSearch'
-import { fetchWithRetry } from '@open-vfr/shared/fetchWithRetry'
 
 export type FindResult = {
   kind: 'AD' | 'VOR' | 'NDB' | 'MRP' | 'RP' | 'LL' | 'PL' | 'TN'
@@ -159,7 +158,8 @@ function bearingDistanceResult(q: string, index: FindResult[], places: Props['pl
 
 // Cities, towns and villages: one small file per country, loaded with the first search.
 const loadTownFiles = townLoader(async (cc) => {
-  const res = await fetchWithRetry(await countryFileUrlReady(townsFile(cc)))
+  // Plain fetch, no cookies: the tile host is another origin and refuses requests with credentials (fetchWithRetry sends them).
+  const res = await fetch(await countryFileUrlReady(townsFile(cc)))
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${townsFile(cc)}`)
   return await res.json() as unknown
 })
