@@ -42,6 +42,7 @@ import { ClearableTextInput } from '../components/ClearableTextInput'
 import { getServedCountries } from '@open-vfr/shared/countryData'
 import { loadCountryGeoJson } from '../utils/geoJsonCache'
 import { deviceLocaleTag, suggestedCountry } from '@open-vfr/shared/countryList'
+import { nameForQuery } from '@open-vfr/shared/airfieldAliases'
 import { aerodromeEntriesOfFile, HOME_AIRFIELD_HELP, HOME_AIRFIELD_NONE, HOME_AIRFIELD_SEARCH_PLACEHOLDER, HOME_AIRFIELD_TITLE, searchAerodromes } from '@open-vfr/shared/homeAirfield'
 import { SEARCH_INDEX_FILE, loadSearchIndex, searchIndexPublished, type SearchEntry } from '@open-vfr/shared/searchIndex'
 import { HOME_COUNTRY_AUTO_NOTE, HOME_COUNTRY_HELP_NATIVE, HOME_COUNTRY_TITLE } from '@open-vfr/shared/homeCountryText'
@@ -1129,8 +1130,8 @@ function HomeAirfieldSection() {
               {/* handled taps: a tap on a result works while the keyboard is open (else the first tap only closes it) */}
               <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 320 }}>
                 {results.map(e => (
-                  <TouchableOpacity key={`${e.cc}-${e.id}`} style={styles.dropdownItem} onPress={() => choose(e)} accessibilityRole="button" accessibilityLabel={`${e.id}, ${e.name}`}>
-                    <Text style={styles.dropdownItemText}>{e.id}  {e.name}  ·  {e.cc.toUpperCase()}</Text>
+                  <TouchableOpacity key={`${e.cc}-${e.id}`} style={styles.dropdownItem} onPress={() => choose(e)} accessibilityRole="button" accessibilityLabel={`${e.id}, ${nameForQuery(e.id, e.name, query)}`}>
+                    <Text style={styles.dropdownItemText}>{e.id}  {nameForQuery(e.id, e.name, query)}  ·  {e.cc.toUpperCase()}</Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>

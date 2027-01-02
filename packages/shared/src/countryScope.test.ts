@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { countriesInScope, countriesForPoint, countriesNearView, routeOfflineGaps, retainRecentCountries, capMapCountries, approxViewBounds, trackCountries, groundSourcesWanted } from './countryScope'
+import { countriesInScope, countriesForPoint, countriesNearView, routeOfflineGaps, retainRecentCountries, capMapCountries, airspaceCountriesInView, approxViewBounds, trackCountries, groundSourcesWanted } from './countryScope'
 
 const served = ['se', 'dk', 'de', 'at']
 
@@ -124,4 +124,14 @@ test('groundSourcesWanted: off in an overview, on from zoom 6.2, off again below
   expect(groundSourcesWanted(5.9, true)).toBe(true)
   expect(groundSourcesWanted(5.6, true)).toBe(false)
   expect(groundSourcesWanted(12, false)).toBe(true)
+})
+
+test('airspaceCountriesInView: every country on a zoomed out map, while the heavy files stay behind the zoom limit', () => {
+  const all = ['at', 'be', 'de', 'dk', 'se']
+  const view = approxViewBounds({ lat: 51.5, lng: 11 }, 4.5, 411, 914)
+  expect(airspaceCountriesInView(all, view, 4.5)).toEqual(all)
+  expect(countriesInScope({ served: all, view, zoom: 4.5, home: 'se' })).toEqual(['se'])
+  expect(airspaceCountriesInView(all, view, 3.9)).toEqual([])
+  expect(airspaceCountriesInView(all, null, 8)).toEqual([])
+  expect(airspaceCountriesInView(all, approxViewBounds({ lat: 59, lng: 15 }, 9, 411, 914), 9)).toEqual(['se'])
 })

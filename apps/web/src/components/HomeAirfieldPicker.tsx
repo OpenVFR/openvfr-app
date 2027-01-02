@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { IconChevronDown } from '@tabler/icons-react'
 import { countryFileUrlReady, getServedCountries, loadCountryGeojson } from '@open-vfr/shared/countryData'
 import { SEARCH_INDEX_FILE, loadSearchIndex, searchIndexPublished, type SearchEntry } from '@open-vfr/shared/searchIndex'
+import { nameForQuery } from '@open-vfr/shared/airfieldAliases'
 import { aerodromeEntriesOfFile, HOME_AIRFIELD_NONE, HOME_AIRFIELD_SEARCH_PLACEHOLDER, HOME_AIRFIELD_TITLE, searchAerodromes } from '@open-vfr/shared/homeAirfield'
 import css from './HomeAirfieldPicker.module.css'
 
@@ -83,7 +84,7 @@ export default function HomeAirfieldPicker({ icao, onChoose, onClear, disabled }
           {!loading && !index && <span className={css.note}>The airfield list is not available now.</span>}
           {results.map(e => (
             <button key={`${e.cc}-${e.id}`} type="button" className={css.result} onClick={() => { setOpen(false); onChoose(e) }}>
-              <strong>{e.id}</strong> {e.name} <span className={css.cc}>{e.cc.toUpperCase()}</span>
+              <strong>{e.id}</strong> {nameForQuery(e.id, e.name, query)} <span className={css.cc}>{e.cc.toUpperCase()}</span>
             </button>
           ))}
           {!!query && index && results.length === 0 && <span className={css.note}>No aerodrome matches.</span>}

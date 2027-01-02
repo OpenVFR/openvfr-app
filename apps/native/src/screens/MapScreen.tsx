@@ -56,12 +56,13 @@ import { isIfrOnly } from '@open-vfr/shared/notamRelevance'
 import { notamRegionsFor } from '@open-vfr/shared/notamRegionScope'
 import { trafficCells, holdCells } from '@open-vfr/shared/trafficCells'
 import { useCountries, useHomeCountry, useServedCountries } from '../hooks/useCountries'
-import { setActiveCountries, setSafetyCountries, getServedCountries } from '@open-vfr/shared/countryData'
+import { getActiveCountries, setActiveCountries, setSafetyCountries, getServedCountries } from '@open-vfr/shared/countryData'
 import { useAviationAutoSave } from '../hooks/useAviationAutoSave'
 import { useRouteTerrainSave } from '../hooks/useRouteTerrainSave'
 import { airacNoticeText } from '@open-vfr/shared/deviceAviationData'
 import { OfflineStatusBanner } from '../components/OfflineStatusBanner'
-import { scopeSets, countriesNearView, retainRecentCountries, capMapCountries, approxViewBounds } from '@open-vfr/shared/countryScope'
+import { airspaceCountriesInView, scopeSets, countriesNearView, retainRecentCountries, capMapCountries, approxViewBounds } from '@open-vfr/shared/countryScope'
+import { countryAt } from '@open-vfr/shared/countryShapes'
 import { setFlightActive } from '../utils/flightActive'
 import { CRASH_CHECK_ROUTE, isCrashCheckRouteLink } from '../utils/crashCheck'
 import { nextPlaceName } from '../utils/places'
@@ -91,6 +92,14 @@ const INSTRUMENT_BOTTOM_CLEARANCE = ALERT_HISTORY_PILL_H + 8
 
 /** How long a tapped point waits for the airspace lookup before it opens without it. */
 const AIRSPACE_LOOKUP_TIMEOUT_MS = 1500
+
+/** The airspace at a tapped point: from the active countries and the one tapped, which on a zoomed out map may not be active. */
+async function airspaceAtTap(lng: number, lat: number) {
+  const active = getActiveCountries()
+  const here = countryAt(lat, lng)
+  const countries = here && !active.includes(here) && getServedCountries().includes(here) ? [...active, here].sort() : active
+  return queryAirspaceAtPoint(lng, lat, await tileDataSourceReady('airspace', countries))
+}
 
 const LANDMARK_LABELS: Record<string, string> = {
   church: 'Church',
@@ -923,6 +932,10 @@ function MapScreenForCountry() {
   // (release build: ~100-200 MB per visited country, device test 2026-12-05).
   const [mountedCountries, setMountedCountries] = React.useState<string[]>(() => [homeCountry()])
   const mountedSeenRef = React.useRef<Record<string, number>>({})
+  // Countries whose airspace tiles are drawn: besides the mounted ones every country in view, also zoomed out. Not capped by device
+  // memory: these tiles are small and only what the screen shows is loaded.
+  const [airspaceCountries, setAirspaceCountries] = React.useState<string[]>([])
+  const airspaceSeenRef = React.useRef<Record<string, number>>({})
   const applyScope = React.useCallback(() => {
     const served = getServedCountries()
     const view = viewportRef.current?.bounds ?? null
@@ -939,6 +952,9 @@ function MapScreenForCountry() {
     // safety countries always in, the others nearest to the view first.
     const mounted = capMapCountries(r.countries, safety, view, isLowMemoryDevice() ? 2 : 6)
     setMountedCountries(prev => (prev.join(',') === mounted.join(',') ? prev : mounted))
+    const a = retainRecentCountries(airspaceSeenRef.current, airspaceCountriesInView(served, view, zoom), Date.now())
+    airspaceSeenRef.current = a.lastSeen
+    setAirspaceCountries(prev => (prev.join(',') === a.countries.join(',') ? prev : a.countries))
   }, [scopePosLat, scopePosLng])
   // drops countries left a while ago even when the camera does not move
   React.useEffect(() => {
@@ -1316,7 +1332,7 @@ function MapScreenForCountry() {
     let airspaces: AirspaceFeatureProps[] = []
     try {
       // Not waited on for long: the first lookup loads the whole airspace file, and a tap must not seem dead on a slow link.
-      airspaces = await withTimeout(queryAirspaceAtPoint(lng, lat, await tileDataSourceReady('airspace')), AIRSPACE_LOOKUP_TIMEOUT_MS, [])
+      airspaces = await withTimeout(airspaceAtTap(lng, lat), AIRSPACE_LOOKUP_TIMEOUT_MS, [])
     } catch { /* the feature sheet alone is still right */ }
     if (seq !== tapSeqRef.current) return
     if (airspaces.length === 0 && notamHits.length === 0) { setFeatureInfo(info); return }
@@ -1526,7 +1542,7 @@ function MapScreenForCountry() {
     // Always query the full dataset directly.
     // Through the shared tile data (geoJsonCache): the same parsed copy the alerts use, and the stored file when offline
     // (a plain fetch here found nothing in flight without mobile data).
-    const airspaces = await queryAirspaceAtPoint(tapLng, tapLat, await tileDataSourceReady('airspace'))
+    const airspaces = await airspaceAtTap(tapLng, tapLat)
     if (seq !== tapSeqRef.current) return
     // NOTAMs naming a tapped charted area by designator (their circle is
     // hidden, see notamAirspaceMatches) -- attached as sibling cards, same as
@@ -2432,6 +2448,7 @@ function MapScreenForCountry() {
           onMapReady={handleMapReady}
           mapCountries={servedCountries}
           mountedCountries={mountedCountries}
+          airspaceCountries={airspaceCountries}
           storedMapOnly={storedMapOnly}
           onViewportChange={handleViewportChange}
           bleedTop={insets.top}
@@ -2699,7 +2716,7 @@ function MapScreenForCountry() {
           center={activePosition ? { lat: activePosition.lat, lng: activePosition.lng, altFt: activePosition.altFt } : mapCentreForFindDest}
           homeIcao={settings.homeAirfield || null}
           aircraftProfile={aircraftProfile}
-          onFlyTo={(lat, lng) => setFindDestFlyTarget({ lat, lng, nonce: Date.now() })}
+          onFlyTo={(lat, lng, zoom) => setFindDestFlyTarget({ lat, lng, zoom, nonce: Date.now() })}
           // In flight each row is Direct To (rejoining the route when the
           // point lies near a leg ahead); on the ground + starts or extends
           // the route.

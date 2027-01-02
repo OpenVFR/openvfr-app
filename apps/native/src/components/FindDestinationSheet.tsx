@@ -5,6 +5,8 @@
  * sorting logic lives in @open-vfr/shared/findDestination — shared 1:1
  * with the web panel.
  *
+ * Typing also finds saved places (listed above the aerodromes) and towns (below them).
+ *
  * Filters: free-text search (ICAO / name), fuel type, surface, minimum
  * runway length. Row tap → pan map to aerodrome (onFlyTo); in flight
  * (directTo) the row tap is Direct To. "+" button → append aerodrome as a
@@ -32,6 +34,9 @@ import {
   type AerodromeEntry, type AerodromeResult, type FuelFilter, type SurfaceFilter,
 } from '@open-vfr/shared/findDestination'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
+import { nameForQuery } from '@open-vfr/shared/airfieldAliases'
+import { searchTowns, type Town } from '@open-vfr/shared/townSearch'
+import { loadTowns } from '../utils/towns'
 
 interface Centre {
   lat: number
@@ -45,8 +50,8 @@ interface Props {
   center:           Centre
   homeIcao:         string | null
   aircraftProfile?: AircraftProfileDocType
-  /** Pan the map to this location */
-  onFlyTo:          (lat: number, lng: number) => void
+  /** Pan the map to this location (at this zoom, else the map's usual one) */
+  onFlyTo:          (lat: number, lng: number, zoom?: number) => void
   /** Append as a route waypoint (or, with directTo, fly direct to it) */
   onAddToRoute:     (wp: RouteWaypoint, isAerodrome?: boolean) => void
   /** In flight: each row's action is Direct To instead of Add to route. */
@@ -64,6 +69,8 @@ interface Props {
 }
 
 const NO_RESULTS: AerodromeResult[] = []
+/** A town opens with its surroundings, not at street level. */
+const TOWN_ZOOM = 11
 
 const FUEL_OPTS: { v: FuelFilter; label: string }[] = [
   { v: 'any', label: 'Any' }, { v: 'avgas', label: 'AVGAS' }, { v: 'jet', label: 'JET A1' },
@@ -171,6 +178,17 @@ export function FindDestinationSheet({ center, homeIcao, aircraftProfile, onFlyT
     return places.filter(p => foldForSearch(p.name).includes(q) || foldForSearch(p.folder ?? '').includes(q)).slice(0, 5)
   }, [places, search])
 
+  // Towns: loaded with the first search, not with the sheet.
+  const [towns, setTowns] = React.useState<Town[]>([])
+  const searching = open && search.trim().length > 0
+  React.useEffect(() => {
+    if (!searching) return
+    let alive = true
+    loadTowns().then(t => { if (alive) setTowns(t) }).catch(() => {})
+    return () => { alive = false }
+  }, [searching])
+  const townMatches = React.useMemo(() => (open ? searchTowns(search, towns) : []), [open, search, towns])
+
   const renderRow = ({ item: a }: { item: AerodromeResult }) => (
     <>
     <View style={[styles.row, a.icao === homeIcao && styles.rowHome, a.withinGlide && styles.rowGlide]}>
@@ -181,7 +199,7 @@ export function FindDestinationSheet({ center, homeIcao, aircraftProfile, onFlyT
       >
         <View style={styles.rowTop}>
           <Text style={styles.rowIcao}>{a.icao}</Text>
-          <Text style={styles.rowName} numberOfLines={1}>{a.name}</Text>
+          <Text style={styles.rowName} numberOfLines={1}>{nameForQuery(a.icao, a.name, search)}</Text>
         </View>
         <View style={styles.rowBottom}>
           <View style={styles.rowTags}>
@@ -246,7 +264,7 @@ export function FindDestinationSheet({ center, homeIcao, aircraftProfile, onFlyT
             value={search}
             onChangeText={setSearch}
             testID="find-destination-search"
-            placeholder="Search ICAO, name or saved place…"
+            placeholder="Search ICAO, name, town or saved place…"
             placeholderTextColor={theme.textFaint}
             autoCapitalize="characters"
           />
@@ -369,11 +387,43 @@ export function FindDestinationSheet({ center, homeIcao, aircraftProfile, onFlyT
               ))}
             </>
           )}
-          ListEmptyComponent={
+          ListFooterComponent={townMatches.length === 0 ? undefined : (
+            <>
+              {townMatches.map(({ town: t, label }) => {
+                const key = `town:${t.name}:${t.lat}:${t.lng}`
+                const wp = { lat: t.lat, lng: t.lng, name: t.name }
+                return (
+                  <React.Fragment key={key}>
+                  <View style={styles.row}>
+                    <TouchableOpacity style={styles.rowMain} onPress={() => { if (directTo) onAddToRoute(wp); else { onFlyTo(t.lat, t.lng, TOWN_ZOOM); setOpen(false) } }}>
+                      <View style={styles.rowTop}>
+                        <AppIcon name="pin" size={13} color={theme.textMuted} />
+                        <Text style={styles.rowName} numberOfLines={1}>{t.name}</Text>
+                      </View>
+                      <Text style={styles.rowNav}>{label}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.addBtn}
+                      onPress={() => onAddToRoute(wp)}
+                      disabled={isEnd(t.lat, t.lng)}
+                      accessibilityLabel={isEnd(t.lat, t.lng) ? `${t.name} is the last point of the route` : `${addVerb} ${t.name}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <AppIcon name={isEnd(t.lat, t.lng) ? 'check' : addIcon} size={18} color={isEnd(t.lat, t.lng) ? theme.textMuted : theme.textPrimary} />
+                    </TouchableOpacity>
+                    {insertBtn(key, t.name)}
+                  </View>
+                  {renderInsert(key, wp)}
+                  </React.Fragment>
+                )
+              })}
+            </>
+          )}
+          ListEmptyComponent={townMatches.length > 0 ? undefined : (
             <Text style={styles.empty}>
               {aerodromes.length === 0 ? 'Loading…' : 'No aerodromes match your filters'}
             </Text>
-          }
+          )}
         />
       </NativeSheet>
     </>

@@ -22,6 +22,7 @@
  *   se-lakes.geojson (optional — large lakes for the glide-to-land check)
  */
 
+import { townsFile } from '@open-vfr/shared/townSearch'
 import { AppState, Platform } from 'react-native'
 import { File, Directory, Paths, FileMode } from 'expo-file-system'
 import { demCountryOf } from '@open-vfr/shared/terrainDem'
@@ -149,6 +150,9 @@ function buildAssets(c: () => string): OfflineAsset[] {
     get fileName() { return countryDisplayTilesFile(c(), 'landmarks') } },
   { key: 'summitsTiles', label: 'Summits & passes (map tiles)', required: false, bundledWith: 'landmarks',
     get fileName() { return countryDisplayTilesFile(c(), 'summits') } },
+  // Cities, towns and villages for the search (a few KB to 300 KB).
+  { key: 'towns', label: 'Towns (search)', required: false, bundledWith: 'landmarks',
+    get fileName() { return townsFile(c()) } },
   { key: 'aerowaysTiles', label: 'Taxiways (map tiles)', required: false, bundledWith: 'aeroways',
     get fileName() { return countryDisplayTilesFile(c(), 'aeroways') } },
   // Circuits, noise-sensitive areas, holdings and club-map features: drawn by the aerodrome details layer. Always downloaded

@@ -12,6 +12,7 @@ import type { AircraftProfileDocType, FuelCode } from './types'
 import { sellsAnyFuel } from './fuelTypes'
 import { distanceNm, bearingDeg, type RouteWaypoint } from './routeCalc'
 import { foldForSearch } from './searchFold'
+import { matchingAlias } from './airfieldAliases'
 import { runwayInfoFromProps, runwayUsableM, type RunwayInfo } from './runwayDistances'
 
 export interface AerodromeEntry {
@@ -186,7 +187,7 @@ export function filterAndSortAerodromes(
 
   return aerodromes
     .filter(a => {
-      if (q && !a.icao.includes(q) && !foldForSearch(a.name).includes(q)) return false
+      if (q && !a.icao.includes(q) && !foldForSearch(a.name).includes(q) && !matchingAlias(a.icao, q)) return false
       if (minRunwayM > 0 && !runwayMeetsMin(a, minRunwayM)) return false
       if (fuelFilter === 'avgas' && !hasAvgas(a.fuel)) return false
       if (fuelFilter === 'jet'   && !hasJet(a.fuel))   return false

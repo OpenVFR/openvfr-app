@@ -4,6 +4,7 @@
  * flies); the country can still be changed on its own afterwards.
  */
 import { foldForSearch } from './searchFold'
+import { matchingAlias } from './airfieldAliases'
 import type { SearchEntry } from './searchIndex'
 
 export const HOME_AIRFIELD_TITLE = 'Home airfield'
@@ -28,6 +29,7 @@ export function searchAerodromes(entries: readonly SearchEntry[], query: string,
     const name = foldForSearch(e.name)
     if (name.startsWith(q)) byNameStart.push(e)
     else if (name.includes(q)) byNameHas.push(e)
+    else if (matchingAlias(e.id, q)) byNameStart.push(e)
   }
   return [...byCode, ...byNameStart, ...byNameHas].slice(0, limit)
 }

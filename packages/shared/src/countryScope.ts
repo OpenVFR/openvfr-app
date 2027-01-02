@@ -109,6 +109,18 @@ export function countriesNearView(
   return [...new Set(served.map((c) => c.toLowerCase()))].filter((c) => intersectsView(c, view, margin)).sort()
 }
 
+/** The airspace display tiles start here: below it there is nothing to draw. */
+export const AIRSPACE_VIEW_MIN_ZOOM = 4
+
+/**
+ * Served countries whose airspace the map draws for this view, sorted: every one in it, also zoomed out (below MIN_VIEW_ZOOM). Only for
+ * the airspace display tiles, which are a few tens of KB per screen; a country's other files are megabytes and keep MIN_VIEW_ZOOM.
+ */
+export function airspaceCountriesInView(served: readonly string[], view: LonLatBounds | null | undefined, zoom: number | undefined): string[] {
+  if (!view || (zoom ?? 0) < AIRSPACE_VIEW_MIN_ZOOM) return []
+  return [...new Set(served.map((c) => c.toLowerCase()))].filter((c) => intersectsView(c, view, VIEW_MARGIN_DEG)).sort()
+}
+
 /** Served countries in scope, sorted. */
 export function countriesInScope(input: ScopeInput): string[] {
   const served = [...new Set(input.served.map((c) => c.toLowerCase()))]

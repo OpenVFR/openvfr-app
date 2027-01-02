@@ -16,6 +16,7 @@
  *   - "+" button → append aerodrome as a route waypoint (onAddToRoute)
  */
 
+import { nameForQuery } from '@open-vfr/shared/airfieldAliases'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import type { AircraftProfileDocType } from '../db/index'
 import type { RouteWaypoint } from '../utils/routeCalc'
@@ -173,7 +174,7 @@ export default function FindDestPanel({
                 title="Fly map to this aerodrome"
               >
                 <span className={css.rowIcao}>{a.icao}</span>
-                <span className={css.rowName}>{a.name}</span>
+                <span className={css.rowName}>{nameForQuery(a.icao, a.name, search)}</span>
                 <span className={css.rowTags}>
                   {a.icao === homeIcao && <span className={css.tagHome}>HOME</span>}
                   {a.withinGlide       && <span className={css.tagGlide}>GLIDE</span>}

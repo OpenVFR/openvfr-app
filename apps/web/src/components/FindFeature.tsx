@@ -1,15 +1,18 @@
 import { Fragment, useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import css from './FindFeature.module.css'
-import { loadCountryGeojson, getServedCountries, countryFileUrlReady } from '@open-vfr/shared/countryData'
+import { loadCountryGeojson, getServedCountries, countryDataReady, countryFileUrlReady } from '@open-vfr/shared/countryData'
 import { SEARCH_INDEX_FILE, entriesOfCountries, loadSearchIndex, searchIndexPublished } from '@open-vfr/shared/searchIndex'
 import { parseBearingDistance, pointFromBearingDistance, describeBearingDistance } from '@open-vfr/shared/bearingDistance'
 import { parseCoordinate, formatCoordinate } from '@open-vfr/shared/coordinateParse'
 import { IconX } from '@tabler/icons-react'
 import { foldForSearch } from '@open-vfr/shared/searchFold'
+import { matchingAlias, nameForQuery } from '@open-vfr/shared/airfieldAliases'
+import { countriesWithTowns, searchTowns, townLoader, townsFile, type Town } from '@open-vfr/shared/townSearch'
+import { fetchWithRetry } from '@open-vfr/shared/fetchWithRetry'
 
 export type FindResult = {
-  kind: 'AD' | 'VOR' | 'NDB' | 'MRP' | 'RP' | 'LL' | 'PL'
+  kind: 'AD' | 'VOR' | 'NDB' | 'MRP' | 'RP' | 'LL' | 'PL' | 'TN'
   id: string
   name: string
   sub: string
@@ -40,7 +43,7 @@ interface Props {
  *  points by their ident, places by name, coordinates as a free point. */
 function routePoint(r: FindResult): { lng: number; lat: number; name?: string } {
   if (r.kind === 'LL') return { lng: r.lng, lat: r.lat }
-  return { lng: r.lng, lat: r.lat, name: r.kind === 'PL' ? r.name : (r.id || r.name) }
+  return { lng: r.lng, lat: r.lat, name: r.kind === 'PL' || r.kind === 'TN' ? r.name : (r.id || r.name) }
 }
 
 function parseLatLon(q: string): FindResult | null {
@@ -131,7 +134,12 @@ function search(q: string, index: FindResult[]): FindResult[] {
     !r.id.toUpperCase().startsWith(up) &&
     (foldForSearch(r.name).includes(up) || r.id.toUpperCase().includes(up))
   )
-  return [...exact, ...names].slice(0, 12)
+  // Airfields by the name pilots use (Sturup, Zaventem): before the many names that only contain the text
+  const listed = new Set([...exact, ...names])
+  const common = index
+    .filter(r => r.kind === 'AD' && !listed.has(r) && matchingAlias(r.id, up))
+    .map(r => ({ ...r, name: nameForQuery(r.id, r.name, q) }))
+  return [...exact, ...common, ...names].slice(0, 12)
 }
 
 // "EGLL 270 10": a point 10 NM from EGLL on the 270 magnetic bearing. The
@@ -149,9 +157,25 @@ function bearingDistanceResult(q: string, index: FindResult[], places: Props['pl
   return { kind: 'LL', id: label, name: label, sub: describeBearingDistance(bd, bd.ref), lng: pt.lng, lat: pt.lat }
 }
 
-function buildResults(q: string, index: FindResult[], places: Props['places']): FindResult[] {
+// Cities, towns and villages: one small file per country, loaded with the first search.
+const loadTownFiles = townLoader(async (cc) => {
+  const res = await fetchWithRetry(await countryFileUrlReady(townsFile(cc)))
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${townsFile(cc)}`)
+  return await res.json() as unknown
+})
+async function loadTowns(): Promise<Town[]> {
+  await countryDataReady()
+  return loadTownFiles(countriesWithTowns(getServedCountries()))
+}
+const NO_TOWNS: Town[] = []
+
+function townResults(q: string, towns: readonly Town[]): FindResult[] {
+  return searchTowns(q, towns).map(({ town, label }) => ({ kind: 'TN', id: '', name: town.name, sub: label, lng: town.lng, lat: town.lat }))
+}
+
+function buildResults(q: string, index: FindResult[], places: Props['places'], towns: readonly Town[]): FindResult[] {
   const bd = bearingDistanceResult(q, index, places)
-  return bd ? [bd] : [...searchPlaces(q, places), ...search(q, index)]
+  return bd ? [bd] : [...searchPlaces(q, places), ...search(q, index), ...townResults(q, towns)]
 }
 
 const BADGE_CLASS: Record<FindResult['kind'], string> = {
@@ -162,6 +186,7 @@ const BADGE_CLASS: Record<FindResult['kind'], string> = {
   RP:  css.badgeRP,
   LL:  css.badgeLL,
   PL:  css.badgePL,
+  TN:  css.badgeTN,
 }
 
 function searchPlaces(q: string, places: Props['places']): FindResult[] {
@@ -178,6 +203,7 @@ export default function FindFeature({ focusNonce = 0, onResult, onAddToRoute, ro
   const [results, setResults]   = useState<FindResult[]>([])
   const [active, setActive]     = useState(0)
   const [index, setIndex]       = useState<FindResult[] | null>(null)
+  const [towns, setTowns]       = useState<Town[]>(NO_TOWNS)
   const [dropRect, setDropRect] = useState<{ left: number; top: number; width: number } | null>(null)
   const [insertIdx, setInsertIdx] = useState<number | null>(null)
   const inputRef                = useRef<HTMLInputElement>(null)
@@ -210,17 +236,18 @@ export default function FindFeature({ focusNonce = 0, onResult, onAddToRoute, ro
     if (ll) { setResults([ll]); return }
 
     if (!val.trim()) { setResults([]); return }
+    void loadTowns().then(setTowns).catch(() => {})
 
     if (index) {
-      setResults(buildResults(val, index, places))
+      setResults(buildResults(val, index, places, towns))
     } else {
       // Lazy-load the index on first keystroke
       loadIndex().then(idx => {
         setIndex(idx)
-        setResults(buildResults(val, idx, places))
+        setResults(buildResults(val, idx, places, towns))
       })
     }
-  }, [index, places])
+  }, [index, places, towns])
 
   // Update results reactively when index loads mid-typing. Must honour the
   // coordinate parse first, same as handleChange -- otherwise this effect
@@ -229,8 +256,8 @@ export default function FindFeature({ focusNonce = 0, onResult, onAddToRoute, ro
   useEffect(() => {
     if (!index || !query) return
     const ll = parseLatLon(query)
-    setResults(ll ? [ll] : buildResults(query, index, places))
-  }, [index, query, places])
+    setResults(ll ? [ll] : buildResults(query, index, places, towns))
+  }, [index, query, places, towns])
 
   const pick = useCallback((r: FindResult) => {
     onResult(r)
@@ -263,7 +290,7 @@ export default function FindFeature({ focusNonce = 0, onResult, onAddToRoute, ro
         <input
           ref={inputRef}
           className={css.input}
-          placeholder="Find aerodrome, navaid, waypoint, place…"
+          placeholder="Find aerodrome, navaid, waypoint, town, place…"
           value={query}
           onChange={e => handleChange(e.target.value)}
           onKeyDown={handleKey}

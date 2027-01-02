@@ -5448,7 +5448,7 @@ export default function MapView({ auth }: { auth: AuthState }) {
     selectedAircraftId: selectedAircraftId ?? undefined,
     selectedAircraftProfile,
     onSelectAircraft: setSelectedAircraftId,
-    onFlyTo: (r: { lng: number; lat: number; kind?: string }) => mapRef.current?.flyTo({ center: [r.lng, r.lat], zoom: r.kind === 'LL' ? 12 : 13, speed: 1.4 }),
+    onFlyTo: (r: { lng: number; lat: number; kind?: string }) => mapRef.current?.flyTo({ center: [r.lng, r.lat], zoom: r.kind === 'TN' ? 11 : r.kind === 'LL' ? 12 : 13, speed: 1.4 }),
     selectedLogId,
     onSelectLog: selectLog,
     onClearLog: () => setSelectedLogId(null),

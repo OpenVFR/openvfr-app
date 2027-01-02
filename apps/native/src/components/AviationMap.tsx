@@ -449,6 +449,8 @@ export type AviationMapProps = {
    *  only the countries in or near the scope (+ a few minutes, shared retainRecentCountries), capped by device memory.
    *  They can come and go mid-session safely: their layers are placed by beforeId / slot. */
   mountedCountries?: string[]
+  /** Countries whose airspace display tiles are drawn besides the mounted ones: every country in view, also zoomed out. */
+  airspaceCountries?: string[]
   /** False while zoomed out to an overview: the countries' ground sources (basemap, landuse, relief, contours) are not mounted. */
   groundZoomOn?: boolean
   /** In flight without the "online map detail during flight" setting: mount only the map archives on the device (basemap,
@@ -847,7 +849,7 @@ const smallSymbolLayers = (tileLayers: readonly string[]) => (tileLayers.length 
 const DisplayTileLayers = React.memo(function DisplayTileLayers({ kind, countries, archives, layers, extraFilter }: {
   kind: CountryDisplayTiles
   countries: readonly string[]
-  archives: readonly CountryArchiveUrls[]
+  archives: readonly Pick<CountryArchiveUrls, 'cc' | 'pointTiles'>[]
   layers: readonly LayerProps[]
   /** Per country: a filter its layers also need (airspace: hide what another shown archive draws). */
   extraFilter?: Readonly<Record<string, unknown[]>>
@@ -1597,6 +1599,8 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
   mountedCountries,
   groundZoomOn = true,
   pointTileCountries,
+  airspaceTileCountries,
+  airspaceArchives,
   airspaceDedupe,
   aerodromesSource,
   obstaclePoints,
@@ -2159,7 +2163,7 @@ const StaticMapLayers = React.memo(function StaticMapLayers({
         <GeoJSONSource id="ofm-airspace" onPress={() => {}} data={airspaceData} maxzoom={AVIATION_SOURCE_MAXZOOM}>
           {airspaceLayers.map(p => <Layer key={p.id} {...p} />)}
         </GeoJSONSource>
-        <DisplayTileLayers kind="airspace" countries={pointTileCountries} archives={archives} layers={airspaceLayers} extraFilter={airspaceDedupe} />
+        <DisplayTileLayers kind="airspace" countries={airspaceTileCountries} archives={airspaceArchives} layers={airspaceLayers} extraFilter={airspaceDedupe} />
 
 
         {/* ── OSM taxiways / aprons (under the runways, same toggle) ── */}
@@ -2641,6 +2645,7 @@ export const AviationMap = React.memo(function AviationMap({
   onRulerTap,
   onMapReady,
   mapCountries,
+  airspaceCountries,
   mountedCountries,
   storedMapOnly = false,
   onViewportChange,
@@ -2719,13 +2724,16 @@ export const AviationMap = React.memo(function AviationMap({
     [mountedCountries, mapCountryList, safetyCountries],
   )
   const pointTileKey = pointTileCountries.join(',')
+  // The airspace tiles of more countries than the rest: everything on a zoomed out map (MapScreen, airspaceCountriesInView).
+  const airspaceTileKey = [...new Set([...pointTileCountries, ...(airspaceCountries ?? [])])].filter(cc => mapCountryList.includes(cc)).sort().join(',')
+  const airspaceTileCountries = useMemo(() => (airspaceTileKey ? airspaceTileKey.split(',') : []), [airspaceTileKey])
   const tiledCountries = useMemo(() => {
     // only the countries whose tiles are really drawn (DisplayTileLayers: mounted + safety, and in the map's list): one cut
     // by the mount limit gets its GeoJSON instead of neither
     const served = getServedCountries().filter(cc => pointTileCountries.includes(cc) && mapCountryList.includes(cc))
-    return Object.fromEntries(DISPLAY_TILE_KINDS.map(k => [k, served.filter(cc => hasDisplayTiles(cc, k))])) as Record<CountryDisplayTiles, string[]>
+    return Object.fromEntries(DISPLAY_TILE_KINDS.map(k => [k, (k === 'airspace' ? airspaceTileCountries : served).filter(cc => hasDisplayTiles(cc, k))])) as Record<CountryDisplayTiles, string[]>
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [manifestReady, dataTick, pointTileKey, mapCountryList])
+  }, [manifestReady, dataTick, pointTileKey, airspaceTileCountries, mapCountryList])
   const airspaceData         = useMapData('airspace', 'active', tiledCountries.airspace)
   const aerodromesData       = useTileData('aerodromes')
   const aerodromesSource     = useMapData('aerodromes')
@@ -2891,14 +2899,17 @@ export const AviationMap = React.memo(function AviationMap({
   // An airspace several countries publish is in each of their archives (each holds all of its country's own: SE's has
   // Bornholm's), flagged also_<cc>. Drawn from ONE of the archives shown: stored before remote (a remote one counts only
   // online), then alphabetical; the others hide it by the flags.
+  const airspaceArchives = useMemo(() => airspaceTileCountries.filter(cc => hasDisplayTiles(cc, 'airspace'))
+    .map(cc => ({ cc, pointTiles: { airspace: `pmtiles://${resolveFileUri(countryDisplayTilesFile(cc, 'airspace'))}` } })),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [airspaceTileCountries, manifestReady, dataTick])
   const airspaceDedupe = useMemo(() => {
     const online = manifestFetchedThisSession()
-    const shown = countryArchives
-      .filter(a => pointTileCountries.includes(a.cc) && a.pointTiles.airspace)
+    const shown = airspaceArchives
       .map(a => ({ cc: a.cc, local: a.pointTiles.airspace!.startsWith('pmtiles://file://') }))
       .filter(s => s.local || online)
     return airspaceDedupeFilters(shown)
-  }, [countryArchives, pointTileCountries])
+  }, [airspaceArchives])
   useEffect(() => {
     tileSymbolLayers.current = countryArchives
       .filter(a => pointTileCountries.includes(a.cc))
@@ -4403,6 +4414,8 @@ export const AviationMap = React.memo(function AviationMap({
           mountedCountries={mountedCountries}
           groundZoomOn={groundZoomOn}
           pointTileCountries={pointTileCountries}
+          airspaceTileCountries={airspaceTileCountries}
+          airspaceArchives={airspaceArchives}
           airspaceDedupe={airspaceDedupe}
           hillshadeMounted={hillshadeMounted}
           landmarksData={landmarksData}
